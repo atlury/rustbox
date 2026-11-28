@@ -1,0 +1,165 @@
+{
+  "counts": {
+    "all": {
+      "after": 634453,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 566728,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "e48ce30f63183cf8a6fb7bb866efee56ee320100c579f5fcd39d03ce6d734f86",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/closed-hidden/batch/libftpd_audit-be86826d2218",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a",
+        "candidate_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+        "candidate_sources_sha256": "058b84aa9872f6cfabf99b47bca43ede47a9f7fbbd6093b825d2509b6be95297",
+        "closed_inline_parent": {
+          "all_scalar_interfaces": true,
+          "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a",
+          "candidate_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+          "candidate_sources_sha256": "fc1bb00f1658f8b5e7af76a50b14cd4d92d8932c801e4c8e9116fc466eecf279",
+          "compiler_selected_sources": 54,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+          "parent_sources_sha256": "13595d3873f41f94932df604314ca73cf0a8b4614ddd5946a7763c3f18401cd8",
+          "raw_pointer_types_removed": 184,
+          "scalar_ffi": {
+            "__getdelim": {
+              "copies": 27,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_long;"
+            },
+            "__overflow": {
+              "copies": 27,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn __overflow(a0: *mut crate::src::ftpd::auth::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+            },
+            "__uflow": {
+              "copies": 27,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn __uflow(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "fclose": {
+              "copies": 5,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn fclose(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "fdopen": {
+              "copies": 3,
+              "provider": "src/ftpd/ftpd.rs",
+              "signature": "fn fdopen(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char) -> *mut crate::src::ftpd::auth::_IO_FILE;"
+            },
+            "fflush": {
+              "copies": 3,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn fflush(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "fileno": {
+              "copies": 4,
+              "provider": "src/ftpd/ftpcmd.rs",
+              "signature": "fn fileno(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "flockfile": {
+              "copies": 2,
+              "provider": "src/lib/argp_help.rs",
+              "signature": "fn flockfile(a0: *mut crate::src::ftpd::auth::_IO_FILE);"
+            },
+            "funlockfile": {
+              "copies": 2,
+              "provider": "src/lib/argp_help.rs",
+              "signature": "fn funlockfile(a0: *mut crate::src::ftpd::auth::_IO_FILE);"
+            },
+            "getc": {
+              "copies": 2,
+              "provider": "src/ftpd/ftpcmd.rs",
+              "signature": "fn getc(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "putc": {
+              "copies": 4,
+              "provider": "src/ftpd/ftpcmd.rs",
+              "signature": "fn putc(a0: ::core::ffi::c_int, a1: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+            },
+            "rpl_fopen": {
+              "copies": 4,
+              "provider": "src/ftpd/conf.rs",
+              "signature": "fn rpl_fopen(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut crate::src::ftpd::auth::_IO_FILE;"
+            }
+          },
+          "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+          "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+        },
+        "compiler_selected_sources": 54,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+        "diagnostic_sources_sha256": "fc1bb00f1658f8b5e7af76a50b14cd4d92d8932c801e4c8e9116fc466eecf279",
+        "hidden_inline_diagnostics": {
+          "candidate_identifiers": 20,
+          "rename_map_sha256": "f408d838a7a5ee073ee98399e7469311fdc64dc00ee42d4957e6b27b8ca33d79",
+          "source_sha256": "9bf7fafa2663457f291f58811bc8db93911bb34c5eaf3823bf51fa47f10d7928"
+        },
+        "parent_sources_sha256": "13595d3873f41f94932df604314ca73cf0a8b4614ddd5946a7763c3f18401cd8",
+        "raw_pointer_types_removed": 268,
+        "selected_closed_inlines": {
+          "dead_sites": {
+            "src/ftpd/auth.rs": {
+              "__cmsg_nxthdr": 9209
+            },
+            "src/ftpd/conf.rs": {
+              "__cmsg_nxthdr": 7525
+            },
+            "src/ftpd/ftpcmd.rs": {
+              "__cmsg_nxthdr": 24744
+            },
+            "src/ftpd/ftpd.rs": {
+              "__cmsg_nxthdr": 29307,
+              "_option_is_end": 37226,
+              "_option_is_short": 36660
+            },
+            "src/ftpd/pam.rs": {
+              "__cmsg_nxthdr": 4738
+            },
+            "src/ftpd/popen.rs": {
+              "__cmsg_nxthdr": 10654
+            },
+            "src/ftpd/server_mode.rs": {
+              "__cmsg_nxthdr": 13203
+            },
+            "src/lib/argp_ba.rs": {
+              "_option_is_end": 7428,
+              "_option_is_short": 6862
+            },
+            "src/lib/argp_eexst.rs": {
+              "_option_is_end": 7495,
+              "_option_is_short": 6929
+            },
+            "src/lib/argp_pv.rs": {
+              "_option_is_end": 7428,
+              "_option_is_short": 6862
+            },
+            "src/lib/argp_pvh.rs": {
+              "_option_is_end": 7526,
+              "_option_is_short": 6960
+            },
+            "src/lib/argp_version_etc.rs": {
+              "_option_is_end": 7798,
+              "_option_is_short": 7232
+            },
+            "src/libinetutils/localhost.rs": {
+              "__cmsg_nxthdr": 5924
+            }
+          },
+          "private_helpers_removed": 20,
+          "raw_pointer_types_removed": 84,
+          "referenced_helpers_removed": 0,
+          "referenced_pointer_types_removed": 0,
+          "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+        }
+      }
+    }
+  },
+  "selection_sha256": "0c752ee2c4938003ac0ba185c070689f4fca2376939748df38f1bf6af60d1244"
+}

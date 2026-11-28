@@ -2627,6 +2627,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 20 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **84** to **634,453** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-634453.json).
+
 An exact archive-byte recount removed **947 more raw-pointer type occurrences** across 13 archives. The selected compiler sources now contain **634,537** across the 499 applet names. [Per-archive source and byte receipts](evidence/cascaded-source-634537.json).
 
 All 18 IPRoute2 engines can now check private inline helpers in the same cold build as the owned route, device-group and protodown lookups, shared FILE definitions and bounded ancillary iterator. Replaying all 18 earlier source digests found **1,867 private names eligible for diagnostic checks**. Each candidate archive still runs its per-engine canonical lookup tests. Reproduce the source check with `scripts/check_route_closed_composition.py` and the build with `scripts/qualify_iproute2_group_route_tables.py --closed-helpers`. [Per-engine compiler and diagnostic source hashes](evidence/iproute2-closed-composition.json).
