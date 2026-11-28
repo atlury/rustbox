@@ -40,7 +40,7 @@ def namespace(name, path, residues, release, stage):
     return mapped, objects
 
 
-def commands(name, elf, stage):
+def commands(name, elf, stage, *, compilers=("gcc", "clang")):
     version = VERSIONS[name]
     proofs = json.loads((ROOT / ("evidence/" + version + "-oracle.json")).read_bytes())
     source = ROOT / "work/analysis" / version / "oracle"
@@ -59,7 +59,7 @@ def commands(name, elf, stage):
             else:
                 path.write_text("#!/bin/sh\nexec " + shlex.quote(str(elf)) + " " + n + ' "$@"\n')
                 path.chmod(0o755)
-        for cc in ("gcc", "clang"):
+        for cc in compilers:
             if name == "gzip":
                 directory = Path("/rustbox-gzip") / ("install-" + cc) / "usr/bin"
                 pins = proofs["installed_surface"]["artifacts"][cc]

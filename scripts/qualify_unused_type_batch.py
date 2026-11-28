@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 from collections import Counter
+from functools import partial
 import fcntl
 from hashlib import sha256
 import json
@@ -22,6 +23,7 @@ from preview_cargo_multicall import preview_link, qualified_inputs
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
 from preview_gawk_ctype import namespace as gawk_inputs
+from preview_gnu_errno import namespace as gnu_inputs
 from preview_checked_buffer import zstd_namespace
 from preview_lz4_dictionary import namespace as lz4_inputs
 from preview_e2p_error_names import engine_inputs as e2fs_inputs
@@ -76,6 +78,7 @@ PACKAGES = {
     "diffutils-3.12": diffutils_inputs,
     "findutils-4.10.0": findutils_inputs,
     "gawk-5.4.0": gawk_inputs,
+    "gzip-1.14": partial(gnu_inputs, "gzip"),
     "grep-3.12": simple_namespace("grep", namespace_grep_library),
     "kmod-34.3": simple_namespace("kmod", namespace_kmod_library),
     "lz4-1.11.1": lz4_inputs,

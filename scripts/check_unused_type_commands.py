@@ -106,6 +106,17 @@ def run_suite(package, cc, elf, stage):
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
+    if name == "gzip":
+        from preview_gnu_errno import commands
+        results = commands(name, elf, stage, compilers=(cc,))["commands"]
+        modes = ("applet", "subcommand")
+        prior = json.loads((ROOT / "evidence/gnu-errno-multicall.json").read_bytes())["public"]["gzip"]["commands"]
+        if results != {key: prior[key] for key in (mode + "-" + cc for mode in modes)}:
+            raise ValueError(f"incomplete canonical GNU gzip comparisons for {cc}")
+        pins = {tool: row["sha256"] for tool, row in baseline["installed_surface"]["artifacts"][cc].items()}
+        reports = {mode: digest(stage / mode / (cc + ".json")) for mode in modes}
+        return "gzip-" + cc, dict(passed=sum(results.values()), canonical_sha256=pins, report_sha256=reports,
+                                  driver_sha256=digest(ROOT / "tests/gzip-oracle-differential.py"))
     if name == "iproute2":
         from preview_routing_protocols import commands
         cc_name = "clang-18" if cc == "clang" else cc
