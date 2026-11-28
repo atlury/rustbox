@@ -152,7 +152,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
         from build_scalar_ffi import replay_layer as replay_sources
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
-            stdio="route_stdio" in row))
+            stdio="route_stdio" in row, cmsg="route_cmsg" in row))
     if "ffi_passes" in row:
         from build_ffi_cohort import transform
         from build_scalar_ffi import replay_layer as replay_sources
@@ -333,7 +333,8 @@ def materialize(link, manifest):
                         trial(link, key, stage, name=receipt_scanner(row))
                     elif "group_helper_sha256" in row and "helper_sha256" in row:
                         from build_iproute2_group_route_tables import build
-                        build(link, key, stage, row.get("route_declaration_parent"))
+                        build(link, key, stage, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
+                              stdio="route_stdio" in row, cmsg="route_cmsg" in row)
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
                         build(link, key, stage)

@@ -8,13 +8,13 @@ import fcntl
 from hashlib import sha256
 from pathlib import Path
 
-from build_ffi_cohort import LEAF_LAYOUTS, STDIO_LAYOUT, build, literal_pass, ranked_inputs
+from build_ffi_cohort import BOUNDED_CMSG, LEAF_LAYOUTS, STDIO_LAYOUT, build, literal_pass, ranked_inputs
 from qualify_ffi_cohort import remaining_passes
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
 def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio=False, leaf=False,
-        defer_literals=None, exclude_packages=(), only_archives=(), also_share_leaves=False):
+        defer_literals=None, exclude_packages=(), only_archives=(), also_share_leaves=False, also_bound_cmsg=False):
     release, current, ranks = read(control), read(selection), read(ranking)
     if (jobs < 1 or current["parent_link_sha256"] != digest(control)
             or ranks["compiler_selection_sha256"] != digest(selection)
@@ -30,6 +30,9 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
         if leaf:
             raise ValueError("leaf layouts are already the ranked pass")
         inputs["followup_leaf_syntax_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/leaf-layouts.rs")
+    if also_bound_cmsg:
+        from bounded_cmsg_next import HELPER
+        inputs["followup_cmsg_sha256"] = digest(HELPER)
     if leaf:
         counts = {key: row["repeated_pointer_fields"] for key, row in ranks["archives"].items()}
         if (ranks["repeated_pointer_fields"] != sum(counts.values())
@@ -84,6 +87,8 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
         order = [*remaining_passes(parent, ffi.get(key, {})), mode]
         if also_share_leaves:
             order.append(LEAF_LAYOUTS)
+        if also_bound_cmsg:
+            order.append(BOUNDED_CMSG)
         folder = archives / (Path(key).stem + "-" + sha256(key.encode()).hexdigest()[:12])
         if not folder.exists():
             build(control, key, parent, order, folder, reuse=by_key[key])
@@ -113,6 +118,13 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
             removed = sum(spec["pointer_fields"] * len(spec["consumers"]) for spec in leaves["leaf_layouts"].values())
             if final["before"] != row["ffi_passes"][mode]["after"] or leaves["raw_pointer_types_removed"] != removed:
                 raise ValueError(f"shared leaf layouts differ from the last compiler input for {key}")
+        if also_bound_cmsg:
+            stage = row["ffi_passes"][BOUNDED_CMSG]
+            iterator = stage["facts"]
+            if (stage["before"] != row["ffi_passes"][order[-2]]["after"]
+                    or iterator["helper_sha256"] != inputs["followup_cmsg_sha256"]
+                    or iterator["raw_pointer_types_removed"] != 6 * len(iterator["modules"])):
+                raise ValueError(f"ancillary-message iterator differs from the selected sources for {key}")
         gains = {n:row["ffi_passes"][n]["facts"]["raw_pointer_types_removed"] for n in order}
         total = row["raw_pointer_types_removed"] - (parent["raw_pointer_types_removed"] if parent else 0)
         if total != sum(gains.values()):
@@ -161,11 +173,13 @@ if __name__ == "__main__":
     cli.add_argument("--shared-leaf-layouts", action="store_true", help="use a selected-source C leaf struct ranking")
     cli.add_argument("--only-archive", action="append", default=[], help="build this ranked archive; repeat for a group")
     cli.add_argument("--also-share-leaves", action="store_true", help="share remaining C leaf layouts in the same cold build")
+    cli.add_argument("--also-bound-cmsg", action="store_true", help="use the bounded ancillary-message iterator in the same cold build")
     cli.add_argument("--defer-literals", type=Path, help="leave archives in this active literal ranking for a later combined build")
     cli.add_argument("--exclude-package", action="append", default=[])
     args = cli.parse_args()
     results = run(args.control, args.selection, args.ranking, args.declaration_ranking, args.output, args.reuse, args.jobs,
                   stdio=args.shared_stdio_layouts, leaf=args.shared_leaf_layouts, only_archives=args.only_archive,
-                  defer_literals=args.defer_literals, exclude_packages=args.exclude_package, also_share_leaves=args.also_share_leaves)
+                  defer_literals=args.defer_literals, exclude_packages=args.exclude_package,
+                  also_share_leaves=args.also_share_leaves, also_bound_cmsg=args.also_bound_cmsg)
     if results["failures"]:
         raise SystemExit("some archives need a retry; verified results are retained")

@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -30,13 +30,13 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     if parent and "group_helper_sha256" in parent:
         parent = parent.get("route_declaration_parent")
     def apply(crate, modules):
-        return substitute(crate, modules, parent, protodown=protodown, stdio=stdio)
+        return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg)
     directory.mkdir(exist_ok=True)
     trial = directory / engine
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent, protodown=protodown, stdio=stdio)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg)
         pilot = json.loads((trial / "pilot.json").read_bytes())
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
@@ -72,6 +72,9 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
             if not path.exists():
                 write_result(path, observed)
             checks["protodown"] = dict(report_sha256=digest(path), canonical_reference=REFERENCE)
+        if cmsg:
+            from bounded_cmsg_next import checked_oracle
+            checks["cmsg"] = checked_oracle(pilot["route_cmsg"])
         if digest(link) != link_hash:
             raise ValueError("link changed while checking the engine")
         result = dict(archive=pilot, link_sha256=link_hash, checks=checks)
@@ -87,6 +90,7 @@ if __name__ == "__main__":
     parser.add_argument("--parent-selection", type=Path)
     parser.add_argument("--protodown", action="store_true")
     parser.add_argument("--shared-stdio", action="store_true")
+    parser.add_argument("--bounded-cmsg", action="store_true")
     args = parser.parse_args()
     print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection,
-                             protodown=args.protodown, stdio=args.shared_stdio), sort_keys=True, indent=2))
+                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg), sort_keys=True, indent=2))

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from archive_selection_delta import pack
-from build_ffi_cohort import LEAF_LAYOUTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT
+from build_ffi_cohort import BOUNDED_CMSG, LEAF_LAYOUTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT
 from qualify_ffi_cohort import namespace_available
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -36,6 +36,12 @@ def select(control, previous, batch_parent, results, output):
                 or row["candidate_sha256"] != candidate["candidate_sha256"] or digest(path / Path(key).name) != row["candidate_sha256"]):
             raise ValueError(f"literal archive differs from its cold compiler receipt for {key}")
         order = row["ffi_order"]
+        bounded = "followup_cmsg_sha256" in ledger["inputs"]
+        if bounded:
+            from bounded_cmsg_next import HELPER
+            if len(order) < 2 or order[-1] != BOUNDED_CMSG or ledger["inputs"]["followup_cmsg_sha256"] != digest(HELPER):
+                raise ValueError(f"unexpected ancillary-message follow-up in {key}")
+            order = order[:-1]
         followup = "followup_leaf_syntax_sha256" in ledger["inputs"]
         if followup and (len(order) < 2 or order[-1] != LEAF_LAYOUTS or
                          ledger["inputs"]["followup_leaf_syntax_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/leaf-layouts.rs")):
@@ -67,6 +73,9 @@ def select(control, previous, batch_parent, results, output):
             layouts = passes[LEAF_LAYOUTS]["facts"]
             details.update(shared_leaf_layouts=len(layouts["leaf_layouts"]),
                            leaf_pointer_fields_removed=layouts["raw_pointer_types_removed"])
+        if bounded:
+            iterator = passes[BOUNDED_CMSG]["facts"]
+            details.update(bounded_cmsg_modules=len(iterator["modules"]), cmsg_pointer_types_removed=iterator["raw_pointer_types_removed"])
         replaced[key] = dict(gain=gain, **details, candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
     if not replaced:
         return None

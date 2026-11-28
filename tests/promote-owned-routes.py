@@ -12,6 +12,18 @@ import promote_owned_route_engines as promote
 
 
 class RouteParents(unittest.TestCase):
+    def test_bounded_iterator_extends_the_exact_prior_engine_sources(self):
+        from bounded_cmsg_next import HELPER, ORIGINAL
+        previous = dict(raw_pointer_types_removed=546, group_helper_sha256="group", helper_sha256="route",
+                        candidate_sha256="old", candidate_sources_sha256="old-input", candidate_module_sha256="old-module")
+        iterator = dict(ancillary_iterator_sha256=ORIGINAL, helper_sha256=promote.digest(HELPER),
+                        parent_sources_sha256="old-input", modules={"libnetlink.rs": 6}, raw_pointer_types_removed=6)
+        row = dict(previous, route_cmsg=iterator, raw_pointer_types_removed=552, candidate_sources_sha256="new-input")
+        self.assertTrue(promote.extends_owned_tables(row, previous))
+        self.assertFalse(promote.extends_owned_tables(dict(row, route_cmsg=dict(iterator, parent_sources_sha256="other")), previous))
+        with self.assertRaises(ValueError):
+            promote.extends_owned_tables(dict(row, route_cmsg=dict(iterator, modules={"libnetlink.rs": 5})), previous)
+
     def test_protodown_retains_the_two_existing_tables_and_declarations(self):
         parent = dict(raw_pointer_types_removed=538, route_declaration_parent={"source": "a"},
                       group_helper_sha256="group", helper_sha256="route", candidate_sha256="old",

@@ -27,6 +27,7 @@ LEGACY_LITERALS = "legacy-c-string-literals"
 STDIO_LAYOUT = "shared-stdio-layout"
 LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
+BOUNDED_CMSG = "bounded-cmsg-next"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
 
@@ -52,6 +53,9 @@ def literal_pass(release, key):
 
 
 def run_pass(view, hashes, name):
+    if name == BOUNDED_CMSG:
+        from bounded_cmsg_next import substitute
+        return substitute(view, hashes)
     if name == E2FS_OS_NAMES:
         from e2fsprogs_os_names import substitute
         return substitute(view, hashes)
@@ -90,13 +94,15 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if STDIO_LAYOUT in order and parent and "group_helper_sha256" in parent:
         raise ValueError("shared stdio on owned IPRoute2 inputs needs per-engine route qualification")
     if LEAF_LAYOUTS in order and parent and "group_helper_sha256" in parent:
         raise ValueError("leaf layouts on owned IPRoute2 inputs need per-engine route qualification")
+    if BOUNDED_CMSG in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("ancillary-message changes on owned IPRoute2 inputs need per-engine route qualification")
     changed = {}
     if parent:
         changed = replay_selected_modules(sources, lambda m: (crate / m).read_bytes(), parent)
@@ -230,6 +236,7 @@ if __name__ == "__main__":
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
     parser.add_argument("--e2fs-os-names", action="store_true", help="use the bounded E2fsprogs OS-name catalogue")
+    parser.add_argument("--bounded-cmsg", action="store_true", help="use the bounded glibc ancillary-message iterator")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--reuse", type=Path, action="append", default=[])
     args = parser.parse_args()
@@ -246,7 +253,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -257,6 +264,8 @@ if __name__ == "__main__":
             passes.append(LEAF_LAYOUTS)
         if args.e2fs_os_names:
             passes.append(E2FS_OS_NAMES)
+        if args.bounded_cmsg:
+            passes.append(BOUNDED_CMSG)
         if not passes:
             parser.error("select declaration rankings, checked C strings or shared stdio layouts")
         print(json.dumps(build(args.link, args.archive, parent, passes, args.output, reuse=args.reuse),

@@ -31,6 +31,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_stdio")
         gain += layout["raw_pointer_types_removed"]
+    if "route_cmsg" in row and "route_cmsg" not in previous:
+        from bounded_cmsg_next import checked_oracle
+        iterator = row["route_cmsg"]
+        checked_oracle(iterator)
+        if not gain and iterator["parent_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_cmsg")
+        gain += iterator["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

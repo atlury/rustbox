@@ -1,0 +1,385 @@
+{
+  "archives": {
+    "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a": {
+      "candidate_pointer_types_removed": 1428,
+      "modules": 238,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": {
+      "candidate_pointer_types_removed": 54,
+      "modules": 9,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/dumpe2fs/0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f/libdumpe2fs_audit.a": {
+      "candidate_pointer_types_removed": 24,
+      "modules": 4,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2freefrag/dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5/libe2freefrag_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "candidate_pointer_types_removed": 180,
+      "modules": 30,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2initrd_helper/6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab/libe2initrd_helper_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": {
+      "candidate_pointer_types_removed": 24,
+      "modules": 4,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a": {
+      "candidate_pointer_types_removed": 18,
+      "modules": 3,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/resize2fs/b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005/libresize2fs_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": {
+      "candidate_pointer_types_removed": 42,
+      "modules": 7,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_pointer_types_removed": 126,
+      "modules": 21,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "candidate_pointer_types_removed": 42,
+      "modules": 7,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "candidate_pointer_types_removed": 48,
+      "modules": 8,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "candidate_pointer_types_removed": 36,
+      "modules": 6,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": [
+        "src/ping/ping6.rs"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "candidate_pointer_types_removed": 42,
+      "modules": 7,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "candidate_pointer_types_removed": 42,
+      "modules": 7,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "candidate_pointer_types_removed": 36,
+      "modules": 6,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "candidate_pointer_types_removed": 48,
+      "modules": 8,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "candidate_pointer_types_removed": 132,
+      "modules": 22,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "candidate_pointer_types_removed": 84,
+      "modules": 14,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "candidate_pointer_types_removed": 72,
+      "modules": 12,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "candidate_pointer_types_removed": 66,
+      "modules": 11,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a": {
+      "candidate_pointer_types_removed": 582,
+      "modules": 97,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "candidate_pointer_types_removed": 54,
+      "modules": 9,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "candidate_pointer_types_removed": 72,
+      "modules": 12,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a": {
+      "candidate_pointer_types_removed": 174,
+      "modules": 29,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a": {
+      "candidate_pointer_types_removed": 60,
+      "modules": 10,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a": {
+      "candidate_pointer_types_removed": 102,
+      "modules": 17,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a": {
+      "candidate_pointer_types_removed": 660,
+      "modules": 110,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/dsfield-names/9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7/libtipc_audit.a": {
+      "candidate_pointer_types_removed": 126,
+      "modules": 21,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a": {
+      "candidate_pointer_types_removed": 66,
+      "modules": 11,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a": {
+      "candidate_pointer_types_removed": 114,
+      "modules": 19,
+      "modules_with_other_mentions": [
+        "src/lib/libnetlink.rs"
+      ]
+    },
+    "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "candidate_pointer_types_removed": 6,
+      "modules": 1,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "candidate_pointer_types_removed": 666,
+      "modules": 111,
+      "modules_with_other_mentions": []
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_pointer_types_removed": 12,
+      "modules": 2,
+      "modules_with_other_mentions": []
+    }
+  },
+  "candidate_pointer_types_removed": 5766,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "compiler_selection_sha256": "08859cbf69c4eb78d03ddf24c156ca60c2af42bc0a7824baea980e52fd49fa4c",
+  "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+  "modules": 961,
+  "scanner_sha256": "8ca90aec27bfb4011022cd5325a38d9c08f9bf5739b3a9337b16553e58bd4bbe",
+  "selected_raw_pointer_types": 652515,
+  "translated_function_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec"
+}

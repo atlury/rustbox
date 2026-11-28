@@ -52,6 +52,11 @@ def archive_checks(selection):
             if reports.get("protodown") != dict(report_sha256=digest(raw), canonical_reference=REFERENCE):
                 raise ValueError(f"missing canonical protodown checks for {name}")
             expected.add("protodown")
+        if "route_cmsg" in row:
+            from bounded_cmsg_next import checked_oracle
+            if reports.get("cmsg") != checked_oracle(row["route_cmsg"]):
+                raise ValueError(f"ancillary-message comparison differs for {name}")
+            expected.add("cmsg")
         if set(reports) != expected:
             raise ValueError(f"incomplete owned {name} archive comparisons")
         results[name] = {k: v["report_sha256"] for k, v in reports.items()}
