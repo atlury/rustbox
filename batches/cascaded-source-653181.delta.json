@@ -1,0 +1,101 @@
+{
+  "counts": {
+    "all": {
+      "after": 653181,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 585451,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "fdf224c119472c678e1c236ec4e08ea95714953974f5c2c57479f996b1878a13",
+  "replacements": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "directory": "work/analysis/combined-ffi-progress/stdio-build/archives/libcoreutils_small_06_normalized_reachable-bef478542fd4",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+        "candidate_sha256": "5afde6122eaf6ef2197bf77a3e11b8eaadef12a08f8af464eb92b35999c3f92e",
+        "candidate_sources_sha256": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+        "compiler_selected_sources": 15,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics",
+          "shared-stdio-layout"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "2556e43755a1c5e7c96de9639757542274191f1a2b3725f6453a790704cbaacd",
+            "before": "ae3707516fe559abdbd52e12f838906218ec87e21cfe4a5328193601161097f2",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 24,
+              "scalar_ffi": {
+                "Version": {
+                  "copies": 10,
+                  "provider": "src/cat.rs",
+                  "signature": "static mut Version: *const ::core::ffi::c_char;"
+                },
+                "optarg": {
+                  "copies": 7,
+                  "provider": "src/fmt.rs",
+                  "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                },
+                "program_name": {
+                  "copies": 10,
+                  "provider": "src/cat.rs",
+                  "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "ae3707516fe559abdbd52e12f838906218ec87e21cfe4a5328193601161097f2",
+            "before": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 1,
+              "scalar_ffi": {
+                "read": {
+                  "copies": 2,
+                  "provider": "src/cat.rs",
+                  "signature": "fn read(a0: ::core::ffi::c_int, a1: *mut ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          },
+          "shared-stdio-layout": {
+            "after": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+            "before": "2556e43755a1c5e7c96de9639757542274191f1a2b3725f6453a790704cbaacd",
+            "facts": {
+              "provider": "src/cat.rs",
+              "raw_pointer_types_removed": 198,
+              "reexporting_modules": [
+                "src/dircolors.rs",
+                "src/fmt.rs",
+                "src/nl.rs",
+                "src/pinky.rs",
+                "src/realpath.rs",
+                "src/relpath.rs",
+                "src/shuf.rs",
+                "src/tac.rs",
+                "src/temp_stream.rs",
+                "src/timeout.rs",
+                "src/uniq.rs"
+              ]
+            }
+          }
+        },
+        "parent_sources_sha256": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+        "raw_pointer_types_removed": 223
+      }
+    }
+  },
+  "selection_sha256": "86a5abb2cb3a7057d92f59bbd6ec6eff906d73466b08990bd0b7daaf6746609d"
+}
