@@ -7,12 +7,37 @@ from pathlib import Path
 import subprocess
 
 from check_unused_type_commands import changed_packages
-from qualify_unused_type_batch import plan
+from qualify_unused_type_batch import PACKAGES, e2fs_engine, plan, routing_engine
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
 def mounted(path):
     return str(Path("/work") / path.resolve().relative_to(ROOT))
+
+
+def stronger_archives(previous, roots, explicit):
+    """Choose cold builds that improve a pinned archive on exactly its original compiler inputs."""
+    pinned = read(previous)["archives"]
+    best = {}
+    forced = {read(folder / "pilot.json")["archive"] for folder in explicit}
+    for root in roots:
+        if not root.is_dir():
+            raise ValueError(f"missing cold-build directory {root}")
+        for path in sorted(root.glob("*/pilot.json")):
+            row = read(path)
+            key = row["archive"]
+            if key in forced or key not in pinned:
+                continue
+            parent = pinned[key]["pilot"]
+            if (row["control_sha256"] != parent["control_sha256"]
+                    or row["parent_sources_sha256"] != parent["parent_sources_sha256"]
+                    or row["control_sha256"] == row["candidate_sha256"]
+                    or not (Path(key).parts[2] in PACKAGES or e2fs_engine(key, row) or routing_engine(key, row))):
+                continue
+            previous_count = best[key][0] if key in best else parent["raw_pointer_types_removed"]
+            if row["raw_pointer_types_removed"] > previous_count:
+                best[key] = row["raw_pointer_types_removed"], path.parent
+    return [*explicit, *(best[key][1] for key in sorted(best))]
 
 
 def qualify(control, previous, link_log, output, replacements, coreutils_volume):
@@ -88,10 +113,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("control","previous","link_log","output"):
         parser.add_argument(field, type=Path)
-    parser.add_argument("--replace", type=Path, action="append", required=True, help="cold archive directory to add or replace")
+    parser.add_argument("--replace", type=Path, action="append", default=[], help="cold archive directory to add or replace")
+    parser.add_argument("--stronger-from", type=Path, action="append", default=[],
+                        help="select higher verified reductions on matching compiler inputs from this directory")
     parser.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.with_name(args.output.name + ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        qualify(args.control, args.previous, args.link_log, args.output, args.replace, args.coreutils_volume)
+        selected = stronger_archives(args.previous, args.stronger_from, args.replace) if args.stronger_from else args.replace
+        if not selected:
+            parser.error("no replacement archives selected")
+        qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume)
