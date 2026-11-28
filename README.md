@@ -2591,6 +2591,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The ten-package executable passed **14,022 public differential cases**, **884 dispatcher checks** and **678 targeted canonical comparisons**. These reports share the same executable SHA-256 as the 677,416-pointer compiler selection. [Full public suite](evidence/ten-package-public-686133.json) · [Canonical comparisons](evidence/ten-package-unused-types-686133.json) · [Compiler census](evidence/ten-package-projected-677416.json).
+
 Removing unused foreign declarations can leave generated C layout types without callers. Re-running the layout analysis on those exact intermediate source bytes found **10,304 further raw-pointer type occurrences in 12 archives**, including curl, ncurses, E2fsprogs and IPRoute2. This is a source ranking. Some layout removals overlap the ten-package build, so its count is tracked independently. [Per-archive source hashes and additional removals](evidence/layouts-after-foreign-684630.json)
 
 The attr cold build independently reproduced 60 removed foreign pointer declarations and 140 further layout pointer occurrences. Its archive changed. The baseline passed 22 attr/getfattr/setfattr comparisons per compiler. [Archive and command baseline](evidence/attr-cascaded-declarations-archive.json)
