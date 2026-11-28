@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **5,024 further raw-pointer type occurrences** across zstd-1.5.7. The grouped source census is **605,901**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-605901.json).
+
 At the 610,949-occurrence compiler checkpoint, 298 unreachable block bodies contained 678 raw-pointer types in 56 archives. These come from translated C expressions guarded by literal `0 != 0`. The scanner preserves the condition and both braces, skips closures, async blocks, macros, items and attributed statements, and checks the candidate source hash for each module. Run `scripts/rank_dead_pointer_blocks.py CONTROL SELECTION OUTPUT` to reproduce the inventory. The 678 are pending cold compilation and executable checks. [Per-module source hashes and counts](evidence/dead-pointer-blocks-610949.json).
 
 Fresh compiler diagnostics confirmed 14 unused private inline helpers in inetutils-2.8, procps-ng-4.0.7. Removing them reduced the selected source count by **24** to **610,925** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-610925.json).
