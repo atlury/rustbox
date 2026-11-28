@@ -2613,7 +2613,7 @@ To cold-build positive candidates in descending order and resume after an interr
 
 Run `python3 -B scripts/build_cascaded_declarations.py --link CONTROL --foreign FOREIGN_SELECTION --rank --jobs 2 --output RANKING.json` to rank every archive. Replace the ranking arguments with `--archive ARCHIVE --output NEW_DIRECTORY` for an isolated Linux cold build and independent source replay.
 
-<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **674,844 raw-pointer type occurrences** across all 499 names, or **603,637** when identical compiler inputs are counted once. It combines cleanups within 4 rebuilt packages and uses 13 further byte-identical archive builds. [Compiler recount and executable evidence](evidence/ten-package-projected-674844.json) · [Foreign declaration receipts](batches/current-foreign-declarations-682088.json).<!-- /projected-stacked-count -->
+<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **674,700 raw-pointer type occurrences** across all 499 names, or **603,496** when identical compiler inputs count once. The receipt combines both declaration cleanups within 4 archives and includes the refreshed GNU patch inputs. [Compiler census and executable hash](evidence/ten-package-projected-674700.json).<!-- /projected-stacked-count -->
 
 Shadow's cold Linux build combines the unused-type and unused foreign-declaration cleanups inside the same archive. The two edits remove **1,379** pointer occurrences and reproduce the archive used by the ten-package executable byte-for-byte. Both source hashes and the archive are pinned. [Shadow cold-build receipt](evidence/stacked-shadow-declarations.json)
 
