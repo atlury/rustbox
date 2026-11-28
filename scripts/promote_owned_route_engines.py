@@ -39,6 +39,18 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_cmsg")
         gain += iterator["raw_pointer_types_removed"]
+    if "route_closed_inlines" in row and "route_closed_inlines" not in previous:
+        from build_closed_inlines import SOURCE
+        stage = row["route_closed_inlines"]
+        groups = stage["selected_closed_inlines"]
+        if (groups["scanner_source_sha256"] != digest(SOURCE)
+                or groups["private_helpers_removed"] != sum(map(len, groups["dead_sites"].values()))
+                or groups["raw_pointer_types_removed"] < 0
+                or "hidden_inline_diagnostics" not in stage
+                or (not gain and stage["diagnostic_sources_sha256"] != previous["candidate_sources_sha256"])):
+            return False
+        extra.add("route_closed_inlines")
+        gain += groups["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

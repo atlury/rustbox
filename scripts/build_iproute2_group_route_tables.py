@@ -19,6 +19,7 @@ RECIPE = ".rustbox-route-declaration-parent.json"
 PROTODOWN = ".rustbox-protodown-reasons"
 STDIO = ".rustbox-route-shared-stdio"
 CMSG = ".rustbox-route-bounded-cmsg"
+CLOSED = ".rustbox-route-closed-helpers"
 
 
 def add_protodown(source):
@@ -68,7 +69,8 @@ def apply_layer(crate, sources, changes, transform):
     return edits, dict(facts, parent_sources_sha256=source_list_digest(hashes))
 
 
-def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cmsg=False):
+def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cmsg=False,
+               diagnose=None, closed_sites=None):
     module, = (name for name in sources if Path(name).name == "rt_names.rs")
     original = (crate / module).read_bytes()
     from check_e2fsprogs_dirhash_arrays import source_list_digest
@@ -102,9 +104,20 @@ def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cms
     total = sum(len(POINTER.findall((crate/n).read_bytes())) - len(POINTER.findall(data)) for n, data in changes.items())
     if total != (parent or {}).get("raw_pointer_types_removed", 0) + facts["raw_pointer_types_removed"]:
         raise ValueError("owned tables and declaration changes have different pointer totals")
+    if diagnose is not None or closed_sites is not None:
+        from build_selected_closed_inlines import remove_on_edits
+        changes, stage = remove_on_edits(crate, sources, changes, total, diagnose, probe_hidden=True,
+                                         recorded_sites=closed_sites, allow_empty=True)
+        total = stage.pop("raw_pointer_types_removed")
+        facts.update(route_closed_inlines=stage, candidate_module_sha256=sha256(changes[module]).hexdigest())
     if parent is not None:
         facts["route_declaration_parent"] = parent
     return changes, dict(facts, module=module, raw_pointer_types_removed=total)
+
+
+def closed_sites_from(row):
+    stage = row.get("route_closed_inlines")
+    return stage["selected_closed_inlines"]["dead_sites"] if stage is not None else None
 
 
 def read_recipe(folder):
@@ -112,11 +125,13 @@ def read_recipe(folder):
     return json.loads(recipe.read_bytes()) if recipe.exists() else None
 
 
-def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False):
+def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != archive or parent["control_sha256"] != release["source_library_sha256"][archive]):
         raise ValueError("declaration parent belongs to another compiler archive")
     def prepare(folder):
+        if closed:
+            (folder / CLOSED).touch(exist_ok=False)
         if protodown:
             (folder / PROTODOWN).touch(exist_ok=False)
         if stdio:
@@ -133,13 +148,16 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
         from build_group_names_bridge import check_bridge
         from direct_source_pair import build_pair
         check_bridge(link, archive)
-        build_pair(link, output, archive, Path(__file__).name, ["--direct", archive],
-                   lambda crate, files: substitute(crate, files, parent, protodown=protodown, stdio=stdio, cmsg=cmsg), prepare_stage=prepare)
+        def replay_from_row(row):
+            sites = closed_sites_from(row) if closed else None
+            return lambda c, s: substitute(c, s, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites)
+        build_pair(link, output, archive, Path(__file__).name, ["--direct", archive], None,
+                   replay_from_receipt=replay_from_row, prepare_stage=prepare)
 
 
-def from_recipe(crate, files, recipe_dir):
+def from_recipe(crate, files, recipe_dir, diagnose=None):
     return substitute(crate, files, read_recipe(recipe_dir), protodown=(recipe_dir / PROTODOWN).is_file(),
-                      stdio=(recipe_dir / STDIO).is_file(), cmsg=(recipe_dir / CMSG).is_file())
+                      stdio=(recipe_dir / STDIO).is_file(), cmsg=(recipe_dir / CMSG).is_file(), diagnose=diagnose)
 
 
 if __name__ == "__main__":
@@ -151,19 +169,32 @@ if __name__ == "__main__":
     parser.add_argument("--direct")
     parser.add_argument("--protodown", action="store_true", help="also replace the 32-slot protodown table and its lookup cache")
     parser.add_argument("--shared-stdio", action="store_true", help="also share identical FILE layouts on the final engine sources")
+    parser.add_argument("--closed-helpers", action="store_true", help="also diagnose private inline helpers on the final owned engine sources")
     parser.add_argument("--bounded-cmsg", action="store_true", help="also replace the exact glibc ancillary-message iterator")
     parser.add_argument("--selection", type=Path, help="compiler selection containing the engine's declaration parent")
     args = parser.parse_args()
     if args.mounted:
-        compile_mounted_sources(args.mounted, lambda crate, files: from_recipe(crate, files, crate),
-                                MARKER, allow_identical=False)
+        from build_closed_inlines import compiler_sites
+        from check_cargo_private_inlines import layout
+        src, target = layout(args.mounted)
+        hidden = (ROOT / src / CLOSED).exists()
+        collector = (lambda c, s: compiler_sites(c, s, ROOT / target, metadata_only=True)) if hidden else None
+        compile_mounted_sources(args.mounted, lambda c, s: from_recipe(c, s, c, collector),
+                                MARKER, allow_identical=False, diagnose_first=hidden)
     elif args.direct:
         from build_group_names_bridge import check_bridge
         from direct_source_pair import mounted_pair
         link = Path("/trial/release.json")
         check_bridge(link, args.direct)
-        mounted_pair(link, Path("/trial/result"), args.direct, lambda crate, files: from_recipe(crate, files, Path("/trial")),
-                     allow_identical=False)
+        from build_closed_inlines import direct_sites
+        folder = Path("/trial")
+        hidden = (folder / CLOSED).exists()
+        def apply(crate, sources, compiler):
+            with TemporaryDirectory() as tmp:
+                collector = (lambda c, s: direct_sites(c, s, compiler, Path(tmp))) if hidden else None
+                return from_recipe(crate, sources, folder, collector)
+        mounted_pair(link, folder / "result", args.direct, apply, allow_identical=False,
+                     use_compiler=True, diagnose_first=hidden)
     elif args.link and args.archive and args.output:
         parent = None
         if args.selection:
@@ -173,6 +204,6 @@ if __name__ == "__main__":
             parent = selection["archives"].get(args.archive, {}).get("pilot")
             if parent and "group_helper_sha256" in parent:
                 parent = parent.get("route_declaration_parent")
-        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg)
+        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers)
     else:
         parser.error("supply --link, --archive and --output")

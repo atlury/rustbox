@@ -12,6 +12,20 @@ import promote_owned_route_engines as promote
 
 
 class RouteParents(unittest.TestCase):
+    def test_closed_helpers_bind_to_the_final_owned_engine_inputs(self):
+        from build_closed_inlines import SOURCE
+        previous = dict(group_helper_sha256="group", raw_pointer_types_removed=100,
+                        candidate_sources_sha256="parent", candidate_sha256="original")
+        groups = dict(private_helpers_removed=1, raw_pointer_types_removed=3, dead_sites={"rt.rs":{"__dead":12}},
+                      scanner_source_sha256=promote.digest(SOURCE))
+        stage = dict(selected_closed_inlines=groups, diagnostic_sources_sha256="parent", hidden_inline_diagnostics={})
+        candidate = dict(previous, route_closed_inlines=stage, raw_pointer_types_removed=103,
+                         candidate_sources_sha256="candidate", candidate_sha256="new")
+        self.assertTrue(promote.extends_owned_tables(candidate, previous))
+        self.assertFalse(promote.extends_owned_tables({**candidate, "raw_pointer_types_removed":104}, previous))
+        self.assertFalse(promote.extends_owned_tables({**candidate, "route_closed_inlines":
+            {**stage, "diagnostic_sources_sha256":"different"}}, previous))
+
     def test_bounded_iterator_extends_the_exact_prior_engine_sources(self):
         from bounded_cmsg_next import HELPER, ORIGINAL
         previous = dict(raw_pointer_types_removed=546, group_helper_sha256="group", helper_sha256="route",

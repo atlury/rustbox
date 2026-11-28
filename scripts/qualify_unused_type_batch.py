@@ -148,11 +148,11 @@ def replay_selected_modules(modules, read, row, scanner=None):
     from build_current_foreign_declarations import replay_compiler_layer
     identical = row["candidate_sha256"] == row["control_sha256"]
     if "group_helper_sha256" in row and "helper_sha256" in row:
-        from build_iproute2_group_route_tables import substitute
+        from build_iproute2_group_route_tables import closed_sites_from, substitute
         from build_scalar_ffi import replay_layer as replay_sources
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
-            stdio="route_stdio" in row, cmsg="route_cmsg" in row))
+            stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row)))
     if "selected_closed_inlines" in row:
         from build_selected_closed_inlines import recorded
         from build_scalar_ffi import replay_layer as replay_sources
@@ -341,7 +341,7 @@ def materialize(link, manifest):
                     elif "group_helper_sha256" in row and "helper_sha256" in row:
                         from build_iproute2_group_route_tables import build
                         build(link, key, stage, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
-                              stdio="route_stdio" in row, cmsg="route_cmsg" in row)
+                              stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed="route_closed_inlines" in row)
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
                         build(link, key, stage)

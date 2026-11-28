@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from build_checked_errno import replay
-from build_iproute2_group_route_tables import build, substitute
+from build_iproute2_group_route_tables import build, closed_sites_from, substitute
 from check_cargo_private_inlines import ROOT, digest
 from direct_source_pair import direct_receipt
 from link_rustbox_multicall import IPROUTE2_PROGRAMS
@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -29,15 +29,18 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     parent = selection["archives"].get(key, {}).get("pilot") if selection else None
     if parent and "group_helper_sha256" in parent:
         parent = parent.get("route_declaration_parent")
-    def apply(crate, modules):
-        return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg)
     directory.mkdir(exist_ok=True)
     trial = directory / engine
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed)
         pilot = json.loads((trial / "pilot.json").read_bytes())
+        if closed != ("route_closed_inlines" in pilot):
+            raise ValueError("stored route helper diagnostic mode differs from this qualification")
+        sites = closed_sites_from(pilot)
+        def apply(crate, modules):
+            return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites)
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
             raise ValueError(f"{engine} differs from its joint compiler source replay")
@@ -90,7 +93,8 @@ if __name__ == "__main__":
     parser.add_argument("--parent-selection", type=Path)
     parser.add_argument("--protodown", action="store_true")
     parser.add_argument("--shared-stdio", action="store_true")
+    parser.add_argument("--closed-helpers", action="store_true")
     parser.add_argument("--bounded-cmsg", action="store_true")
     args = parser.parse_args()
     print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection,
-                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg), sort_keys=True, indent=2))
+                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers), sort_keys=True, indent=2))
