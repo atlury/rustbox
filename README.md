@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Two source recounts preserved the exact archive bytes of their respective multicall executables. The one that passed 884 dispatch and 14,022 public cases now accounts for **663,604 pointer occurrences**, 438 fewer across bc, two Coreutils archives, ncurses and IPRoute2 RDMA. The executable that passed 1,238 affected-package comparisons accounts for **660,286**, 146 fewer across bc, the same Coreutils archives, RDMA and tc. Both recounts cover all 499 applet names. [Fully tested executable and source selection](evidence/ffi-tested-663604.json) · [Affected-package executable and source selection](evidence/ffi-grouped-tested-660286.json)
+
 Shared C leaf structs and their selected declaration passes removed **251 further raw-pointer type occurrences** across bc-1.08.2, coreutils-9.12. The grouped source census is **652,264**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-652264.json).
 
 Shared C leaf structs and their selected declaration passes removed **128 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **652,515**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-652515.json).
