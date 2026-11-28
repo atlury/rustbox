@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <stddef.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#define nullptr NULL
+typedef ptrdiff_t lin;
+struct change { lin line0, line1, deleted, inserted; struct change *link; };
+struct file_data { bool *changed; lin buffered_lines; };
+static void *xmalloc(size_t n) { void *p = malloc(n); if (!p) abort(); return p; }
+
+/* CANONICAL_GNU_FUNCTIONS */
+
+size_t canonical_script(bool const *a, size_t n, bool const *b, size_t m,
+                        bool ed, lin (*out)[4], size_t capacity) {
+  struct file_data files[2] = {{(bool *)a + 1, (lin)n}, {(bool *)b + 1, (lin)m}};
+  struct change *item = ed ? build_reverse_script(files) : build_script(files);
+  size_t used = 0;
+  while (item) {
+    struct change *next = item->link;
+    if (used >= capacity) abort();
+    out[used][0] = item->line0;
+    out[used][1] = item->line1;
+    out[used][2] = item->deleted;
+    out[used][3] = item->inserted;
+    used++;
+    free(item);
+    item = next;
+  }
+  return used;
+}
