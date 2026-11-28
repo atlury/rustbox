@@ -13,6 +13,14 @@ from check_cargo_private_inlines import ROOT, digest, layout, rust_inputs
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 
 
+def snapshot_driver_mount(directory):
+    # Cold builds can run across edits to the working checkout. Keep all
+    # Python imports and shell drivers on the same frozen /work/scripts tree.
+    snapshot = Path(directory).resolve() / "driver-snapshot"
+    shutil.copytree(ROOT / "scripts", snapshot, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    return ["-v", f"{snapshot}:/work/scripts:ro"]
+
+
 def compile_mounted_archive(archive, module, transform, marker):
     def substitute(crate, sources):
         candidate, changes = transform((crate / module).read_bytes())
@@ -115,7 +123,7 @@ def stage_selected_archive(link_file, out, key, marker, script, prepare_crate=No
             control_binary_sha256=link["binary"]["sha256"], sources=sources,
             **({"cargo_archive": str(origin)} if origin != archive else {}))))
         docker = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
-                  "-v", f"{ROOT}:/work:ro", "--tmpfs", "/work/.git:ro",
+                  "-v", f"{ROOT}:/work:ro", *snapshot_driver_mount(tmp), "--tmpfs", "/work/.git:ro",
                   "-v", "rustbox-pointer-cargo-registry:/root/.cargo/registry:ro"]
         image = "rustbox-e2fsprogs:2026-11-24"
         driver = ["python3", "-B", str(Path("/work/scripts") / script), "--mounted", str(origin)]

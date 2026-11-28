@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from build_checked_errno import replay
 from build_staged_c_strings import publish
+from cargo_archive_pilot import snapshot_driver_mount
 from cargo_source_parent import cargo_origin, direct_crate
 from check_cargo_private_inlines import ROOT, digest
 from check_e2fsprogs_dirhash_arrays import compile_staged
@@ -85,7 +86,7 @@ def build_pair(link, output, key, driver, arguments, transform, *, replay_from_r
         result = stage / "result"
         result.mkdir()
         subprocess.run(["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
-                        "-v", f"{ROOT}:/work:ro", "-v", f"{stage}:/trial", "rustbox-e2fsprogs:2026-11-24",
+                        "-v", f"{ROOT}:/work:ro", *snapshot_driver_mount(stage), "-v", f"{stage}:/trial", "rustbox-e2fsprogs:2026-11-24",
                         "python3", "-B", str(Path("/work/scripts") / driver), *arguments], check=True)
         cold = json.loads((result / "pilot.json").read_bytes())
         if replay_from_receipt is not None:

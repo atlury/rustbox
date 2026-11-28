@@ -17,6 +17,7 @@ from check_e2fsprogs_dirhash_arrays import source_list_digest
 from direct_source_pair import build_pair, direct_receipt, mounted_pair
 from prune_private_inlines import POINTER
 from qualify_iproute2_combined_names import write_result
+from qualify_unused_type_batch import replay_selected_modules
 from verify_c_string_sources import syntax_tool
 
 ORDER = (NAME, SHARED, STATICS)
@@ -29,7 +30,6 @@ class NoReduction(ValueError):
 
 
 def transform(crate, sources, parent, order):
-    from qualify_unused_type_batch import replay_selected_modules
     if not order or list(order) != [name for name in ORDER if name in order]:
         raise ValueError("unexpected FFI pass order")
     changed = {}

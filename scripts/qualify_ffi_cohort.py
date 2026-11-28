@@ -14,12 +14,13 @@ import time
 from build_ffi_cohort import NoReduction, build, ranked_inputs, read
 from check_cargo_private_inlines import ROOT, digest
 from qualify_package_rebuilds import qualify
+from grouped_small_batches import batch_name
 from qualify_unused_type_batch import PACKAGES, e2fs_engine, routing_engine
 from qualify_iproute2_combined_names import write_result
 
 
 def namespace_available(key, row):
-    return Path(key).parts[2] in PACKAGES or e2fs_engine(key, row) or routing_engine(key, row)
+    return Path(key).parts[2] in PACKAGES or batch_name(key) or e2fs_engine(key, row) or routing_engine(key, row)
 
 
 def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry):
@@ -32,7 +33,7 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
     ranked = ranked_inputs(control, rankings)
     def priority(key):
         package = Path(key).parts[2]
-        supported = package in PACKAGES or package in {"e2fsprogs-1.47.4","iproute2-7.3.0"}
+        supported = package in PACKAGES or batch_name(key) or package in {"e2fsprogs-1.47.4","iproute2-7.3.0"}
         counts = ranked[key]
         return (not supported, len(counts) < 2, -sum(counts.values()), key)
     keys = sorted(ranked, key=priority)
@@ -145,8 +146,9 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
     identical, changed, deferred = [], [], {}
     for n, keys in enumerate(schedule["cohorts"][:through],start=1):
         batch = read(directory / f"cohort-{n}.json")
+        reported = [key for state in ("verified", "failures", "unchanged") for key in batch[state]]
         if (batch["schedule_sha256"] != digest(directory / "schedule.json")
-                or set(keys) != set(batch["verified"]) | set(batch["failures"]) | set(batch["unchanged"])):
+                or sorted(keys) != sorted(reported)):
             raise ValueError(f"cohort {n} is still building")
         deferred.update(batch["failures"])
         for key, item in batch["verified"].items():
@@ -229,27 +231,33 @@ def follow(control, previous, directory, link_log, output, volume, interval, ext
     schedule = read(directory / "schedule.json")
     groups = schedule["cohorts"]
     output.mkdir(parents=True, exist_ok=True)
-    last = 0
-    while last < len(groups):
+    last = None
+    def hashes(count):
+        return tuple(digest(directory / f"cohort-{i}.json") for i in range(1, count + 1))
+
+    while True:
         ready = finished(directory, groups)
-        if ready <= last:
+        receipts = hashes(ready)
+        if ready == 0 or receipts == last:
             time.sleep(interval)
             continue
         # Pick up all finished cohorts in one link when cold builds have advanced.
-        receipts = [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]
         revision = sha256(("".join(receipts) + (digest(extra) if extra else "")).encode()).hexdigest()[:12]
         result = output / f"through-{ready}-{revision}"
         with result.with_suffix(".follow.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             # A new process picks up package adapters registered during a long build.
-            subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
+            process = subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
                             str(ready), result, "--coreutils-volume", volume,
-                            *(["--unchanged-selection", extra] if extra else [])], check=True)
-            if receipts != [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]:
-                raise ValueError("archive receipts changed during the physical link")
+                            *(["--unchanged-selection", extra] if extra else [])])
+            if receipts != hashes(ready):
+                continue
+            process.check_returncode()
             if ready == len(groups):
                 public_suites(result)
-        last = ready
+                if receipts == hashes(ready):
+                    return
+        last = receipts
 
 
 if __name__ == "__main__":
