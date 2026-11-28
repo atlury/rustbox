@@ -1,0 +1,25 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 620721,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 553000,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "9ed5b37a83257116834c671187bebacd975bbb9cea0e02f86ede88773505e9b7",
+  "replacements": {
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "candidate_sha256": "557bc4cea7fda7a6cc9d0fc3ff17838cc00f4de0ee3fd5c1dc982d7d20cd185f",
+      "gain": 1103,
+      "pilot_sha256": "07ca083420eb919d3908ab10ff224bde1bdfac7c235069f141651cd7536b4f45",
+      "private_helpers_removed": 147
+    }
+  },
+  "selection_delta_sha256": "ec7c2bee138d4173312615a0759b1e5880cfcb2d0767e6e8852711e68feac776",
+  "selection_sha256": "ae2d80cd51546a657b296725ec3372c4041ad9a6f37eee98809f9a0129ea3026"
+}
