@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Borrowing fixed util-linux option groups and removing compatible unused compiler source removed **108** pointer occurrences across 4 util-linux archives. The combined compiler-source count is **580,085** for 499 names. [Per-pass gains and archive hashes](evidence/cascaded-source-580085.json).
+
 Shared glibc FILE definitions and their selected declaration passes removed **176 further raw-pointer type occurrences** across attr-2.6.0, coreutils-9.12. The grouped source census is **580,193**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-580193.json).
 
 The IPRoute2 `bridge` archive removed **373 raw-pointer type occurrences** in 97 private functions discarded by the linker. The group, route-table and protodown comparisons passed on that archive. Grouped verification now checks the selected function names and their source hashes alongside the command comparison evidence. [Functions, archive and comparison hashes](evidence/iproute2-bridge-private-comparisons.json).
