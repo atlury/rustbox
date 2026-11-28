@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Recount qualified owned routing tables with the selected declaration improvements intact."""
+# SPDX-License-Identifier: GPL-2.0-or-later
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from archive_selection_delta import pack
+from grouped_owned_routes import archive_checks
+from link_rustbox_multicall import IPROUTE2_PROGRAMS
+from qualify_unused_type_batch import plan
+from verify_unused_type_rebase import ROOT, digest, read, write_result
+
+
+def promote(control, previous, trials, output):
+    base = read(previous)
+    if base["parent_link_sha256"] != digest(control):
+        raise ValueError("routing archives require the selected compiler control")
+    selected = base["archives"].copy()
+    replacements = {}
+    for name in IPROUTE2_PROGRAMS:
+        result = trials / (name + ".json")
+        if not result.is_file():
+            continue
+        qualification = read(result)
+        row = qualification["archive"]
+        key = row["archive"]
+        directory = trials / name
+        target = dict(directory=directory.resolve().relative_to(ROOT).as_posix(), pilot=row)
+        old = selected.get(key, {}).get("pilot")
+        if target == selected.get(key):
+            continue
+        if (qualification["link_sha256"] != digest(control) or Path(key).name != f"lib{name}_audit.a"
+                or Path(key).parts[2] != "iproute2-7.3.0" or read(directory / "pilot.json") != row
+                or row["candidate_sha256"] != digest(directory / Path(key).name)):
+            raise ValueError(f"invalid qualified routing engine {name}")
+        # A later declaration pass for this same engine needs its own combined
+        # build before it can replace either source selection.
+        if row.get("route_declaration_parent") != old:
+            continue
+        gain = row["raw_pointer_types_removed"] - (old["raw_pointer_types_removed"] if old else 0)
+        if gain <= 0:
+            continue
+        selected[key] = target
+        replacements[key] = dict(gain=gain, qualification_sha256=digest(result), candidate_sha256=row["candidate_sha256"])
+    if not replacements:
+        return None
+    reports = archive_checks(dict(base, archives=selected))
+    changed, identical = [], []
+    for item in selected.values():
+        row = item["pilot"]
+        paths = identical if row["control_sha256"] == row["candidate_sha256"] else changed
+        paths.append(ROOT / item["directory"])
+    combined = plan(control, changed, extra_foreign=identical)
+    if (combined["archives"] != selected
+            or base["counts"]["all"]["after"] - combined["counts"]["all"]["after"] != sum(r["gain"] for r in replacements.values())):
+        raise ValueError("full source census differs from the individual owned table gains")
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "result"
+        stage.mkdir()
+        selection = stage / "selection.json"
+        write_result(selection, combined)
+        write_result(stage / "delta.json", pack(previous.read_bytes(), selection.read_bytes()))
+        proof = dict(compiler_control_sha256=digest(control), previous_selection_sha256=digest(previous),
+                     selection_sha256=digest(selection), selection_delta_sha256=digest(stage / "delta.json"),
+                     counts=combined["counts"], replacements=replacements, engine_comparisons=reports)
+        write_result(stage / "source.json", proof)
+        if output.exists():
+            if any(digest(output / n) != digest(stage / n) for n in ("selection.json", "delta.json", "source.json")):
+                raise ValueError("output already contains a different verified compiler selection")
+        else:
+            stage.rename(output)
+    return proof
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for key in ("control", "previous", "trials", "output"):
+        cli.add_argument(key, type=Path)
+    a = cli.parse_args()
+    result = promote(a.control, a.previous, a.trials, a.output)
+    print(result["counts"]["all"]["after"] if result else "no newly qualified owned routing engines")
