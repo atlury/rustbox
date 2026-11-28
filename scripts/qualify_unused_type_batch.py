@@ -21,6 +21,9 @@ from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coale
                                    namespace_tar_inputs)
 from preview_cargo_multicall import preview_link, qualified_inputs
 from grouped_small_batches import batch_name, link_input as small_batch_input
+from grouped_generator_inputs import m4_inputs, pkgconf_inputs, procps_inputs
+from link_rustbox_multicall import namespace_flex_library, namespace_xz_library
+from preview_bison_literal_lengths import namespace as bison_inputs
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
 from preview_file_compression_headers import namespace as file_inputs
@@ -95,6 +98,12 @@ def tar_inputs(path, residues, release, stage):
 PACKAGES = {
     "attr-2.6.0": simple_namespace("attr", namespace_attr_library),
     "acl-2.4.0": simple_namespace("acl", namespace_acl_library),
+    "bison-3.8.2": bison_inputs,
+    "flex-2.6.4": simple_namespace("flex", namespace_flex_library),
+    "m4-1.4.21": m4_inputs,
+    "pkgconf-3.0.11": pkgconf_inputs,
+    "procps-ng-4.0.7": procps_inputs,
+    "xz-5.8.4": simple_namespace("xz", namespace_xz_library),
     "bc-1.08.2": simple_namespace("bc", namespace_bc_library),
     "curl-8.23.0": curl_inputs,
     "diffutils-3.12": diffutils_inputs,
@@ -325,6 +334,7 @@ def relink(link, log, selection, output):
     stages, identical = {}, {}
     direct, directories, routing = {}, {}, {}
     batch_paths = {}
+    repeated = {}
     argv = None
     for key, item in report["archives"].items():
         directory = ROOT / item["directory"]
@@ -358,6 +368,10 @@ def relink(link, log, selection, output):
                 raise ValueError(f"multiple inputs for IPRoute2 {engine}")
             routing[engine] = (key, row, directory / Path(key).name)
             continue
+        if Path(key).parts[2] == "procps-ng-4.0.7":
+            repeated[Path("src/.rustbox-procps") / Path(key).name] = 2
+        if Path(key).parts[2] == "pkgconf-3.0.11":
+            batch_paths[Path(key)] = 1
         stages[key] = qualified_inputs(release, directory, row, PACKAGES[Path(key).parts[2]])
 
     e2fs = e2fs_inputs(release, direct, directories) if direct else None
@@ -388,7 +402,8 @@ def relink(link, log, selection, output):
         return objects, changed, dict(archive_sha256=hashes)
 
     preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()),
-                 **({"direct_archives": batch_paths} if batch_paths else {}))
+                 **({"direct_archives": batch_paths} if batch_paths else {}),
+                 **({"repeated_build_inputs": repeated} if repeated else {}))
 
 
 if __name__ == "__main__":

@@ -36,6 +36,29 @@ class RetryTests(unittest.TestCase):
             self.assertNotEqual(*attempted)
             public.assert_called_once_with(attempted[-1])
 
+    def test_changed_peer_requires_physical_qualification(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            control, parent, peer = (root / n for n in ("control", "parent", "peer"))
+            key = "work/analysis/sed-4.10/pkg.a"
+            control.write_text(json.dumps({"source_library_sha256": {key: "original"}}))
+            base = dict(parent_link_sha256=cohort.digest(control), parent_binary_sha256="old ELF",
+                        counts={"all": {"after": 45}}, archives={})
+            parent.write_text(json.dumps(base))
+            pilot = dict(control_sha256="original", candidate_sha256="changed", raw_pointer_types_removed=5)
+            selected = dict(base, counts={"all": {"after": 40}}, archives={key: {"pilot": pilot}})
+            peer.write_text(json.dumps(selected))
+            with self.assertRaises(ValueError):
+                cohort.compatible_selection(control, parent, peer)
+            self.assertEqual(cohort.compatible_selection(control, parent, peer, allow_changed=True), selected)
+            current = dict(pilot, candidate_sha256="earlier candidate", raw_pointer_types_removed=2,
+                           parent_sources_sha256="src", bounded_parser="previous bounded algorithm")
+            parent.write_text(json.dumps(dict(base, archives={key: {"pilot": current}}, counts={"all": {"after": 43}})))
+            pilot["parent_sources_sha256"] = "src"
+            peer.write_text(json.dumps(selected))
+            with self.assertRaises(ValueError):
+                cohort.compatible_selection(control, parent, peer, allow_changed=True)
+
     def test_snapshot_survives_checkout_edits(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -12,7 +12,7 @@ from preview_cargo_multicall import preview
 from test_bison_literal_lengths import compare_parsers
 
 
-def commands(elf, tmp):
+def commands(elf, tmp, *, compilers=("gcc", "clang")):
     package = ROOT / "work/analysis/bison-3.8.2"
     results = {}
     for mode in ("applet", "subcommand"):
@@ -26,7 +26,7 @@ def commands(elf, tmp):
                 executable.write_text("#!/bin/sh\nexec " + shlex.quote(str(elf)) + " " + name + ' "$@"\n')
                 executable.chmod(0o755)
         results[mode] = compare_parsers(directory, package, directory / "bison", directory / "yacc",
-                                        embedded=True, bare_name=mode == "subcommand")
+                                        embedded=True, bare_name=mode == "subcommand", compilers=compilers)
     return dict(canonical=results)
 
 

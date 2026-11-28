@@ -2597,6 +2597,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Twelve more cold-built archives bring the grouped compiler census to **659,846 raw-pointer type occurrences**, a further reduction of 1,345. They cover seven Inetutils engines plus fuse2fs, File, Flex, M4 and Coreutils batch 23. The cohort linker will include these archives with the next group and check the affected commands on the resulting executable. [Compiler census](evidence/cascaded-source-659846.json) · [Reproducible source selection](batches/cascaded-source-659846.delta.json).
+
+All 106 scheduled archives now have a production link adapter. The final six packages (Bison, Flex, M4, pkgconf, Procps-ng and XZ) reproduced eleven files used at twelve linker positions. Procps supplies shared runtime objects to Shadow and E2fsprogs and appears twice in the link. Package command qualification is tracked separately. [Exact linker arguments and hashes](evidence/grouped-generator-link-slots.json).
+
 The grouped linker reproduced the File and Less archives at their production linker positions, including 135 private symbols for File and 639 for Less. On the tested multicall, File matched 174 canonical cases and Less matched 22 in each dispatch mode against each compiler, for **784 command comparisons**. The File run also verified the compiled magic database. [File and Less linker inputs and command results](evidence/file-less-grouped-command-baseline.json).
 
 The executable that passed 722 canonical command comparisons now accounts for **664,406 raw-pointer type occurrences** across 499 names. Replaying twenty compatible archive selections removed another 1,943 occurrences from its compiler inputs and preserved every selected archive byte. [Tested ELF and compiler census](evidence/ffi-tested-664406.json).

@@ -88,8 +88,9 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     comparison, elf = (output / "linked" / name for name in ("comparison.json", "rustbox"))
     inetutils = [("rustbox-inetutils-2.8", "/rustbox-inetutils")] if "inetutils-2.8" in packages else []
     gzip = [("rustbox-gzip-1.14", "/rustbox-gzip")] if "gzip-1.14" in packages else []
+    m4 = [("rustbox-m4-1.4.21", "/rustbox-m4")] if "m4-1.4.21" in packages else []
     if not comparison.exists():
-        run("link", [(coreutils_volume, "/rustbox-coreutils"), ("rustbox-util-linux-2.42.4", "/rustbox-util-linux"), *inetutils, *gzip],
+        run("link", [(coreutils_volume, "/rustbox-coreutils"), ("rustbox-util-linux-2.42.4", "/rustbox-util-linux"), *inetutils, *gzip, *m4],
             ["scripts/qualify_unused_type_batch.py", "link", mounted(control), mounted(link_log),
              "/results/selection.json", "/results/linked"])
     linked = read(comparison)
@@ -108,6 +109,8 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         for pkg, name in SMALL_PACKAGES.items():
             if pkg in packages:
                 volumes.append(("rustbox-" + pkg, "/rustbox-" + name))
+        if "procps-ng-4.0.7" in packages:
+            volumes.append(("rustbox-procps-ng-4.0.7", "/rustbox-procps"))
         if "file-5.48" in packages:
             volumes.append(("rustbox-file-5.48", "/rustbox-file"))
         if "iproute2-7.3.0" in packages:

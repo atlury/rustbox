@@ -52,13 +52,17 @@ def linker_arguments(log):
     return raw[0]
 
 
-def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=()):
+def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=(), repeated_build_inputs=None):
     """Replay the full linker command with explicitly selected inputs and compare the complete control ELF."""
     release = json.loads(parent_bytes)
     if output.exists():
         raise ValueError("expected a new multicall comparison directory")
     arguments = linker_arguments(log)
-    occurrences = direct_archives if isinstance(direct_archives, dict) else dict.fromkeys(direct_archives, 1)
+    occurrences = dict(direct_archives) if isinstance(direct_archives, dict) else dict.fromkeys(direct_archives, 1)
+    for key, count in (repeated_build_inputs or {}).items():
+        if key in occurrences or count < 2:
+            raise ValueError("invalid repeated build-tree linker input")
+        occurrences[key] = count
     build = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
     if digest(build / "src/rustbox") != release["binary"]["sha256"]:
         raise ValueError("installed ELF differs from the specified parent")

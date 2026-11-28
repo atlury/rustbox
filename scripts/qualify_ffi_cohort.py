@@ -107,7 +107,7 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
             write_result(receipt, rows)
 
 
-def compatible_selection(control, original, extra):
+def compatible_selection(control, original, extra, *, allow_changed=False):
     base = read(original)
     if extra is None:
         return base
@@ -126,19 +126,21 @@ def compatible_selection(control, original, extra):
         expected = release["source_library_sha256"][key]
         old = parent["pilot"] if parent else {}
         gain = row["raw_pointer_types_removed"] - old.get("raw_pointer_types_removed", 0)
+        different = row["candidate_sha256"] != old.get("candidate_sha256", expected)
         if (gain <= 0 or row["control_sha256"] != expected
-                or row["candidate_sha256"] != old.get("candidate_sha256", expected)
-                or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])):
-            raise ValueError(f"extra compiler selection changes archive bytes or loses a reduction for {key}")
+                or (different and (not allow_changed or row["candidate_sha256"] == expected or not namespace_available(key, row)))
+                or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])
+                or any(field in old and old[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp"))):
+            raise ValueError(f"extra compiler selection changes an unqualified archive or loses an accepted reduction for {key}")
         gains += gain
     if base["counts"]["all"]["after"] - gains != selected["counts"]["all"]["after"]:
         raise ValueError("extra compiler selection has a different aggregate reduction")
     return selected
 
 
-def link_cohort(control, original, link_log, directory, through, output, volume, extra=None):
+def link_cohort(control, original, link_log, directory, through, output, volume, extra=None, *, allow_changed=False):
     base = read(original)
-    effective = compatible_selection(control, original, extra)
+    effective = compatible_selection(control, original, extra, allow_changed=allow_changed)
     schedule = read(directory / "schedule.json")
     if (schedule["previous_selection_sha256"] != digest(original) or schedule["control_sha256"] != digest(control)
             or not 1 <= through <= len(schedule["cohorts"])):
@@ -159,8 +161,13 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
             previous_row = effective["archives"].get(key, {}).get("pilot", {})
             if row["raw_pointer_types_removed"] <= previous_row.get("raw_pointer_types_removed", 0):
                 continue
-            if row["candidate_sha256"] == row["control_sha256"]:
-                identical.append(folder)
+            if any(field in previous_row and previous_row[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp")):
+                deferred[key] = "retain the selected bounded algorithm pending a combined archive"
+            elif row["candidate_sha256"] == row["control_sha256"]:
+                if previous_row.get("candidate_sha256", row["control_sha256"]) == row["control_sha256"]:
+                    identical.append(folder)
+                else:
+                    deferred[key] = "retain the selected changed archive pending a combined qualification"
             elif namespace_available(key,row):
                 changed.append(folder)
             else:
@@ -225,7 +232,7 @@ def public_suites(output):
     write_result(output/"public.json", dict(binary_sha256=binary, suites=results))
 
 
-def follow(control, previous, directory, link_log, output, volume, interval, extra=None):
+def follow(control, previous, directory, link_log, output, volume, interval, extra=None, *, allow_changed=False):
     if interval <= 0:
         raise ValueError("poll interval must be positive")
     schedule = read(directory / "schedule.json")
@@ -249,7 +256,7 @@ def follow(control, previous, directory, link_log, output, volume, interval, ext
             # A new process picks up package adapters registered during a long build.
             process = subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
                             str(ready), result, "--coreutils-volume", volume,
-                            *(["--unchanged-selection", extra] if extra else [])])
+                            *(["--candidate-selection" if allow_changed else "--unchanged-selection", extra] if extra else [])])
             if receipts != hashes(ready):
                 continue
             process.check_returncode()
@@ -279,15 +286,19 @@ if __name__ == "__main__":
         if p is l:
             p.add_argument("through",type=int)
         p.add_argument("output",type=Path)
-        p.add_argument("--unchanged-selection", type=Path, help="include stronger sources with exactly the scheduled archive bytes")
+        peer = p.add_mutually_exclusive_group()
+        peer.add_argument("--unchanged-selection", type=Path, help="include stronger sources with exactly the scheduled archive bytes")
+        peer.add_argument("--candidate-selection", type=Path, help="include stronger changed archives in this physical link and its canonical suites")
         p.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
     f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":
         build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed)
     elif a.mode == "follow":
-        follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval, a.unchanged_selection)
+        follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval, a.candidate_selection or a.unchanged_selection,
+               allow_changed=a.candidate_selection is not None)
     else:
         with a.output.with_name(a.output.name+".lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            link_cohort(a.control,a.previous,a.link_log,a.directory,a.through,a.output,a.coreutils_volume,a.unchanged_selection)
+            link_cohort(a.control,a.previous,a.link_log,a.directory,a.through,a.output,a.coreutils_volume,
+                        a.candidate_selection or a.unchanged_selection, allow_changed=a.candidate_selection is not None)

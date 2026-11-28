@@ -15,11 +15,11 @@ sys.path.insert(0, str(ROOT / "tests/ctype-values"))
 from pkgconf_multicall import NAMES, entrypoints
 
 
-def commands(elf, work):
+def commands(elf, work, *, compilers=("gcc", "clang")):
     canonical = ROOT / "work/analysis/pkgconf-3.0.11/oracle"
     pins = json.loads((ROOT / "evidence/pkgconf-3.0.11-oracle.json").read_bytes())["binaries"]
     results = {}
-    for cc in ("gcc", "clang"):
+    for cc in compilers:
         folder = work / cc
         folder.mkdir()
         for name in NAMES:
@@ -29,7 +29,7 @@ def commands(elf, work):
             (folder / name).symlink_to(canonical / binary)
     for mode in ("applet", "subcommand"):
         entrypoints(elf, work, mode)
-        for cc in ("gcc", "clang"):
+        for cc in compilers:
             report = work / f"{mode}-{cc}.json"
             subprocess.run([sys.executable, ROOT / "tests/pkgconf-differential.py", "--canonical-dir", work / cc,
                             "--hybrid-dir", work / mode, "--output", report], check=True, stdout=subprocess.DEVNULL)

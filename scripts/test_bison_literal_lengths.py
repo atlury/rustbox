@@ -11,14 +11,14 @@ from tempfile import TemporaryDirectory
 from check_cargo_private_inlines import ROOT, digest
 
 
-def compare_parsers(work, pkg, bison, yacc_binary, *, embedded=False, bare_name=False):
+def compare_parsers(work, pkg, bison, yacc_binary, *, embedded=False, bare_name=False, compilers=("gcc", "clang")):
     embed_bison = ["--right-embedded"] if embedded else []
     if bare_name:
         embed_bison.append("--bare-program-name")
     embed_yacc = ["--hybrid-embedded"] if embedded else []
     data = pkg / "normalized/clang-root/usr/share/bison"
     comparisons = {}
-    for compiler in ("gcc", "clang"):
+    for compiler in compilers:
         oracle = pkg / "oracle" / (compiler + "-root") / "usr"
         result = work / (compiler + ".json")
         subprocess.run(["python3", ROOT / "tests/bison-oracle-differential.py",
@@ -28,6 +28,7 @@ def compare_parsers(work, pkg, bison, yacc_binary, *, embedded=False, bare_name=
         stats = json.loads(result.read_bytes())
         if stats["cases"] != 12 or stats["passed"] != 12 or stats["compiled_parsers"] != 5:
             raise ValueError("incomplete Bison oracle suite")
+        result = work / (compiler + "-yacc.json")
         subprocess.run(["python3", ROOT / "tests/bison-yacc-frontend.py",
                         "--canonical", oracle / "bin/yacc", "--canonical-datadir", oracle / "share/bison",
                         "--hybrid", yacc_binary, "--hybrid-datadir", data, "--output", result, *embed_yacc],

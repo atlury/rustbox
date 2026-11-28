@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from check_cargo_private_inlines import ROOT, digest
 from qualify_iproute2_combined_names import write_result
 import unused_type_package_oracles as installed
+import grouped_package_commands
 from grouped_small_batches import PACKAGES as SMALL_PACKAGES, batch_name, run_batches
 
 
@@ -152,6 +153,8 @@ def inetutils_suite(cc, elf, stage, baseline):
 
 def run_suite(package, cc, elf, stage, batches=()):
     stage.mkdir()
+    if package in grouped_package_commands.PACKAGES:
+        return grouped_package_commands.run(package, cc, elf, stage)
     if package in SMALL_PACKAGES:
         return run_batches(package, cc, elf, stage, batches)
     name = package.split("-")[0]
