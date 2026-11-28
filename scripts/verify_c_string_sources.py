@@ -2,6 +2,8 @@
 """Reconstruct exactly the native C strings used in a cold Cargo archive, after existing layout changes."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from hashlib import sha256
 import json
@@ -13,6 +15,36 @@ from tempfile import TemporaryDirectory
 
 from check_cargo_private_inlines import ROOT, digest
 from check_e2fsprogs_dirhash_arrays import source_list_digest
+
+
+_census_tools = ContextVar("census_tools", default=None)
+
+
+def scanner_inputs():
+    crate = ROOT / "tools/private-inlines"
+    paths = [crate / "Cargo.toml", crate / "Cargo.lock", ROOT / "rust-toolchain.toml"]
+    paths.extend(sorted((crate / "src").rglob("*.rs")))
+    return {path: digest(path) for path in paths}
+
+
+@contextmanager
+def census_scanners():
+    """Use one immutable native executable per scanner throughout a source census."""
+    if sys.platform.startswith("linux") or _census_tools.get() is not None:
+        yield
+        return
+    inputs = scanner_inputs()
+    tools = {}
+    token = _census_tools.set(tools)
+    try:
+        yield
+        if tools and inputs != scanner_inputs():
+            raise ValueError("scanner sources changed during the compiler census")
+        for path in tools.values():
+            if digest(path) != path.parent.name:
+                raise ValueError(f"native scanner snapshot changed during the compiler census: {path.name}")
+    finally:
+        _census_tools.reset(token)
 
 
 @lru_cache(maxsize=128)
@@ -43,6 +75,9 @@ def native_snapshot(built, file_identity):
 
 
 def syntax_tool(name="c-string-literals", *, rebuild=False):
+    tools = _census_tools.get()
+    if tools is not None and not rebuild and name in tools:
+        return tools[name]
     if not rebuild and sys.platform.startswith("linux"):
         built = ROOT / "work/analysis/private-inlines-linux/release" / name
         if built.is_file():
@@ -55,7 +90,10 @@ def syntax_tool(name="c-string-literals", *, rebuild=False):
                         "--target-dir", target], check=True, stdout=subprocess.DEVNULL)
         try:
             st = built.stat()
-            return native_snapshot(built, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns))
+            snapshot = native_snapshot(built, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns))
+            if tools is not None:
+                tools[name] = snapshot
+            return snapshot
         except FileNotFoundError:
             if attempt == 2:
                 raise

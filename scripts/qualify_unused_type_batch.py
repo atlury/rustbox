@@ -36,7 +36,7 @@ from preview_e2p_error_names import engine_inputs as e2fs_inputs
 from preview_routing_protocols import qualified_engines as routing_inputs
 from prune_private_inlines import POINTER
 from qualify_iproute2_combined_names import write_result
-from verify_c_string_sources import syntax_tool
+from verify_c_string_sources import census_scanners, syntax_tool
 
 
 def simple_namespace(package, mapper):
@@ -213,6 +213,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
         return replay_layer(modules, read, row, scanner or syntax_tool("unused-c-types"))
 
 
+@census_scanners()
 def plan(link, pilots, *, identical_foreign=False, extra_foreign=(), inspect_candidate=None):
     raw = link.read_bytes()
     release = json.loads(raw)

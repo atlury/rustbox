@@ -241,7 +241,9 @@ Pointer removal is underway alongside static-link work. The later
 
 All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,425 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650425.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
-Subsequent archive builds brought the combined compiler-source count to **592,634**. Grouped executable and public test results are recorded separately as they finish. [Compiled source and archive hashes](evidence/cascaded-source-592634.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+Subsequent archive builds brought the combined compiler-source count to **590,045**. A physical link is checking an 82-archive selection at **592,411**. [Compiled source and archive hashes](evidence/cascaded-source-590045.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+
+Each native source recount reuses a content-addressed copy of each Rust syntax scanner for that run. On the 82-archive selection this reduced Cargo build invocations from **209 to 14** while reproducing the complete compiler manifest byte for byte. [Scanner counts and manifest hash](evidence/ffi-census-scanner-reuse.json).
 
 Rebuilding all 18 IPRoute2 linker archives from their pinned inputs reproduced the complete control ELF byte for byte. One cached `rdma` archive differed in an unused Rust standard-library object. The grouped linker can reconstruct that archive and mount it read-only. It still checks each archive checksum and reproduces the full control executable before testing a candidate. [Rebuild script](scripts/reproduce_iproute2_link_inputs.py) · [Per-engine hashes and linker map evidence](evidence/reproduced-iproute2-link-inputs.json).
 
