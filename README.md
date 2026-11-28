@@ -362,6 +362,8 @@ signatures retained their previous counts. The lexical audit found
 755,004 occurrences, including 96 outside parsed types.
 [Expanded release by source context](evidence/rustbox-pointer-contexts-native-expanded.json)
 
+IPRoute2’s protodown reason lookup now has a 32-slot Rust table and a synchronized reverse-lookup cache. The helper preserves the canonical cache update after a failed numeric conversion, raw configuration bytes, output truncation and errno. It passed **5,515 lookups per canonical compiler** across five configuration profiles, including five Memcheck runs. Replaying the edit on all 18 selected engine sources removed eight explicit pointer types per engine, 144 in total. The counts enter the grouped inventory after the engine archives qualify. Run `python3 scripts/test_iproute2_protodown.py` for the local Linux comparison or add `--archive ARCHIVE` to check a compiled engine. [Canonical lookup and memory checks](evidence/iproute2-protodown-standalone.json) · [Source hashes for the 18 engines](evidence/iproute2-protodown-selected-sources.json)
+
 The grouped selection with 653,404 textual occurrences contains **653,308 parsed raw-pointer types** across 4,908 compiler inputs. Cast destinations account for 222,844, data fields for 152,741, defined function signatures for 106,900 and foreign declarations for 80,583. The same sources contain 96 textual matches outside parsed types. E2fsprogs accounts for 163,504 parsed occurrences and IPRoute2 for 99,714. Run `python3 scripts/count_pointer_contexts.py CONTROL --selection SELECTION` to repeat the classification. [All categories and package totals](evidence/ffi-pointer-contexts-653404.json)
 
 The IPRoute2 `ss` pilot replaces the netlink protocol name table and removes
