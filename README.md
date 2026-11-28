@@ -2593,6 +2593,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The cascaded-packages executable has a verified compiler selection with **666,684 raw-pointer type occurrences** across 499 names. All 722 canonical command comparisons apply to its executable SHA-256. [Compiler inputs and executable evidence](evidence/cascaded-packages-projected-666684.json) · [Physical link](evidence/cascaded-packages-677273.json).
+
 The physical Linux build containing 11 changed package archives, including 4 cascaded declaration cleanups, has **677,273** pointer type occurrences across its compiler inputs. All **722** canonical comparisons passed across **22** GCC and Clang suites. [Executable and tests](evidence/cascaded-packages-677273.json) · [Compiler selection](batches/cascaded-packages-677273.json).
 
 A scan of unannotated private C functions found **706 candidate raw-pointer type occurrences in 12 archives**. LZ4 accounts for 249, IPRoute2 `tc` for 167 and `ip` for 158. The build removes a closed group only after rustc identifies the unused functions at the expected source offsets. It then rebuilds the archive and independently replays the edits. Run `scripts/rank_closed_inlines.py CONTROL --private-c` to produce a ranking and `scripts/batch_closed_inlines.py CONTROL RANKING OUTPUT --private-c` to verify it. [Compiler-input ranking](evidence/private-c-helper-ranking.json).
