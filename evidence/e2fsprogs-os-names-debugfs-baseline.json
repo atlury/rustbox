@@ -1,0 +1,29 @@
+{
+  "archive_sha256": "2df9479dcfa742c680734b22a5db4e6e5c666e8270b3d0c571792bfdd7539789",
+  "canonical_sha256": "5e12bfc0294cb2e03e3abff9b1bcbfedd8b94fa08b2c859c63e5b70f8bfa5974",
+  "companion_objects": {
+    "bitcount.o": "ec4051776ce8620390e94bd0850f185dab405d64f2c4047f831af784b3860009",
+    "crc16.o": "be537141b3fb942477572bc03256378fe7e6968d9d4ec971fa40b46d9c43018d",
+    "crc32.o": "1cfb488b6cfeef4868a5cba70acd221a6921d7d9ac8208794940b681d1696b4e"
+  },
+  "comparisons": 35024,
+  "compilers": {
+    "clang-18": {
+      "cases": {
+        "C": 8756,
+        "C.UTF-8": 8756
+      },
+      "memcheck_cases": 8756
+    },
+    "gcc": {
+      "cases": {
+        "C": 8756,
+        "C.UTF-8": 8756
+      },
+      "memcheck_cases": 8756
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "driver_sha256": "f8a0eaf4e7b0304344f5d6194fb77f594a5edfb13eeb2abb851aa924bd0c00f3",
+  "helper_sha256": "ccd3774141ea1b12fdb094de2b143d9cbf70b3771883859334ad6e15a319e675"
+}

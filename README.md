@@ -378,6 +378,8 @@ E2fsprogs uses a bounded Rust table for ext filesystem OS names in the debugfs, 
 
 Run `python3 scripts/test_e2fsprogs_os_names.py` for the standalone check. Run `python3 scripts/qualify_e2fsprogs_os_names.py CONTROL PRIOR_ARCHIVE_DIRECTORY OUTPUT` to compile and test the table and remaining leaf layouts on an existing compiler receipt.
 
+The pre-change debugfs archive passed the same 35,024 comparisons and both Memcheck runs with the checksum objects from its production link. [Compiled debugfs baseline](evidence/e2fsprogs-os-names-debugfs-baseline.json)
+
 The grouped selection with 653,404 textual occurrences contains **653,308 parsed raw-pointer types** across 4,908 compiler inputs. Cast destinations account for 222,844, data fields for 152,741, defined function signatures for 106,900 and foreign declarations for 80,583. The same sources contain 96 textual matches outside parsed types. E2fsprogs accounts for 163,504 parsed occurrences and IPRoute2 for 99,714. Run `python3 scripts/count_pointer_contexts.py CONTROL --selection SELECTION` to repeat the classification. [All categories and package totals](evidence/ffi-pointer-contexts-653404.json)
 
 The IPRoute2 `ss` pilot replaces the netlink protocol name table and removes
