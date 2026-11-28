@@ -31,6 +31,7 @@ BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
 HELP_NODES = "coreutils-help-nodes"
 DEAD_BLOCKS = "dead-pointer-blocks"
+OPTION_BOUNDS = "coreutils-option-bounds"
 UNUSED_LAYOUTS = "post-unused-c-types"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
@@ -59,6 +60,9 @@ def literal_pass(release, key):
 def run_pass(view, hashes, name):
     if name == UNUSED_LAYOUTS:
         from build_unused_c_types import substitute
+        return substitute(view, hashes)
+    if name == OPTION_BOUNDS:
+        from coreutils_option_bounds import substitute
         return substitute(view, hashes)
     if name == DEAD_BLOCKS:
         from rank_dead_pointer_blocks import substitute
@@ -110,7 +114,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, DEAD_BLOCKS, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -188,8 +192,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
-    if HELP_NODES in order and Path(key).parts[2] != "coreutils-9.12":
-        raise ValueError("GNU Info node replacement requires a Coreutils archive")
+    if (HELP_NODES in order or OPTION_BOUNDS in order) and Path(key).parts[2] != "coreutils-9.12":
+        raise ValueError("GNU Coreutils help transformations require a Coreutils archive")
     if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
         raise ValueError("FFI parent belongs to another archive")
     direct = direct_crate(cargo_origin(release, key)) is not None
@@ -257,6 +261,7 @@ if __name__ == "__main__":
     parser.add_argument("--ranking", type=Path, action="append", default=[])
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
+    parser.add_argument("--coreutils-option-bounds", action="store_true", help="bound the byte traversal used for GNU option highlighting")
     parser.add_argument("--dead-pointer-blocks", action="store_true", help="remove unused unit block bodies in constant-false C expansions")
     parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
     parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
@@ -281,7 +286,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.dead_pointer_blocks or args.post_unused_c_types:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -300,6 +305,8 @@ if __name__ == "__main__":
             passes.append(HELP_NODES)
         if args.dead_pointer_blocks:
             passes.append(DEAD_BLOCKS)
+        if args.coreutils_option_bounds:
+            passes.append(OPTION_BOUNDS)
         if args.post_unused_c_types:
             passes.append(UNUSED_LAYOUTS)
         if not passes:

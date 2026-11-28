@@ -1,0 +1,36 @@
+{
+  "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+  "compilers": {
+    "1.99.0/clang-18": {
+      "locales": {
+        "C": 90380,
+        "C.UTF-8": 90380
+      },
+      "memcheck": 90380
+    },
+    "1.99.0/gcc": {
+      "locales": {
+        "C": 90380,
+        "C.UTF-8": 90380
+      },
+      "memcheck": 90380
+    },
+    "nightly-2023-04-15/clang-18": {
+      "locales": {
+        "C": 90380,
+        "C.UTF-8": 90380
+      },
+      "memcheck": 90380
+    },
+    "nightly-2023-04-15/gcc": {
+      "locales": {
+        "C": 90380,
+        "C.UTF-8": 90380
+      },
+      "memcheck": 90380
+    }
+  },
+  "driver_sha256": "22cfbe6fa9992c319e74ca2276ff56d07ef3c10b9a50867801fee24b7d326bc2",
+  "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+  "probe_sha256": "1a5f07af37cb3a59dfb318b6f733b7608c26f7b360855890ab24229e2cace3be"
+}
