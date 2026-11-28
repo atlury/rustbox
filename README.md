@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 4 unused private inline helpers in e2fsprogs-1.47.4. Removing them reduced the selected source count by **8** to **626,878** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-626878.json).
+
 An additional **1,119 raw-pointer type occurrences** were removed from source while reproducing the archives used in the tested executable. The full compiler recount is **659,167** across 499 applet names. The executable passed 1,238 affected-package comparisons, 884 dispatch checks and 14,022 public comparisons. [Exact archive bytes, executable and source selection](evidence/ffi-validated-659167.json).
 
 Fresh compiler diagnostics confirmed 98 unused private inline helpers in e2fsprogs-1.47.4. Removing them reduced the selected source count by **204** to **626,886** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-626886.json).
