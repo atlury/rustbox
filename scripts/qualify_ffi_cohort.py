@@ -130,7 +130,7 @@ def compatible_selection(control, original, extra, *, allow_changed=False):
         if (gain <= 0 or row["control_sha256"] != expected
                 or (different and (not allow_changed or row["candidate_sha256"] == expected or not namespace_available(key, row)))
                 or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])
-                or any(field in old and old[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp"))):
+                or any(field in old and old[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256"))):
             raise ValueError(f"extra compiler selection changes an unqualified archive or loses an accepted reduction for {key}")
         gains += gain
     if base["counts"]["all"]["after"] - gains != selected["counts"]["all"]["after"]:
@@ -161,8 +161,8 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
             previous_row = effective["archives"].get(key, {}).get("pilot", {})
             if row["raw_pointer_types_removed"] <= previous_row.get("raw_pointer_types_removed", 0):
                 continue
-            if any(field in previous_row and previous_row[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp")):
-                deferred[key] = "retain the selected bounded algorithm pending a combined archive"
+            if any(field in previous_row and previous_row[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256")):
+                deferred[key] = "retain the selected algorithm pending a combined archive"
             elif row["candidate_sha256"] == row["control_sha256"]:
                 if previous_row.get("candidate_sha256", row["control_sha256"]) == row["control_sha256"]:
                     identical.append(folder)
@@ -245,26 +245,43 @@ def follow(control, previous, directory, link_log, output, volume, interval, ext
     while True:
         ready = finished(directory, groups)
         receipts = hashes(ready)
-        if ready == 0 or receipts == last:
+        if ready == 0:
             time.sleep(interval)
             continue
-        # Pick up all finished cohorts in one link when cold builds have advanced.
-        revision = sha256(("".join(receipts) + (digest(extra) if extra else "")).encode()).hexdigest()[:12]
+        peer_bytes = extra.read_bytes() if extra else b""
+        peer_hash = sha256(peer_bytes).hexdigest() if extra else ""
+        identity = (receipts, peer_hash)
+        if identity == last:
+            time.sleep(interval)
+            continue
+        # Pin the peer bytes for this link. Later completed archives can enter
+        # the next revision even if the number of finished cohorts stays fixed.
+        revision = sha256(("".join(receipts) + peer_hash).encode()).hexdigest()[:12]
         result = output / f"through-{ready}-{revision}"
         with result.with_suffix(".follow.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            pinned = None
+            if extra:
+                pinned = output / ("peer-" + peer_hash + ".json")
+                if not pinned.exists():
+                    from tempfile import NamedTemporaryFile
+                    with NamedTemporaryFile(dir=output, delete=False) as staged:
+                        staged.write(peer_bytes)
+                    Path(staged.name).replace(pinned)
+                if digest(pinned) != peer_hash:
+                    raise ValueError("saved peer selection differs from its digest")
             # A new process picks up package adapters registered during a long build.
             process = subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
                             str(ready), result, "--coreutils-volume", volume,
-                            *(["--candidate-selection" if allow_changed else "--unchanged-selection", extra] if extra else [])])
-            if receipts != hashes(ready):
+                            *(["--candidate-selection" if allow_changed else "--unchanged-selection", pinned] if pinned else [])])
+            if receipts != hashes(ready) or (extra and digest(extra) != peer_hash):
                 continue
             process.check_returncode()
             if ready == len(groups):
                 public_suites(result)
-                if receipts == hashes(ready):
+                if receipts == hashes(ready) and (not extra or digest(extra) == peer_hash):
                     return
-        last = receipts
+        last = identity
 
 
 if __name__ == "__main__":

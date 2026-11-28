@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Seven IPRoute2 engines now use the owned device-group and route-table implementations in the grouped build. Their complete Rust compiler inputs and archive bytes matched the previously tested builds for arpd, dcb, devlink, dpll, genl, ifstat and lnstat. This removes **3,766 raw-pointer type occurrences**, leaving **656,080** across the grouped compiler sources. The other eleven engines have different inputs and are queued for individual rebuilds and canonical comparisons. [Source census and archive identities](evidence/cascaded-source-656080.json) · [Per-engine lookup checks](evidence/iproute2-joint-owned-group-table-all.json).
+
 The multicall executable with 664,406 raw-pointer type occurrences in its compiler inputs passed **884 dispatcher checks and all 14,022 public differential cases**. The replay verified 36 previously passing batches by executable and harness hashes. It reran 530 Coreutils cases and 39 util-linux cases. The operand-free `ls` comparisons now run in a private directory with fixed timestamps. [Public suite results](evidence/cascaded-public-677273.json) · [Compiler census](evidence/ffi-tested-664406.json).
 
 The four Coreutils and util-linux sample batches passed **2,140 canonical comparisons** on the same tested ELF, 1,070 each against GCC and Clang. The checks cover ten Coreutils commands, GNU install, and two util-linux batches including cfdisk diagnostics and disk-image contents. [Per-batch command and compiler hashes](evidence/small-batch-grouped-canonical.json).

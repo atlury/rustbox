@@ -17,20 +17,26 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory):
+def qualify(link, engine, directory, parent_selection=None):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
     key, = (str(path) for row in release[FIELD].values()
             if (path := candidate_path(row)).name == f"lib{engine}_audit.a")
+    selection = json.loads(parent_selection.read_bytes()) if parent_selection else None
+    if selection is not None and selection["parent_link_sha256"] != link_hash:
+        raise ValueError("the selected declarations belong to another source release")
+    parent = selection["archives"].get(key, {}).get("pilot") if selection else None
+    def apply(crate, modules):
+        return substitute(crate, modules, parent)
     directory.mkdir(exist_ok=True)
     trial = directory / engine
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial)
+            build(link, key, trial, parent)
         pilot = json.loads((trial / "pilot.json").read_bytes())
-        facts = (direct_receipt(link, key, substitute) if "rustc_archive" in pilot else replay(link, key, transform=substitute))
+        facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
             raise ValueError(f"{engine} differs from its joint compiler source replay")
         references = (("group", "test_group_names.py", "iproute2-group-names-pilot.json"),
@@ -67,5 +73,6 @@ if __name__ == "__main__":
     parser.add_argument("link", type=Path)
     parser.add_argument("directory", type=Path)
     parser.add_argument("engine", choices=IPROUTE2_PROGRAMS)
+    parser.add_argument("--parent-selection", type=Path)
     args = parser.parse_args()
-    print(json.dumps(qualify(args.link, args.engine, args.directory), sort_keys=True, indent=2))
+    print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection), sort_keys=True, indent=2))

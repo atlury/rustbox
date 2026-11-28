@@ -81,8 +81,12 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     docker = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
               "-v", f"{ROOT}:/work:ro", "-v", f"{output.resolve()}:/results", "-w", "/work"]
     python = ["rustbox-e2fsprogs:2026-11-24", "python3", "-B"]
+    from grouped_owned_routes import engines, FIELDS, ARCHIVES, PUBLIC, archive_checks
+    owned = engines(selected)
     def run(name, volumes, args):
         mounts = [flag for volume, mount in volumes for flag in ("-v", f"{volume}:{mount}:ro")]
+        if name == "commands" and owned:
+            mounts.extend(["--tmpfs", "/etc/iproute2", "--tmpfs", "/usr/share/iproute2"])
         with (output / (name + ".log")).open("w") as log:
             subprocess.run([*docker, *mounts, *python, *args], check=True, stdout=log, stderr=subprocess.STDOUT)
     comparison, elf = (output / "linked" / name for name in ("comparison.json", "rustbox"))
@@ -120,6 +124,13 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         run("commands", [*volumes, *inetutils, *gzip], ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
                                   "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json", "--changed-only"])
     checked = read(commands)
+    if owned:
+        filters = checked.get("owned_route_tables", {})
+        previous = read(PUBLIC)
+        if (filters.get("engines") != archive_checks(selected) or filters.get("archive_evidence_sha256") != digest(ARCHIVES)
+                or filters.get("public_reference_sha256") != digest(PUBLIC)
+                or filters.get("comparisons") != {f: previous[f] for f in FIELDS}):
+            raise ValueError("owned route-table checks differ from the qualified engines or public filters")
     suites = {package.rsplit("-", 1)[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
     bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
     for key, item in selected["archives"].items():

@@ -1,0 +1,156 @@
+{
+  "counts": {
+    "all": {
+      "after": 656080,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 588352,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "b368bbf2bc58623c0b66985cafb155599072bbc0a5423b28c64bed85bcc16b2c",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/arpd",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a",
+        "candidate_module_sha256": "99e95b6b7ebcda20f8f2b2ff4a1a76b1d973e139326649e5829081741aaf7120",
+        "candidate_sha256": "550ac8c74ca80021cc94334b0b899760eba06e636782bb23f6cdabac8d651dfc",
+        "candidate_sources_sha256": "23677495540d0a078eaacaa371c2defbc32cc51b5a1750b3b52cb0a2322afd29",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/release/libarpd_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "c0ee2c1d9d595852f185fc7c89dadd92ef0e34260a48286555882f9ad757d94c",
+        "control_sha256": "f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "384e5d046e0ef1f38fd8e53a8aae40384f21a0e8e4b5958a1fbe127ee0c4663c",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/dcb",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a",
+        "candidate_module_sha256": "53ee0dc8892240f65eadfeea9b81c96eba92044db2a41cca2e0e90acd3e8115c",
+        "candidate_sha256": "a19d7e590e3244e693b1837f047731bba052209ed2d88e86c67c57cfe65c593d",
+        "candidate_sources_sha256": "e3e8ce30bf45f4101601bcb712991d7450c15a540e45961899e75e089dbb156f",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/release/libdcb_audit.a",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "5c0a8a5cadfa28d5e445421c84f9d614fd5b2154c0cfa7fe8a309ad957280a64",
+        "control_sha256": "e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "4371e1f186a1a7fd0c67246ab086ac03f2aea7f6f6d67ec7b46099c770e67c68",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/devlink",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a",
+        "candidate_module_sha256": "31538611b2cffdcfab4e8f6efad9192996c9790fc86f906b08468432b9e3780c",
+        "candidate_sha256": "0cf089969af0e021689be0eaa51e3812b906df271227655321b2d1c6babd6a67",
+        "candidate_sources_sha256": "3106c436e5dfa9abc3246f3a653dc4c8eebc405b2fc95d92701e8f8504769c73",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/release/libdevlink_audit.a",
+        "compiler_selected_sources": 17,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "d9acabea12627ef1d644b99c7387a0b2d586e6707110006c1a02abb2c76be1e5",
+        "control_sha256": "e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "98110d95ca16e57885c92766be03ea205686cb4c41278b2431eedbb00245c129",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/dpll",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a",
+        "candidate_module_sha256": "7f3348992c188d99f50cd14f62657dd46df25aef2ca2657f12cc47b65ed0a656",
+        "candidate_sha256": "a8783fc8cc5ff6f3c1104d1170163f680474f370a425bb81d40fb15237f9f033",
+        "candidate_sources_sha256": "308cd6b438c45320ac2d43acdfb006a27dd1f5d004c25982aa29b996008f3830",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/release/libdpll_audit.a",
+        "compiler_selected_sources": 15,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "c37099522fc1759cf3d45a49b73a271ec73a0889259ac636b0bd886fab96c7eb",
+        "control_sha256": "8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "45144725a2851372f2109a87c228d81b5c8fc34d8ee002ed114c4c09d2623e00",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/genl",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a",
+        "candidate_module_sha256": "5598aea853af81e5c72ce93a3737679e163ecffc96dfba8e99f5b238420b2ea3",
+        "candidate_sha256": "d9912f23cf634df33d33d240a5cc422251ce4f8c55e743c9b326f33ce0546352",
+        "candidate_sources_sha256": "cc92e5165bfa9a6193b4b6f536106da30d49a97db6858860f249888be07e544d",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/release/libgenl_audit.a",
+        "compiler_selected_sources": 15,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "9f83597c62b1f6f54a0d025ba33f5ba48a17bf788cca0684daa1bd5828b13fc1",
+        "control_sha256": "2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "783d4d101bc2e911f653a825e9684b429587781df166fd8620d82ebc6af3feb5",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/ifstat",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a",
+        "candidate_module_sha256": "99e95b6b7ebcda20f8f2b2ff4a1a76b1d973e139326649e5829081741aaf7120",
+        "candidate_sha256": "4ae41af5b235d433294f3e148fb38557c7dae2e63b80dd8a5bdc7c77ce37446a",
+        "candidate_sources_sha256": "e7df3695b2b591b77d25418f60bdea93be4b61e1f7e91aaae698cf77fea75a29",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/release/libifstat_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "c0ee2c1d9d595852f185fc7c89dadd92ef0e34260a48286555882f9ad757d94c",
+        "control_sha256": "de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "eab0b59e1530186c2750f7d5de3edae155ac82cd6902eb58e5bb8751e3f70156",
+        "raw_pointer_types_removed": 538
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "directory": "work/analysis/dsfield-joint-owned-group-route-engines/lnstat",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a",
+        "candidate_module_sha256": "99e95b6b7ebcda20f8f2b2ff4a1a76b1d973e139326649e5829081741aaf7120",
+        "candidate_sha256": "699721acf7e2e28c404a456185d252edde7bafe75a69af2500bf72806622226b",
+        "candidate_sources_sha256": "b55845375a916aeddf048c6f9b564ffa988dfebefc86d4e9a8b65576e8ba910a",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/release/liblnstat_audit.a",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "c0ee2c1d9d595852f185fc7c89dadd92ef0e34260a48286555882f9ad757d94c",
+        "control_sha256": "e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "94c7cfa0be5ae761e2457e3a86395dcdf54c1bf0f2d936cfa3aae8dc25b6a300",
+        "raw_pointer_types_removed": 538
+      }
+    }
+  },
+  "selection_sha256": "59e611c55f092049657261213abf384ff815f50aee3df26dd3fb8890ca022186"
+}

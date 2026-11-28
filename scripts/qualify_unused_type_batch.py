@@ -135,7 +135,8 @@ def e2fs_engine(key, row):
 
 
 def routing_engine(key, row):
-    if Path(key).parts[2] == "iproute2-7.3.0" and ("unused_after_foreign" in row or "ffi_passes" in row):
+    if Path(key).parts[2] == "iproute2-7.3.0" and any(
+            field in row for field in ("unused_after_foreign", "ffi_passes", "group_helper_sha256")):
         for engine in IPROUTE2_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -146,6 +147,10 @@ def replay_selected_modules(modules, read, row, scanner=None):
     """Reconstruct one pinned compiler selection and check its per-module receipts."""
     from build_current_foreign_declarations import replay_compiler_layer
     identical = row["candidate_sha256"] == row["control_sha256"]
+    if "group_helper_sha256" in row and "helper_sha256" in row:
+        from build_iproute2_group_route_tables import substitute
+        from build_scalar_ffi import replay_layer as replay_sources
+        return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(crate, sources, row.get("route_declaration_parent")))
     if "ffi_passes" in row:
         from build_ffi_cohort import transform
         from build_scalar_ffi import replay_layer as replay_sources
@@ -296,6 +301,9 @@ def materialize(link, manifest):
                     elif receipt_scanner(row):
                         from build_scalar_alias_chains import trial
                         trial(link, key, stage, name=receipt_scanner(row))
+                    elif "group_helper_sha256" in row and "helper_sha256" in row:
+                        from build_iproute2_group_route_tables import build
+                        build(link, key, stage, row.get("route_declaration_parent"))
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
                         build(link, key, stage)

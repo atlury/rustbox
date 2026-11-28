@@ -278,10 +278,14 @@ def check(elf, selection, comparison, *, side="candidate", changed_only=False):
                     for package in sorted(groups - small) for cc in ("gcc", "clang")]
             results.update(job.result() for job in jobs)
         parsers = check_bounded_parsers(selected, local, root)
+        from grouped_owned_routes import engines, public_checks
+        owned = public_checks(selected, local, root / "owned-routes") if engines(selected) else None
     result = dict(binary_sha256=checksum, side=side, selection_sha256=digest(selection), suites=results,
                   comparisons=sum(r["passed"] for r in results.values()))
     if parsers:
         result["bounded_parsers"] = parsers
+    if owned:
+        result["owned_route_tables"] = owned
     return result
 
 
