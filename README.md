@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The four Coreutils and util-linux sample batches passed **2,140 canonical comparisons** on the same tested ELF, 1,070 each against GCC and Clang. The checks cover ten Coreutils commands, GNU install, and two util-linux batches including cfdisk diagnostics and disk-image contents. [Per-batch command and compiler hashes](evidence/small-batch-grouped-canonical.json).
+
 Twelve more cold-built archives bring the grouped compiler census to **659,846 raw-pointer type occurrences**, a further reduction of 1,345. They cover seven Inetutils engines plus fuse2fs, File, Flex, M4 and Coreutils batch 23. The cohort linker will include these archives with the next group and check the affected commands on the resulting executable. [Compiler census](evidence/cascaded-source-659846.json) · [Reproducible source selection](batches/cascaded-source-659846.delta.json).
 
 All 106 scheduled archives now have a production link adapter. The final six packages (Bison, Flex, M4, pkgconf, Procps-ng and XZ) reproduced eleven files used at twelve linker positions. Procps supplies shared runtime objects to Shadow and E2fsprogs and appears twice in the link. Package command qualification is tracked separately. [Exact linker arguments and hashes](evidence/grouped-generator-link-slots.json).
