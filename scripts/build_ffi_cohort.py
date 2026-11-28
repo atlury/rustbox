@@ -118,7 +118,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -196,6 +196,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
+    if EXCLUSIVE_OPTIONS in order and Path(key).parts[2] != "util-linux-2.42.4":
+        raise ValueError("exclusive-option borrowing requires a util-linux archive")
     if (HELP_NODES in order or OPTION_BOUNDS in order) and Path(key).parts[2] != "coreutils-9.12":
         raise ValueError("GNU Coreutils help transformations require a Coreutils archive")
     if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
@@ -266,6 +268,7 @@ if __name__ == "__main__":
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
     parser.add_argument("--coreutils-option-bounds", action="store_true", help="bound the byte traversal used for GNU option highlighting")
+    parser.add_argument("--util-linux-exclusive-options", action="store_true")
     parser.add_argument("--dead-pointer-blocks", action="store_true", help="remove unused unit block bodies in constant-false C expansions")
     parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
     parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
@@ -290,7 +293,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -307,6 +310,8 @@ if __name__ == "__main__":
             passes.append(SOCKET_LAYOUTS)
         if args.coreutils_help_nodes:
             passes.append(HELP_NODES)
+        if args.util_linux_exclusive_options:
+            passes.append(EXCLUSIVE_OPTIONS)
         if args.dead_pointer_blocks:
             passes.append(DEAD_BLOCKS)
         if args.coreutils_option_bounds:

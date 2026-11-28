@@ -15,6 +15,7 @@ class ExclusiveBindings(unittest.TestCase):
         path=ROOT/"work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/src/text_utils/col.rs"
         if not path.is_file():
             self.skipTest("generated col compiler source unavailable")
+        self.path=path
         self.data=path.read_bytes()
 
     def apply(self,data):
@@ -31,6 +32,16 @@ class ExclusiveBindings(unittest.TestCase):
         for name in (b"pub const WEOF:",b"static excl:",b"fn xmalloc("):
             old=name.replace(b"static excl:",b"static mut excl:")
             self.assertEqual(changed[:changed.index(name)].count(b"\n"),self.data[:self.data.index(old)].count(b"\n"))
+
+    def test_composed_compiler_recipe(self):
+        from build_ffi_cohort import EXCLUSIVE_OPTIONS, transform
+        from qualify_util_linux_exclusive import order
+        from verify_unused_type_rebase import digest
+        stages=order(None)
+        changed,row=transform(self.path.parent,{self.path.name:digest(self.path)},None,stages)
+        self.assertIn(self.path.name,changed)
+        self.assertEqual(row["ffi_passes"][EXCLUSIVE_OPTIONS]["facts"]["raw_pointer_types_removed"],6)
+        self.assertEqual(stages,row["ffi_order"])
 
     def test_unproven_callers_and_bounds(self):
         for data in (self.data+b"\nfn extra() { let _ = err_exclusive_options; }",
