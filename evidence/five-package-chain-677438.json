@@ -1,0 +1,77 @@
+{
+  "binary_sha256": "7b298255e1cf06d8cf77fc798ba7d0af30e414e9baf4a7bf6d077a482a038df7",
+  "candidate_control_link_sha256": "9f40dba5303466043a1a9322d1300db018654756148c047313ec5d202dad89a9",
+  "canonical_comparisons": 304,
+  "counts": {
+    "all": {
+      "after": 677438,
+      "before": 690884
+    },
+    "counting_identical_files_once": {
+      "after": 597602,
+      "before": 607488
+    }
+  },
+  "foreign_evidence_sha256": "7e43e6209583427b58adcd5ec080c142831a4abf4daf7f43b7fb31b837fa09f3",
+  "foreign_selection_sha256": "eda21028860fd8fbf95c116057237fcb33fa50f05ab49f40f299c7f227de31db",
+  "included_foreign_archives": [
+    "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a",
+    "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/dumpe2fs/0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f/libdumpe2fs_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2freefrag/dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5/libe2freefrag_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2initrd_helper/6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab/libe2initrd_helper_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/resize2fs/b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005/libresize2fs_audit.a",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a",
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a",
+    "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a",
+    "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a",
+    "work/analysis/ncurses-6.6/translations/c2rust-0.22.1/ncurses-6.6-normalized-audit-stable/target/release/libncurses_6_6_normalized_audit.a",
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a",
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a",
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a",
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a"
+  ],
+  "intermediate_rollups": [
+    {
+      "link_sha256": "63f32e414c96365f6deef41b3341c70f9aa0899f0df7b545eaff1dc276a9f06c",
+      "proof_sha256": "58290293f894161ab773d71472d9842d3ca4e06284371ac47c20b7298e219012"
+    },
+    {
+      "link_sha256": "56f58750faeb2aeff4ffa3820d5f3468e70f2e8d4d5e0c130d452c9ac4c6a6b5",
+      "proof_sha256": "8dc73ed3ccbda98188e6c245ae6a944478973e6edeca325dd6218c5f728bfe94"
+    }
+  ],
+  "linked_evidence_sha256": "9172515952a94e1368021e8dfe005dc2f7dcd361604fa6a602306d7da113f3d3",
+  "original_link_sha256": "e6f03684a387dde03151e53f651acdab2465e76aec831790d9b80e90bffdd9cf",
+  "overlapping_archives": [
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a",
+    "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a",
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a",
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a",
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a"
+  ],
+  "requires_rebuild": {
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "current_parent_sha256": "dc9f1f566dfd6e6ef43713df8c04f34a9b676692388cee4ef2a4a8de521eb753",
+      "recorded_parent_sha256": "0c6db03fe412d4096ba4faf70c1f64ff6faaf21815b619e963720aaf3a7a8ebb"
+    }
+  },
+  "selection_sha256": "859b59ba0758b053dd6522e8ddb68ba33e41051026bcf94dd4a0ceca18fa349a",
+  "unchanged_archive_proof_sha256": "2ee9e527020eef8957f3195d3d5ba578bbcd85e05635bdedfe68fab261a03809"
+}
