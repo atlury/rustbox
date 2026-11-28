@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Shared glibc FILE definitions and their selected declaration passes removed **976 further raw-pointer type occurrences** across flex-2.6.4, inetutils-2.8, util-linux-2.42.4. The grouped source census is **614,993**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-614993.json).
+
 An additional **904 raw-pointer type occurrences** were removed from source while reproducing the archives used in the tested executable. The full compiler recount is **651,932** across 499 applet names. The executable passed 2,850 affected-package comparisons. [Exact archive bytes, executable and source selection](evidence/ffi-validated-651932.json).
 
 The executable linked from the 653,596-occurrence selection passed **2,850 canonical command comparisons**. Matching the exact archive bytes against retained compiler receipts removed another 760 source occurrences across 12 archives, giving **652,836** on that same ELF. [Source recount, ELF hash and canonical evidence](evidence/ffi-grouped-tested-652836.json).
