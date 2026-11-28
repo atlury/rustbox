@@ -13,8 +13,8 @@
     }
   },
   "five_package_evidence_sha256": "67c8df4e7cdc2ddb5ff1e51173108aa8afd6353e5a0014eb041b2cc7ca524b15",
-  "foreign_evidence_sha256": "b289ae799551114082d5f14d07ac9f5157c8749062af031cb88355f3bd3bf462",
-  "foreign_selection_sha256": "47a9b7b79bc30aa9b613632a239bbd9e82bdb23c662d308f6bc51d562b9665de",
+  "foreign_evidence_sha256": "263f2292c312bf14a0b7ffdf7f50c966ee7ddddb3e25d13854eb81ea26bb1f58",
+  "foreign_selection_sha256": "39724a425a75d81d428887dcaf47fa29c4b38a3753993a50ef51f5dacc8c9946",
   "included_foreign_archives": [
     "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a",
     "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a",
@@ -49,6 +49,7 @@
     "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a",
     "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a",
     "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a",
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a",
     "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a"
   ],
   "selection_sha256": "da9de66b0a70cff749f863348695c4b405ce119213a90848a00f3340d2230877",
