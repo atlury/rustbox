@@ -60,7 +60,7 @@ def checked_executable(link, selection, evidence, elf):
     return inputs, commands
 
 
-def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, foreign_evidence, latest, *, stacked=(), export=None):
+def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, foreign_evidence, latest, *, stacked=(), latest_foreign=(), export=None):
     replaced, commands = checked_executable(link, selection, evidence, elf)
     foreign, witness = read(foreign_selection), read(foreign_evidence)
     if (digest(foreign_link) != foreign["parent_link_sha256"]
@@ -73,20 +73,38 @@ def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, for
     # All source layers of an individual archive come from the same cold build.
     # Other archives retain every byte-identical improvement in the latest control.
     projected = read(latest)
-    for parent, chosen in ((read(link), replaced), (read(foreign_link), identical)):
+    refreshed = {}
+    for directory in latest_foreign:
+        path = directory / "pilot.json"
+        row = read(path)
+        key = row["archive"]
+        if (key not in identical or key in refreshed or not row.get("ranges")
+                or row["control_binary_sha256"] != projected["binary"]["sha256"]
+                or not (row["control_sha256"] == row["candidate_sha256"] == projected["source_library_sha256"][key]
+                        == identical[key]["pilot"]["candidate_sha256"])):
+            raise ValueError("refreshed foreign cleanup does not reproduce a disjoint linked archive")
+        relative = directory.resolve().relative_to(ROOT).as_posix()
+        refreshed[key] = dict(directory=relative, pilot_sha256=digest(path),
+                              parent_sources_sha256=row["parent_sources_sha256"],
+                              candidate_sources_sha256=row["candidate_sources_sha256"])
+        identical[key] = dict(directory=relative, pilot=row)
+    # The refreshed pilot's parent is checked by replaying against every current module.
+    for parent, chosen in ((read(link), replaced), (read(foreign_link), identical.keys() - refreshed.keys())):
         for layer in LAYERS:
             for key in chosen:
                 if key in parent.get(layer, {}):
                     projected.setdefault(layer, {})[key] = parent[layer][key]
                 elif layer in projected:
                     projected[layer].pop(key, None)
+    contained = {key for key in replaced.keys() & foreign["archives"].keys()
+                 if replaced[key]["pilot"].get("foreign_declarations") == foreign["archives"][key]["pilot"]}
     merged = dict(replaced)
     stacked_receipts = {}
     for directory in stacked:
         path = directory / "pilot.json"
         row = read(path)
         key = row["archive"]
-        if (key in stacked_receipts or key not in replaced or key not in foreign["archives"]
+        if (key in stacked_receipts or key in contained or key not in replaced or key not in foreign["archives"]
                 or row["unused_types"] != replaced[key]["pilot"]
                 or row["foreign_declarations"] != foreign["archives"][key]["pilot"]
                 or row["candidate_sha256"] != replaced[key]["pilot"]["candidate_sha256"]):
@@ -124,7 +142,9 @@ def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, for
                 tested_control_sha256=digest(link), source_only_chain={p.name: digest(p) for _, p in edges},
                 rebuilt_archives=sorted(replaced), identical_foreign_archives=sorted(identical),
                 stacked_archives=stacked_receipts,
-                deferred_overlaps=sorted((replaced.keys() & foreign["archives"].keys()) - stacked_receipts.keys()))
+                deferred_overlaps=sorted((replaced.keys() & foreign["archives"].keys()) - stacked_receipts.keys() - contained),
+                **({"latest_foreign_archives": refreshed} if refreshed else {}),
+                **({"foreign_in_tested_archives": sorted(contained)} if contained else {}))
 
 
 if __name__ == "__main__":
@@ -133,6 +153,8 @@ if __name__ == "__main__":
                  "foreign_evidence", "latest", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--stacked", type=Path, action="append", default=[], metavar="COLD_BUILD")
+    parser.add_argument("--latest-foreign", type=Path, action="append", default=[], metavar="COLD_BUILD",
+                        help="use a byte-identical foreign cleanup built on the latest control for this archive")
     parser.add_argument("--export", type=Path, help="publish reproducible release and selection files in a new directory")
     args = vars(parser.parse_args())
     output = args.pop("output")
