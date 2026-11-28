@@ -29,7 +29,7 @@ def direct_receipt(link, key, transform):
     return dict(row, rustc_archive=str(origin))
 
 
-def mounted_pair(link, output, key, substitute, *, allow_identical, use_compiler=False):
+def mounted_pair(link, output, key, substitute, *, allow_identical, use_compiler=False, diagnose_first=False):
     release = json.loads(link.read_bytes())
     expected = release["source_library_sha256"][key]
     origin = cargo_origin(release, key)
@@ -48,12 +48,16 @@ def mounted_pair(link, output, key, substitute, *, allow_identical, use_compiler
                 shutil.copyfile(captured / name, crate / name)
                 if digest(crate / name) != checksum:
                     raise ValueError(f"captured engine source differs for {name}")
+            def edits():
+                return substitute(crate, sources, compiler) if use_compiler else substitute(crate, sources)
+            if diagnose_first:
+                replacements, facts = edits()
+                if any(digest(crate / name) != sha for name, sha in sources.items()):
+                    raise ValueError("diagnostic pass changed a direct control source")
             if compile_staged(crate, inputs, compiler, archive) != expected:
                 raise ValueError("cold direct control differs from the release archive")
-            if use_compiler:
-                replacements, facts = substitute(crate, sources, compiler)
-            else:
-                replacements, facts = substitute(crate, sources)
+            if not diagnose_first:
+                replacements, facts = edits()
             for name, data in replacements.items():
                 (crate / name).write_bytes(data)
             candidate = compile_staged(crate, inputs, compiler, archive)

@@ -43,7 +43,7 @@ def verify_inputs(expected, observed, stage):
     raise ValueError(f"{stage} compiler inputs differ: missing {missing}, extra {extra}, changed {changed}")
 
 
-def compile_mounted_sources(archive, substitute, marker, *, allow_identical):
+def compile_mounted_sources(archive, substitute, marker, *, allow_identical, diagnose_first=False):
     import tomllib
 
     source, base = layout(archive)
@@ -68,9 +68,14 @@ def compile_mounted_sources(archive, substitute, marker, *, allow_identical):
         return digest(built)
 
     sources = record.pop("sources")
+    # A metadata-only diagnostic may rule out every candidate. Positive
+    # results still require the original archive and its full compiler inputs.
+    if diagnose_first:
+        replacements, changes = substitute(crate, sources.copy())
     if build(sources) != record["control_sha256"]:
         raise ValueError("cold Cargo build failed to reproduce the linked control archive")
-    replacements, changes = substitute(crate, sources.copy())
+    if not diagnose_first:
+        replacements, changes = substitute(crate, sources.copy())
     if not replacements or not replacements.keys() <= sources.keys():
         raise ValueError("substitution must change compiler-selected sources")
     subprocess.run(["cargo", "clean", "-p", package, "--release"], cwd=crate, env=env, check=True)

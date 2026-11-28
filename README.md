@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Rust suppresses unused-function diagnostics for leading-underscore names. GNU ftpd and E2fsprogs e4defrag produced zero removals in the original diagnostic pass. The optional `--probe-hidden` mode in the private-inline ranker and batch builder gives each eligible private function a collision-checked name of the same byte length in a disposable diagnostic copy. The final compiler sees the original spelling for every surviving definition. Two scans of the 642,296-occurrence selection found **14,177 candidate occurrences in 4,489 functions across 70 archives**. Linux regressions on Rust 1.99.0 and nightly-2023-04-15 cover exact offsets, compiler flags, live callers and references from included files. [Per-archive candidate counts](evidence/closed-inline-underscore-rank-642296.json).
+
 The current compiler sources for ip passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 8 further raw-pointer type occurrences and the grouped source census is **642,288**. [Compiler and archive test receipts](evidence/cascaded-source-642288.json).
 
 The executable with **660,286 raw-pointer type occurrences** in its verified source selection passed **884 dispatch checks**, **14,022 public command comparisons**, and 1,238 affected-package comparisons. The source and command receipts identify the same ELF SHA-256. [Source selection and test hashes](evidence/ffi-grouped-public-660286.json).

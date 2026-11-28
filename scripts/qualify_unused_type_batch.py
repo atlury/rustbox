@@ -331,7 +331,7 @@ def materialize(link, manifest):
                     stage = Path(tmp) / "archive"
                     if "selected_closed_inlines" in row:
                         from build_selected_closed_inlines import build
-                        build(link, key, row["closed_inline_parent"], stage)
+                        build(link, key, row["closed_inline_parent"], stage, probe_hidden="hidden_inline_diagnostics" in row)
                     elif "ffi_passes" in row:
                         from build_ffi_cohort import build
                         build(link, key, row.get("ffi_parent"), row["ffi_order"], stage)

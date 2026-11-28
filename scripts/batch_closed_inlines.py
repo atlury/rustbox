@@ -54,7 +54,7 @@ def ranked_inputs(inventory, scalar_ffi):
     return ordered, ffi_source, "build_scalar_ffi.py", b"ValueError: no repeated eligible libc interfaces in this crate"
 
 
-def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, narrow_sweep=None, max_compiler_sources=None, selection=None, archives=()):
+def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, narrow_sweep=None, max_compiler_sources=None, selection=None, archives=(), probe_hidden=False):
     inventory = json.loads(ranking.read_bytes())
     candidates, source, script, empty_diagnostic = ranked_inputs(inventory, scalar_ffi)
     parent = json.loads(link.read_bytes())
@@ -62,6 +62,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
     if (selection is not None) != ("compiler_selection_sha256" in inventory):
         raise ValueError("a selected private-helper ranking requires its original selection")
     selected_manifest = None
+    if probe_hidden and selection is None:
+        raise ValueError("underscore diagnostics require an exact source selection")
     if selection is not None:
         if scalar_ffi or inventory.get("compiler_selection_sha256") != digest(selection):
             raise ValueError("private helper ranking belongs to a different compiler selection")
@@ -102,6 +104,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
 
     if selection:
         driver.extend(["--selection", selection])
+        if probe_hidden:
+            driver.append("--probe-hidden")
     if scalar_ffi == "all":
         driver.append("--all-interfaces")
 
@@ -155,6 +159,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
             gain = row["raw_pointer_types_removed"]
             if selection:
                 old = selected_manifest["archives"].get(key, {}).get("pilot")
+                if ("hidden_inline_diagnostics" in row) != probe_hidden:
+                    raise ValueError("private diagnostic mode differs from the selected batch")
                 if row["closed_inline_parent"] != old:
                     raise ValueError("dead helper diagnostics belong to a different compiler selection")
                 gain -= (old or {}).get("raw_pointer_types_removed", 0)
@@ -176,6 +182,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
     if selection:
         result["compiler_selection_sha256"] = digest(selection)
         result["selected_archives"] = sorted(selected)
+        if probe_hidden:
+            result["hidden_inline_diagnostics"] = True
     if max_compiler_sources is not None:
         result["max_compiler_sources"] = max_compiler_sources
     if narrow_sweep is not None:
@@ -189,7 +197,7 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
         if scalar_ffi in ("variadic", "unused-types", "private-c"):
             scope = scalar_ffi
         if selection:
-            scope = "selected-private-inlines"
+            scope = "selected-private-inlines" if not probe_hidden else "selected-underscore-inlines"
             if previous and any(previous.get(field) != result[field] for field in ("compiler_selection_sha256", "selected_archives")):
                 raise ValueError("output belongs to a different private helper archive selection")
         result["scope"] = scope
@@ -227,6 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("--package", action="append", default=[])
     parser.add_argument("--exclude-package", action="append", default=[])
     parser.add_argument("--archive", action="append", default=[], help="exact ranked archive to include")
+    parser.add_argument("--probe-hidden", action="store_true", help="diagnose distinct private leading-underscore names in a temporary source overlay")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--selection", type=Path, help="collect offsets on previously selected compiler sources")
     scope.add_argument("--private-c", action="store_const", const="private-c", dest="scalar_ffi",
@@ -242,4 +251,4 @@ if __name__ == "__main__":
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     sys.exit(0 if run(args.link, args.ranking, args.output, args.package, args.jobs, args.exclude_package, args.scalar_ffi, narrow_sweep=args.narrow_sweep,
-                      max_compiler_sources=args.max_compiler_sources, selection=args.selection, archives=args.archive) else 1)
+                      max_compiler_sources=args.max_compiler_sources, selection=args.selection, archives=args.archive, probe_hidden=args.probe_hidden) else 1)

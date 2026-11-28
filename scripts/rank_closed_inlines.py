@@ -14,7 +14,10 @@ from check_cargo_private_inlines import ROOT
 from prune_private_inlines import POINTER
 
 
-def rank(link, *, private_c=False, selection=None):
+def rank(link, *, private_c=False, selection=None, probe_hidden=False):
+    if probe_hidden and (private_c or not selection):
+        raise ValueError("underscore diagnostic ranking requires a selected private-inline inventory")
+    from probe_hidden_inlines import diagnostic_alias
     raw = link.read_bytes()
     scanner = "private-c-helpers" if private_c else "closed-inlines"
     needle = b'extern "C" fn' if private_c else b"#[inline]"
@@ -48,9 +51,11 @@ def rank(link, *, private_c=False, selection=None):
         for name, helpers in json.loads(result).items():
             data = (path / name).read_bytes()
             totals = Counter(files=1)
-            for (start, end), referenced in helpers.values():
+            for helper, ((start, end), referenced) in helpers.items():
                 pointers = len(POINTER.findall(data[start:end]))
                 totals.update(helpers=1, pointer_types=pointers)
+                if probe_hidden and diagnostic_alias(data, helper, start, end, referenced):
+                    totals.update(underscore_helpers=1, underscore_pointer_types=pointers)
                 if referenced:
                     totals.update(referenced_helpers=1, referenced_pointer_types=pointers)
             if totals["pointer_types"]:
@@ -64,6 +69,8 @@ def rank(link, *, private_c=False, selection=None):
                 archives=dict(sorted(by_archive.items(),key=lambda pair:(-pair[1]["pointer_types"],pair[0]))),
                 scanner_source_sha256=sha256((ROOT / "tools/private-inlines/src/bin/closed-inlines.rs").read_bytes()).hexdigest())
 
+    if probe_hidden:
+        result["diagnostic_alias_source_sha256"] = sha256((ROOT / "scripts/probe_hidden_inlines.py").read_bytes()).hexdigest()
     if private_c:
         result["private_c_helper_scanner_sha256"] = sha256((ROOT / "tools/private-inlines/src/bin/private-c-helpers.rs").read_bytes()).hexdigest()
     return result
@@ -73,6 +80,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("link",type=Path)
     p.add_argument("--selection", type=Path, help="scan private helper groups in the selected compiler inputs")
+    p.add_argument("--probe-hidden", action="store_true", help="also count unique private underscore names eligible for a diagnostic rewrite")
     p.add_argument("--private-c", action="store_true", help="rank unannotated private C functions")
     args = p.parse_args()
-    print(json.dumps(rank(args.link, private_c=args.private_c, selection=args.selection),indent=2))
+    print(json.dumps(rank(args.link, private_c=args.private_c, selection=args.selection, probe_hidden=args.probe_hidden),indent=2))

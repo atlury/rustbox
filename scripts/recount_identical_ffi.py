@@ -46,7 +46,7 @@ def archive_candidates(control, roots, alternatives):
         paths.extend(sorted(root.glob("*/pilot.json")))
         for path in paths:
             row = read(path)
-            known = ("ffi_passes", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
+            known = ("ffi_passes", "selected_closed_inlines", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
                      "removed_declarations", "variadic_scanner_sha256")
             if receipt_scanner(row) or any(field in row for field in known):
                 yield path, row

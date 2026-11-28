@@ -84,14 +84,20 @@ def direct_substitution(crate, sources, rustc, scratch, modules=None):
     return substitution(crate, sources, sites, ROOT/"work/analysis/private-inlines-linux/release"/SCANNER, modules)
 
 
-def compiler_sites(crate, sources, target):
+def compiler_sites(crate, sources, target, *, metadata_only=False):
     import tomllib
     toolchain = tomllib.loads((crate / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
-    cmd = ["cargo","rustc","--locked","--offline","--release","--lib","--message-format=json",
-           "--","-A","warnings","--force-warn","dead_code"]
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), RUSTUP_TOOLCHAIN=toolchain)
+    cmd = ["cargo", "check" if metadata_only else "rustc", "--locked", "--offline", "--release", "--lib",
+           "--message-format=json"]
+    if metadata_only:
+        env["RUSTBOX_PRIOR_WORKSPACE_WRAPPER"] = env.get("RUSTC_WORKSPACE_WRAPPER", "")
+        env["RUSTC_WORKSPACE_WRAPPER"] = str(ROOT / "scripts/rustc_dead_code.sh")
+    else:
+        cmd.extend(["--", "-A", "warnings", "--force-warn", "dead_code"])
     sites = {}
     with probe_source(crate, sources, sites):
-        with subprocess.Popen(cmd, cwd=crate, env=dict(os.environ, CARGO_TARGET_DIR=str(target), RUSTUP_TOOLCHAIN=toolchain),
+        with subprocess.Popen(cmd, cwd=crate, env=env,
                               stdout=subprocess.PIPE, text=True) as child:
             for line in child.stdout:
                 note = json.loads(line)
