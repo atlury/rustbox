@@ -36,7 +36,12 @@ def select(control, previous, batch_parent, results, output):
                 or row["candidate_sha256"] != candidate["candidate_sha256"] or digest(path / Path(key).name) != row["candidate_sha256"]):
             raise ValueError(f"literal archive differs from its cold compiler receipt for {key}")
         order = row["ffi_order"]
-        if order[-1] not in allowed:
+        followup = "followup_leaf_syntax_sha256" in ledger["inputs"]
+        if followup and (len(order) < 2 or order[-1] != LEAF_LAYOUTS or
+                         ledger["inputs"]["followup_leaf_syntax_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/leaf-layouts.rs")):
+            raise ValueError(f"unexpected leaf layout follow-up in {key}")
+        ranked_pass = order[-2] if followup else order[-1]
+        if ranked_pass not in allowed:
             raise ValueError(f"final source transformation differs from the batch for {key}")
         passes = row["ffi_passes"]
         old = selected.get(key, {}).get("pilot")
@@ -50,14 +55,18 @@ def select(control, previous, batch_parent, results, output):
         if row["candidate_sha256"] != row["control_sha256"] and not namespace_available(key, row):
             continue
         selected[key] = dict(directory=candidate["directory"], pilot=row)
-        facts = passes[order[-1]]["facts"]
-        if order[-1] == LEAF_LAYOUTS:
+        facts = passes[ranked_pass]["facts"]
+        if ranked_pass == LEAF_LAYOUTS:
             details = dict(shared_leaf_layouts=len(facts["leaf_layouts"]),
                            reexported_definitions=sum(len(v["consumers"]) for v in facts["leaf_layouts"].values()))
         elif stdio:
             details = dict(shared_FILE_definitions=len(facts["reexporting_modules"]))
         else:
             details = dict(literal_conversions=facts["c_string_literals"])
+        if followup:
+            layouts = passes[LEAF_LAYOUTS]["facts"]
+            details.update(shared_leaf_layouts=len(layouts["leaf_layouts"]),
+                           leaf_pointer_fields_removed=layouts["raw_pointer_types_removed"])
         replaced[key] = dict(gain=gain, **details, candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
     if not replaced:
         return None

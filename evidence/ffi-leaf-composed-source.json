@@ -1,0 +1,96 @@
+{
+  "additional_pointer_types": 25536,
+  "archives": {
+    "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a": {
+      "additional_pointer_types": 12068,
+      "after": "e53b94ea4f46fa7da19f04e98794a63c2abbabc69faa9a45f347e3c0611b56f7",
+      "before": "97b795ee272c750d5a7dc62624d1c37b1b3b7ee73dcfb1ddfe65a062a3f83f42",
+      "compiled_modules": 241,
+      "order": [
+        "scalar-alias-chains",
+        "foreign-pointer-statics",
+        "c-string-literals",
+        "shared-stdio-layout",
+        "shared-leaf-layouts"
+      ],
+      "passes": {
+        "c-string-literals": 7340,
+        "foreign-pointer-statics": 11,
+        "scalar-alias-chains": 12,
+        "shared-leaf-layouts": 2797,
+        "shared-stdio-layout": 1908
+      }
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "additional_pointer_types": 764,
+      "after": "db7616ad6edcf6b8a062c81b632d2dfe6992ed5f37b3e9d3a8423a4b012137ae",
+      "before": "ff71504672d6036116947a3d6ef403164a6e599a8d7bb63af12f0272af9aaf22",
+      "compiled_modules": 39,
+      "order": [
+        "shared-stdio-layout",
+        "shared-leaf-layouts"
+      ],
+      "passes": {
+        "shared-leaf-layouts": 224,
+        "shared-stdio-layout": 540
+      }
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "additional_pointer_types": 7427,
+      "after": "dcfcc6f0737fdaa86fe89b9396ebb67f7509125c3f5737e72e2f43fc95ee0125",
+      "before": "acfaf4a327a7304367e91246c624502232217b848f18c5d382ae5bc58b23df2f",
+      "compiled_modules": 198,
+      "order": [
+        "legacy-c-string-literals",
+        "shared-leaf-layouts"
+      ],
+      "passes": {
+        "legacy-c-string-literals": 6804,
+        "shared-leaf-layouts": 623
+      }
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "additional_pointer_types": 5277,
+      "after": "fd93b397213f35ed579fe21de75ab96f3d31f1e8973452b7e68591bed814e0e1",
+      "before": "1ad1112f119075366bffef561993b290f2d438c4a653b401a0c0cfacb3674ae3",
+      "compiled_modules": 46,
+      "order": [
+        "scalar-alias-chains",
+        "shared-layout-ffi",
+        "foreign-pointer-statics",
+        "c-string-literals",
+        "shared-leaf-layouts"
+      ],
+      "passes": {
+        "c-string-literals": 4668,
+        "foreign-pointer-statics": 17,
+        "scalar-alias-chains": 296,
+        "shared-layout-ffi": 43,
+        "shared-leaf-layouts": 253
+      }
+    }
+  },
+  "canonical_curl_header_comparison_sha256": "ea6bfc4b2e04f8e56989a0fd63d03c324132946a9630a08fbac9cb0caabb3694",
+  "empty_followup_regression": {
+    "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-20-stable/target/release/libcoreutils_small_20_normalized_reachable.a",
+    "candidate_sha256": "a808eaa377d526da023bbdabe0f9fade0e4212d1e52c6df4485f20b9433eccb5",
+    "candidate_sources_sha256": "b91f86d3a1b34a6617c8bf8b4bcc0084948d9a4149cfa112af87d754619a8f3e",
+    "grouped_counts": {
+      "all": {
+        "after": 653404,
+        "before": 688901
+      },
+      "counting_identical_files_once": {
+        "after": 585674,
+        "before": 607303
+      }
+    },
+    "leaf_pointer_fields_removed": 0,
+    "literal_conversions": 96
+  },
+  "literal_ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418",
+  "parent_raw_pointer_types": 653181,
+  "ranking_sha256": "5bbf547b7595d4ab1a45c3d8ed2c2eff6cfec73b9e7b714d7fdd59bb9056ec7d",
+  "selection_sha256": "86a5abb2cb3a7057d92f59bbd6ec6eff906d73466b08990bd0b7daaf6746609d",
+  "stdio_ranking_sha256": "c6d848e9d4ae859145b56d70dda1a03d63a616201a1fae8318e7ae4e25b1c118"
+}
