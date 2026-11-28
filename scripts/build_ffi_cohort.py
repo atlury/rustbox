@@ -32,6 +32,7 @@ SOCKET_LAYOUTS = "shared-socket-layouts"
 HELP_NODES = "coreutils-help-nodes"
 DEAD_BLOCKS = "dead-pointer-blocks"
 OPTION_BOUNDS = "coreutils-option-bounds"
+EXCLUSIVE_OPTIONS = "util-linux-exclusive-options"
 UNUSED_LAYOUTS = "post-unused-c-types"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
@@ -60,6 +61,9 @@ def literal_pass(release, key):
 def run_pass(view, hashes, name):
     if name == UNUSED_LAYOUTS:
         from build_unused_c_types import substitute
+        return substitute(view, hashes)
+    if name == EXCLUSIVE_OPTIONS:
+        from util_linux_exclusive import substitute
         return substitute(view, hashes)
     if name == OPTION_BOUNDS:
         from coreutils_option_bounds import substitute

@@ -1,0 +1,314 @@
+{
+  "archives": {
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "src/sys_utils/fsfreeze.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "src/misc_utils/uuidgen.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/lsirq.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+      "src/misc_utils/getino.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/waitpid.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+      "src/misc_utils/pipesz.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/rename.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/uuidparse.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/term_utils/scriptlive.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "src/sys_utils/chcpu.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/term_utils/scriptreplay.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "src/sys_utils/chmem.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/fallocate.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/rfkill.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/text_utils/col.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "src/sys_utils/blkzone.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/fstrim.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/rtcwake.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/wdctl.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "src/disk_utils/mkswap.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/login_utils/last.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/lslocks.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/lsmem.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/term_utils/setterm.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 4,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "src/disk_utils/partx.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/blkid.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/wipefs.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/losetup.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/nsenter.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/setpriv.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/zramctl.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "9f763742a205b8e1c1ea18a9216f007b6df88f441f32c70786b25852f1dcc348",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/text_utils/column.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 4,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "src/misc_utils/cal.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/hardlink.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "1bac9c889904ab14fa35005ed85c0c4a920d596fe0d27037db76238b6bfa2211",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/dmesg.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 11,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/lsipc.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/mount.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/umount.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "src/login_utils/lslogins.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "9f763742a205b8e1c1ea18a9216f007b6df88f441f32c70786b25852f1dcc348",
+        "groups": 7,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/hwclock.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/lscpu.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 3,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/lsns.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 4,
+        "raw_pointer_types_removed": 6
+      },
+      "src/sys_utils/swapon.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 5,
+        "raw_pointer_types_removed": 6
+      },
+      "src/term_utils/script.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 2,
+        "raw_pointer_types_removed": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "src/disk_utils/sfdisk.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 4,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/findmnt.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 11,
+        "raw_pointer_types_removed": 6
+      },
+      "src/misc_utils/lsblk.rs": {
+        "calls": 1,
+        "generated_prefix_sha256": "98901572e01bcbd67c433e5a288c57a0ed968c98ad3abdc520f04b72e003c648",
+        "groups": 10,
+        "raw_pointer_types_removed": 6
+      }
+    }
+  },
+  "canonical_sha256": "d7de4beaf0fe48eafa769d1374ec053f2832720e4050670f835205b469bae2af",
+  "compiler_pointer_types": 596771,
+  "helper_sha256": "bfca1daf9a76b1e8fc3d569a4e2e47b4cf7e5c51f1f00e9290ea4bef59b323e8",
+  "selection_sha256": "1c38dd68af32e7d6cee1bffe9a82ac546e659a008e93374f383220b1e8621986"
+}

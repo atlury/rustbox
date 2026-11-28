@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The util-linux exclusive-option check now has a pointer-free Rust implementation for its group and state traversal. The compiler requires the two borrowed arrays to have the same length. Across four GCC/Clang and Rust compiler pairs, all 485,212 comparisons matched the canonical C function’s first conflict and state updates, and all four Memcheck runs passed. Source replay found 47 matching applet modules in 12 archives, with 282 candidate pointer removals. [Canonical oracle results](evidence/util-linux-exclusive-options-oracle.json) · [Per-module counts](evidence/util-linux-exclusive-options-ranked.json).
+
 The GNU Bison and Zstd archive replacements linked in the same dynamically linked multicall executable and passed **86 canonical command comparisons** across GCC and Clang. Their two cold source receipts account for **10,074 pointer occurrences**. The retained GNU linker map matches 10,211 symbol addresses in that executable. [Archive, command and executable hashes](evidence/bison-zstd-literal-multicall.json) · [Linker map verification](evidence/bison-zstd-literal-multicall-map.json).
 
 Compiler-checked C strings and their selected declaration passes removed **3,934 further raw-pointer type occurrences** across e2fsprogs-1.47.4. The grouped source census is **592,634**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-592634.json).
