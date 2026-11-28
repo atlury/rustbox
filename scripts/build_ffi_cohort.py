@@ -30,6 +30,7 @@ E2FS_OS_NAMES = "e2fs-os-names"
 BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
 HELP_NODES = "coreutils-help-nodes"
+DEAD_BLOCKS = "dead-pointer-blocks"
 UNUSED_LAYOUTS = "post-unused-c-types"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
@@ -58,6 +59,9 @@ def literal_pass(release, key):
 def run_pass(view, hashes, name):
     if name == UNUSED_LAYOUTS:
         from build_unused_c_types import substitute
+        return substitute(view, hashes)
+    if name == DEAD_BLOCKS:
+        from rank_dead_pointer_blocks import substitute
         return substitute(view, hashes)
     if name == HELP_NODES:
         from coreutils_help_node import substitute
@@ -106,9 +110,11 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, DEAD_BLOCKS, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
+    if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("owned IPRoute2 inputs need per-engine route qualification")
     if SOCKET_LAYOUTS in order and parent and "group_helper_sha256" in parent:
         raise ValueError("owned IPRoute2 inputs need per-engine route qualification")
     if UNUSED_LAYOUTS in order and parent and "group_helper_sha256" in parent:
@@ -251,6 +257,7 @@ if __name__ == "__main__":
     parser.add_argument("--ranking", type=Path, action="append", default=[])
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
+    parser.add_argument("--dead-pointer-blocks", action="store_true", help="remove unused unit block bodies in constant-false C expansions")
     parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
     parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
     parser.add_argument("--shared-socket-layouts", action="store_true", help="share matching Linux socket message and vector layouts")
@@ -274,7 +281,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.post_unused_c_types:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.dead_pointer_blocks or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -291,6 +298,8 @@ if __name__ == "__main__":
             passes.append(SOCKET_LAYOUTS)
         if args.coreutils_help_nodes:
             passes.append(HELP_NODES)
+        if args.dead_pointer_blocks:
+            passes.append(DEAD_BLOCKS)
         if args.post_unused_c_types:
             passes.append(UNUSED_LAYOUTS)
         if not passes:
