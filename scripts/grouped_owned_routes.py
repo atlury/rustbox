@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 from pathlib import Path
 
+from archive_selection_delta import checksum, encoded
 from check_cargo_private_inlines import ROOT, digest
 from verify_unused_type_rebase import read
 
@@ -62,18 +63,25 @@ def archive_checks(selection):
             if reports.get("attr_readers") != checked_oracle(row["route_attr_readers"]):
                 raise ValueError(f"attribute reader comparison differs for {name}")
             expected.add("attr_readers")
-        if "route_private_exports" in row:
-            from iproute2_private_exports import checked_stage
-            if reports.get("private_exports") != checked_stage(name,row["route_private_exports"]):
-                raise ValueError("routing archive private namespace receipt differs")
         if "route_socket_layouts" in row:
             from qualify_socket_message_archives import checked_layout
             if reports.get("socket_layouts") != checked_layout(row["route_socket_layouts"]):
                 raise ValueError(f"socket layout ABI checks differ for {name}")
             expected.add("socket_layouts")
+        fingerprints = {}
+        if "route_private_exports" in row:
+            from iproute2_private_exports import checked_stage
+            stage = row["route_private_exports"]
+            if reports.get("private_exports") != checked_stage(name, stage):
+                raise ValueError("routing archive private namespace receipt differs")
+            expected.add("private_exports")
+            # This check is stored in the compiler receipt. Bind the exact
+            # functions, source hashes and inventory used for this engine.
+            fingerprints["private_exports"] = checksum(encoded(stage))
         if set(reports) != expected:
             raise ValueError(f"incomplete owned {name} archive comparisons")
-        results[name] = {k: v["report_sha256"] for k, v in reports.items()}
+        fingerprints.update({k: reports[k]["report_sha256"] for k in expected - fingerprints.keys()})
+        results[name] = fingerprints
     return results
 
 

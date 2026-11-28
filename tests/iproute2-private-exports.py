@@ -4,13 +4,36 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from iproute2_private_exports import INVENTORY, candidate_namespace, checked_engine, checked_stage
+from archive_selection_delta import checksum, encoded
+from grouped_owned_routes import archive_checks
 from verify_unused_type_rebase import ROOT, digest, read
 
 
 class RouteExports(unittest.TestCase):
+    def test_grouped_bridge_receipt(self):
+        directory = ROOT / "work/analysis/protodown/combined/bridge"
+        report = directory.parent / "bridge.json"
+        if not report.is_file() or "route_private_exports" not in read(report)["archive"]:
+            self.skipTest("qualified bridge archive with private exports is unavailable")
+        qualified = read(report)
+        row = qualified["archive"]
+        selection = dict(parent_link_sha256=qualified["link_sha256"], archives={
+            row["archive"]: dict(directory=str(directory), pilot=row)})
+        observed = archive_checks(selection)["bridge"]
+        self.assertEqual(set(observed), set(qualified["checks"]))
+        self.assertEqual(observed["private_exports"], checksum(encoded(row["route_private_exports"])))
+        for key in observed.keys() - {"private_exports"}:
+            self.assertEqual(observed[key], qualified["checks"][key]["report_sha256"])
+
+        del qualified["checks"]["private_exports"]
+        with patch("grouped_owned_routes.read", side_effect=lambda path: qualified if path == report else read(path)):
+            with self.assertRaisesRegex(ValueError, "private namespace receipt differs"):
+                archive_checks(selection)
+
     def test_scopes_and_recount(self):
         proof = read(INVENTORY)
         release = {"iproute2_namespaced_symbols":{}}

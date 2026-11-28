@@ -241,7 +241,7 @@ Pointer removal is underway alongside static-link work. The later
 
 All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,419 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650419.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
-Subsequent archive builds brought the combined compiler-source count to **590,045**. A physical link is checking an 82-archive selection at **592,411**. [Compiled source and archive hashes](evidence/cascaded-source-590045.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+Subsequent archive builds brought the combined compiler-source count to **580,369**. Two intermediate selections at **592,411** and **584,061** are in physical link verification. [Compiled source and archive hashes](evidence/cascaded-source-580369.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
 Each native source recount reuses a content-addressed copy of each Rust syntax scanner for that run. On the 82-archive selection this reduced Cargo build invocations from **209 to 14** while reproducing the complete compiler manifest byte for byte. [Scanner counts and manifest hash](evidence/ffi-census-scanner-reuse.json).
 
@@ -2635,6 +2635,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+The IPRoute2 `bridge` archive removed **373 raw-pointer type occurrences** in 97 private functions discarded by the linker. The group, route-table and protodown comparisons passed on that archive. Grouped verification now checks the selected function names and their source hashes alongside the command comparison evidence. [Functions, archive and comparison hashes](evidence/iproute2-bridge-private-comparisons.json).
 
 For `uuidgen`, `rename`, `col` and `column`, the original multicall matched canonical util-linux on **224 comparisons** of conflicting and repeated options. The test checks exit status and exact stdout and stderr bytes in two locales through both dispatch paths. Copying the same ELF into the Linux VM produced identical results for all 224 cases. [Per-case output hashes](evidence/util-linux-exclusive-option-commands-control.json).
 
