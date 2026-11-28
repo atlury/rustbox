@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Bounded GNU option formatting, documentation lookups and compatible compiler cleanups removed **52** pointer occurrences across 4 Coreutils archives. The combined compiler-source count is **596,771** for 499 names. [Per-pass gains and archive hashes](evidence/cascaded-source-596771.json).
+
 The 653,596-occurrence executable passed all **884 dispatch checks** and **14,022 public comparisons**. [Public test hashes and totals](evidence/grouped-public-653596.json).
 
 The linker-map audit found 6,833 raw-pointer occurrences in discarded private functions whose source references stay within the removable set. It covers 38 matching IPRoute2, E2fsprogs and Inetutils archives. Of those occurrences, 1,153 are in functions referenced more than once. Each removal checks its whole-crate references, Rust syntax, function hash and engine namespace. For `e2undo`, source replay removed 210 occurrences in 89 private functions and another 366 through checked C strings. These candidates await Linux qualification before entering the combined count. [Group inventory](evidence/private-engine-export-groups-600252.json) · [e2undo source replay](evidence/e2undo-private-export-source-replay.json).
