@@ -60,7 +60,23 @@ def checked_executable(link, selection, evidence, elf):
     return inputs, commands
 
 
-def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, foreign_evidence, latest, *, stacked=(), latest_foreign=(), export=None):
+def matching_stacks(root, tested, foreign):
+    """Select cold receipts whose two input passes and output archive match the pinned builds."""
+    found = {}
+    for path in sorted(root.glob("*/pilot.json")):
+        row = read(path)
+        key = row["archive"]
+        if (key in tested and key in foreign
+                and row.get("unused_types") == tested[key]["pilot"]
+                and row.get("foreign_declarations") == foreign[key]["pilot"]
+                and row["candidate_sha256"] == tested[key]["pilot"]["candidate_sha256"]):
+            if key in found and digest(path) != digest(found[key] / "pilot.json"):
+                raise ValueError(f"conflicting stacked compiler receipts for {key}")
+            found.setdefault(key, path.parent)
+    return found
+
+
+def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, foreign_evidence, latest, *, stacked=(), latest_foreign=(), stacked_from=None, export=None):
     replaced, commands = checked_executable(link, selection, evidence, elf)
     foreign, witness = read(foreign_selection), read(foreign_evidence)
     if (digest(foreign_link) != foreign["parent_link_sha256"]
@@ -100,6 +116,12 @@ def qualify(link, selection, evidence, elf, foreign_link, foreign_selection, for
                  if replaced[key]["pilot"].get("foreign_declarations") == foreign["archives"][key]["pilot"]}
     merged = dict(replaced)
     stacked_receipts = {}
+    if stacked_from is not None:
+        if not stacked_from.is_dir():
+            raise ValueError("stacked archive directory does not exist")
+        automatic = matching_stacks(stacked_from, replaced, foreign["archives"])
+        explicit = {read(path / "pilot.json")["archive"] for path in stacked}
+        stacked = [*stacked, *(path for key, path in automatic.items() if key not in explicit)]
     for directory in stacked:
         path = directory / "pilot.json"
         row = read(path)
@@ -153,6 +175,8 @@ if __name__ == "__main__":
                  "foreign_evidence", "latest", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--stacked", type=Path, action="append", default=[], metavar="COLD_BUILD")
+    parser.add_argument("--stacked-from", type=Path, metavar="DIRECTORY",
+                        help="find verified double-pass receipts matching the tested and foreign inputs")
     parser.add_argument("--latest-foreign", type=Path, action="append", default=[], metavar="COLD_BUILD",
                         help="use a byte-identical foreign cleanup built on the latest control for this archive")
     parser.add_argument("--export", type=Path, help="publish reproducible release and selection files in a new directory")
