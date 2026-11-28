@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -27,14 +27,16 @@ def qualify(link, engine, directory, parent_selection=None):
     if selection is not None and selection["parent_link_sha256"] != link_hash:
         raise ValueError("the selected declarations belong to another source release")
     parent = selection["archives"].get(key, {}).get("pilot") if selection else None
+    if parent and "group_helper_sha256" in parent:
+        parent = parent.get("route_declaration_parent")
     def apply(crate, modules):
-        return substitute(crate, modules, parent)
+        return substitute(crate, modules, parent, protodown=protodown, stdio=stdio)
     directory.mkdir(exist_ok=True)
     trial = directory / engine
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio)
         pilot = json.loads((trial / "pilot.json").read_bytes())
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
@@ -61,6 +63,15 @@ def qualify(link, engine, directory, parent_selection=None):
                 write_result(path, observed)
             checks[kind] = dict(report_sha256=digest(path), profiles=len(observed["profiles"]),
                                 memcheck_runs=observed["memcheck_runs"], canonical_reference=reference)
+        if protodown:
+            from test_iproute2_protodown import REFERENCE, verify_archive
+            path = directory / f"{engine}-protodown.json"
+            observed = (json.loads(path.read_bytes()) if path.exists() else json.loads(subprocess.check_output(
+                [sys.executable, "-B", ROOT / "scripts/test_iproute2_protodown.py", "--archive", trial / Path(key).name])))
+            verify_archive(observed, pilot)
+            if not path.exists():
+                write_result(path, observed)
+            checks["protodown"] = dict(report_sha256=digest(path), canonical_reference=REFERENCE)
         if digest(link) != link_hash:
             raise ValueError("link changed while checking the engine")
         result = dict(archive=pilot, link_sha256=link_hash, checks=checks)
@@ -74,5 +85,8 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("engine", choices=IPROUTE2_PROGRAMS)
     parser.add_argument("--parent-selection", type=Path)
+    parser.add_argument("--protodown", action="store_true")
+    parser.add_argument("--shared-stdio", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection), sort_keys=True, indent=2))
+    print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection,
+                             protodown=args.protodown, stdio=args.shared_stdio), sort_keys=True, indent=2))

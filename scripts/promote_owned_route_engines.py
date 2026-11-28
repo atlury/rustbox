@@ -12,6 +12,31 @@ from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
+def extends_owned_tables(row, previous):
+    if not previous or "group_helper_sha256" not in previous:
+        return False
+    extra = set()
+    gain = 0
+    if "protodown_helper_sha256" in row and "protodown_helper_sha256" not in previous:
+        if row.get("protodown_pointer_types_removed") != 8:
+            return False
+        extra.update(("protodown_helper_sha256", "protodown_pointer_types_removed"))
+        gain += 8
+    if "route_stdio" in row and "route_stdio" not in previous:
+        layout = row["route_stdio"]
+        copies = layout["reexporting_modules"]
+        if (not copies or len(set(copies)) != len(copies) or layout["provider"] in copies
+                or 18 * len(copies) != layout["raw_pointer_types_removed"]
+                or (not gain and layout["parent_sources_sha256"] != previous["candidate_sources_sha256"])):
+            return False
+        extra.add("route_stdio")
+        gain += layout["raw_pointer_types_removed"]
+    changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
+    return (gain > 0 and set(row) == set(previous) | extra
+            and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain
+            and all(row[k] == previous[k] for k in previous.keys() - changed))
+
+
 def promote(control, previous, trials, output):
     base = read(previous)
     if base["parent_link_sha256"] != digest(control):
@@ -36,7 +61,7 @@ def promote(control, previous, trials, output):
             raise ValueError(f"invalid qualified routing engine {name}")
         # A later declaration pass for this same engine needs its own combined
         # build before it can replace either source selection.
-        if row.get("route_declaration_parent") != old:
+        if row.get("route_declaration_parent") != old and not extends_owned_tables(row, old):
             continue
         gain = row["raw_pointer_types_removed"] - (old["raw_pointer_types_removed"] if old else 0)
         if gain <= 0:

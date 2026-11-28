@@ -12,6 +12,25 @@ import promote_owned_route_engines as promote
 
 
 class RouteParents(unittest.TestCase):
+    def test_protodown_retains_the_two_existing_tables_and_declarations(self):
+        parent = dict(raw_pointer_types_removed=538, route_declaration_parent={"source": "a"},
+                      group_helper_sha256="group", helper_sha256="route", candidate_sha256="old",
+                      candidate_sources_sha256="old-input", candidate_module_sha256="old-module")
+        row = dict(parent, raw_pointer_types_removed=546, protodown_helper_sha256="third",
+                   protodown_pointer_types_removed=8, candidate_sha256="new",
+                   candidate_sources_sha256="new-input", candidate_module_sha256="new-module")
+        self.assertTrue(promote.extends_owned_tables(row, parent))
+        for edits in ({"route_declaration_parent": None}, {"helper_sha256": "other"},
+                      {"group_helper_sha256": "other"}, {"raw_pointer_types_removed": 547},
+                      {"unexpected_cleanup": True}):
+            self.assertFalse(promote.extends_owned_tables(dict(row, **edits), parent))
+        both = dict(row, route_stdio=dict(provider="a.rs", reexporting_modules=["b.rs"],
+                    parent_sources_sha256=row["candidate_sources_sha256"], raw_pointer_types_removed=18),
+                    raw_pointer_types_removed=564, candidate_sources_sha256="final-input")
+        self.assertTrue(promote.extends_owned_tables(both, parent))
+        self.assertTrue(promote.extends_owned_tables(both, row))
+        self.assertFalse(promote.extends_owned_tables(both, dict(row, candidate_sources_sha256="other")))
+
     def test_exact_declaration_parent(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

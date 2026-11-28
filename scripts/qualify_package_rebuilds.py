@@ -131,6 +131,10 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
                 or filters.get("public_reference_sha256") != digest(PUBLIC)
                 or filters.get("comparisons") != {f: public_reference[f] for f in FIELDS}):
             raise ValueError("owned route-table checks differ from the qualified engines or public filters")
+        if "protodown" in filters["engines"].get("ip", {}):
+            from test_iproute2_protodown import PUBLIC_REFERENCE
+            if filters.get("protodown_queries") != read(ROOT / "evidence" / PUBLIC_REFERENCE)["profiles"]["empty"]:
+                raise ValueError("public protodown queries differ from the canonical IPRoute2 results")
     suites = {package.rsplit("-", 1)[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
     bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
     for key, item in selected["archives"].items():

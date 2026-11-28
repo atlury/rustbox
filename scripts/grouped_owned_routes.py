@@ -44,7 +44,15 @@ def archive_checks(selection):
                         or profiles(observed) != profiles(original)):
                     raise ValueError(f"canonical {kind} report differs for {name}")
 
-        if set(reports) != {"group", "route"}:
+        expected = {"group", "route"}
+        if "protodown_helper_sha256" in row:
+            from test_iproute2_protodown import REFERENCE, verify_archive
+            raw = directory.parent / f"{name}-protodown.json"
+            verify_archive(read(raw), row)
+            if reports.get("protodown") != dict(report_sha256=digest(raw), canonical_reference=REFERENCE):
+                raise ValueError(f"missing canonical protodown checks for {name}")
+            expected.add("protodown")
+        if set(reports) != expected:
             raise ValueError(f"incomplete owned {name} archive comparisons")
         results[name] = {k: v["report_sha256"] for k, v in reports.items()}
     return results
@@ -67,5 +75,9 @@ def public_checks(selection, elf, stage):
     previous = read(PUBLIC)
     if any(value != previous[field] for field, value in counts.items()) or group["canonical"] != route["canonical"]:
         raise ValueError("owned IPRoute2 public filters differ from the canonical comparisons")
-    return dict(engines=archive_reports, comparisons=counts, archive_evidence_sha256=digest(ARCHIVES),
+    extra = {}
+    if "protodown" in archive_reports.get("ip", {}):
+        from test_iproute2_protodown import public_queries
+        extra["protodown_queries"] = public_queries(elf)
+    return dict(**extra, engines=archive_reports, comparisons=counts, archive_evidence_sha256=digest(ARCHIVES),
                 public_reference_sha256=digest(PUBLIC))

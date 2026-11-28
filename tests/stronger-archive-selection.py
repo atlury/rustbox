@@ -50,6 +50,16 @@ class Selection(unittest.TestCase):
                 write_result(root / "commands.json", commands)
                 with self.assertRaisesRegex(ValueError, "owned route-table checks"):
                     qualify(control, previous, root / "unused", root, [], "unused")
+                filters["comparisons"] = {name: reference[name] for name in routes.FIELDS}
+                reports["ip"]["protodown"] = "protodown-report"
+                write_result(root / "commands.json", commands)
+                with self.assertRaisesRegex(ValueError, "public protodown queries"):
+                    qualify(control, previous, root / "unused", root, [], "unused")
+                from test_iproute2_protodown import PUBLIC_REFERENCE
+                filters["protodown_queries"] = read(routes.ROOT / "evidence" / PUBLIC_REFERENCE)["profiles"]["empty"]
+                write_result(root / "commands.json", commands)
+                qualify(control, previous, root / "unused", root, [], "unused")
+                self.assertEqual(read(root / "verified.json")["commands"], commands)
 
     def test_stale_input_identical_output_and_explicit_override(self):
         with TemporaryDirectory() as tmp:

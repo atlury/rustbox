@@ -5,14 +5,34 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import build_group_names as groups
 import build_iproute2_route_tables as tables
 from cargo_archive_pilot import compile_mounted_sources, stage_selected_archive
 from cargo_source_parent import cargo_origin, direct_crate
+from check_cargo_private_inlines import ROOT
+from prune_private_inlines import POINTER
 
 MARKER = ".rustbox-owned-groups-and-tables"
 RECIPE = ".rustbox-route-declaration-parent.json"
+PROTODOWN = ".rustbox-protodown-reasons"
+STDIO = ".rustbox-route-shared-stdio"
+
+
+def add_protodown(source):
+    helper = ROOT / "compat/iproute2/protodown_reasons.rs"
+    start = source.index(b"static mut protodown_reason_tab:")
+    last = source.index(b'pub unsafe extern "C" fn protodown_reason_a2n(', start)
+    stop = source.index(b"\n}\n", last) + 3
+    if sha256(source[start:stop]).hexdigest() != "0adfb0350cf45a98022a9628c0321f993c8372a04efd1f0e7f1767713027cbdf":
+        raise ValueError("unrecognized generated protodown definitions")
+    new = helper.read_bytes()
+    removed = len(POINTER.findall(source[start:stop])) - len(POINTER.findall(new))
+    if removed != 8:
+        raise ValueError("unexpected protodown pointer recount")
+    return source[:start] + new + source[stop:], dict(protodown_helper_sha256=sha256(new).hexdigest(),
+                                                       protodown_pointer_types_removed=removed)
 
 
 def transform(original):
@@ -27,25 +47,55 @@ def transform(original):
                                 raw_pointer_types_removed=route["raw_pointer_types_removed"] + group["raw_pointer_types_removed"])
 
 
-def substitute(crate, sources, parent=None):
+def shared_stdio(crate, sources, changes):
+    from build_shared_stdio_pilot import substitute as layouts
+    from check_e2fsprogs_dirhash_arrays import source_list_digest
+    hashes = sources.copy()
+    with TemporaryDirectory() as tmp:
+        view = Path(tmp)
+        for name in sources:
+            path = Path(name)
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError("invalid compiler-selected module")
+            target = view / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if name in changes:
+                target.write_bytes(changes[name])
+                hashes[name] = sha256(changes[name]).hexdigest()
+            else:
+                target.symlink_to((crate / name).resolve())
+        edits, facts = layouts(view, hashes)
+    return edits, dict(facts, parent_sources_sha256=source_list_digest(hashes))
+
+
+def substitute(crate, sources, parent=None, *, protodown=False, stdio=False):
     module, = (name for name in sources if Path(name).name == "rt_names.rs")
     original = (crate / module).read_bytes()
-    if parent is None:
-        both, facts = transform(original)
-        return {module: both}, dict(facts, module=module)
     from check_e2fsprogs_dirhash_arrays import source_list_digest
-    from prune_private_inlines import POINTER
     from qualify_unused_type_batch import replay_selected_modules
-    changes = replay_selected_modules(sources, lambda n: (crate/n).read_bytes(), parent)
-    selected = {**sources, **{k: sha256(data).hexdigest() for k, data in changes.items()}}
-    if source_list_digest(selected) != parent["candidate_sources_sha256"]:
-        raise ValueError("route tables require the exact selected declaration sources")
+    changes = {}
+    if parent is not None:
+        changes = replay_selected_modules(sources, lambda n: (crate/n).read_bytes(), parent)
+        selected = {**sources, **{k: sha256(data).hexdigest() for k, data in changes.items()}}
+        if source_list_digest(selected) != parent["candidate_sources_sha256"]:
+            raise ValueError("route tables require the exact selected declaration sources")
     both, facts = transform(changes.get(module, original))
+    if protodown:
+        both, extra = add_protodown(both)
+        facts.update(extra, candidate_module_sha256=sha256(both).hexdigest())
+        facts["raw_pointer_types_removed"] += extra["protodown_pointer_types_removed"]
     changes[module] = both
+    if stdio:
+        edits, layout = shared_stdio(crate, sources, changes)
+        changes.update(edits)
+        facts.update(route_stdio=layout, candidate_module_sha256=sha256(changes[module]).hexdigest())
+        facts["raw_pointer_types_removed"] += layout["raw_pointer_types_removed"]
     total = sum(len(POINTER.findall((crate/n).read_bytes())) - len(POINTER.findall(data)) for n, data in changes.items())
-    if total != parent["raw_pointer_types_removed"] + facts["raw_pointer_types_removed"]:
+    if total != (parent or {}).get("raw_pointer_types_removed", 0) + facts["raw_pointer_types_removed"]:
         raise ValueError("owned tables and declaration changes have different pointer totals")
-    return changes, dict(facts, module=module, route_declaration_parent=parent, raw_pointer_types_removed=total)
+    if parent is not None:
+        facts["route_declaration_parent"] = parent
+    return changes, dict(facts, module=module, raw_pointer_types_removed=total)
 
 
 def read_recipe(folder):
@@ -53,11 +103,15 @@ def read_recipe(folder):
     return json.loads(recipe.read_bytes()) if recipe.exists() else None
 
 
-def build(link, archive, output, parent=None):
+def build(link, archive, output, parent=None, *, protodown=False, stdio=False):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != archive or parent["control_sha256"] != release["source_library_sha256"][archive]):
         raise ValueError("declaration parent belongs to another compiler archive")
     def prepare(folder):
+        if protodown:
+            (folder / PROTODOWN).touch(exist_ok=False)
+        if stdio:
+            (folder / STDIO).touch(exist_ok=False)
         if parent:
             with (folder / RECIPE).open("x") as f:
                 json.dump(parent, f)
@@ -69,7 +123,12 @@ def build(link, archive, output, parent=None):
         from direct_source_pair import build_pair
         check_bridge(link, archive)
         build_pair(link, output, archive, Path(__file__).name, ["--direct", archive],
-                   lambda crate, files: substitute(crate, files, parent), prepare_stage=prepare)
+                   lambda crate, files: substitute(crate, files, parent, protodown=protodown, stdio=stdio), prepare_stage=prepare)
+
+
+def from_recipe(crate, files, recipe_dir):
+    return substitute(crate, files, read_recipe(recipe_dir), protodown=(recipe_dir / PROTODOWN).is_file(),
+                      stdio=(recipe_dir / STDIO).is_file())
 
 
 if __name__ == "__main__":
@@ -79,18 +138,29 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     parser.add_argument("--mounted", type=Path)
     parser.add_argument("--direct")
+    parser.add_argument("--protodown", action="store_true", help="also replace the 32-slot protodown table and its lookup cache")
+    parser.add_argument("--shared-stdio", action="store_true", help="also share identical FILE layouts on the final engine sources")
+    parser.add_argument("--selection", type=Path, help="compiler selection containing the engine's declaration parent")
     args = parser.parse_args()
     if args.mounted:
-        compile_mounted_sources(args.mounted, lambda crate, files: substitute(crate, files, read_recipe(crate)),
+        compile_mounted_sources(args.mounted, lambda crate, files: from_recipe(crate, files, crate),
                                 MARKER, allow_identical=False)
     elif args.direct:
         from build_group_names_bridge import check_bridge
         from direct_source_pair import mounted_pair
         link = Path("/trial/release.json")
         check_bridge(link, args.direct)
-        mounted_pair(link, Path("/trial/result"), args.direct, lambda crate, files: substitute(crate, files, read_recipe(Path("/trial"))),
+        mounted_pair(link, Path("/trial/result"), args.direct, lambda crate, files: from_recipe(crate, files, Path("/trial")),
                      allow_identical=False)
     elif args.link and args.archive and args.output:
-        build(args.link, args.archive, args.output)
+        parent = None
+        if args.selection:
+            selection = json.loads(args.selection.read_bytes())
+            if selection["parent_link_sha256"] != sha256(args.link.read_bytes()).hexdigest():
+                parser.error("selection belongs to another compiler control")
+            parent = selection["archives"].get(args.archive, {}).get("pilot")
+            if parent and "group_helper_sha256" in parent:
+                parent = parent.get("route_declaration_parent")
+        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio)
     else:
         parser.error("supply --link, --archive and --output")

@@ -53,6 +53,8 @@ def public_profiles(elf):
 def verify_archive(observed, pilot):
     baseline = json.loads((ROOT / "evidence" / REFERENCE).read_bytes())
     if (observed["archive_sha256"] != pilot["candidate_sha256"] or observed["helper_sha256"] != pilot["protodown_helper_sha256"]
+            or observed["driver_sha256"] != digest(TEST / "lookups.c") or observed["helper_sha256"] != digest(HELPER)
+            or observed["canonical_sha256"] != digest(UPSTREAM)
             or any(observed[k] != baseline[k] for k in ("profiles", "lookups_per_compiler", "memcheck_runs",
                                                          "canonical_sha256", "driver_sha256", "helper_sha256"))):
         raise ValueError("protodown archive or lookup results differ from the canonical reference")

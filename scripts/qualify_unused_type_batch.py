@@ -150,7 +150,9 @@ def replay_selected_modules(modules, read, row, scanner=None):
     if "group_helper_sha256" in row and "helper_sha256" in row:
         from build_iproute2_group_route_tables import substitute
         from build_scalar_ffi import replay_layer as replay_sources
-        return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(crate, sources, row.get("route_declaration_parent")))
+        return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
+            crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
+            stdio="route_stdio" in row))
     if "ffi_passes" in row:
         from build_ffi_cohort import transform
         from build_scalar_ffi import replay_layer as replay_sources
