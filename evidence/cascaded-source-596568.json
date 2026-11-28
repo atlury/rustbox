@@ -1,0 +1,108 @@
+{
+  "batch_selection_sha256": "87e524e91001019242a3ab74211dc049c99a117f8cb5937891b9d150442b5e23",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 596568,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 531387,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "1c38dd68af32e7d6cee1bffe9a82ac546e659a008e93374f383220b1e8621986",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a": {
+      "candidate_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+      "gain": 6,
+      "pilot_sha256": "7639dc3d8768621bcadd45083b882353bd5709f1912a54da1f8a62cc31726c88",
+      "removed_declarations": {
+        "type": 3
+      }
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+      "gain": 6,
+      "pilot_sha256": "9a66c70a96c9a35aedc602b70d7268a104154f7c57518e49aca2202ad3212d16",
+      "removed_declarations": {
+        "type": 3
+      }
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "candidate_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+      "gain": 116,
+      "pilot_sha256": "e4fcf81a2764d2cae0cd3919b6923ca80e67a231f614ef5a50fdb5168b4bac22",
+      "removed_declarations": {
+        "struct": 55,
+        "type": 5
+      }
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "gain": 36,
+      "pilot_sha256": "712352bb227f4af3b199eb2c68f8c6a18c2abd1817b2b7e04dd1703409ff4a76",
+      "removed_declarations": {
+        "struct": 6,
+        "type": 12
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "candidate_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "gain": 2,
+      "pilot_sha256": "647182198e27e21cd3f8e3b7ae448ae37c3f699b3493a3c98d97d46b4401c884",
+      "removed_declarations": {
+        "struct": 1,
+        "type": 3
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "candidate_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "gain": 4,
+      "pilot_sha256": "b40a273ee5838c6c68f9dad6e451ae9e742fb2aca0a058e52d76afe9a2ff60ff",
+      "removed_declarations": {
+        "struct": 2,
+        "type": 6
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "candidate_sha256": "9d82328d165fe36deeb131a36e8339c8c2734f61aa9f9d362b99cad49be7dde2",
+      "gain": 8,
+      "pilot_sha256": "83d1794a5b74d5df985e46cc8751aea66840a813eedaee8bcfeabcb7b6d71baf",
+      "removed_declarations": {
+        "struct": 4,
+        "type": 11
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "candidate_sha256": "a6599cef18a7b4639a4af7254e92b9971c757531e6e7a18c3ba1521056581a79",
+      "gain": 6,
+      "pilot_sha256": "c477ae59e1ce6cafd261ef869abe8f0edc0fb4d83936a9a0edb1197178907ed5",
+      "removed_declarations": {
+        "struct": 3,
+        "type": 9
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "candidate_sha256": "50bd64f3ba0558cc89632c9c3797242d6de5baeda3721ae435da586fba81d308",
+      "gain": 7,
+      "pilot_sha256": "b8c1f000bfa5e531793128cd3d95761625a87718f00bd92141974cf1deb31bcf",
+      "removed_declarations": {
+        "struct": 4,
+        "type": 9
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "candidate_sha256": "20316f81734811fd1c109cc812fb6b8f633e3153cadad0b74a69da5fb9509d7c",
+      "gain": 12,
+      "pilot_sha256": "0bbb5bdeb3b97608549e40428d66960176acb3779a5b57691a886cb6a0c326f8",
+      "removed_declarations": {
+        "struct": 6,
+        "type": 17
+      }
+    }
+  },
+  "selection_delta_sha256": "21d2c9a973b1a3c61e03cbbee6b6262a3b027795f870cfa91911b2630743d6b8",
+  "selection_sha256": "b4cede235c9cabbbc01e73b74350eeccfe17e6d998a3f00e688d78732247f169",
+  "unused_type_ranking_sha256": "bfc0a80ad1d89d6ee8044cc9b7cab4599a8b8affe3c9b032c6b2e5b3e7eb5f33"
+}
