@@ -156,12 +156,19 @@ if __name__ == "__main__":
     parser.add_argument("--identical", type=Path, action="append", default=[], help="include a cold source cleanup with identical archive bytes")
     parser.add_argument("--stronger-from", type=Path, action="append", default=[],
                         help="select higher verified reductions on matching compiler inputs from this directory")
+    parser.add_argument("--selected-only", action="store_true", help="qualify the complete supplied compiler selection directly")
+    parser.add_argument("--public", action="store_true", help="run dispatch and batch comparisons on the qualified ELF")
     parser.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.with_name(args.output.name + ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         selected = stronger_archives(args.previous, args.stronger_from, args.replace) if args.stronger_from else args.replace
-        if not selected and not args.identical:
-            parser.error("no replacement archives selected")
+        if args.selected_only and (selected or args.identical or args.stronger_from):
+            parser.error("--selected-only takes the supplied selection without replacements")
+        if not args.selected_only and not selected and not args.identical:
+            parser.error("supply replacements or --selected-only")
         qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume, extra_identical=args.identical)
+        if args.public:
+            from qualify_ffi_cohort import public_suites
+            public_suites(args.output)

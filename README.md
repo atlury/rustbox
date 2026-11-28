@@ -2597,7 +2597,7 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
-The grouped compiler sources contain **653,596 raw-pointer type occurrences** after a further reduction of **2,125** across ACL (1,062), GNU tar (649) and GNU grep (414). Replaying both selections confirmed that each previously removed source byte stays removed. All three changed archives are queued for a combined Linux link and canonical command checks. [Compiler and archive evidence](evidence/cascaded-source-653596.json) · [Reproducible selection changes](batches/cascaded-source-653596.delta.json).
+The grouped compiler sources contain **653,596 raw-pointer type occurrences** after a further reduction of **2,125** across ACL (1,062), GNU tar (649) and GNU grep (414). Replaying both selections confirmed that each previously removed source byte stays removed. All three changed archives are queued for a combined Linux link and canonical command checks. [Compiler and archive evidence](evidence/cascaded-source-653596.json) · [Reproducible selection changes](batches/cascaded-source-653596.delta.json). To reproduce the combined check, run `python3 scripts/qualify_package_rebuilds.py CONTROL SELECTION LINK_LOG OUTPUT --selected-only --public`. A retry reuses passing public batches with matching executable and harness hashes.
 
 The grouped sources now contain **655,721 raw-pointer type occurrences**. Gawk removed another 45 and Zstd removed 253 with byte-identical archives. [Compiler census and archive hashes](evidence/cascaded-source-655721.json).
 

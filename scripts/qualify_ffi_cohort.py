@@ -270,7 +270,7 @@ def public_suites(output):
         ("batch", 14022, ["scripts/run_multicall_tool.sh", "python3", "/work/scripts/test_rustbox_batch_differential.py",
             "--repository", "/work", "--coreutils-root", "/rustbox-coreutils", "--util-linux-build",
             "/rustbox-util-linux/canonical-clang-compdb", "--rustbox", target, "--report-directory", mounted/"cases",
-            "--jobs", "4", "--output", mounted/"batch.json"]),
+            "--jobs", "4", "--reuse-passing", "--output", mounted/"batch.json"]),
     ]
     env = dict(os.environ, RUSTBOX_MULTICALL_TEST_BINARY=str(elf.resolve()))
     receipt = output / "public.json"
