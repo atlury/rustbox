@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The IPRoute2 lookup archive passed all three lookup suites. The resulting multicall matched both canonical compilers on 55 public protodown commands per compiler across five configuration profiles. [ELF, archive and public results](evidence/iproute2-protodown-lookup-multicall.json).
+
 Fresh compiler diagnostics confirmed 2 unused private inline helpers in e2fsprogs-1.47.4. Removing them reduced the selected source count by **4** to **626,874** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-626874.json).
 
 Fresh compiler diagnostics confirmed 4 unused private inline helpers in e2fsprogs-1.47.4. Removing them reduced the selected source count by **8** to **626,878** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-626878.json).
