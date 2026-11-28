@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The executable with **660,286 raw-pointer type occurrences** in its verified source selection passed **884 dispatch checks**, **14,022 public command comparisons**, and 1,238 affected-package comparisons. The source and command receipts identify the same ELF SHA-256. [Source selection and test hashes](evidence/ffi-grouped-public-660286.json).
+
 The executable built from the **661,191-occurrence** selection passed all **884 dispatch checks** and **14,022 public comparisons**, following 1,238 affected-package checks against the canonical compilers. [Executable and public suite hashes](evidence/ffi-grouped-public-661191.json).
 
 GNU ping6 with the bounded ancillary-data iterator passed 266 Inetutils command comparisons and ten live IPv6 loopback comparisons. Five payload lengths from zero through 1,232 bytes matched GNU ping6 with both canonical compilers, including the kernel-reported hop limit and the packet counts. [Verified executable, archives and comparison receipts](evidence/ping6-ffi-multicall.json).
