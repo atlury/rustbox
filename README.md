@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **4,752 further raw-pointer type occurrences** across tar-1.35. The grouped source census is **615,969**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-615969.json).
+
 Fresh compiler diagnostics confirmed 147 unused private inline helpers in shadow-4.20.4. Removing them reduced the selected source count by **1,103** to **620,721** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-620721.json).
 
 Compiler-checked C strings and their selected declaration passes removed **5,050 further raw-pointer type occurrences** across bison-3.8.2. The grouped source census is **621,824**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-621824.json).
