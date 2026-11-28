@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **2,790 further raw-pointer type occurrences** across ncurses-6.6. The grouped source census is **584,097**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-584097.json).
+
 Shared glibc FILE definitions and their selected declaration passes removed **681 further raw-pointer type occurrences** across acl-2.4.0, coreutils-9.12, inetutils-2.8, m4-1.4.21. The grouped source census is **586,887**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-586887.json).
 
 Two util-linux archives reproduced their exact linked bytes after removing six more raw-pointer type occurrences. This brings the tested 499-name executable to **650,419**. Its 2,850 canonical comparisons, 884 dispatch checks and 14,022 public comparisons all bind to the same executable hash. [Compiler, archive and executable evidence](evidence/grouped-public-650419.json).
