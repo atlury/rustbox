@@ -20,14 +20,17 @@ extern "C" { fn inspect(n: *const Count, bytes: *const ::core::ffi::c_char) -> C
 #[no_mangle]
 pub unsafe extern "C" fn NAME() -> Count {
     let count: Count = 17;
-    inspect(&count, b"x\xff\0" as *const u8 as *const ::core::ffi::c_char)
+    inspect(&count, b"x\xffBYTE_RANGE\0" as *const u8 as *const ::core::ffi::c_char)
 }
 '''
 CALLER = """
 #include <assert.h>
 extern unsigned left(void), right(void);
 unsigned inspect(const unsigned *n, const unsigned char *s) {
-    assert(*n == 17 && s[0] == 'x' && s[1] == 255 && s[2] == 0);
+    assert(*n == 17 && s[0] == 'x' && s[1] == 255);
+    for (unsigned byte = 1; byte <= 255; ++byte)
+        assert(s[byte + 1] == byte);
+    assert(s[257] == 0);
     return *n;
 }
 int main(void) { assert(left() == 17 && right() == 17); }
@@ -39,8 +42,9 @@ def check(mode, existing):
         root = Path(tmp)
         header = b"#![allow(dead_code)]\npub mod left;\npub mod right;\n"
         (root / "lib.rs").write_bytes(legacy.crate_root(header, header) if existing else header)
+        byte_range = "".join(f"\\x{byte:02x}" for byte in range(1, 256))
         for name in ("left", "right"):
-            (root / (name + ".rs")).write_text(LEAF.replace("NAME", name))
+            (root / (name + ".rs")).write_text(LEAF.replace("NAME", name).replace("BYTE_RANGE", byte_range))
         (root / "caller.c").write_text(CALLER)
         sources = {p.name:digest(p) for p in root.glob("*.rs")}
         env = dict(os.environ)
