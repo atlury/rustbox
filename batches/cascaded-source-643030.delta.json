@@ -1,0 +1,187 @@
+{
+  "counts": {
+    "all": {
+      "after": 643030,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 576303,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "de3486600081e02dbbd9fcc60a42c0d1aad01e2b11ff5a19e324ed3297826847",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/cmsg-ping6/archives/libping6_audit-49ea99cb04d6",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+        "candidate_sha256": "0d776db6b9cae2c597298204004e3a79d7424d3133a975b81104b792331ea9ba",
+        "candidate_sources_sha256": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics",
+          "shared-stdio-layout",
+          "shared-leaf-layouts",
+          "bounded-cmsg-next"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+          "candidate_sha256": "b7adbf754257113cca235f26353f9c63cacd2d9c085b0ab516ca237eeafdf7a4",
+          "candidate_sources_sha256": "33ccaf70bff5b5037f9d6bd4d60b58769909e4f97016afbe2ddda9fa3b7cbd9c",
+          "changed_modules": 17,
+          "compiler_selected_sources": 25,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+          "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+          "raw_pointer_types_removed": 115,
+          "removed_declarations": {
+            "struct": 23,
+            "type": 18
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        },
+        "ffi_passes": {
+          "bounded-cmsg-next": {
+            "after": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+            "before": "54d92eddc8eaaf5953e0b0492e03531ac3d42c481734d7fc8616b05c870167ea",
+            "facts": {
+              "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+              "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+              "modules": {
+                "src/ping/ping6.rs": 6,
+                "src/ping/ping_common.rs": 6
+              },
+              "raw_pointer_types_removed": 12
+            }
+          },
+          "foreign-pointer-statics": {
+            "after": "fbdd027054f8fa34c1b00c3f3c9f9e36d956ee409e6a9724ccfc03ba01d97899",
+            "before": "1047a9b471c6f68e17ea7327449c75ab4e6f11f8729865e6eafe63080f2fa3e4",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 4,
+              "scalar_ffi": {
+                "argp_program_bug_address": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                },
+                "program_invocation_name": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "1047a9b471c6f68e17ea7327449c75ab4e6f11f8729865e6eafe63080f2fa3e4",
+            "before": "33ccaf70bff5b5037f9d6bd4d60b58769909e4f97016afbe2ddda9fa3b7cbd9c",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 1,
+              "scalar_ffi": {
+                "setsockopt": {
+                  "copies": 2,
+                  "provider": "src/ping/ping6.rs",
+                  "signature": "fn setsockopt(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: ::core::ffi::c_int, a3: *const ::core::ffi::c_void, a4: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          },
+          "shared-leaf-layouts": {
+            "after": "54d92eddc8eaaf5953e0b0492e03531ac3d42c481734d7fc8616b05c870167ea",
+            "before": "eec0a9ccfd5e9568a73714b15fe3f9a59614e57c36b423e951f5225b0193826d",
+            "facts": {
+              "leaf_layouts": {
+                "_getopt_data": {
+                  "consumers": [
+                    "src/lib/getopt.rs",
+                    "src/lib/getopt1.rs"
+                  ],
+                  "copies": 3,
+                  "fingerprint": "e375e2b0ec3ab70e62d616ae57983bf918f992d67ac967fa1cbf4e34506d0efa",
+                  "pointer_fields": 2,
+                  "provider": "src/lib/argp_parse.rs"
+                },
+                "argp_option": {
+                  "consumers": [
+                    "src/lib/argp_eexst.rs",
+                    "src/lib/argp_help.rs",
+                    "src/lib/argp_parse.rs",
+                    "src/lib/argp_pv.rs",
+                    "src/lib/argp_pvh.rs",
+                    "src/lib/argp_version_etc.rs",
+                    "src/ping/ping6.rs"
+                  ],
+                  "copies": 8,
+                  "fingerprint": "7630d88241e8cfb964ddfc8a7af2f4b007c553f1574cb98084a9b0c981e4c437",
+                  "pointer_fields": 3,
+                  "provider": "src/lib/argp_ba.rs"
+                },
+                "iovec": {
+                  "consumers": [
+                    "src/ping/ping_common.rs"
+                  ],
+                  "copies": 2,
+                  "fingerprint": "aa556192b8dab607c808aa7e11461794e8c144a851801992837f741dda8fa8cb",
+                  "pointer_fields": 1,
+                  "provider": "src/ping/ping6.rs"
+                },
+                "option": {
+                  "consumers": [
+                    "src/lib/getopt.rs",
+                    "src/lib/getopt1.rs"
+                  ],
+                  "copies": 3,
+                  "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                  "pointer_fields": 2,
+                  "provider": "src/lib/argp_parse.rs"
+                }
+              },
+              "raw_pointer_types_removed": 30
+            }
+          },
+          "shared-stdio-layout": {
+            "after": "eec0a9ccfd5e9568a73714b15fe3f9a59614e57c36b423e951f5225b0193826d",
+            "before": "fbdd027054f8fa34c1b00c3f3c9f9e36d956ee409e6a9724ccfc03ba01d97899",
+            "facts": {
+              "provider": "src/lib/argp_ba.rs",
+              "raw_pointer_types_removed": 234,
+              "reexporting_modules": [
+                "src/lib/argp_eexst.rs",
+                "src/lib/argp_fmtstream.rs",
+                "src/lib/argp_help.rs",
+                "src/lib/argp_parse.rs",
+                "src/lib/argp_pv.rs",
+                "src/lib/argp_pvh.rs",
+                "src/lib/argp_version_etc.rs",
+                "src/lib/getopt.rs",
+                "src/lib/version_etc.rs",
+                "src/lib/version_etc_fsf.rs",
+                "src/lib/xalloc_die.rs",
+                "src/ping/ping6.rs",
+                "src/ping/ping_common.rs"
+              ]
+            }
+          }
+        },
+        "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+        "raw_pointer_types_removed": 396
+      }
+    }
+  },
+  "selection_sha256": "681f2923645abbd964e728044b9fd09f9446a1535792d74053d7cdd79542f986"
+}
