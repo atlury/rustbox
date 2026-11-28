@@ -372,6 +372,8 @@ The 653,181-occurrence compiler selection contains **9,188 repeated pointer fiel
 
 Run `python3 scripts/rank_selected_leaf_layouts.py CONTROL SELECTION > ranking.json` to reproduce the ranking. Run `python3 scripts/build_ffi_literal_batch.py CONTROL SELECTION ranking.json OUTPUT --shared-leaf-layouts --only-archive ARCHIVE` to compile a selected group. Repeat `--only-archive` for each member. The build checks the complete declarations and parsed field types before sharing them. Each group can resume from its verified archive receipts.
 
+Add `--also-share-leaves` to a literal or FILE batch to apply the leaf-struct changes before the same cold compile. Source replay of all applicable passes on four archives yielded 12,068 fewer occurrences in curl, 7,427 in Shadow, 5,277 in Zstd and 764 in Gawk. Those 25,536 include the earlier literal, declaration and FILE opportunities. The Linux ABI check compared sizes, alignments and all 40 field offsets and widths of five public curl records against the canonical curl headers with GCC and Clang. [Combined source receipts](evidence/ffi-leaf-composed-source.json) · [Canonical curl ABI results](evidence/ffi-leaf-curl-canonical-abi.json)
+
 The grouped selection with 653,404 textual occurrences contains **653,308 parsed raw-pointer types** across 4,908 compiler inputs. Cast destinations account for 222,844, data fields for 152,741, defined function signatures for 106,900 and foreign declarations for 80,583. The same sources contain 96 textual matches outside parsed types. E2fsprogs accounts for 163,504 parsed occurrences and IPRoute2 for 99,714. Run `python3 scripts/count_pointer_contexts.py CONTROL --selection SELECTION` to repeat the classification. [All categories and package totals](evidence/ffi-pointer-contexts-653404.json)
 
 The IPRoute2 `ss` pilot replaces the netlink protocol name table and removes
@@ -1948,6 +1950,8 @@ On the 703,346-occurrence compiler selection, the device-group source rewrite st
 On the optimized compiler selection, the complete ip archive reproduced its control and the owned group rewrite removed 267 more occurrences. The rebuilt candidate was byte-identical to the archive already verified on 52,811 group and DS-field lookups, 86 public filters and nine Memcheck runs. [Compiler and oracle records](evidence/iproute2-ip-group-names-fixed-parent.json)
 
 Both invocation modes passed the group and DS-field filters on the linked executable. [Full executable comparison](evidence/group-ip-fixed-parent-multicall.json)
+
+This linked executable has 703,079 raw-pointer type occurrences across its compiler inputs. [Whole-source census](evidence/group-ip-fixed-parent-compiler-census.json)
 
 The route-table pilot replaces a 256-bucket raw linked-list index with owned names. Across seven configurations and three initialization paths, it matched 173,243 canonical lookups from GCC and Clang and passed seven Memcheck runs. The tests include directory overlays, dangling symlinks, malformed files, unsigned conversion, retained pointers and raw names. All 18 compiler source sets accepted the rewrite (271 fewer occurrences each) and produced identical module bytes when applied before or after the device-group rewrite. The 4,878 projected occurrences await a combined ELF census. [Route-table comparisons](evidence/iproute2-route-tables-standalone.json) · [Compiler source projection](evidence/iproute2-route-tables-optimized-sources.json)
 

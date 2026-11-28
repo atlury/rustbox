@@ -1,0 +1,36 @@
+{
+  "all": {
+    "archives": 127,
+    "as_ptr_calls": 93662,
+    "files": 4908,
+    "raw_borrows": 82029,
+    "raw_pointer_type_tokens": 703079,
+    "slices_from_raw_parts": 4,
+    "standalone_objects": 3
+  },
+  "archives": [
+    "ip"
+  ],
+  "binary_sha256": "f518009dca025406f2e4e45b23fe2dc69473620560eee87eae4c1d407a851586",
+  "comparison_sha256": "5d100e49f8731e28552101a55f209aba58dae122044bf1e51d6b54aa5f1d5f22",
+  "counting_identical_files_once": {
+    "as_ptr_calls": 85276,
+    "raw_borrows": 69955,
+    "raw_pointer_type_tokens": 575102,
+    "slices_from_raw_parts": 4
+  },
+  "parent_all": {
+    "archives": 127,
+    "as_ptr_calls": 93657,
+    "files": 4908,
+    "raw_borrows": 82033,
+    "raw_pointer_type_tokens": 703346,
+    "slices_from_raw_parts": 4,
+    "standalone_objects": 3
+  },
+  "parent_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "parent_link_sha256": "b539b724d4d51a29c9688b8dc1576931d09f89e032a6a3f9658e91ee8cfbad94",
+  "qualified_archives_sha256": "84a6649748a50c706637e173687297e52a0af76d676d129149bc143a4bda1d8b",
+  "raw_pointer_types_removed": 267,
+  "unique_files": 3464
+}
