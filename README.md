@@ -239,8 +239,7 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
-All 499 public names have reached multicall integration. The current Linux
-build still has 34 dynamic dependencies.
+All 499 public names have reached multicall integration. The tested x86-64 executable for the **651,932** pointer checkpoint uses the Linux dynamic loader and has **34 direct shared-library dependencies**. The applets link into the executable from static Rust archives. The final fully static release remains outstanding. Recheck an executable with `python3 scripts/multicall_elf_linkage.py ELF` on Linux. [ELF hash, interpreter and dependency names](evidence/ffi-651932-runtime-linkage.json).
 
 GNU Coreutils 9.12 also ships `libstdbuf.so` for the dynamically linked
 child that `stdbuf` launches. A copy of the multicall executable by itself
@@ -2673,7 +2672,7 @@ Compiler-checked C strings and their selected declaration passes removed **5,050
 
 Scanning the **626,874-occurrence** selected sources a second time found **2,345 pointer occurrences in newly unused C layouts across 41 of 127 static archives**. The first cold-build group covers ten E2fsprogs, LZ4 and util-linux archives. On the routing sources, scanning after the owned tables, shared structs, ancillary iterator and integer-reader rewrites found **1,019 occurrences across 16 engines** before any compiler-nominated private helper deletions. These are source projections pending cold builds. Use `scripts/rank_unused_c_types.py CONTROL --selection SELECTION` for the cross-package scan and `--post-unused-c-types` on the IPRoute2 qualifier to perform both passes in one build. [Cross-package ranking](evidence/selected-unused-layouts-626874.json) · [Per-engine replay](evidence/iproute2-post-unused-layouts.json).
 
-The curl and Shadow archive replacements linked in the same static multicall and passed **182 canonical command comparisons** across GCC and Clang. Their two cold source receipts account for **14,167 pointer occurrences**. [Archive, command and executable hashes](evidence/curl-shadow-literal-multicall.json).
+The curl and Shadow archive replacements linked in the same multicall executable and passed **182 canonical command comparisons** across GCC and Clang. Their two cold source receipts account for **14,167 pointer occurrences**. [Archive, command and executable hashes](evidence/curl-shadow-literal-multicall.json).
 
 The IPRoute2 lookup archive passed all three lookup suites. The resulting multicall matched both canonical compilers on 55 public protodown commands per compiler across five configuration profiles. [ELF, archive and public results](evidence/iproute2-protodown-lookup-multicall.json).
 
@@ -2809,7 +2808,7 @@ The compiler inputs for the tested multicall executable now contain **666,398 ra
 
 Three Linux archive builds bring the compiler-source count to **666,248 raw-pointer type occurrences** across 499 names. The reductions beyond the 666,757 checkpoint are 234 in `e2fsck`, 224 in `debugfs` and 51 in Flex. The grouped executable check is pending. [Archive receipts](evidence/cascaded-source-666248.json) · [Reproducible compiler selection](batches/cascaded-source-666248.delta.json).
 
-The next batch covers 106 archives. For each archive, `scripts/qualify_ffi_cohort.py build` applies the ranked scalar-alias, shared-layout and foreign-static declaration cleanups in sequence. It counts the final compiler inputs, reuses a cold archive when the source and compiler receipts match, and otherwise builds the resulting archive once. The batch records failures by archive for `--retry-failed`. The `link` command combines completed groups into one static executable and runs the affected canonical command suites. [Batch driver](scripts/qualify_ffi_cohort.py) · [Mixed C/Rust regression](tests/ffi-cohort.py).
+The next batch covers 106 archives. For each archive, `scripts/qualify_ffi_cohort.py build` applies the ranked scalar-alias, shared-layout and foreign-static declaration cleanups in sequence. It counts the final compiler inputs, reuses a cold archive when the source and compiler receipts match, and otherwise builds the resulting archive once. The batch records failures by archive for `--retry-failed`. The `link` command combines completed groups into one multicall executable and runs the affected canonical command suites. [Batch driver](scripts/qualify_ffi_cohort.py) · [Mixed C/Rust regression](tests/ffi-cohort.py).
 
 The cascaded-packages executable has a verified compiler selection with **666,684 raw-pointer type occurrences** across 499 names. All 722 canonical command comparisons apply to its executable SHA-256. [Compiler inputs and executable evidence](evidence/cascaded-packages-projected-666684.json) · [Physical link](evidence/cascaded-packages-677273.json).
 

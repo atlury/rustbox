@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from check_cargo_private_inlines import ROOT, digest
+from multicall_elf_linkage import inspect as elf_linkage
 
 COMMAND_SHA = "411fb9679311197f0273b170625142d2fa40e9016b74ba6255e2c4fe02f7183e"
 
@@ -136,6 +137,7 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
             checks[name] = dict(bytes=elf.stat().st_size, sha256=digest(elf), stripped_bytes=stripped.stat().st_size,
                                 stripped_sha256=digest(stripped), **metadata)
             if name == "candidate":
+                checks["candidate_runtime_linkage"] = elf_linkage(elf)
                 checks.update(exercise(elf, stage))
                 shutil.copy2(elf, result / "rustbox")
                 if keep_candidate_map:
