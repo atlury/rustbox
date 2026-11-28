@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+GNU Bison, Flex, M4, pkgconf, Procps-ng and XZ passed **764 command comparisons** on the previously public-tested multicall, 382 against each compiler. Bison generated and ran C and C++ parsers, and Flex generated scanners. [Compiler, driver, report and executable hashes](evidence/grouped-six-package-commands.json).
+
 Compiler-checked C strings and their selected declaration passes removed **192 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **653,404**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-653404.json).
 
 Scanning the **653,596-occurrence** source selection found **38,307 convertible C-string literals across 34 archives**. They contain 76,614 explicit raw-pointer casts. Each conversion checks the bytes and NUL terminator in Rust and retains the pointer extraction at the C interface. The batch uses native C strings for 21,798 literals and the pinned 2023 compiler’s checked literal macro for 16,509. GNU printf’s 96 conversions reproduced the earlier candidate archive exactly. The batch composes remaining declaration passes before the string conversion and cold-builds the resulting source once per archive. [Archive ranking](evidence/ffi-literals-ranked-653596.json) · [Linux compiler fixtures and printf archive](evidence/ffi-literal-toolchain-checks.json).
