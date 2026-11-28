@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+E2fsprogs archives containing the bounded OS-name lookup passed **35,024 canonical C ABI comparisons**. Their combined source changes remove **130** additional raw-pointer occurrences, bringing the selected sources to **579,955** across 499 applet names. [Exact compiler sources and archive checks](evidence/cascaded-source-579955.json).
+
 Borrowing fixed util-linux option groups and removing compatible unused compiler source removed **108** pointer occurrences across 4 util-linux archives. The combined compiler-source count is **580,085** for 499 names. [Per-pass gains and archive hashes](evidence/cascaded-source-580085.json).
 
 Shared glibc FILE definitions and their selected declaration passes removed **176 further raw-pointer type occurrences** across attr-2.6.0, coreutils-9.12. The grouped source census is **580,193**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-580193.json).

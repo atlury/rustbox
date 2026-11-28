@@ -14,6 +14,18 @@ from test_e2fsprogs_os_names import TEST
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
+def verify_lookup(control, archive_sha256, report):
+    from test_e2fsprogs_bitmap_bits import companion_objects
+    expected = {p.name: digest(p) for p in companion_objects(read(control))}
+    if (report["archive_sha256"] != archive_sha256 or report["control_sha256"] != digest(control)
+            or report["canonical_sha256"] != CANONICAL or report["companion_objects"] != expected
+            or report["helper_sha256"] != digest(HELPER) or report["driver_sha256"] != digest(TEST / "compare.c")
+            or set(report["compilers"]) != {"gcc", "clang-18"} or report["comparisons"] != 35024
+            or any(v != dict(cases={"C": 8756, "C.UTF-8": 8756}, memcheck_cases=8756)
+                   for v in report["compilers"].values())):
+        raise ValueError("canonical lookup or allocator checks do not match the candidate archive")
+
+
 def qualify(control, prior, output, *, cmsg=False):
     parent = read(prior / "pilot.json")
     key = parent["archive"]
@@ -42,13 +54,7 @@ def qualify(control, prior, output, *, cmsg=False):
     else:
         report = json.loads(subprocess.check_output([sys.executable, "-B", ROOT / "scripts/test_e2fsprogs_os_names.py",
                                                      "--archive", archive, "--control", control]))
-    if (report["archive_sha256"] != cold["candidate_sha256"] or report["control_sha256"] != digest(control)
-            or report["canonical_sha256"] != CANONICAL
-            or report["helper_sha256"] != digest(HELPER) or report["driver_sha256"] != digest(TEST / "compare.c")
-            or set(report["compilers"]) != {"gcc", "clang-18"} or report["comparisons"] != 35024
-            or any(v != dict(cases={"C": 8756, "C.UTF-8": 8756}, memcheck_cases=8756)
-                   for v in report["compilers"].values())):
-        raise ValueError("canonical lookup or allocator checks do not match the candidate archive")
+    verify_lookup(control, cold["candidate_sha256"], report)
     write_result(report_path, report)
     result = dict(archive=key, directory=str(folder.resolve().relative_to(ROOT)), pilot_sha256=digest(folder / "pilot.json"),
                 archive_sha256=digest(archive), canonical_comparisons=report["comparisons"], abi_sha256=digest(report_path),
