@@ -2634,6 +2634,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Cold Linux builds confirmed **223** fewer raw-pointer types in constant-false GNU Coreutils macro expansions. The full compiler-source count is **592,411** across 499 names. [Source and archive checksums](evidence/cascaded-source-592411.json).
+
 The executable with 3 socket-layout archive substitutions passed 300 affected-package comparisons against the canonical compilers and 10 live IPv6 loopback comparisons. [ELF, archive and command hashes](evidence/socket-layouts-grouped-multicall.json).
 
 The util-linux exclusive-option check now has a pointer-free Rust implementation for its group and state traversal. The compiler requires the two borrowed arrays to have the same length. Across four GCC/Clang and Rust compiler pairs, all 485,212 comparisons matched the canonical C function’s first conflict and state updates, and all four Memcheck runs passed. Source replay found 47 matching applet modules in 12 archives, with 282 candidate pointer removals. [Canonical oracle results](evidence/util-linux-exclusive-options-oracle.json) · [Per-module counts](evidence/util-linux-exclusive-options-ranked.json).
