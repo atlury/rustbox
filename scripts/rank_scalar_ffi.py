@@ -14,11 +14,13 @@ from check_cargo_private_inlines import ROOT, digest
 from verify_c_string_sources import syntax_tool
 
 
-def rank(link, *, variadic=False, alias_chains=False):
+def rank(link, *, variadic=False, alias_chains=False, shared_layouts=False):
     raw = link.read_bytes()
     copies = defaultdict(Counter)
     by_signature = defaultdict(Counter)
     scanner = "scalar-alias-chains" if alias_chains else ("variadic-ffi" if variadic else "scalar-ffi")
+    if shared_layouts:
+        scanner = "shared-layout-ffi"
     tool = syntax_tool(scanner)
     with TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -52,6 +54,8 @@ def rank(link, *, variadic=False, alias_chains=False):
                 candidate_pointer_types=sum(totals.values()), archives=dict(totals), signatures=groups)
     if variadic:
         result["variadic_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/variadic-ffi.rs")
+    if shared_layouts:
+        result["shared_layout_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/shared-layout-ffi.rs")
     if alias_chains:
         result["alias_chain_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/scalar-alias-chains.rs")
     return result
@@ -62,6 +66,7 @@ if __name__ == "__main__":
     parser.add_argument("link", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--alias-chains", action="store_true", help="resolve transitive aliases to absolute core C scalars")
+    mode.add_argument("--shared-layouts", action="store_true", help="match declarations referring to identical re-exported Rust types")
     mode.add_argument("--variadic", action="store_true", help="rank C variadic declarations with matching fixed parameter types")
     args = parser.parse_args()
-    print(json.dumps(rank(args.link, variadic=args.variadic, alias_chains=args.alias_chains), indent=2, sort_keys=True))
+    print(json.dumps(rank(args.link, variadic=args.variadic, alias_chains=args.alias_chains, shared_layouts=args.shared_layouts), indent=2, sort_keys=True))

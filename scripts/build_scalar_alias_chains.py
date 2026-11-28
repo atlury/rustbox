@@ -20,31 +20,44 @@ from qualify_iproute2_combined_names import write_result
 
 NAME = "scalar-alias-chains"
 MARKER = ".rustbox-scalar-alias-chains"
+SHARED = "shared-layout-ffi"
+SHARED_INPUT = ".rustbox-shared-layout-ffi"
 
 
-def transform(crate, sources, scanner=None):
-    edits, facts = substitute(crate, sources, scanner or syntax_tool(NAME), all_interfaces=True)
-    facts["alias_chain_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/scalar-alias-chains.rs")
+def scanner_field(name):
+    return "shared_layout_scanner_sha256" if name == SHARED else "alias_chain_scanner_sha256"
+
+
+def transform(crate, sources, scanner=None, *, name=NAME):
+    edits, facts = substitute(crate, sources, scanner or syntax_tool(name), all_interfaces=True)
+    facts[scanner_field(name)] = digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs"))
     return edits, facts
 
 
-def trial(link, key, output=None):
+def trial(link, key, output=None, *, name=NAME):
+    def apply(crate, sources):
+        return transform(crate, sources, name=name)
     release = json.loads(link.read_bytes())
     direct = direct_crate(cargo_origin(release, key)) is not None
     if output is None:
-        return direct_receipt(link, key, transform) if direct else replay(link, key, transform=transform)
+        return direct_receipt(link, key, apply) if direct else replay(link, key, transform=apply)
     if direct:
-        build_pair(link, output, key, Path(__file__).name, ["--direct", key], transform)
+        build_pair(link, output, key, Path(__file__).name, ["--direct", key, *(["--shared-layouts"] if name == SHARED else [])], apply)
     else:
-        stage_selected_archive(link, output, key, MARKER, Path(__file__).name, linux_scratch=True)
-        replay(link, key, output, transform=transform)
+        def prepare(crate):
+            if (crate / SHARED_INPUT).exists():
+                raise ValueError("unexpected scanner selection marker")
+            if name == SHARED:
+                (crate / SHARED_INPUT).touch()
+        stage_selected_archive(link, output, key, MARKER, Path(__file__).name, prepare_crate=prepare, linux_scratch=True)
+        replay(link, key, output, transform=apply)
     return json.loads((output / "pilot.json").read_bytes())
 
 
-def sweep(link, ranking, output):
+def sweep(link, ranking, output, *, scanner_name=NAME):
     listed = json.loads(ranking.read_bytes())
     if (listed["link_sha256"] != digest(link)
-            or listed["alias_chain_scanner_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/scalar-alias-chains.rs")
+            or listed[scanner_field(scanner_name)] != digest(ROOT / "tools/private-inlines/src/bin" / (scanner_name + ".rs"))
             or listed["scanner_source_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/scalar-ffi.rs")):
         raise ValueError("ranking belongs to a different release or scanner")
     output.mkdir(parents=True, exist_ok=True)
@@ -55,11 +68,11 @@ def sweep(link, ranking, output):
             name = Path(key).stem + "-" + sha256(key.encode()).hexdigest()[:12]
             dest = output / name
             try:
-                sources = trial(link, key)
+                sources = trial(link, key, name=scanner_name)
                 if not dest.exists():
                     with TemporaryDirectory(dir=output) as tmp:
                         stage = Path(tmp) / "verified"
-                        cold = trial(link, key, stage)
+                        cold = trial(link, key, stage, name=scanner_name)
                         if {k:v for k,v in cold.items() if k != "candidate_sha256"} != sources:
                             raise ValueError("independent compiler selection differs from the cold build")
                         stage.rename(dest)
@@ -87,14 +100,19 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--direct")
     parser.add_argument("--archive")
+    parser.add_argument("--shared-layouts", action="store_true")
     args = parser.parse_args()
+    name = SHARED if args.shared_layouts else NAME
     if args.mounted:
-        compile_mounted_sources(args.mounted, transform, MARKER, allow_identical=True)
+        def mounted(crate, sources):
+            return transform(crate, sources, name=SHARED if (crate / SHARED_INPUT).is_file() else NAME)
+        compile_mounted_sources(args.mounted, mounted, MARKER, allow_identical=True)
     elif args.direct:
-        mounted_pair(Path("/trial/release.json"), Path("/trial/result"), args.direct, transform, allow_identical=True)
+        mounted_pair(Path("/trial/release.json"), Path("/trial/result"), args.direct,
+                     lambda crate, sources: transform(crate, sources, name=name), allow_identical=True)
     elif args.link and args.ranking and args.output:
-        sweep(args.link, args.ranking, args.output)
+        sweep(args.link, args.ranking, args.output, scanner_name=name)
     elif args.link and args.archive:
-        print(json.dumps(trial(args.link, args.archive, args.output), sort_keys=True))
+        print(json.dumps(trial(args.link, args.archive, args.output, name=name), sort_keys=True))
     else:
         parser.error("supply --link and --archive")
