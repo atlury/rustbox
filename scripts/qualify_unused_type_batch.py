@@ -22,6 +22,8 @@ from preview_cargo_multicall import preview_link, qualified_inputs
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
 from preview_gawk_ctype import namespace as gawk_inputs
+from preview_checked_buffer import zstd_namespace
+from preview_lz4_dictionary import namespace as lz4_inputs
 from preview_e2p_error_names import engine_inputs as e2fs_inputs
 from preview_routing_protocols import qualified_engines as routing_inputs
 from prune_private_inlines import POINTER
@@ -76,17 +78,19 @@ PACKAGES = {
     "gawk-5.4.0": gawk_inputs,
     "grep-3.12": simple_namespace("grep", namespace_grep_library),
     "kmod-34.3": simple_namespace("kmod", namespace_kmod_library),
+    "lz4-1.11.1": lz4_inputs,
     "ncurses-6.6": simple_namespace("ncurses", namespace_ncurses_library),
     "patch-2.8": simple_namespace("patch", namespace_patch_library),
     "sed-4.10": simple_namespace("sed", namespace_sed_library),
     "shadow-4.20.4": shadow_inputs,
     "tar-1.35": tar_inputs,
+    "zstd-1.5.7": zstd_namespace,
 }
 
 
 def e2fs_engine(key, row):
     if (Path(key).parts[2] == "e2fsprogs-1.47.4" and "rustc_archive" in row
-            and "unused_after_foreign" in row):
+            and ("unused_after_foreign" in row or "ffi_passes" in row)):
         for engine in E2FSPROGS_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -94,11 +98,58 @@ def e2fs_engine(key, row):
 
 
 def routing_engine(key, row):
-    if Path(key).parts[2] == "iproute2-7.3.0" and "unused_after_foreign" in row:
+    if Path(key).parts[2] == "iproute2-7.3.0" and ("unused_after_foreign" in row or "ffi_passes" in row):
         for engine in IPROUTE2_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
     return None
+
+
+def replay_selected_modules(modules, read, row, scanner=None):
+    """Reconstruct one pinned compiler selection and check its per-module receipts."""
+    from build_current_foreign_declarations import replay_compiler_layer
+    identical = row["candidate_sha256"] == row["control_sha256"]
+    if "ffi_passes" in row:
+        from build_ffi_cohort import transform
+        from build_scalar_ffi import replay_layer as replay_sources
+        def apply(crate, sources, tool):
+            return transform(crate, sources, row.get("ffi_parent"), list(row["ffi_order"]))
+        return replay_sources(modules, read, row, None, transform=apply)
+    if receipt_scanner(row):
+        from build_scalar_alias_chains import transform as share_aliases
+        from build_scalar_ffi import replay_layer as replay_sources
+        name = receipt_scanner(row)
+        def aliases(crate, sources, scanner):
+            return share_aliases(crate, sources, scanner, name=name)
+        return replay_sources(modules, read, row, syntax_tool(name), transform=aliases)
+    elif "private_c_helper_scanner_sha256" in row:
+        from build_private_c_helpers import recorded
+        from build_scalar_ffi import replay_layer as replay_sources
+        def helpers(crate, sources, tool):
+            return recorded(row)(crate, sources)
+        return replay_sources(modules, read, row, None, transform=helpers)
+    elif "bounded_parser" in row:
+        from build_bounded_parser_layer import transform as bounded
+        from build_scalar_ffi import replay_layer as replay_sources
+        def on_declarations(crate, sources, tool):
+            return bounded(crate, sources, row["declaration_parent"], tool, include_cmp="bounded_cmp" in row)
+        return replay_sources(modules, read, row, scanner, transform=on_declarations)
+    elif "unused_after_foreign" in row:
+        from build_cascaded_declarations import transform as cascade
+        from build_scalar_ffi import replay_layer as replay_sources
+        def after_foreign(crate, sources, tool):
+            return cascade(crate, sources, row["foreign_declarations"], tool)
+        return replay_sources(modules, read, row, scanner or syntax_tool("unused-c-types"), transform=after_foreign)
+    elif identical and "ranges" in row:
+        return replay_compiler_layer(modules, read, row)
+    elif "foreign_declarations" in row:
+        from build_scalar_ffi import replay_layer as replay_sources
+        from build_stacked_declarations import transform
+        def stacked(crate, sources, tool):
+            return transform(crate, sources, row["unused_types"], row["foreign_declarations"], tool)
+        return replay_sources(modules, read, row, scanner or syntax_tool("unused-c-types"), transform=stacked)
+    else:
+        return replay_layer(modules, read, row, scanner or syntax_tool("unused-c-types"))
 
 
 def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
@@ -149,47 +200,12 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
         before = totals()
         if any(before[k] != audit[k]["raw_pointer_type_tokens"] for k in before):
             raise ValueError("source enumeration differs from the control census")
-        from build_current_foreign_declarations import replay_compiler_layer
         scanner = syntax_tool("unused-c-types") if set(rows) != foreign_keys else None
         for key, modules in sources.items():
             def read(module):
                 return (store / modules[module]).read_bytes()
             row = rows[key]["pilot"]
-            if receipt_scanner(row):
-                from build_scalar_alias_chains import transform as share_aliases
-                from build_scalar_ffi import replay_layer as replay_sources
-                name = receipt_scanner(row)
-                def aliases(crate, sources, scanner):
-                    return share_aliases(crate, sources, scanner, name=name)
-                changes = replay_sources(modules, read, row, syntax_tool(name), transform=aliases)
-            elif "private_c_helper_scanner_sha256" in row:
-                from build_private_c_helpers import recorded
-                from build_scalar_ffi import replay_layer as replay_sources
-                def helpers(crate, sources, tool):
-                    return recorded(row)(crate, sources)
-                changes = replay_sources(modules, read, row, None, transform=helpers)
-            elif "bounded_parser" in row:
-                from build_bounded_parser_layer import transform as bounded
-                from build_scalar_ffi import replay_layer as replay_sources
-                def on_declarations(crate, sources, tool):
-                    return bounded(crate, sources, row["declaration_parent"], tool, include_cmp="bounded_cmp" in row)
-                changes = replay_sources(modules, read, row, scanner, transform=on_declarations)
-            elif "unused_after_foreign" in row:
-                from build_cascaded_declarations import transform as cascade
-                from build_scalar_ffi import replay_layer as replay_sources
-                def after_foreign(crate, sources, tool):
-                    return cascade(crate, sources, row["foreign_declarations"], tool)
-                changes = replay_sources(modules, read, row, scanner or syntax_tool("unused-c-types"), transform=after_foreign)
-            elif key in foreign_keys:
-                changes = replay_compiler_layer(modules, read, row)
-            elif "foreign_declarations" in row:
-                from build_scalar_ffi import replay_layer as replay_sources
-                from build_stacked_declarations import transform
-                def stacked(crate, sources, tool):
-                    return transform(crate, sources, row["unused_types"], row["foreign_declarations"], tool)
-                changes = replay_sources(modules, read, row, scanner, transform=stacked)
-            else:
-                changes = replay_layer(modules, read, row, scanner)
+            changes = replay_selected_modules(modules, read, row, scanner)
             removed = 0
             for module, data in changes.items():
                 old, new = modules[module], sha256(data).hexdigest()
@@ -220,7 +236,7 @@ def materialize(link, manifest):
         directory = (ROOT / relative).resolve()
         if not directory.is_relative_to(ROOT / "work/analysis"):
             raise ValueError("build directory must remain inside the local analysis tree")
-        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or "private_c_helper_scanner_sha256" in row or receipt_scanner(row))
+        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ffi_passes" in row or "ranges" in row or "unused_after_foreign" in row or "private_c_helper_scanner_sha256" in row or receipt_scanner(row))
         (identical if foreign else changed).append(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
         with directory.with_name(directory.name + ".materialize.lock").open("a") as lock:
@@ -234,7 +250,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if receipt_scanner(row):
+                    if "ffi_passes" in row:
+                        from build_ffi_cohort import build
+                        build(link, key, row.get("ffi_parent"), row["ffi_order"], stage)
+                    elif receipt_scanner(row):
                         from build_scalar_alias_chains import trial
                         trial(link, key, stage, name=receipt_scanner(row))
                     elif "private_c_helper_scanner_sha256" in row:
