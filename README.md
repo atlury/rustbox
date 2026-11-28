@@ -2593,6 +2593,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Three Linux archive builds bring the compiler-source count to **666,248 raw-pointer type occurrences** across 499 names. The reductions beyond the 666,757 checkpoint are 234 in `e2fsck`, 224 in `debugfs` and 51 in Flex. The grouped executable check is pending. [Archive receipts](evidence/cascaded-source-666248.json) · [Reproducible compiler selection](batches/cascaded-source-666248.delta.json).
+
+The next batch covers 106 archives. For each archive, `scripts/qualify_ffi_cohort.py build` applies the ranked scalar-alias, shared-layout and foreign-static declaration cleanups in sequence. It counts the final compiler inputs, reuses a cold archive when the source and compiler receipts match, and otherwise builds the resulting archive once. The batch records failures by archive for `--retry-failed`. The `link` command combines completed groups into one static executable and runs the affected canonical command suites. [Batch driver](scripts/qualify_ffi_cohort.py) · [Mixed C/Rust regression](tests/ffi-cohort.py).
+
 The cascaded-packages executable has a verified compiler selection with **666,684 raw-pointer type occurrences** across 499 names. All 722 canonical command comparisons apply to its executable SHA-256. [Compiler inputs and executable evidence](evidence/cascaded-packages-projected-666684.json) · [Physical link](evidence/cascaded-packages-677273.json).
 
 The physical Linux build containing 11 changed package archives, including 4 cascaded declaration cleanups, has **677,273** pointer type occurrences across its compiler inputs. All **722** canonical comparisons passed across **22** GCC and Clang suites. [Executable and tests](evidence/cascaded-packages-677273.json) · [Compiler selection](batches/cascaded-packages-677273.json).

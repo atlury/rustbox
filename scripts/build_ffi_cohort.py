@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Apply ranked FFI cleanups in order and build each selected archive from the final source bytes."""
+# SPDX-License-Identifier: 0BSD
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+
+from build_checked_errno import replay
+from build_scalar_alias_chains import NAME, SHARED, STATICS, scanner_field, transform as share
+from cargo_archive_pilot import compile_mounted_sources, stage_selected_archive
+from cargo_source_parent import cargo_origin, direct_crate
+from check_cargo_private_inlines import ROOT, digest
+from check_e2fsprogs_dirhash_arrays import source_list_digest
+from direct_source_pair import build_pair, direct_receipt, mounted_pair
+from prune_private_inlines import POINTER
+from qualify_iproute2_combined_names import write_result
+from verify_c_string_sources import syntax_tool
+
+ORDER = (NAME, SHARED, STATICS)
+RECIPE = ".rustbox-ffi-pass-selection.json"
+MARKER = ".rustbox-ffi-cohort"
+
+
+class NoReduction(ValueError):
+    pass
+
+
+def transform(crate, sources, parent, order):
+    from qualify_unused_type_batch import replay_selected_modules
+    if not order or list(order) != [name for name in ORDER if name in order]:
+        raise ValueError("unexpected FFI pass order")
+    changed = {}
+    if parent:
+        changed = replay_selected_modules(sources, lambda m: (crate / m).read_bytes(), parent)
+
+    hashes = dict(sources)
+    passes = {}
+    original_counts = {}
+    with TemporaryDirectory() as scratch:
+        view = Path(scratch)
+        for module, sha in sources.items():
+            rel = Path(module)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ValueError("invalid compiler input path")
+            original = (crate / rel).read_bytes()
+            if sha256(original).hexdigest() != sha:
+                raise ValueError(f"compiler input changed for {module}")
+            original_counts[module] = len(POINTER.findall(original))
+            data = changed.get(module, original)
+            target = view / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            hashes[module] = sha256(data).hexdigest()
+        before = source_list_digest(hashes)
+        if parent and before != parent["candidate_sources_sha256"]:
+            raise ValueError("initial FFI sources differ from the selected parent")
+        for name in order:
+            try:
+                edits, facts = share(view, hashes, syntax_tool(name), name=name)
+            except ValueError as error:
+                if str(error) != "no repeated eligible libc interfaces in this crate":
+                    raise
+                edits, facts = {}, {scanner_field(name): digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs")),
+                                    "raw_pointer_types_removed": 0}
+            local_delta = 0
+            for module, data in edits.items():
+                target = view / module
+                old = target.read_bytes()
+                if sha256(old).hexdigest() != hashes[module]:
+                    raise ValueError("pass read different intermediate sources")
+                local_delta += len(POINTER.findall(old)) - len(POINTER.findall(data))
+                target.write_bytes(data)
+                changed[module] = data
+                hashes[module] = sha256(data).hexdigest()
+            after = source_list_digest(hashes)
+            if facts["raw_pointer_types_removed"] != local_delta:
+                raise ValueError("actual pass delta differs from the scanner")
+            passes[name] = dict(facts=facts, before=before, after=after)
+            before = after
+    total = sum(original_counts[m] - len(POINTER.findall(data)) for m, data in changed.items())
+    previous = parent["raw_pointer_types_removed"] if parent else 0
+    if total != previous + sum(item["facts"]["raw_pointer_types_removed"] for item in passes.values()):
+        raise ValueError("combined pointer recount differs from the ordered passes")
+    if total <= previous:
+        raise NoReduction("selected sources already contain all applicable FFI cleanups")
+    result = dict(ffi_order=list(order), ffi_passes=passes, raw_pointer_types_removed=total)
+    if parent:
+        result["ffi_parent"] = parent
+        for field in ("bounded_parser", "bounded_cmp"):
+            if field in parent:
+                result[field] = parent[field]
+    return changed, result
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def build(link, key, parent, order, output=None, *, reuse=()):
+    release = read(link)
+    if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
+        raise ValueError("FFI parent belongs to another archive")
+    direct = direct_crate(cargo_origin(release, key)) is not None
+    def apply(crate, sources):
+        return transform(crate, sources, parent, order)
+    def proof():
+        return direct_receipt(link, key, apply) if direct else replay(link, key, transform=apply)
+    row = proof()
+    if output is None:
+        return row
+    if output.exists():
+        raise FileExistsError(output)
+    recipe = {"parent": parent, "order": order}
+    def prepare(folder):
+        with (folder / RECIPE).open("x") as stream:
+            json.dump(recipe, stream)
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "archive"
+        fields = ("archive", "control_sha256", "compiler_selected_sources", "parent_sources_sha256", "candidate_sources_sha256",
+                  "cargo_archive", "rustc_archive")
+        for folder in reuse:
+            known = read(folder / "pilot.json")
+            if all(known.get(f) == row.get(f) for f in fields):
+                archive = folder / Path(key).name
+                if digest(archive) != known["candidate_sha256"]:
+                    raise ValueError("cached archive failed its checksum")
+                stage.mkdir()
+                copyfile(archive, stage / archive.name)
+                write_result(stage / "pilot.json", dict(**row, candidate_sha256=known["candidate_sha256"]))
+                break
+        else:
+            if direct:
+                build_pair(link, stage, key, Path(__file__).name, ["--direct", key], apply, prepare_stage=prepare)
+            else:
+                stage_selected_archive(link, stage, key, MARKER, Path(__file__).name, prepare_crate=prepare, linux_scratch=True)
+        result = read(stage / "pilot.json")
+        if result != {**row, "candidate_sha256": digest(stage / Path(key).name)}:
+            raise ValueError("combined cold compiler receipt differs from the independent source replay")
+        stage.rename(output)
+    return result
+
+
+def ranked_inputs(link, rankings):
+    if len(rankings) != len(ORDER):
+        raise ValueError("supply the scalar, shared-layout and static rankings in that order")
+    by_key = {}
+    for name, path in zip(ORDER, rankings):
+        rank = read(path)
+        if (rank["link_sha256"] != digest(link)
+                or rank["scanner_source_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/scalar-ffi.rs")
+                or rank[scanner_field(name)] != digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs"))):
+            raise ValueError(f"incorrect control or {name} ranking")
+        for key, count in rank["archives"].items():
+            if count:
+                by_key.setdefault(key, {})[name] = count
+    return by_key
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mounted", type=Path)
+    parser.add_argument("--direct")
+    parser.add_argument("--link", type=Path)
+    parser.add_argument("--selection", type=Path)
+    parser.add_argument("--ranking", type=Path, action="append", default=[])
+    parser.add_argument("--archive")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--reuse", type=Path, action="append", default=[])
+    args = parser.parse_args()
+    if args.mounted:
+        def apply(crate, sources):
+            recipe = read(crate / RECIPE)
+            return transform(crate, sources, recipe["parent"], recipe["order"])
+        compile_mounted_sources(args.mounted, apply, MARKER, allow_identical=True)
+    elif args.direct:
+        folder = Path("/trial")
+        recipe = read(folder / RECIPE)
+        mounted_pair(folder / "release.json", folder / "result", args.direct,
+                     lambda c,s: transform(c,s,recipe["parent"],recipe["order"]), allow_identical=True)
+    elif args.link and args.archive:
+        ranked = ranked_inputs(args.link, args.ranking)
+        parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
+        print(json.dumps(build(args.link, args.archive, parent, list(ranked[args.archive]), args.output, reuse=args.reuse),
+                         sort_keys=True))
+    else:
+        parser.error("supply the compiler control, archive and three rankings")

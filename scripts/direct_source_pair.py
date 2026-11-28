@@ -68,7 +68,7 @@ def mounted_pair(link, output, key, substitute, *, allow_identical, use_compiler
         (output / "pilot.json").write_text(json.dumps(row, indent=2, sort_keys=True) + "\n")
 
 
-def build_pair(link, output, key, driver, arguments, transform, *, replay_from_receipt=None):
+def build_pair(link, output, key, driver, arguments, transform, *, replay_from_receipt=None, prepare_stage=None):
     archive = Path(key).name
     output = output.resolve()
     raw = link.read_bytes()
@@ -77,6 +77,8 @@ def build_pair(link, output, key, driver, arguments, transform, *, replay_from_r
     with TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp)
         (stage / "release.json").write_bytes(raw)
+        if prepare_stage is not None:
+            prepare_stage(stage)
         result = stage / "result"
         result.mkdir()
         subprocess.run(["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",

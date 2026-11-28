@@ -40,7 +40,7 @@ def stronger_archives(previous, roots, explicit):
     return [*explicit, *(best[key][1] for key in sorted(best))]
 
 
-def qualify(control, previous, link_log, output, replacements, coreutils_volume):
+def qualify(control, previous, link_log, output, replacements, coreutils_volume, *, extra_identical=()):
     original = read(previous)
     if original["parent_link_sha256"] != digest(control):
         raise ValueError("package selection belongs to a different compiler control")
@@ -53,10 +53,21 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
         if key in override or receipt["candidate_sha256"] == receipt["control_sha256"]:
             raise ValueError("expected distinct, changed package archives")
         override[key] = path
+    same_overrides = set()
+    for path in extra_identical:
+        row = read(path / "pilot.json")
+        key = row["archive"]
+        parent = original["archives"].get(key, {}).get("pilot")
+        if (key in override or row["candidate_sha256"] != row["control_sha256"]
+                or (parent and parent["candidate_sha256"] != row["candidate_sha256"])):
+            raise ValueError(f"byte-identical override differs from the pinned candidate for {key}")
+        override[key] = path
+        same_overrides.add(key)
     archives.update(override)
     selection = output / "selection.json"
     identical = {key for key, row in original["archives"].items()
                  if key not in override and row["pilot"]["control_sha256"] == row["pilot"]["candidate_sha256"]}
+    identical.update(same_overrides)
     selected = plan(control, [path for key, path in archives.items() if key not in identical],
                     extra_foreign=[archives[key] for key in sorted(identical)])
     packages = changed_packages(selected)
@@ -120,6 +131,7 @@ if __name__ == "__main__":
     for field in ("control","previous","link_log","output"):
         parser.add_argument(field, type=Path)
     parser.add_argument("--replace", type=Path, action="append", default=[], help="cold archive directory to add or replace")
+    parser.add_argument("--identical", type=Path, action="append", default=[], help="include a cold source cleanup with identical archive bytes")
     parser.add_argument("--stronger-from", type=Path, action="append", default=[],
                         help="select higher verified reductions on matching compiler inputs from this directory")
     parser.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
@@ -128,6 +140,6 @@ if __name__ == "__main__":
     with args.output.with_name(args.output.name + ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         selected = stronger_archives(args.previous, args.stronger_from, args.replace) if args.stronger_from else args.replace
-        if not selected:
+        if not selected and not args.identical:
             parser.error("no replacement archives selected")
-        qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume)
+        qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume, extra_identical=args.identical)

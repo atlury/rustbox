@@ -30,7 +30,7 @@ def recount(control, previous, roots, output, tested=None, elf=None):
             raise ValueError(f"missing cold-build directory {root}")
         for path in sorted(root.glob("*/pilot.json")):
             row = read(path)
-            if not receipt_scanner(row) and "private_c_helper_scanner_sha256" not in row:
+            if not (receipt_scanner(row) or "ffi_passes" in row or "private_c_helper_scanner_sha256" in row):
                 continue
             key = row["archive"]
             parent = original["archives"].get(key, {}).get("pilot", {})
