@@ -14,13 +14,14 @@ from tempfile import TemporaryDirectory
 from audit_linked_pointers import measure
 from build_unused_c_types import replay_layer
 from check_cargo_private_inlines import ROOT, digest
-from link_rustbox_multicall import (coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_findutils_inputs, namespace_grep_library,
+from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_findutils_inputs, namespace_grep_library,
                                    namespace_kmod_library, namespace_ncurses_library, namespace_shadow_library,
                                    namespace_tar_inputs)
 from preview_cargo_multicall import preview_link, qualified_inputs
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
 from preview_gawk_ctype import namespace as gawk_inputs
+from preview_e2p_error_names import engine_inputs as e2fs_inputs
 from prune_private_inlines import POINTER
 from qualify_iproute2_combined_names import write_result
 from verify_c_string_sources import syntax_tool
@@ -79,6 +80,15 @@ PACKAGES = {
 }
 
 
+def e2fs_engine(key, row):
+    if (Path(key).parts[2] == "e2fsprogs-1.47.4" and "rustc_archive" in row
+            and "unused_after_foreign" in row):
+        for engine in E2FSPROGS_PROGRAMS:
+            if Path(key).name == f"lib{engine}_audit.a":
+                return engine
+    return None
+
+
 def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
     raw = link.read_bytes()
     release = json.loads(raw)
@@ -88,7 +98,7 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
     for directory, foreign in directories:
         row = json.loads((directory / "pilot.json").read_bytes())
         key = row["archive"]
-        if (key in rows or (not foreign and Path(key).parts[2] not in PACKAGES)
+        if (key in rows or (not foreign and Path(key).parts[2] not in PACKAGES and not e2fs_engine(key, row))
                 or release["source_library_sha256"].get(key) != row["control_sha256"]
                 or digest(directory / Path(key).name) != row["candidate_sha256"]
                 or (row["candidate_sha256"] == row["control_sha256"]) != foreign
@@ -219,6 +229,7 @@ def relink(link, log, selection, output):
     if report["parent_link_sha256"] != sha256(raw).hexdigest() or report["parent_binary_sha256"] != release["binary"]["sha256"]:
         raise ValueError("compiler selection belongs to a different control")
     stages, identical = {}, {}
+    direct, directories = {}, {}
     for key, item in report["archives"].items():
         directory = ROOT / item["directory"]
         row = item["pilot"]
@@ -231,10 +242,21 @@ def relink(link, log, selection, output):
                 raise ValueError(f"byte-identical archive changed for {key}")
             identical[key] = sha
             continue
+        engine = e2fs_engine(key, row)
+        if engine:
+            if engine in direct:
+                raise ValueError(f"multiple inputs for E2fsprogs {engine}")
+            direct[engine], directories[engine] = row, directory
+            continue
         stages[key] = qualified_inputs(release, directory, row, PACKAGES[Path(key).parts[2]])
+
+    e2fs = e2fs_inputs(release, direct, directories) if direct else None
 
     def prepare(name, stage):
         objects, changed, hashes = [], set(), dict(identical)
+        if e2fs:
+            objects, changed, meta = e2fs(name, stage)
+            hashes.update({direct[engine]["archive"]: sha for engine, sha in meta["engine_sha256"].items()})
         for key, build in stages.items():
             files, replaced, meta = build(name, stage)
             objects.extend(files)
