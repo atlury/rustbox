@@ -5,10 +5,13 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+from hashlib import sha256
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from audit_linked_pointers import check_shared_stdio, measure
+from build_ffi_cohort import STDIO_LAYOUT, transform
 from check_cargo_private_inlines import layout
 from share_stdio_layout import GZIP_OWNER, declarations, eligible, share
 from recover_shared_stdio import search
@@ -23,6 +26,17 @@ data = (ROOT / src / GZIP_OWNER).read_bytes()
 assert len(declarations(data)) == 4
 copy = share(data, GZIP_OWNER)
 assert copy.count(b"\n") == data.count(b"\n") and copy.count(b"pub use crate::src::normalized_source::gzip::_IO_") == 4
+with TemporaryDirectory() as scratch:
+    crate = Path(scratch)
+    other = "src/normalized_source/consumer.rs"
+    sources = {str(GZIP_OWNER): data, other: data, "lib.rs": b"pub mod src { pub mod normalized_source { pub mod gzip; pub mod consumer; } }\n"}
+    for name, body in sources.items():
+        (crate / name).parent.mkdir(parents=True, exist_ok=True)
+        (crate / name).write_bytes(body)
+    changes, receipt = transform(crate, {name: sha256(body).hexdigest() for name, body in sources.items()}, None, [STDIO_LAYOUT])
+    assert changes == {other: copy} and receipt["raw_pointer_types_removed"] == 18
+    facts = receipt["ffi_passes"][STDIO_LAYOUT]["facts"]
+    assert facts["provider"] == str(GZIP_OWNER) and facts["reexporting_modules"] == [other]
 for invalid in (data.replace(b"pub type __off_t = ::core::ffi::c_long;", b"pub type __off_t = u32;"),
                 data.replace(b"pub _IO_read_ptr: *mut", b"pub _IO_read_ptr: *const"),
                 data.replace(b"pub struct _IO_marker {", b"pub struct MismatchedMarker {")):

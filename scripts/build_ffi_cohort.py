@@ -24,6 +24,7 @@ from verify_c_string_sources import syntax_tool
 ORDER = (NAME, SHARED, STATICS)
 NATIVE_LITERALS = "c-string-literals"
 LEGACY_LITERALS = "legacy-c-string-literals"
+STDIO_LAYOUT = "shared-stdio-layout"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
 
@@ -49,6 +50,9 @@ def literal_pass(release, key):
 
 
 def run_pass(view, hashes, name):
+    if name == STDIO_LAYOUT:
+        from build_shared_stdio_pilot import substitute
+        return substitute(view, hashes)
     if name in (NATIVE_LITERALS, LEGACY_LITERALS):
         import legacy_checked_c_strings as legacy
         from build_c_string_literal_pilot import rewrite
@@ -69,9 +73,11 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
+    if STDIO_LAYOUT in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("shared stdio on owned IPRoute2 inputs needs per-engine route qualification")
     changed = {}
     if parent:
         changed = replay_selected_modules(sources, lambda m: (crate / m).read_bytes(), parent)
@@ -202,6 +208,7 @@ if __name__ == "__main__":
     parser.add_argument("--ranking", type=Path, action="append", default=[])
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
+    parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--reuse", type=Path, action="append", default=[])
     args = parser.parse_args()
@@ -216,12 +223,17 @@ if __name__ == "__main__":
         mounted_pair(folder / "release.json", folder / "result", args.direct,
                      lambda c,s: transform(c,s,recipe["parent"],recipe["order"]), allow_identical=True)
     elif args.link and args.archive:
-        passes = list(ranked_inputs(args.link, args.ranking)[args.archive]) if args.ranking else []
+        parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
+        passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
+        if args.shared_stdio_layout:
+            from qualify_ffi_cohort import remaining_passes
+            passes = remaining_passes(parent, passes)
         if args.c_string_literals:
             passes.append(literal_pass(read(args.link), args.archive))
+        if args.shared_stdio_layout:
+            passes.append(STDIO_LAYOUT)
         if not passes:
-            parser.error("supply three declaration rankings or --c-string-literals")
-        parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
+            parser.error("select declaration rankings, checked C strings or shared stdio layouts")
         print(json.dumps(build(args.link, args.archive, parent, passes, args.output, reuse=args.reuse),
                          sort_keys=True))
     else:

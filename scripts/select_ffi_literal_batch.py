@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Enroll compiled C-string layers whose edit sequence preserves the selected applet sources."""
+"""Enroll compiled C-string or shared FILE layers that preserve the selected applet sources."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from archive_selection_delta import pack
-from build_ffi_cohort import NATIVE_LITERALS, LEGACY_LITERALS
+from build_ffi_cohort import NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT
 from qualify_ffi_cohort import namespace_available
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -21,6 +21,8 @@ def select(control, previous, batch_parent, results, output):
         raise ValueError("literal batch and selected sources require the same compiler control")
     selected = base["archives"].copy()
     replaced = {}
+    stdio = "stdio_ranking_sha256" in ledger["inputs"]
+    allowed = (STDIO_LAYOUT,) if stdio else (NATIVE_LITERALS, LEGACY_LITERALS)
     for key, candidate in ledger["verified"].items():
         path = ROOT / candidate["directory"]
         row = read(path / "pilot.json")
@@ -29,8 +31,8 @@ def select(control, previous, batch_parent, results, output):
                 or row["candidate_sha256"] != candidate["candidate_sha256"] or digest(path / Path(key).name) != row["candidate_sha256"]):
             raise ValueError(f"literal archive differs from its cold compiler receipt for {key}")
         order = row["ffi_order"]
-        if order[-1] not in (NATIVE_LITERALS, LEGACY_LITERALS):
-            raise ValueError(f"expected a final C-string source transformation for {key}")
+        if order[-1] not in allowed:
+            raise ValueError(f"final source transformation differs from the batch for {key}")
         passes = row["ffi_passes"]
         old = selected.get(key, {}).get("pilot")
         gain = row["raw_pointer_types_removed"] - (old["raw_pointer_types_removed"] if old else 0)
@@ -43,8 +45,9 @@ def select(control, previous, batch_parent, results, output):
         if row["candidate_sha256"] != row["control_sha256"] and not namespace_available(key, row):
             continue
         selected[key] = dict(directory=candidate["directory"], pilot=row)
-        replaced[key] = dict(gain=gain, literal_conversions=passes[order[-1]]["facts"]["c_string_literals"],
-                             candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
+        facts = passes[order[-1]]["facts"]
+        details = dict(shared_FILE_definitions=len(facts["reexporting_modules"])) if stdio else dict(literal_conversions=facts["c_string_literals"])
+        replaced[key] = dict(gain=gain, **details, candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
     if not replaced:
         return None
     changed, identical = [], []
@@ -60,8 +63,9 @@ def select(control, previous, batch_parent, results, output):
         manifest = stage / "selection.json"
         write_result(manifest, measured)
         write_result(stage / "delta.json", pack(previous.read_bytes(), manifest.read_bytes()))
+        input_key = "stdio_batch_inputs" if stdio else "literal_batch_inputs"
         proof = dict(compiler_control_sha256=digest(control), previous_selection_sha256=digest(previous),
-                     literal_batch_inputs=ledger["inputs"], selection_sha256=digest(manifest),
+                     **{input_key: ledger["inputs"]}, selection_sha256=digest(manifest),
                      selection_delta_sha256=digest(stage / "delta.json"), replacements=replaced, counts=measured["counts"])
         write_result(stage / "source.json", proof)
         stage.rename(output)
