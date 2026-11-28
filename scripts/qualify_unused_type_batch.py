@@ -153,7 +153,8 @@ def replay_selected_modules(modules, read, row, scanner=None):
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row),
-            attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row))
+            attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
+            private_engine=row.get("route_private_exports",{}).get("engine")))
     if "private_engine_exports" in row:
         from build_scalar_ffi import replay_layer as replay_sources
         from build_e2fsprogs_private_exports import transform
@@ -357,7 +358,8 @@ def materialize(link, manifest):
                         from build_iproute2_group_route_tables import build
                         build(link, key, stage, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
                               stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed="route_closed_inlines" in row,
-                              attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row)
+                              attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
+                              private_exports="route_private_exports" in row)
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
                         build(link, key, stage)
@@ -456,7 +458,8 @@ def relink(link, log, selection, output):
         return archive, row["candidate_sha256"]
 
     iproute = routing_inputs(release, {key for key, _, _ in routing.values()}, routing, resolve_routing,
-                             control_hash=control_hash, capture=engine_records.setdefault("iproute2", {})) if routing else None
+                             control_hash=control_hash, capture=engine_records.setdefault("iproute2", {}),
+                             private_stages={n:r["route_private_exports"] for n,(_,r,_) in routing.items() if "route_private_exports" in r}) if routing else None
 
     def prepare(name, stage):
         objects, changed, hashes = [], set(), dict(identical)

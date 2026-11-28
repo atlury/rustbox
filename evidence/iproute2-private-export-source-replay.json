@@ -1,0 +1,77 @@
+{
+  "results": {
+    "bridge": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a",
+      "functions": 97,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "8cc122e2cc09dafa0f23af96a6d528cdc567c929600874071ecb02bd89d3c1ff",
+      "raw_pointer_types_removed": 373,
+      "source_sha256": "6741a7adbb5911b07452e3dcbdf97bed92e8ee3973f4cf85759a060a9f485f32"
+    },
+    "netshaper": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a",
+      "functions": 131,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "3128ee84bbd59c01a79f646126f9b26aea824cd75bbabdc18c252fa1d28ed84d",
+      "raw_pointer_types_removed": 493,
+      "source_sha256": "0491e14f79c2fe9ca9be672c33fa421b6ee6606ce59f27b00004fa66cc8255d1"
+    },
+    "nstat": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a",
+      "functions": 138,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "9f55d29bb06248db32d6723e10ef39355a9da29a67146b963a13611f5597e0fb",
+      "raw_pointer_types_removed": 516,
+      "source_sha256": "6f7d0fcb5de716de03e029e10a5b3b96f6ef55892f2aa5141fec5d9e7ca31b5a"
+    },
+    "rdma": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a",
+      "functions": 147,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "3266d428ee9582dc94c558a36eab15f2b0799f2d1f9755f30c74f8b12a51830a",
+      "raw_pointer_types_removed": 588,
+      "source_sha256": "a6c8d82009e8015b04dfbfec97fb311829f37d36ddc8c83e72e96f4827dbdfb1"
+    },
+    "rtacct": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a",
+      "functions": 138,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "4a2d040101f55d1cfe60bee7dbfde069ed5d0dcafbf1d0b47bd1ce0abf939d50",
+      "raw_pointer_types_removed": 516,
+      "source_sha256": "b6d37fcd729753bbf1d2bf5974d20701298570d360ac911bfee7e8c16d9f1c14"
+    },
+    "rtmon": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a",
+      "functions": 137,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "116fb7d7b61b3d43d20c54fcb08baf5208356ecdef9cb4252f63e72d8c6f023f",
+      "raw_pointer_types_removed": 506,
+      "source_sha256": "a1bf5b60f85ffe46903f2019df1cc9f28fe48852c6a8ecc1c49afdcb41f9d37a"
+    },
+    "ss": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a",
+      "functions": 125,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "ff8c4026b45c1ae63a57db73f0078ebd381571d16969ef823e4d1326786257a1",
+      "raw_pointer_types_removed": 481,
+      "source_sha256": "32d904a3d16edc6ce8ac258d14be6453a4555a113c93d2d942c90dad8d9b9538"
+    },
+    "tipc": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/dsfield-names/9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7/libtipc_audit.a",
+      "functions": 136,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "ac0d0e95e211ead7b5fd87665ce76e178495ecc8fdcba02a1c84d8be4cd58634",
+      "raw_pointer_types_removed": 520,
+      "source_sha256": "2212a2e777a032dd289ca68b2c8265efd714c7bed18655fc345250e93143a2db"
+    },
+    "vdpa": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a",
+      "functions": 130,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "private_pass_parent": "2a32865f097b73285355e882790037ac5a31952c5b3d36bee909289ee50362b9",
+      "raw_pointer_types_removed": 500,
+      "source_sha256": "dba1edc0caf753d17d418ca8c967b3bdf522e2df98aa2843e83b3d91d25fdf36"
+    }
+  },
+  "selection_sha256": "1c38dd68af32e7d6cee1bffe9a82ac546e659a008e93374f383220b1e8621986"
+}

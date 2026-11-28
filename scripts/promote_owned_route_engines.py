@@ -75,6 +75,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_socket_layouts")
         gain += stage["raw_pointer_types_removed"]
+    if "route_private_exports" in row and "route_private_exports" not in previous:
+        from iproute2_private_exports import checked_stage
+        stage = row["route_private_exports"]
+        checked_stage(Path(row["archive"]).name[3:-8],stage)
+        if not gain and stage["parent_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_private_exports")
+        gain += stage["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

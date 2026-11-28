@@ -116,7 +116,7 @@ def group_commands(elf, stage, *, checked=None):
     return dict(checked, group_profiles=profiles, group_public_comparisons=4 * len(PROFILES) * len(QUERIES))
 
 
-def qualified_engines(release, selected, wanted_names, resolve, *, control_hash=None, capture=None):
+def qualified_engines(release, selected, wanted_names, resolve, *, control_hash=None, capture=None, private_stages=None):
     """Map exactly the named engine replacements into both complete link commands."""
     package_inputs = {key: value for key, value in release["source_library_sha256"].items()
                       if Path(key).parts[2] == "iproute2-7.3.0"}
@@ -144,7 +144,11 @@ def qualified_engines(release, selected, wanted_names, resolve, *, control_hash=
                 raise ValueError(f"wrong {name} {which} archive")
             archives[name], hashes[name] = archive, expected
         mapped, symbols = map_engines(which, archives, stage)
-        if symbols != release["iproute2_namespaced_symbols"]:
+        expected_symbols = release["iproute2_namespaced_symbols"]
+        if private_stages and which == "candidate":
+            from iproute2_private_exports import candidate_namespace
+            expected_symbols = candidate_namespace(release, private_stages)
+        if symbols != expected_symbols:
             raise ValueError("IPRoute2 public symbol isolation differs from the selected release")
         changed = {mapped[name] for name, archive in archives.items() if inputs[archive.name][0] in selected}
         return list(mapped.values()), changed, {"engine_archive_sha256": hashes}

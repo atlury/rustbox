@@ -62,6 +62,10 @@ def archive_checks(selection):
             if reports.get("attr_readers") != checked_oracle(row["route_attr_readers"]):
                 raise ValueError(f"attribute reader comparison differs for {name}")
             expected.add("attr_readers")
+        if "route_private_exports" in row:
+            from iproute2_private_exports import checked_stage
+            if reports.get("private_exports") != checked_stage(name,row["route_private_exports"]):
+                raise ValueError("routing archive private namespace receipt differs")
         if "route_socket_layouts" in row:
             from qualify_socket_message_archives import checked_layout
             if reports.get("socket_layouts") != checked_layout(row["route_socket_layouts"]):
