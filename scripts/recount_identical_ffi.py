@@ -11,15 +11,45 @@ from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
-def recount(control, previous, roots, output, tested=None, elf=None):
+def projected_commands(control, previous, projection, tested_control, tested_selection, tested, elf):
+    inputs, commands = checked_executable(tested_control, tested_selection, tested, elf)
+    witness = read(projection)
+    release = read(control)
+    original = read(previous)
+    if (witness["projected_control_sha256"] != digest(control)
+            or witness["counts"] != original["counts"]
+            or witness["candidate_binary_sha256"] != digest(elf)
+            or witness["canonical_comparisons"] != commands["comparisons"]
+            or witness["tested_control_sha256"] != digest(tested_control)
+            or witness["tested_selection_sha256"] != digest(tested_selection)
+            or witness["tested_link_evidence_sha256"] != digest(tested)
+            or set(witness["rebuilt_archives"]) != set(inputs)
+            or set(original["archives"]) != set(inputs) | set(witness["identical_foreign_archives"])
+            or release["source_library_sha256"] != read(tested_control)["source_library_sha256"]):
+        raise ValueError("projection differs from the requested executable or compiler inputs")
+    for key, item in original["archives"].items():
+        control_hash = release["source_library_sha256"][key]
+        expected = inputs.get(key, {}).get("pilot", {}).get("candidate_sha256", control_hash)
+        if item["pilot"]["control_sha256"] != control_hash or item["pilot"]["candidate_sha256"] != expected:
+            raise ValueError(f"projected archive differs from the physical link for {key}")
+    return commands
+
+
+def recount(control, previous, roots, output, tested=None, elf=None, *, projection=None, tested_control=None, tested_selection=None):
     release, original = read(control), read(previous)
     if original["parent_link_sha256"] != digest(control) or original["parent_binary_sha256"] != release["binary"]["sha256"]:
         raise ValueError("selection belongs to a different compiler control")
     if (tested is None) != (elf is None):
         raise ValueError("supply both the canonical command report and the physical executable")
     proof = {"previous_selection_sha256": digest(previous), "compiler_control_sha256": digest(control)}
+    if any((projection, tested_control, tested_selection)) and not all((projection, tested_control, tested_selection, tested)):
+        raise ValueError("projected recount requires the original tested control, selection and canonical evidence")
     if tested:
-        _, commands = checked_executable(control, previous, tested, elf)
+        if projection:
+            commands = projected_commands(control, previous, projection, tested_control, tested_selection, tested, elf)
+            proof["projected_evidence_sha256"] = digest(projection)
+        else:
+            _, commands = checked_executable(control, previous, tested, elf)
         proof.update(tested_binary_sha256=commands["binary_sha256"], canonical_comparisons=commands["comparisons"],
                      tested_evidence_sha256=digest(tested))
 
@@ -76,6 +106,9 @@ if __name__ == "__main__":
     cli.add_argument("roots", type=Path, nargs="+")
     cli.add_argument("--tested", type=Path)
     cli.add_argument("--elf", type=Path)
+    for field in ("projection", "tested-control", "tested-selection"):
+        cli.add_argument("--" + field, type=Path)
     args = cli.parse_args()
-    report = recount(args.control, args.previous, args.roots, args.output, args.tested, args.elf)
+    report = recount(args.control, args.previous, args.roots, args.output, args.tested, args.elf,
+                     projection=args.projection, tested_control=args.tested_control, tested_selection=args.tested_selection)
     print(report["counts"]["all"]["after"])

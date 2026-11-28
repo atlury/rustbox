@@ -5,8 +5,10 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import fcntl
 from hashlib import sha256
+import os
 from pathlib import Path
 import subprocess
+import time
 
 from build_ffi_cohort import NoReduction, build, ranked_inputs, read
 from check_cargo_private_inlines import ROOT, digest
@@ -38,9 +40,16 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
     schedule = dict(control_sha256=digest(control), previous_selection_sha256=digest(previous),
                     rankings_sha256=[digest(path) for path in rankings], cohorts=groups)
     schedule_path = output / "schedule.json"
-    if schedule_path.exists() and read(schedule_path) != schedule:
-        raise ValueError("this build directory already has a different schedule")
-    write_result(schedule_path, schedule)
+    if schedule_path.exists():
+        saved = read(schedule_path)
+        groups = saved["cohorts"]
+        members = [key for group in groups for key in group]
+        if (dict(saved, cohorts=schedule["cohorts"]) != schedule or sorted(members) != sorted(keys)
+                or any(len(group) != size for group in groups[:-1])
+                or not groups or not 0 < len(groups[-1]) <= size):
+            raise ValueError("saved batch has different inputs or batch size")
+    else:
+        write_result(schedule_path, schedule)
     stores = output / "archives"
     stores.mkdir(exist_ok=True)
 
@@ -127,12 +136,84 @@ def link_cohort(control, original, link_log, directory, through, output, volume)
                  verified_sha256=digest(output/"verified.json"), deferred=deferred))
 
 
+def finished(directory, groups):
+    ready = 0
+    for i, keys in enumerate(groups, start=1):
+        receipt = directory / f"cohort-{i}.json"
+        if not receipt.is_file():
+            break
+        rows = read(receipt)
+        reported = [key for status in ("verified", "unchanged", "failures") for key in rows[status]]
+        if set(reported) - set(keys) or len(reported) != len(set(reported)):
+            raise ValueError(f"inconsistent results in {receipt}")
+        if len(reported) != len(keys):
+            break
+        ready = i
+    return ready
+
+
+def public_suites(output):
+    elf = output / "linked/rustbox"
+    binary = digest(elf)
+    if binary != read(output / "verified.json")["commands"]["binary_sha256"]:
+        raise ValueError("public tests require the canonically checked executable")
+    reports = output / ("public-" + binary)
+    reports.mkdir(exist_ok=True)
+    mounted = Path("/work") / reports.resolve().relative_to(ROOT)
+    target = "/rustbox-test-elf/rustbox"
+    suites = [
+        ("dispatch", 884, ["scripts/test_rustbox_multicall.sh", target, mounted/"dispatch.json"]),
+        ("batch", 14022, ["scripts/run_multicall_tool.sh", "python3", "/work/scripts/test_rustbox_batch_differential.py",
+            "--repository", "/work", "--coreutils-root", "/rustbox-coreutils", "--util-linux-build",
+            "/rustbox-util-linux/canonical-clang-compdb", "--rustbox", target, "--report-directory", mounted/"cases",
+            "--jobs", "4", "--output", mounted/"batch.json"]),
+    ]
+    env = dict(os.environ, RUSTBOX_MULTICALL_TEST_BINARY=str(elf.resolve()))
+    results = {}
+    for name, count, cmd in suites:
+        with (reports / (name + ".log")).open("w") as log:
+            subprocess.run(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        path = reports / (name + ".json")
+        data = read(path)
+        if data["cases"] != count or data["passed"] != count or digest(elf) != binary:
+            raise ValueError(f"incorrect public {name} total or executable")
+        results[name] = dict(passed=count, report_sha256=digest(path))
+    write_result(output/"public.json", dict(binary_sha256=binary, suites=results))
+
+
+def follow(control, previous, directory, link_log, output, volume, interval):
+    if interval <= 0:
+        raise ValueError("poll interval must be positive")
+    schedule = read(directory / "schedule.json")
+    groups = schedule["cohorts"]
+    output.mkdir(parents=True, exist_ok=True)
+    last = 0
+    while last < len(groups):
+        ready = finished(directory, groups)
+        if ready <= last:
+            time.sleep(interval)
+            continue
+        # Pick up all finished cohorts in one link when cold builds have advanced.
+        receipts = [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]
+        revision = sha256("".join(receipts).encode()).hexdigest()[:12]
+        result = output / f"through-{ready}-{revision}"
+        with result.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            link_cohort(control, previous, link_log, directory, ready, result, volume)
+            if receipts != [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]:
+                raise ValueError("archive receipts changed during the physical link")
+            if ready == len(groups):
+                public_suites(result)
+        last = ready
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="mode",required=True)
     b = sub.add_parser("build")
     l = sub.add_parser("link")
-    for p in (b,l):
+    f = sub.add_parser("follow")
+    for p in (b,l,f):
         for name in ("control","previous","directory"):
             p.add_argument(name,type=Path)
     b.add_argument("--ranking", type=Path, action="append", required=True)
@@ -140,13 +221,18 @@ if __name__ == "__main__":
     b.add_argument("--jobs", type=int, default=2)
     b.add_argument("--size", type=int, default=12)
     b.add_argument("--retry-failed",action="store_true")
-    l.add_argument("link_log",type=Path)
-    l.add_argument("through",type=int)
-    l.add_argument("output",type=Path)
-    l.add_argument("--coreutils-volume",default="rustbox-dsfield-c0e71f2883d5f8a4")
+    for p in (f,l):
+        p.add_argument("link_log",type=Path)
+        if p is l:
+            p.add_argument("through",type=int)
+        p.add_argument("output",type=Path)
+        p.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
+    f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":
         build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed)
+    elif a.mode == "follow":
+        follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval)
     else:
         with a.output.with_name(a.output.name+".lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)

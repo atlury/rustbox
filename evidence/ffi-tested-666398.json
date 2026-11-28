@@ -1,0 +1,43 @@
+{
+  "canonical_comparisons": 722,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 666398,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 602803,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "archive_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+      "gain": 6,
+      "pilot_sha256": "17d9851d44b28ecd9756ef1530934f0c79322fdcd73ad9994f4d3c9c8a2b8598"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "archive_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "gain": 45,
+      "pilot_sha256": "cd292d02270d8adaf8569a0fe5be577c9e113f12d3200c0c591ecd8996a83b46"
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "archive_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+      "gain": 51,
+      "pilot_sha256": "25eda37b6afd6fca01e8de87a09d7ba55fff01d11cb2558db63d597e1eeea23f"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "archive_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+      "gain": 184,
+      "pilot_sha256": "f0bfd223c32406f2e1b60daad2823d71802a69e0ec70ce673fa944aa3c24fc41"
+    }
+  },
+  "previous_projection": "evidence/cascaded-packages-projected-666684.json",
+  "previous_selection_sha256": "5df4fdf3e5cf4daa182896c56f5e12e4776abb61fc6b181ce3e4b26a8b186caa",
+  "projected_evidence_sha256": "87bbad228f0a0f7ff5613981484a0013323ca8b7e29496333c0733162e20ab30",
+  "selection_delta_sha256": "b75df110333f120e83332e1be2517a941c970db9aec6651ea1d8c352c77ed69f",
+  "selection_sha256": "7d679d36784707807366f9e7ae0203a324609c9cc0538002e6c76eddfe47dc3b",
+  "tested_binary_sha256": "1b0a83be0bf88adefd7f93dd7e7384fe5295cf8fe4ff72e4ccae93dbd11313a6",
+  "tested_evidence_sha256": "4f305cb2f3265015deaf84e9d241de7fa9368ec6f9fc92ec96bb38048034b1a3"
+}

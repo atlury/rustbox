@@ -45,6 +45,34 @@ class Recount(unittest.TestCase):
                     gate.recount(control, previous, [batch], root / "bad")
                 self.assertFalse((root / "bad").exists())
 
+    def test_projected_receipt_binds_every_archive_to_the_tested_elf(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            control, previous, projection, tested_selection, tested, elf = [root / name for name in
+                ("control", "previous", "projection", "tested-selection", "tested", "elf")]
+            release = {"source_library_sha256":{"changed":"control", "identical":"same"}}
+            write_result(control, release)
+            tested_selection.write_bytes(b"tested selection")
+            tested.write_bytes(b"tested evidence")
+            elf.write_bytes(b"executable")
+            changed = {"pilot":{"control_sha256":"control", "candidate_sha256":"new"}}
+            identical = {"pilot":{"control_sha256":"same", "candidate_sha256":"same"}}
+            selection = dict(counts={"all":{"after":50}}, archives={"changed":changed, "identical":identical})
+            write_result(previous, selection)
+            witness = dict(projected_control_sha256=digest(control), counts=selection["counts"],
+                           candidate_binary_sha256=digest(elf), canonical_comparisons=3,
+                           tested_control_sha256=digest(control), tested_selection_sha256=digest(tested_selection),
+                           tested_link_evidence_sha256=digest(tested), rebuilt_archives=["changed"],
+                           identical_foreign_archives=["identical"])
+            write_result(projection, witness)
+            with patch.object(gate, "checked_executable", return_value=({"changed":changed}, {"comparisons":3})):
+                args = (control, previous, projection, control, tested_selection, tested, elf)
+                self.assertEqual(gate.projected_commands(*args)["comparisons"], 3)
+                identical["pilot"]["candidate_sha256"] = "foreign candidate"
+                write_result(previous, selection)
+                with self.assertRaisesRegex(ValueError, "physical link"):
+                    gate.projected_commands(*args)
+
 
 if __name__ == "__main__":
     unittest.main()

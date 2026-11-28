@@ -2,6 +2,7 @@
 """Exercise scalar aliases, a shared C layout and mutable C storage through the same mixed program."""
 # SPDX-License-Identifier: 0BSD
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_ffi_cohort import NAME, SHARED, STATICS, ORDER, transform
 from check_cargo_private_inlines import digest
+from qualify_ffi_cohort import finished
 
 ROOT = """
 #[repr(C)] pub struct State { pub value: ::core::ffi::c_uint }
@@ -46,9 +48,30 @@ int main(void) {
 """
 
 
+def verify_batch_progress(root):
+    groups = [["first", "second"], ["third"]]
+    assert finished(root, groups) == 0
+    receipt = root / "cohort-1.json"
+    rows = dict(verified={"first": {}}, unchanged={}, failures={})
+    receipt.write_text(json.dumps(rows))
+    assert finished(root, groups) == 0
+    rows["failures"]["second"] = "compiler failure"
+    receipt.write_text(json.dumps(rows))
+    assert finished(root, groups) == 1
+    rows["unchanged"]["first"] = "conflicting archive status"
+    receipt.write_text(json.dumps(rows))
+    try:
+        finished(root, groups)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("conflicting statuses counted as a complete batch")
+
+
 def run(cc):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        verify_batch_progress(root)
         (root/"lib.rs").write_text(ROOT)
         for i, name in enumerate(("left", "right"), start=1):
             body = f"""

@@ -2593,6 +2593,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The compiler inputs for the tested multicall executable now contain **666,398 raw-pointer type occurrences** across 499 applet names. Four byte-identical Linux archives account for the 286-occurrence reduction from 666,684. They remove 184 occurrences in Inetutils `ftpd`, 51 in Flex, 45 in Coreutils and 6 in GNU bc. Their archive hashes match the inputs to the executable that passed 722 canonical command comparisons. [Archive hashes and executable evidence](evidence/ffi-tested-666398.json) · [Compiler selection delta](batches/ffi-tested-666398.delta.json).
+
 Three Linux archive builds bring the compiler-source count to **666,248 raw-pointer type occurrences** across 499 names. The reductions beyond the 666,757 checkpoint are 234 in `e2fsck`, 224 in `debugfs` and 51 in Flex. The grouped executable check is pending. [Archive receipts](evidence/cascaded-source-666248.json) · [Reproducible compiler selection](batches/cascaded-source-666248.delta.json).
 
 The next batch covers 106 archives. For each archive, `scripts/qualify_ffi_cohort.py build` applies the ranked scalar-alias, shared-layout and foreign-static declaration cleanups in sequence. It counts the final compiler inputs, reuses a cold archive when the source and compiler receipts match, and otherwise builds the resulting archive once. The batch records failures by archive for `--retry-failed`. The `link` command combines completed groups into one static executable and runs the affected canonical command suites. [Batch driver](scripts/qualify_ffi_cohort.py) · [Mixed C/Rust regression](tests/ffi-cohort.py).
