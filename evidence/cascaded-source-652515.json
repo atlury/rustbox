@@ -1,0 +1,40 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 652515,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 584785,
+      "before": 607303
+    }
+  },
+  "leaf_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "leaf_ranking_sha256": "5bbf547b7595d4ab1a45c3d8ed2c2eff6cfec73b9e7b714d7fdd59bb9056ec7d",
+    "selected_archives": [
+      "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a"
+    ],
+    "selection_sha256": "86a5abb2cb3a7057d92f59bbd6ec6eff906d73466b08990bd0b7daaf6746609d"
+  },
+  "previous_selection_sha256": "e3b83cced278c3d4668600f48ed4f65b013a26b50532f2b27825effaa4222cc5",
+  "replacements": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": {
+      "candidate_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+      "gain": 128,
+      "pilot_sha256": "c19a9f24455eab0e8a7d4b03bdcaa26c4a7ba1c3f66d2d6a6f7bcd0bc3361904",
+      "reexported_definitions": 19,
+      "shared_leaf_layouts": 3
+    }
+  },
+  "selection_delta_sha256": "cc0344a1b3d5cac7c2c2307c12917146f84ce1f3e904a2da1643a86823e8b12f",
+  "selection_sha256": "08859cbf69c4eb78d03ddf24c156ca60c2af42bc0a7824baea980e52fd49fa4c"
+}
