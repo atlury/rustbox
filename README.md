@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+On the 652,264-occurrence compiler selection, two independent scans identified 19,936 raw-pointer type occurrences in private inline functions with no incoming references from the rest of their module. The ranking covers 73 archives. Reproduce it with `scripts/rank_closed_inlines.py RELEASE --selection SELECTION`. Each removal still requires fresh compiler diagnostics at the selected source offsets, a cold archive build and source replay. [Per-archive ranking](evidence/closed-inline-rank-652264.json).
+
 Shared glibc FILE definitions and their selected declaration passes removed **734 further raw-pointer type occurrences** across util-linux-2.42.4. The grouped source census is **642,296**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-642296.json).
 
 The bounded ancillary-message iterator, shared FILE and leaf structs and their selected declaration passes removed **281 further raw-pointer type occurrences** across inetutils-2.8. The grouped source census is **643,030**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-643030.json).

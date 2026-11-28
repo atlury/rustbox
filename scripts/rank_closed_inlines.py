@@ -14,7 +14,7 @@ from check_cargo_private_inlines import ROOT
 from prune_private_inlines import POINTER
 
 
-def rank(link, *, private_c=False):
+def rank(link, *, private_c=False, selection=None):
     raw = link.read_bytes()
     scanner = "private-c-helpers" if private_c else "closed-inlines"
     needle = b'extern "C" fn' if private_c else b"#[inline]"
@@ -32,7 +32,17 @@ def rank(link, *, private_c=False):
             if name not in copies:
                 (path / name).write_bytes(data)
             copies[name][str(archive)] += 1
-        measure(json.loads(raw), inspect_module=inspect)
+        if selection is None:
+            measure(json.loads(raw), inspect_module=inspect)
+            identity = dict(binary_sha256=json.loads(raw)["binary"]["sha256"])
+        else:
+            from qualify_unused_type_batch import inspect_selection
+            def compiler_input(archive, module, checksum, data):
+                if archive.suffix == ".a":
+                    inspect(archive, module, checksum, data)
+            census, pinned = inspect_selection(link, selection, compiler_input)
+            identity = dict(compiler_selection_sha256=pinned, parent_binary_sha256=census["parent_binary_sha256"],
+                            selected_raw_pointer_types=census["counts"]["all"]["after"])
         result = subprocess.check_output([target/"release"/scanner,path], input=json.dumps(dict.fromkeys(copies)).encode())
         unique = Counter()
         for name, helpers in json.loads(result).items():
@@ -49,7 +59,7 @@ def rank(link, *, private_c=False):
                     by_archive[archive].update({k:v*count for k,v in totals.items()})
     if link.read_bytes() != raw:
         raise ValueError("release changed during candidate ranking")
-    result = dict(link_sha256=sha256(raw).hexdigest(), binary_sha256=json.loads(raw)["binary"]["sha256"],
+    result = dict(link_sha256=sha256(raw).hexdigest(), **identity,
                 unique_candidates=dict(unique), compiler_input_candidates=dict(sum(by_archive.values(),Counter())),
                 archives=dict(sorted(by_archive.items(),key=lambda pair:(-pair[1]["pointer_types"],pair[0]))),
                 scanner_source_sha256=sha256((ROOT / "tools/private-inlines/src/bin/closed-inlines.rs").read_bytes()).hexdigest())
@@ -62,6 +72,7 @@ def rank(link, *, private_c=False):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("link",type=Path)
+    p.add_argument("--selection", type=Path, help="scan private helper groups in the selected compiler inputs")
     p.add_argument("--private-c", action="store_true", help="rank unannotated private C functions")
     args = p.parse_args()
-    print(json.dumps(rank(args.link, private_c=args.private_c),indent=2))
+    print(json.dumps(rank(args.link, private_c=args.private_c, selection=args.selection),indent=2))
