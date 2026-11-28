@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The executable for **650,425 raw-pointer type occurrences** across 499 public names passed **14,022 public command comparisons, 884 dispatcher checks and 2,850 canonical GCC/Clang comparisons**. The compiler-selected archive hashes match the physically linked inputs. [Source count, ELF hash and command reports](evidence/grouped-public-650425.json).
+
 Bounded GNU option formatting, documentation lookups and compatible compiler cleanups removed **52** pointer occurrences across 4 Coreutils archives. The combined compiler-source count is **596,771** for 499 names. [Per-pass gains and archive hashes](evidence/cascaded-source-596771.json).
 
 The 653,596-occurrence executable passed all **884 dispatch checks** and **14,022 public comparisons**. [Public test hashes and totals](evidence/grouped-public-653596.json).
