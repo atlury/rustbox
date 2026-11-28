@@ -1,0 +1,948 @@
+{
+  "counts": {
+    "all": {
+      "after": 600252,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 535262,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "d8ca00b19a7e6ad1f9f4425923943ef9184e4aad3b68889367d69807636e1cca",
+  "replacements": {
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "directory": "work/analysis/closed-c-layouts/pilot-group/libflex_2_6_4_normalized_audit",
+      "pilot": {
+        "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+        "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+        "candidate_sources_sha256": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+        "compiler_selected_sources": 23,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+        "ffi_order": [
+          "shared-leaf-layouts",
+          "bounded-cmsg-next",
+          "shared-socket-layouts",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+          "candidate_sha256": "ac82da649d9e25ed8123095f0e7b9e94bc407e6f4a191a8740de4078219be434",
+          "candidate_sources_sha256": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+          "compiler_selected_sources": 23,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+          "ffi_order": [
+            "foreign-pointer-statics",
+            "shared-stdio-layout"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+            "candidate_sha256": "9df15344fbc56db3f972c06ce252118bbc178fa23be4f60033efbbbd183fe44b",
+            "candidate_sources_sha256": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+            "changed_modules": 21,
+            "compiler_selected_sources": 23,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+            "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+            "raw_pointer_types_removed": 80,
+            "removed_declarations": {
+              "struct": 21,
+              "type": 25
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "7bd958bcc13d1b6a9f5d0ce029ad270094de7abf7dfb66d63c95b24d5073e5c7",
+              "before": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 51,
+                "scalar_ffi": {
+                  "_sf_stk": {
+                    "copies": 3,
+                    "provider": "src/normalized_clang/src/stage1scan.rs",
+                    "signature": "static mut _sf_stk: *mut ::core::ffi::c_uint;"
+                  },
+                  "accptnum": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut accptnum: *mut ::core::ffi::c_int;"
+                  },
+                  "accsiz": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut accsiz: *mut ::core::ffi::c_int;"
+                  },
+                  "action_array": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/gen.rs",
+                    "signature": "static mut action_array: *mut ::core::ffi::c_char;"
+                  },
+                  "assoc_rule": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut assoc_rule: *mut ::core::ffi::c_int;"
+                  },
+                  "base": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut base: *mut ::core::ffi::c_int;"
+                  },
+                  "ccllen": {
+                    "copies": 4,
+                    "provider": "src/normalized_source/src/ccl.rs",
+                    "signature": "static mut ccllen: *mut ::core::ffi::c_int;"
+                  },
+                  "cclmap": {
+                    "copies": 4,
+                    "provider": "src/normalized_source/src/ccl.rs",
+                    "signature": "static mut cclmap: *mut ::core::ffi::c_int;"
+                  },
+                  "cclng": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/ccl.rs",
+                    "signature": "static mut cclng: *mut ::core::ffi::c_int;"
+                  },
+                  "ccltbl": {
+                    "copies": 4,
+                    "provider": "src/normalized_source/src/ccl.rs",
+                    "signature": "static mut ccltbl: *mut ::core::ffi::c_uchar;"
+                  },
+                  "chk": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/gen.rs",
+                    "signature": "static mut chk: *mut ::core::ffi::c_int;"
+                  },
+                  "def": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut def: *mut ::core::ffi::c_int;"
+                  },
+                  "headerfilename": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/filter.rs",
+                    "signature": "static mut headerfilename: *mut ::core::ffi::c_char;"
+                  },
+                  "infilename": {
+                    "copies": 3,
+                    "provider": "src/normalized_clang/src/stage1scan.rs",
+                    "signature": "static mut infilename: *mut ::core::ffi::c_char;"
+                  },
+                  "lastst": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/nfa.rs",
+                    "signature": "static mut lastst: *mut ::core::ffi::c_int;"
+                  },
+                  "nultrans": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut nultrans: *mut ::core::ffi::c_int;"
+                  },
+                  "nxt": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/gen.rs",
+                    "signature": "static mut nxt: *mut ::core::ffi::c_int;"
+                  },
+                  "outfilename": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/filter.rs",
+                    "signature": "static mut outfilename: *mut ::core::ffi::c_char;"
+                  },
+                  "prefix": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/filter.rs",
+                    "signature": "static mut prefix: *mut ::core::ffi::c_char;"
+                  },
+                  "program_name": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/misc.rs",
+                    "signature": "static mut program_name: *mut ::core::ffi::c_char;"
+                  },
+                  "rule_linenum": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut rule_linenum: *mut ::core::ffi::c_int;"
+                  },
+                  "rule_type": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut rule_type: *mut ::core::ffi::c_int;"
+                  },
+                  "rule_useful": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut rule_useful: *mut ::core::ffi::c_int;"
+                  },
+                  "scbol": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut scbol: *mut ::core::ffi::c_int;"
+                  },
+                  "sceof": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/gen.rs",
+                    "signature": "static mut sceof: *mut ::core::ffi::c_int;"
+                  },
+                  "scname": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/gen.rs",
+                    "signature": "static mut scname: *mut *mut ::core::ffi::c_char;"
+                  },
+                  "scset": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut scset: *mut ::core::ffi::c_int;"
+                  },
+                  "scxclu": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/parse.rs",
+                    "signature": "static mut scxclu: *mut ::core::ffi::c_int;"
+                  },
+                  "state_type": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut state_type: *mut ::core::ffi::c_int;"
+                  },
+                  "trans1": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut trans1: *mut ::core::ffi::c_int;"
+                  },
+                  "trans2": {
+                    "copies": 2,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut trans2: *mut ::core::ffi::c_int;"
+                  },
+                  "transchar": {
+                    "copies": 3,
+                    "provider": "src/normalized_source/src/dfa.rs",
+                    "signature": "static mut transchar: *mut ::core::ffi::c_int;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "shared-stdio-layout": {
+              "after": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+              "before": "7bd958bcc13d1b6a9f5d0ce029ad270094de7abf7dfb66d63c95b24d5073e5c7",
+              "facts": {
+                "provider": "src/normalized_clang/src/stage1scan.rs",
+                "raw_pointer_types_removed": 360,
+                "reexporting_modules": [
+                  "src/normalized_source/src/buf.rs",
+                  "src/normalized_source/src/ccl.rs",
+                  "src/normalized_source/src/dfa.rs",
+                  "src/normalized_source/src/ecs.rs",
+                  "src/normalized_source/src/filter.rs",
+                  "src/normalized_source/src/gen.rs",
+                  "src/normalized_source/src/main.rs",
+                  "src/normalized_source/src/misc.rs",
+                  "src/normalized_source/src/nfa.rs",
+                  "src/normalized_source/src/options.rs",
+                  "src/normalized_source/src/parse.rs",
+                  "src/normalized_source/src/regex.rs",
+                  "src/normalized_source/src/scanflags.rs",
+                  "src/normalized_source/src/scanopt.rs",
+                  "src/normalized_source/src/skel.rs",
+                  "src/normalized_source/src/sym.rs",
+                  "src/normalized_source/src/tables.rs",
+                  "src/normalized_source/src/tables_shared.rs",
+                  "src/normalized_source/src/tblcmp.rs",
+                  "src/normalized_source/src/yylex.rs"
+                ]
+              }
+            }
+          },
+          "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+          "raw_pointer_types_removed": 491
+        },
+        "ffi_passes": {
+          "bounded-cmsg-next": {
+            "after": "79b18e8b76afbca976f72bff35351f5eed98d7935723775e912ad25e292902a7",
+            "before": "d773e57d7afdba8adf2a6c8e1a1ad2015e501e89a7afe5bbc6637c35ac732e12",
+            "facts": {
+              "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+              "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+              "modules": {
+                "src/normalized_clang/src/stage1scan.rs": 6,
+                "src/normalized_source/src/buf.rs": 6,
+                "src/normalized_source/src/ccl.rs": 6,
+                "src/normalized_source/src/dfa.rs": 6,
+                "src/normalized_source/src/ecs.rs": 6,
+                "src/normalized_source/src/filter.rs": 6,
+                "src/normalized_source/src/gen.rs": 6,
+                "src/normalized_source/src/main.rs": 6,
+                "src/normalized_source/src/misc.rs": 6,
+                "src/normalized_source/src/nfa.rs": 6,
+                "src/normalized_source/src/options.rs": 6,
+                "src/normalized_source/src/parse.rs": 6,
+                "src/normalized_source/src/regex.rs": 6,
+                "src/normalized_source/src/scanflags.rs": 6,
+                "src/normalized_source/src/scanopt.rs": 6,
+                "src/normalized_source/src/skel.rs": 6,
+                "src/normalized_source/src/sym.rs": 6,
+                "src/normalized_source/src/tables.rs": 6,
+                "src/normalized_source/src/tables_shared.rs": 6,
+                "src/normalized_source/src/tblcmp.rs": 6,
+                "src/normalized_source/src/yylex.rs": 6
+              },
+              "raw_pointer_types_removed": 126
+            }
+          },
+          "post-unused-c-types": {
+            "after": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+            "before": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          },
+          "shared-leaf-layouts": {
+            "after": "d773e57d7afdba8adf2a6c8e1a1ad2015e501e89a7afe5bbc6637c35ac732e12",
+            "before": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+            "facts": {
+              "leaf_layouts": {
+                "Buf": {
+                  "consumers": [
+                    "src/normalized_source/src/buf.rs",
+                    "src/normalized_source/src/dfa.rs",
+                    "src/normalized_source/src/gen.rs",
+                    "src/normalized_source/src/main.rs",
+                    "src/normalized_source/src/misc.rs"
+                  ],
+                  "copies": 6,
+                  "fingerprint": "943d1a9e3c13d8eebb187fa02ac36fc664fc04289ad8e5e39cd6f7ddd52e09f1",
+                  "pointer_fields": 1,
+                  "provider": "src/normalized_clang/src/stage1scan.rs"
+                },
+                "iovec": {
+                  "consumers": [
+                    "src/normalized_source/src/buf.rs",
+                    "src/normalized_source/src/ccl.rs",
+                    "src/normalized_source/src/dfa.rs",
+                    "src/normalized_source/src/ecs.rs",
+                    "src/normalized_source/src/filter.rs",
+                    "src/normalized_source/src/gen.rs",
+                    "src/normalized_source/src/main.rs",
+                    "src/normalized_source/src/misc.rs",
+                    "src/normalized_source/src/nfa.rs",
+                    "src/normalized_source/src/options.rs",
+                    "src/normalized_source/src/parse.rs",
+                    "src/normalized_source/src/regex.rs",
+                    "src/normalized_source/src/scanflags.rs",
+                    "src/normalized_source/src/scanopt.rs",
+                    "src/normalized_source/src/skel.rs",
+                    "src/normalized_source/src/sym.rs",
+                    "src/normalized_source/src/tables.rs",
+                    "src/normalized_source/src/tables_shared.rs",
+                    "src/normalized_source/src/tblcmp.rs",
+                    "src/normalized_source/src/yylex.rs"
+                  ],
+                  "copies": 21,
+                  "fingerprint": "aa556192b8dab607c808aa7e11461794e8c144a851801992837f741dda8fa8cb",
+                  "pointer_fields": 1,
+                  "provider": "src/normalized_clang/src/stage1scan.rs"
+                },
+                "optspec_t": {
+                  "consumers": [
+                    "src/normalized_source/src/options.rs",
+                    "src/normalized_source/src/scanopt.rs"
+                  ],
+                  "copies": 3,
+                  "fingerprint": "85ea574d59019674411547baa5aaa983db9b55f175297dcd1755b75414811ad1",
+                  "pointer_fields": 2,
+                  "provider": "src/normalized_source/src/main.rs"
+                },
+                "yytbl_data": {
+                  "consumers": [
+                    "src/normalized_source/src/gen.rs",
+                    "src/normalized_source/src/tables.rs",
+                    "src/normalized_source/src/tables_shared.rs"
+                  ],
+                  "copies": 4,
+                  "fingerprint": "2ab64a52a76f156f16aeca4012ed5729c7234c00b26a10a0f132d1d06b258bc0",
+                  "pointer_fields": 1,
+                  "provider": "src/normalized_source/src/dfa.rs"
+                },
+                "yytbl_hdr": {
+                  "consumers": [
+                    "src/normalized_source/src/tables.rs"
+                  ],
+                  "copies": 2,
+                  "fingerprint": "ddd744da971ca9ce33408b060916cece06dbfcd0eb82b7c17c05506702334cb1",
+                  "pointer_fields": 2,
+                  "provider": "src/normalized_source/src/main.rs"
+                }
+              },
+              "raw_pointer_types_removed": 34
+            }
+          },
+          "shared-socket-layouts": {
+            "after": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+            "before": "79b18e8b76afbca976f72bff35351f5eed98d7935723775e912ad25e292902a7",
+            "facts": {
+              "declaration_sha256": {
+                "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+                "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+              },
+              "groups": [
+                {
+                  "header_provider": "src/normalized_clang/src/stage1scan.rs",
+                  "modules": [
+                    "src/normalized_clang/src/stage1scan.rs",
+                    "src/normalized_source/src/buf.rs",
+                    "src/normalized_source/src/ccl.rs",
+                    "src/normalized_source/src/dfa.rs",
+                    "src/normalized_source/src/ecs.rs",
+                    "src/normalized_source/src/filter.rs",
+                    "src/normalized_source/src/gen.rs",
+                    "src/normalized_source/src/main.rs",
+                    "src/normalized_source/src/misc.rs",
+                    "src/normalized_source/src/nfa.rs",
+                    "src/normalized_source/src/options.rs",
+                    "src/normalized_source/src/parse.rs",
+                    "src/normalized_source/src/regex.rs",
+                    "src/normalized_source/src/scanflags.rs",
+                    "src/normalized_source/src/scanopt.rs",
+                    "src/normalized_source/src/skel.rs",
+                    "src/normalized_source/src/sym.rs",
+                    "src/normalized_source/src/tables.rs",
+                    "src/normalized_source/src/tables_shared.rs",
+                    "src/normalized_source/src/tblcmp.rs",
+                    "src/normalized_source/src/yylex.rs"
+                  ],
+                  "pointer_types_removed": 60,
+                  "vector_provider": "src/normalized_clang/src/stage1scan.rs"
+                }
+              ],
+              "raw_pointer_types_removed": 60
+            }
+          }
+        },
+        "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+        "raw_pointer_types_removed": 711
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "directory": "work/analysis/closed-c-layouts/pilot-group/libping6_audit",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+        "candidate_sha256": "7812a186684db31f93647b933ab4875321ebd186e543ad8e171999423964acbe",
+        "candidate_sources_sha256": "451329e019f53c402c8dd9166e13d9201a25188cd3b929c9876b76c471a7d6d9",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "ffi_order": [
+          "shared-socket-layouts",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+          "candidate_sha256": "0d776db6b9cae2c597298204004e3a79d7424d3133a975b81104b792331ea9ba",
+          "candidate_sources_sha256": "5e15b23ffbb50560a3d6725baca7d107fe37b1a8955fffedeae85c272134bf0c",
+          "closed_inline_parent": {
+            "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+            "candidate_sha256": "0d776db6b9cae2c597298204004e3a79d7424d3133a975b81104b792331ea9ba",
+            "candidate_sources_sha256": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+            "compiler_selected_sources": 25,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+            "ffi_order": [
+              "scalar-alias-chains",
+              "foreign-pointer-statics",
+              "shared-stdio-layout",
+              "shared-leaf-layouts",
+              "bounded-cmsg-next"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+              "candidate_sha256": "b7adbf754257113cca235f26353f9c63cacd2d9c085b0ab516ca237eeafdf7a4",
+              "candidate_sources_sha256": "33ccaf70bff5b5037f9d6bd4d60b58769909e4f97016afbe2ddda9fa3b7cbd9c",
+              "changed_modules": 17,
+              "compiler_selected_sources": 25,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+              "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+              "raw_pointer_types_removed": 115,
+              "removed_declarations": {
+                "struct": 23,
+                "type": 18
+              },
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            },
+            "ffi_passes": {
+              "bounded-cmsg-next": {
+                "after": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+                "before": "54d92eddc8eaaf5953e0b0492e03531ac3d42c481734d7fc8616b05c870167ea",
+                "facts": {
+                  "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+                  "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+                  "modules": {
+                    "src/ping/ping6.rs": 6,
+                    "src/ping/ping_common.rs": 6
+                  },
+                  "raw_pointer_types_removed": 12
+                }
+              },
+              "foreign-pointer-statics": {
+                "after": "fbdd027054f8fa34c1b00c3f3c9f9e36d956ee409e6a9724ccfc03ba01d97899",
+                "before": "1047a9b471c6f68e17ea7327449c75ab4e6f11f8729865e6eafe63080f2fa3e4",
+                "facts": {
+                  "all_scalar_interfaces": true,
+                  "raw_pointer_types_removed": 4,
+                  "scalar_ffi": {
+                    "argp_program_bug_address": {
+                      "copies": 2,
+                      "provider": "src/lib/argp_help.rs",
+                      "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                    },
+                    "program_invocation_name": {
+                      "copies": 2,
+                      "provider": "src/lib/argp_parse.rs",
+                      "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                    },
+                    "program_invocation_short_name": {
+                      "copies": 3,
+                      "provider": "src/lib/argp_help.rs",
+                      "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                    }
+                  },
+                  "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                  "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+                }
+              },
+              "scalar-alias-chains": {
+                "after": "1047a9b471c6f68e17ea7327449c75ab4e6f11f8729865e6eafe63080f2fa3e4",
+                "before": "33ccaf70bff5b5037f9d6bd4d60b58769909e4f97016afbe2ddda9fa3b7cbd9c",
+                "facts": {
+                  "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                  "all_scalar_interfaces": true,
+                  "raw_pointer_types_removed": 1,
+                  "scalar_ffi": {
+                    "setsockopt": {
+                      "copies": 2,
+                      "provider": "src/ping/ping6.rs",
+                      "signature": "fn setsockopt(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: ::core::ffi::c_int, a3: *const ::core::ffi::c_void, a4: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+                    }
+                  },
+                  "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+                }
+              },
+              "shared-leaf-layouts": {
+                "after": "54d92eddc8eaaf5953e0b0492e03531ac3d42c481734d7fc8616b05c870167ea",
+                "before": "eec0a9ccfd5e9568a73714b15fe3f9a59614e57c36b423e951f5225b0193826d",
+                "facts": {
+                  "leaf_layouts": {
+                    "_getopt_data": {
+                      "consumers": [
+                        "src/lib/getopt.rs",
+                        "src/lib/getopt1.rs"
+                      ],
+                      "copies": 3,
+                      "fingerprint": "e375e2b0ec3ab70e62d616ae57983bf918f992d67ac967fa1cbf4e34506d0efa",
+                      "pointer_fields": 2,
+                      "provider": "src/lib/argp_parse.rs"
+                    },
+                    "argp_option": {
+                      "consumers": [
+                        "src/lib/argp_eexst.rs",
+                        "src/lib/argp_help.rs",
+                        "src/lib/argp_parse.rs",
+                        "src/lib/argp_pv.rs",
+                        "src/lib/argp_pvh.rs",
+                        "src/lib/argp_version_etc.rs",
+                        "src/ping/ping6.rs"
+                      ],
+                      "copies": 8,
+                      "fingerprint": "7630d88241e8cfb964ddfc8a7af2f4b007c553f1574cb98084a9b0c981e4c437",
+                      "pointer_fields": 3,
+                      "provider": "src/lib/argp_ba.rs"
+                    },
+                    "iovec": {
+                      "consumers": [
+                        "src/ping/ping_common.rs"
+                      ],
+                      "copies": 2,
+                      "fingerprint": "aa556192b8dab607c808aa7e11461794e8c144a851801992837f741dda8fa8cb",
+                      "pointer_fields": 1,
+                      "provider": "src/ping/ping6.rs"
+                    },
+                    "option": {
+                      "consumers": [
+                        "src/lib/getopt.rs",
+                        "src/lib/getopt1.rs"
+                      ],
+                      "copies": 3,
+                      "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                      "pointer_fields": 2,
+                      "provider": "src/lib/argp_parse.rs"
+                    }
+                  },
+                  "raw_pointer_types_removed": 30
+                }
+              },
+              "shared-stdio-layout": {
+                "after": "eec0a9ccfd5e9568a73714b15fe3f9a59614e57c36b423e951f5225b0193826d",
+                "before": "fbdd027054f8fa34c1b00c3f3c9f9e36d956ee409e6a9724ccfc03ba01d97899",
+                "facts": {
+                  "provider": "src/lib/argp_ba.rs",
+                  "raw_pointer_types_removed": 234,
+                  "reexporting_modules": [
+                    "src/lib/argp_eexst.rs",
+                    "src/lib/argp_fmtstream.rs",
+                    "src/lib/argp_help.rs",
+                    "src/lib/argp_parse.rs",
+                    "src/lib/argp_pv.rs",
+                    "src/lib/argp_pvh.rs",
+                    "src/lib/argp_version_etc.rs",
+                    "src/lib/getopt.rs",
+                    "src/lib/version_etc.rs",
+                    "src/lib/version_etc_fsf.rs",
+                    "src/lib/xalloc_die.rs",
+                    "src/ping/ping6.rs",
+                    "src/ping/ping_common.rs"
+                  ]
+                }
+              }
+            },
+            "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+            "raw_pointer_types_removed": 396
+          },
+          "compiler_selected_sources": 25,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+          "diagnostic_sources_sha256": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 13,
+            "rename_map_sha256": "c0ab6c07d91168f4f56e381bfb0f81c4a4c168bfa1faec2a18f31dc745dacd68",
+            "source_sha256": "7d27f0d71d5b8828de7d7f2ff773501399330b6f60d42a1aec60627bdc45e856"
+          },
+          "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+          "raw_pointer_types_removed": 411,
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/argp_ba.rs": {
+                "_option_is_end": 8438,
+                "_option_is_short": 7872
+              },
+              "src/lib/argp_eexst.rs": {
+                "_option_is_end": 7160,
+                "_option_is_short": 6594
+              },
+              "src/lib/argp_pv.rs": {
+                "_option_is_end": 7093,
+                "_option_is_short": 6527
+              },
+              "src/lib/argp_pvh.rs": {
+                "_option_is_end": 7191,
+                "_option_is_short": 6625
+              },
+              "src/lib/argp_version_etc.rs": {
+                "_option_is_end": 7463,
+                "_option_is_short": 6897
+              },
+              "src/ping/ping6.rs": {
+                "_option_is_end": 30355,
+                "_option_is_short": 29789
+              },
+              "src/ping/ping_common.rs": {
+                "__cmsg_nxthdr": 12935
+              }
+            },
+            "private_helpers_removed": 13,
+            "raw_pointer_types_removed": 15,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "ffi_passes": {
+          "post-unused-c-types": {
+            "after": "451329e019f53c402c8dd9166e13d9201a25188cd3b929c9876b76c471a7d6d9",
+            "before": "451329e019f53c402c8dd9166e13d9201a25188cd3b929c9876b76c471a7d6d9",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          },
+          "shared-socket-layouts": {
+            "after": "451329e019f53c402c8dd9166e13d9201a25188cd3b929c9876b76c471a7d6d9",
+            "before": "5e15b23ffbb50560a3d6725baca7d107fe37b1a8955fffedeae85c272134bf0c",
+            "facts": {
+              "declaration_sha256": {
+                "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+                "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+              },
+              "groups": [
+                {
+                  "header_provider": "src/ping/ping6.rs",
+                  "modules": [
+                    "src/ping/ping6.rs",
+                    "src/ping/ping_common.rs"
+                  ],
+                  "pointer_types_removed": 3,
+                  "vector_provider": "src/ping/ping6.rs"
+                }
+              ],
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+        "raw_pointer_types_removed": 414
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "directory": "work/analysis/closed-c-layouts/pilot-group/libtalkd_audit",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a",
+        "candidate_sha256": "4b2162f86a5d1bb30f69a8edcf872f3d9af113539bdb0035a9a0811d9740a1af",
+        "candidate_sources_sha256": "7c3ac487a747323dbece153cbd695478de4aef00ee8e655d565e0e2c17c69c07",
+        "compiler_selected_sources": 32,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "a1f5d228eb77d9721b6e9e937278b03c9e240618ed84cede5cef5fdf7450b019",
+        "ffi_order": [
+          "shared-leaf-layouts",
+          "bounded-cmsg-next",
+          "shared-socket-layouts",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a",
+          "candidate_sha256": "5c158574d17916df8757bcbfa5e93a406579a2ada4ca9314645f408a12255886",
+          "candidate_sources_sha256": "c962f568d31bed777fb2edebb8e0c759be74a8c18f851cc05be8bce096c4080e",
+          "compiler_selected_sources": 32,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "a1f5d228eb77d9721b6e9e937278b03c9e240618ed84cede5cef5fdf7450b019",
+          "ffi_order": [
+            "scalar-alias-chains",
+            "foreign-pointer-statics",
+            "shared-stdio-layout"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a",
+            "candidate_sha256": "5c219faa12346f5e32f37bd22174f8439f11a326a48dc8402517039bee45aeca",
+            "candidate_sources_sha256": "860bc69ccbc251aa2f339b35ef105a8d5d2ae6ec70afd5fba9c02e663a246e79",
+            "changed_modules": 27,
+            "compiler_selected_sources": 32,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "a1f5d228eb77d9721b6e9e937278b03c9e240618ed84cede5cef5fdf7450b019",
+            "parent_sources_sha256": "ee7890eba898094cc93418654121c22d219481e8a739852bcaa4df2bbc0635fb",
+            "raw_pointer_types_removed": 151,
+            "removed_declarations": {
+              "struct": 32,
+              "type": 32
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "fe801ec7e081b4fca039354c2a3386a5477af2d10a5f2b806990ed70f7339c0c",
+              "before": "9bb4b93a88e1c753b7f624ae7ae6f120409ad4e57fa6c49b7afec32e5c4f9c16",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 4,
+                "scalar_ffi": {
+                  "argp_program_bug_address": {
+                    "copies": 2,
+                    "provider": "src/lib/argp_help.rs",
+                    "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                  },
+                  "program_invocation_name": {
+                    "copies": 2,
+                    "provider": "src/lib/argp_parse.rs",
+                    "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                  },
+                  "program_invocation_short_name": {
+                    "copies": 3,
+                    "provider": "src/lib/argp_help.rs",
+                    "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "scalar-alias-chains": {
+              "after": "9bb4b93a88e1c753b7f624ae7ae6f120409ad4e57fa6c49b7afec32e5c4f9c16",
+              "before": "860bc69ccbc251aa2f339b35ef105a8d5d2ae6ec70afd5fba9c02e663a246e79",
+              "facts": {
+                "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 2,
+                "scalar_ffi": {
+                  "time": {
+                    "copies": 3,
+                    "provider": "src/talkd/announce.rs",
+                    "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+              }
+            },
+            "shared-stdio-layout": {
+              "after": "c962f568d31bed777fb2edebb8e0c759be74a8c18f851cc05be8bce096c4080e",
+              "before": "fe801ec7e081b4fca039354c2a3386a5477af2d10a5f2b806990ed70f7339c0c",
+              "facts": {
+                "provider": "src/lib/argp_ba.rs",
+                "raw_pointer_types_removed": 378,
+                "reexporting_modules": [
+                  "src/lib/argp_eexst.rs",
+                  "src/lib/argp_fmtstream.rs",
+                  "src/lib/argp_help.rs",
+                  "src/lib/argp_parse.rs",
+                  "src/lib/argp_pv.rs",
+                  "src/lib/argp_pvh.rs",
+                  "src/lib/argp_version_etc.rs",
+                  "src/lib/fopen.rs",
+                  "src/lib/getopt.rs",
+                  "src/lib/readutmp.rs",
+                  "src/lib/version_etc.rs",
+                  "src/lib/version_etc_fsf.rs",
+                  "src/lib/xalloc_die.rs",
+                  "src/libinetutils/argcv.rs",
+                  "src/libinetutils/ttymsg.rs",
+                  "src/talkd/acl.rs",
+                  "src/talkd/announce.rs",
+                  "src/talkd/print.rs",
+                  "src/talkd/process.rs",
+                  "src/talkd/table.rs",
+                  "src/talkd/talkd.rs"
+                ]
+              }
+            }
+          },
+          "parent_sources_sha256": "ee7890eba898094cc93418654121c22d219481e8a739852bcaa4df2bbc0635fb",
+          "raw_pointer_types_removed": 535
+        },
+        "ffi_passes": {
+          "bounded-cmsg-next": {
+            "after": "969b53c1c6ede2f2f4e5e6abbac69270e14b7a0ab631653fd7b0aae3df31d621",
+            "before": "4cb62510a66fa26dd2091cf01c2097f8a9e771f8e4b72661b00eb7848933f41f",
+            "facts": {
+              "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+              "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+              "modules": {
+                "src/libinetutils/localhost.rs": 6,
+                "src/talkd/acl.rs": 6,
+                "src/talkd/announce.rs": 6,
+                "src/talkd/print.rs": 6,
+                "src/talkd/process.rs": 6,
+                "src/talkd/table.rs": 6,
+                "src/talkd/talkd.rs": 6
+              },
+              "raw_pointer_types_removed": 42
+            }
+          },
+          "post-unused-c-types": {
+            "after": "7c3ac487a747323dbece153cbd695478de4aef00ee8e655d565e0e2c17c69c07",
+            "before": "7c3ac487a747323dbece153cbd695478de4aef00ee8e655d565e0e2c17c69c07",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          },
+          "shared-leaf-layouts": {
+            "after": "4cb62510a66fa26dd2091cf01c2097f8a9e771f8e4b72661b00eb7848933f41f",
+            "before": "c962f568d31bed777fb2edebb8e0c759be74a8c18f851cc05be8bce096c4080e",
+            "facts": {
+              "leaf_layouts": {
+                "_getopt_data": {
+                  "consumers": [
+                    "src/lib/getopt.rs",
+                    "src/lib/getopt1.rs"
+                  ],
+                  "copies": 3,
+                  "fingerprint": "e375e2b0ec3ab70e62d616ae57983bf918f992d67ac967fa1cbf4e34506d0efa",
+                  "pointer_fields": 2,
+                  "provider": "src/lib/argp_parse.rs"
+                },
+                "argp_option": {
+                  "consumers": [
+                    "src/lib/argp_eexst.rs",
+                    "src/lib/argp_help.rs",
+                    "src/lib/argp_parse.rs",
+                    "src/lib/argp_pv.rs",
+                    "src/lib/argp_pvh.rs",
+                    "src/lib/argp_version_etc.rs",
+                    "src/talkd/talkd.rs"
+                  ],
+                  "copies": 8,
+                  "fingerprint": "7630d88241e8cfb964ddfc8a7af2f4b007c553f1574cb98084a9b0c981e4c437",
+                  "pointer_fields": 3,
+                  "provider": "src/lib/argp_ba.rs"
+                },
+                "iovec": {
+                  "consumers": [
+                    "src/libinetutils/ttymsg.rs",
+                    "src/talkd/acl.rs",
+                    "src/talkd/announce.rs",
+                    "src/talkd/print.rs",
+                    "src/talkd/process.rs",
+                    "src/talkd/table.rs",
+                    "src/talkd/talkd.rs"
+                  ],
+                  "copies": 8,
+                  "fingerprint": "aa556192b8dab607c808aa7e11461794e8c144a851801992837f741dda8fa8cb",
+                  "pointer_fields": 1,
+                  "provider": "src/libinetutils/localhost.rs"
+                },
+                "option": {
+                  "consumers": [
+                    "src/lib/getopt.rs",
+                    "src/lib/getopt1.rs"
+                  ],
+                  "copies": 3,
+                  "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                  "pointer_fields": 2,
+                  "provider": "src/lib/argp_parse.rs"
+                }
+              },
+              "raw_pointer_types_removed": 36
+            }
+          },
+          "shared-socket-layouts": {
+            "after": "7c3ac487a747323dbece153cbd695478de4aef00ee8e655d565e0e2c17c69c07",
+            "before": "969b53c1c6ede2f2f4e5e6abbac69270e14b7a0ab631653fd7b0aae3df31d621",
+            "facts": {
+              "declaration_sha256": {
+                "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+                "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+              },
+              "groups": [
+                {
+                  "header_provider": "src/libinetutils/localhost.rs",
+                  "modules": [
+                    "src/libinetutils/localhost.rs",
+                    "src/talkd/acl.rs",
+                    "src/talkd/announce.rs",
+                    "src/talkd/print.rs",
+                    "src/talkd/process.rs",
+                    "src/talkd/table.rs",
+                    "src/talkd/talkd.rs"
+                  ],
+                  "pointer_types_removed": 18,
+                  "vector_provider": "src/libinetutils/localhost.rs"
+                }
+              ],
+              "raw_pointer_types_removed": 18
+            }
+          }
+        },
+        "parent_sources_sha256": "ee7890eba898094cc93418654121c22d219481e8a739852bcaa4df2bbc0635fb",
+        "raw_pointer_types_removed": 631
+      }
+    }
+  },
+  "selection_sha256": "11c1e045c5af06e796b6b6f283eebe3c7b7f5bd4e59af29681768a80debcf0a5"
+}
