@@ -166,7 +166,7 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
                 from build_bounded_parser_layer import transform as bounded
                 from build_scalar_ffi import replay_layer as replay_sources
                 def on_declarations(crate, sources, tool):
-                    return bounded(crate, sources, row["declaration_parent"], tool)
+                    return bounded(crate, sources, row["declaration_parent"], tool, include_cmp="bounded_cmp" in row)
                 changes = replay_sources(modules, read, row, scanner, transform=on_declarations)
             elif "unused_after_foreign" in row:
                 from build_cascaded_declarations import transform as cascade
@@ -233,7 +233,7 @@ def materialize(link, manifest):
                         trial(link, key, stage, name=receipt_scanner(row))
                     elif "bounded_parser" in row:
                         from build_bounded_parser_layer import build
-                        build(link, row["declaration_parent"], stage)
+                        build(link, row["declaration_parent"], stage, include_cmp="bounded_cmp" in row)
                     elif "unused_after_foreign" in row:
                         from build_cascaded_declarations import trial
                         foreign_manifest = Path(tmp) / "foreign.json"

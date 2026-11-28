@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import build_cmp_buffers as cmp_buffers
 import build_curl_scheme_lookup as curl
 import build_diff_script_runs as diff
 from build_cascaded_declarations import transform as cascade
@@ -22,21 +23,7 @@ INPUT = ".rustbox-bounded-parser-parent.json"
 PARSERS = {"curl-8.23.0": curl, "diffutils-3.12": diff}
 
 
-def transform(crate, sources, parent, tool=None):
-    package = Path(parent["archive"]).parts[2]
-    parser = PARSERS[package]
-    if source_digest(sources, {}) != parent["parent_sources_sha256"]:
-        raise ValueError("declaration cleanup belongs to a different source selection")
-    if "unused_after_foreign" in parent:
-        changed, facts = cascade(crate, sources, parent["foreign_declarations"], tool)
-    elif "removed_declarations" in parent:
-        changed, facts = unused_types(crate, sources, tool)
-    else:
-        raise ValueError("unsupported declaration cleanup")
-    if (any(parent[k] != v for k, v in facts.items())
-            or source_digest(sources, changed) != parent["candidate_sources_sha256"]):
-        raise ValueError("intermediate source differs from the cold declaration build")
-
+def apply_module(crate, changed, parser):
     module = parser.MODULE
     original = (crate / module).read_bytes()
     intermediate = changed.get(module, original)
@@ -52,22 +39,49 @@ def transform(crate, sources, parent, tool=None):
     if removed <= 0 or removed != bounds["raw_pointer_types_removed"]:
         raise ValueError("live parser recount differs from the source transformation")
     changed.update(last)
-    return changed, dict(declaration_parent=parent, bounded_parser=bounds,
-                         raw_pointer_types_removed=facts["raw_pointer_types_removed"] + removed)
+    return bounds
 
 
-def build(link, parent, output=None):
+def transform(crate, sources, parent, tool=None, *, include_cmp=False):
+    package = Path(parent["archive"]).parts[2]
+    parser = PARSERS[package]
+    if source_digest(sources, {}) != parent["parent_sources_sha256"]:
+        raise ValueError("declaration cleanup belongs to a different source selection")
+    if "unused_after_foreign" in parent:
+        changed, facts = cascade(crate, sources, parent["foreign_declarations"], tool)
+    elif "removed_declarations" in parent:
+        changed, facts = unused_types(crate, sources, tool)
+    else:
+        raise ValueError("unsupported declaration cleanup")
+    if (any(parent[k] != v for k, v in facts.items())
+            or source_digest(sources, changed) != parent["candidate_sources_sha256"]):
+        raise ValueError("intermediate source differs from the cold declaration build")
+
+    bounds = apply_module(crate, changed, parser)
+    result = dict(declaration_parent=parent, bounded_parser=bounds,
+                  raw_pointer_types_removed=facts["raw_pointer_types_removed"] + bounds["raw_pointer_types_removed"])
+    if include_cmp:
+        if parser is not diff:
+            raise ValueError("the bounded cmp buffers require the GNU Diffutils archive")
+        result["bounded_cmp"] = apply_module(crate, changed, cmp_buffers)
+        result["raw_pointer_types_removed"] += result["bounded_cmp"]["raw_pointer_types_removed"]
+    return changed, result
+
+
+def build(link, parent, output=None, *, include_cmp=False):
     key = parent["archive"]
     if json.loads(link.read_bytes())["source_library_sha256"].get(key) != parent["control_sha256"]:
         raise ValueError("declaration parent archive differs from link inputs")
 
     def apply(crate, sources):
-        return transform(crate, sources, parent)
+        return transform(crate, sources, parent, include_cmp=include_cmp)
 
     if output is None:
         return replay(link, key, transform=apply)
 
     def prepare(crate):
+        if include_cmp:
+            (crate / ".rustbox-bounded-cmp").touch(exist_ok=False)
         with (crate / INPUT).open("x") as stream:
             json.dump(parent, stream)
 
@@ -87,16 +101,17 @@ if __name__ == "__main__":
     for name in ("mounted", "link", "selection", "output"):
         cli.add_argument("--" + name, type=Path)
     cli.add_argument("--package", choices=PARSERS)
+    cli.add_argument("--include-cmp", action="store_true", help="also replace cmp sentinel walks")
     args = cli.parse_args()
     if args.mounted:
         def mounted(crate, sources):
-            return transform(crate, sources, json.loads((crate / INPUT).read_bytes()))
+            return transform(crate, sources, json.loads((crate / INPUT).read_bytes()), include_cmp=(crate / ".rustbox-bounded-cmp").is_file())
         compile_mounted_sources(args.mounted, mounted, MARKER, allow_identical=False)
     elif args.link and args.selection and args.package:
         rows = json.loads(args.selection.read_bytes())["archives"]
         row, = (v for k, v in rows.items() if Path(k).parts[2] == args.package)
         if digest(Path(row["directory"]) / Path(row["pilot"]["archive"]).name) != row["pilot"]["candidate_sha256"]:
             raise ValueError("declaration-only cold archive does not match its receipt")
-        print(json.dumps(build(args.link, row["pilot"], args.output), sort_keys=True))
+        print(json.dumps(build(args.link, row["pilot"], args.output, include_cmp=args.include_cmp), sort_keys=True))
     else:
         cli.error("supply --link, --selection and --package")
