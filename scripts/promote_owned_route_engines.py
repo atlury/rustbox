@@ -59,6 +59,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_attr_readers")
         gain += readers["raw_pointer_types_removed"]
+    if "route_unused_layouts" in row and "route_unused_layouts" not in previous:
+        from build_unused_c_types import SELECTOR
+        layouts = row["route_unused_layouts"]
+        if (layouts["scanner_sha256"] != digest(SELECTOR) or layouts["raw_pointer_types_removed"] < 0
+                or (not gain and layouts["parent_sources_sha256"] != previous["candidate_sources_sha256"])):
+            return False
+        extra.add("route_unused_layouts")
+        gain += layouts["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

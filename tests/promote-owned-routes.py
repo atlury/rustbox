@@ -38,6 +38,16 @@ class RouteParents(unittest.TestCase):
         with self.assertRaises(ValueError):
             promote.extends_owned_tables(dict(row, route_cmsg=dict(iterator, modules={"libnetlink.rs": 5})), previous)
 
+    def test_unused_layouts_follow_the_exact_previous_reader_source(self):
+        from build_unused_c_types import SELECTOR
+        parent = dict(group_helper_sha256="g", candidate_sources_sha256="before", raw_pointer_types_removed=10)
+        stage = dict(scanner_sha256=promote.digest(SELECTOR), parent_sources_sha256="before",
+                     raw_pointer_types_removed=2, changed_modules=1, removed_declarations={"struct": 1})
+        row = dict(parent, route_unused_layouts=stage, candidate_sources_sha256="after", raw_pointer_types_removed=12)
+        self.assertTrue(promote.extends_owned_tables(row, parent))
+        for update in (dict(scanner_sha256="wrong"), dict(parent_sources_sha256="other"), dict(raw_pointer_types_removed=3)):
+            self.assertFalse(promote.extends_owned_tables(dict(row, route_unused_layouts=dict(stage, **update)), parent))
+
     def test_scalar_readers_bind_native_widths_and_input_sources(self):
         from iproute2_attr_readers import CANONICAL, ORIGINAL, TEMPLATE
         parent = dict(group_helper_sha256="group", candidate_sources_sha256="prior",
