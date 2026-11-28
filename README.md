@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The GNU Bison and Zstd archive replacements linked in the same static multicall and passed **86 canonical command comparisons** across GCC and Clang. Their two cold source receipts account for **10,074 pointer occurrences**. [Archive, command and executable hashes](evidence/bison-zstd-literal-multicall.json).
+
 Compiler-checked C strings and their selected declaration passes removed **3,934 further raw-pointer type occurrences** across e2fsprogs-1.47.4. The grouped source census is **592,634**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-592634.json).
 
 Replaying the unused-layout scan after earlier source changes removed **203** additional raw-pointer occurrences in 10 cold archives. The selected source count is **596,568** across 499 names. [Verified compiler sources and archive bytes](evidence/cascaded-source-596568.json).
