@@ -41,7 +41,10 @@ def archive_candidates(control, roots, alternatives):
     for root in roots:
         if not root.is_dir():
             raise ValueError(f"missing cold-build directory {root}")
-        for path in sorted(root.glob("*/pilot.json")):
+        receipt = root / "pilot.json"
+        paths = [receipt] if receipt.is_file() else []
+        paths.extend(sorted(root.glob("*/pilot.json")))
+        for path in paths:
             row = read(path)
             known = ("ffi_passes", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
                      "removed_declarations", "variadic_scanner_sha256")
@@ -142,7 +145,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for key in ("control", "previous", "output"):
         cli.add_argument(key, type=Path)
-    cli.add_argument("roots", type=Path, nargs="*")
+    cli.add_argument("roots", type=Path, nargs="*", help="cold archive directories or directories containing them")
     cli.add_argument("--compatible-selection", dest="alternatives", type=Path, action="append", default=[])
     cli.add_argument("--tested", type=Path)
     cli.add_argument("--elf", type=Path)

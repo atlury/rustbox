@@ -1,0 +1,713 @@
+{
+  "counts": {
+    "all": {
+      "after": 664042,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 595223,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "c623a3af89ce2ab586cb6fb6c64d44a97922049bc2676fdc9edb4d74d1fa1ccc",
+  "replacements": {
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libgawk_5_4_0_core-51fc889a262a",
+      "pilot": {
+        "archive": "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a",
+        "candidate_sha256": "48ac29da79222a7cc7062931c821a42bacf9e327c710a74d963b37e00f87d210",
+        "candidate_sources_sha256": "ff71504672d6036116947a3d6ef403164a6e599a8d7bb63af12f0272af9aaf22",
+        "compiler_selected_sources": 39,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "ca02f86dbb647f04f50d507ac7a4ee9f08267af7cd3e54a50dec67564e83eac4",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a",
+          "candidate_sha256": "48ac29da79222a7cc7062931c821a42bacf9e327c710a74d963b37e00f87d210",
+          "candidate_sources_sha256": "934b710c40b0b043593f754a56cc2ff7453ab62900230c65d9222495fc0d8ad4",
+          "changed_modules": 37,
+          "compiler_selected_sources": 39,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "ca02f86dbb647f04f50d507ac7a4ee9f08267af7cd3e54a50dec67564e83eac4",
+          "parent_sources_sha256": "c7d4f44e86e9ede74492608bbd562721cb5d397bf8f05e6d39d709e0b60069f6",
+          "raw_pointer_types_removed": 208,
+          "removed_declarations": {
+            "struct": 47,
+            "type": 77,
+            "union": 15
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        },
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "ff71504672d6036116947a3d6ef403164a6e599a8d7bb63af12f0272af9aaf22",
+            "before": "fb1b84443be73575de6c923fd11e9c37d6cb21c35898a4f227339d34ec79b042",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 30,
+              "scalar_ffi": {
+                "CONVFMT": {
+                  "copies": 14,
+                  "provider": "src/array.rs",
+                  "signature": "static mut CONVFMT: *const ::core::ffi::c_char;"
+                },
+                "OFMT": {
+                  "copies": 2,
+                  "provider": "src/builtin.rs",
+                  "signature": "static mut OFMT: *mut ::core::ffi::c_char;"
+                },
+                "OFS": {
+                  "copies": 3,
+                  "provider": "src/builtin.rs",
+                  "signature": "static mut OFS: *mut ::core::ffi::c_char;"
+                },
+                "ORS": {
+                  "copies": 2,
+                  "provider": "src/builtin.rs",
+                  "signature": "static mut ORS: *mut ::core::ffi::c_char;"
+                },
+                "TEXTDOMAIN": {
+                  "copies": 2,
+                  "provider": "src/builtin.rs",
+                  "signature": "static mut TEXTDOMAIN: *mut ::core::ffi::c_char;"
+                },
+                "current_namespace": {
+                  "copies": 2,
+                  "provider": "src/main.rs",
+                  "signature": "static mut current_namespace: *const ::core::ffi::c_char;"
+                },
+                "deflibpath": {
+                  "copies": 2,
+                  "provider": "src/io.rs",
+                  "signature": "static mut deflibpath: *const ::core::ffi::c_char;"
+                },
+                "defpath": {
+                  "copies": 2,
+                  "provider": "src/io.rs",
+                  "signature": "static mut defpath: *const ::core::ffi::c_char;"
+                },
+                "environ": {
+                  "copies": 2,
+                  "provider": "src/main.rs",
+                  "signature": "static mut environ: *mut *mut ::core::ffi::c_char;"
+                },
+                "source": {
+                  "copies": 7,
+                  "provider": "src/awkgram.rs",
+                  "signature": "static mut source: *mut ::core::ffi::c_char;"
+                },
+                "version_string": {
+                  "copies": 2,
+                  "provider": "src/main.rs",
+                  "signature": "static mut version_string: *const ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "fb1b84443be73575de6c923fd11e9c37d6cb21c35898a4f227339d34ec79b042",
+            "before": "934b710c40b0b043593f754a56cc2ff7453ab62900230c65d9222495fc0d8ad4",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 15,
+              "scalar_ffi": {
+                "nodetype2str": {
+                  "copies": 9,
+                  "provider": "src/array.rs",
+                  "signature": "fn nodetype2str(a0: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                },
+                "op2str": {
+                  "copies": 2,
+                  "provider": "src/debug.rs",
+                  "signature": "fn op2str(a0: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                },
+                "opcode2str": {
+                  "copies": 5,
+                  "provider": "src/awkgram.rs",
+                  "signature": "fn opcode2str(a0: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                },
+                "time": {
+                  "copies": 3,
+                  "provider": "src/builtin.rs",
+                  "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "c7d4f44e86e9ede74492608bbd562721cb5d397bf8f05e6d39d709e0b60069f6",
+        "raw_pointer_types_removed": 253
+      }
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "directory": "work/analysis/foreign-declarations-691644/libzstd_1_5_7_normalized_audit-50febb5b663d",
+      "pilot": {
+        "archive": "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a",
+        "candidate_sha256": "91146c566f13c2058e0cb10ecebbcebb2ee3925e6708cf14a1b17a6b4a8c97d8",
+        "candidate_sources_sha256": "1ad1112f119075366bffef561993b290f2d438c4a653b401a0c0cfacb3674ae3",
+        "compiler_selected_sources": 46,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "91146c566f13c2058e0cb10ecebbcebb2ee3925e6708cf14a1b17a6b4a8c97d8",
+        "declarations_removed": 124,
+        "parent_sources_sha256": "90f04fe70f1a22808f9df653ca736effd04be76802d166cd7650fd20666c494a",
+        "ranges": {
+          "src/lib/common/pool.rs": [
+            [
+              29,
+              164
+            ],
+            [
+              169,
+              338
+            ],
+            [
+              343,
+              517
+            ],
+            [
+              522,
+              576
+            ]
+          ],
+          "src/lib/common/xxhash.rs": [
+            [
+              316,
+              451
+            ],
+            [
+              456,
+              625
+            ],
+            [
+              630,
+              804
+            ]
+          ],
+          "src/lib/common/zstd_common.rs": [
+            [
+              29,
+              164
+            ],
+            [
+              169,
+              338
+            ],
+            [
+              343,
+              517
+            ]
+          ],
+          "src/lib/compress/fse_compress.rs": [
+            [
+              102,
+              237
+            ],
+            [
+              242,
+              411
+            ],
+            [
+              416,
+              590
+            ]
+          ],
+          "src/lib/compress/zstd_compress.rs": [
+            [
+              213,
+              348
+            ],
+            [
+              353,
+              522
+            ],
+            [
+              527,
+              701
+            ]
+          ],
+          "src/lib/compress/zstd_fast.rs": [
+            [
+              125,
+              190
+            ],
+            [
+              195,
+              330
+            ],
+            [
+              335,
+              504
+            ],
+            [
+              509,
+              683
+            ],
+            [
+              688,
+              742
+            ],
+            [
+              747,
+              818
+            ],
+            [
+              823,
+              864
+            ]
+          ],
+          "src/lib/compress/zstd_opt.rs": [
+            [
+              102,
+              167
+            ],
+            [
+              259,
+              394
+            ],
+            [
+              399,
+              568
+            ],
+            [
+              573,
+              747
+            ],
+            [
+              752,
+              806
+            ],
+            [
+              811,
+              882
+            ],
+            [
+              887,
+              928
+            ]
+          ],
+          "src/lib/compress/zstdmt_compress.rs": [
+            [
+              175,
+              310
+            ],
+            [
+              315,
+              484
+            ],
+            [
+              489,
+              663
+            ],
+            [
+              957,
+              1022
+            ]
+          ],
+          "src/lib/decompress/zstd_ddict.rs": [
+            [
+              416,
+              551
+            ],
+            [
+              556,
+              725
+            ],
+            [
+              730,
+              904
+            ],
+            [
+              968,
+              1039
+            ],
+            [
+              1319,
+              1502
+            ],
+            [
+              1507,
+              1552
+            ],
+            [
+              1557,
+              1612
+            ],
+            [
+              1617,
+              1901
+            ],
+            [
+              1906,
+              2056
+            ],
+            [
+              2061,
+              2108
+            ],
+            [
+              2113,
+              2170
+            ],
+            [
+              2175,
+              2331
+            ],
+            [
+              2336,
+              2568
+            ],
+            [
+              2573,
+              2756
+            ],
+            [
+              2761,
+              2806
+            ],
+            [
+              2811,
+              2866
+            ],
+            [
+              2871,
+              3155
+            ],
+            [
+              3160,
+              3315
+            ],
+            [
+              3320,
+              3367
+            ],
+            [
+              3372,
+              3429
+            ],
+            [
+              3434,
+              3590
+            ],
+            [
+              3595,
+              3827
+            ],
+            [
+              3832,
+              4015
+            ],
+            [
+              4020,
+              4065
+            ],
+            [
+              4070,
+              4125
+            ],
+            [
+              4130,
+              4414
+            ],
+            [
+              4419,
+              4574
+            ],
+            [
+              4579,
+              4626
+            ],
+            [
+              4631,
+              4688
+            ],
+            [
+              4693,
+              4849
+            ],
+            [
+              4854,
+              5086
+            ]
+          ],
+          "src/lib/decompress/zstd_decompress.rs": [
+            [
+              607,
+              742
+            ],
+            [
+              747,
+              916
+            ],
+            [
+              921,
+              1095
+            ]
+          ],
+          "src/lib/dictBuilder/cover.rs": [
+            [
+              396,
+              424
+            ],
+            [
+              429,
+              458
+            ],
+            [
+              687,
+              834
+            ],
+            [
+              839,
+              890
+            ],
+            [
+              895,
+              971
+            ],
+            [
+              976,
+              1156
+            ],
+            [
+              1161,
+              1208
+            ],
+            [
+              1213,
+              1286
+            ],
+            [
+              1291,
+              1426
+            ],
+            [
+              1431,
+              1600
+            ],
+            [
+              1605,
+              1779
+            ]
+          ],
+          "src/lib/dictBuilder/divsufsort.rs": [
+            [
+              413,
+              441
+            ],
+            [
+              446,
+              475
+            ],
+            [
+              480,
+              627
+            ],
+            [
+              632,
+              683
+            ],
+            [
+              688,
+              764
+            ],
+            [
+              769,
+              816
+            ],
+            [
+              821,
+              894
+            ],
+            [
+              899,
+              1034
+            ],
+            [
+              1039,
+              1208
+            ],
+            [
+              1213,
+              1387
+            ]
+          ],
+          "src/lib/legacy/zstd_v05.rs": [
+            [
+              730,
+              865
+            ],
+            [
+              870,
+              1039
+            ],
+            [
+              1044,
+              1218
+            ],
+            [
+              1328,
+              1356
+            ],
+            [
+              1361,
+              1390
+            ],
+            [
+              1395,
+              1542
+            ],
+            [
+              1547,
+              1598
+            ],
+            [
+              1603,
+              1679
+            ],
+            [
+              1684,
+              1864
+            ],
+            [
+              1869,
+              1916
+            ],
+            [
+              1921,
+              1994
+            ]
+          ],
+          "src/lib/legacy/zstd_v06.rs": [
+            [
+              473,
+              608
+            ],
+            [
+              613,
+              782
+            ],
+            [
+              787,
+              961
+            ]
+          ],
+          "src/lib/legacy/zstd_v07.rs": [
+            [
+              473,
+              608
+            ],
+            [
+              613,
+              782
+            ],
+            [
+              787,
+              961
+            ]
+          ],
+          "src/programs/benchzstd.rs": [
+            [
+              1018,
+              1065
+            ],
+            [
+              1070,
+              1143
+            ]
+          ],
+          "src/programs/datagen.rs": [
+            [
+              465,
+              512
+            ],
+            [
+              517,
+              590
+            ]
+          ],
+          "src/programs/dibio.rs": [
+            [
+              957,
+              1004
+            ],
+            [
+              1009,
+              1082
+            ]
+          ],
+          "src/programs/fileio.rs": [
+            [
+              1794,
+              1841
+            ],
+            [
+              1846,
+              1919
+            ]
+          ],
+          "src/programs/fileio_asyncio.rs": [
+            [
+              1092,
+              1139
+            ],
+            [
+              1144,
+              1217
+            ]
+          ],
+          "src/programs/timefn.rs": [
+            [
+              278,
+              325
+            ],
+            [
+              330,
+              403
+            ]
+          ],
+          "src/programs/util.rs": [
+            [
+              1519,
+              1566
+            ],
+            [
+              1571,
+              1644
+            ]
+          ],
+          "src/programs/zstdcli.rs": [
+            [
+              563,
+              610
+            ],
+            [
+              615,
+              688
+            ]
+          ],
+          "src/programs/zstdcli_trace.rs": [
+            [
+              737,
+              784
+            ],
+            [
+              789,
+              862
+            ]
+          ]
+        },
+        "raw_pointer_types_removed": 253,
+        "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+        "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+      }
+    }
+  },
+  "selection_sha256": "6b10f7252c2fafc907c015ef4db7f93888748a01a239659f2be2ad19f0fc6c9d"
+}
