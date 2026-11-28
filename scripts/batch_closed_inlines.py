@@ -54,16 +54,32 @@ def ranked_inputs(inventory, scalar_ffi):
     return ordered, ffi_source, "build_scalar_ffi.py", b"ValueError: no repeated eligible libc interfaces in this crate"
 
 
-def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, narrow_sweep=None, max_compiler_sources=None):
+def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, narrow_sweep=None, max_compiler_sources=None, selection=None, archives=()):
     inventory = json.loads(ranking.read_bytes())
     candidates, source, script, empty_diagnostic = ranked_inputs(inventory, scalar_ffi)
     parent = json.loads(link.read_bytes())
     signature = inventory["link_sha256"]
-    if (digest(link) != signature or parent["binary"]["sha256"] != inventory["binary_sha256"]
+    if (selection is not None) != ("compiler_selection_sha256" in inventory):
+        raise ValueError("a selected private-helper ranking requires its original selection")
+    selected_manifest = None
+    if selection is not None:
+        if scalar_ffi or inventory.get("compiler_selection_sha256") != digest(selection):
+            raise ValueError("private helper ranking belongs to a different compiler selection")
+        selected_manifest = json.loads(selection.read_bytes())
+        if (selected_manifest["parent_link_sha256"] != signature
+                or selected_manifest["counts"]["all"]["after"] != inventory["selected_raw_pointer_types"]):
+            raise ValueError("ranked helper count differs from the selected compiler inputs")
+        script = "build_selected_closed_inlines.py"
+    binary = inventory["parent_binary_sha256"] if selection else inventory["binary_sha256"]
+    if (digest(link) != signature or parent["binary"]["sha256"] != binary
             or digest(source) != inventory["scanner_sha256" if scalar_ffi == "unused-types" else "scanner_source_sha256"]):
         raise ValueError("ranking does not match the selected release and scanner")
     selected = {key: row for key, row in candidates.items()
                 if (not packages or Path(key).parts[2] in packages) and Path(key).parts[2] not in exclude}
+    if archives:
+        if set(archives) - selected.keys():
+            raise ValueError("requested archives are outside the package ranking")
+        selected = {k:v for k,v in selected.items() if k in archives}
     if max_compiler_sources is not None:
         if scalar_ffi != "unused-types" or max_compiler_sources < 1:
             raise ValueError("a positive compiler-source limit requires the unused-type ranking")
@@ -84,6 +100,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
     output.mkdir(parents=True, exist_ok=True)
     driver = [sys.executable, "-B", ROOT / "scripts" / script, "--link", link]
 
+    if selection:
+        driver.extend(["--selection", selection])
     if scalar_ffi == "all":
         driver.append("--all-interfaces")
 
@@ -120,11 +138,11 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
                         if any(line.rstrip() == empty_diagnostic for line in stream):
                             return "empty", {"log": log.name, "log_sha256": digest(log)}
                     proc.check_returncode()
-            # These two drivers independently replay both Cargo and direct-rustc builds
+            # These drivers independently replay both Cargo and direct-rustc builds
             # before returning. An archive reused from a previous run needs a fresh replay.
-            if existing or scalar_ffi not in ("unused-types", "private-c"):
+            if existing or (not selection and scalar_ffi not in ("unused-types", "private-c")):
                 with log.open("ab") as stream:
-                    replay = [*build, "--replay"] if scalar_ffi in ("variadic", "unused-types", "private-c") else [*driver, "--replay", folder]
+                    replay = [*build, "--replay"] if selection or scalar_ffi in ("variadic", "unused-types", "private-c") else [*driver, "--replay", folder]
                     subprocess.run(replay, check=True, stdout=stream, stderr=subprocess.STDOUT)
             row = json.loads((folder / "pilot.json").read_bytes())
             if (row["control_sha256"] != parent["source_library_sha256"][key]
@@ -134,16 +152,30 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
                 raise ValueError("archive used a different private C helper scanner")
             if scalar_ffi == "variadic" and row.get("variadic_scanner_sha256") != inventory["variadic_scanner_sha256"]:
                 raise ValueError("archive used a different variadic declaration scanner")
-            if (bool(row.get("all_scalar_interfaces")) != (scalar_ffi == "all") or row["archive"] != key or row["control_binary_sha256"] != inventory["binary_sha256"]
-                    or not 0 < row["raw_pointer_types_removed"] <= selected[key]["pointer_types"]):
+            gain = row["raw_pointer_types_removed"]
+            if selection:
+                old = selected_manifest["archives"].get(key, {}).get("pilot")
+                if row["closed_inline_parent"] != old:
+                    raise ValueError("dead helper diagnostics belong to a different compiler selection")
+                gain -= (old or {}).get("raw_pointer_types_removed", 0)
+                if gain != row["selected_closed_inlines"]["raw_pointer_types_removed"]:
+                    raise ValueError("private group evidence differs from the net source recount")
+            if (bool(row.get("all_scalar_interfaces")) != (scalar_ffi == "all") or row["archive"] != key or row["control_binary_sha256"] != binary
+                    or not 0 < gain <= selected[key]["pointer_types"]):
                 raise ValueError("compiler receipt does not match ranked candidate")
             if scalar_ffi == "unused-types" and any(row.get(field) != value for field, value in inventory["archives"][key].items()):
                 raise ValueError("unused type closure differs from the ranked compiler inputs")
             category = "identical" if row["control_sha256"] == row["candidate_sha256"] else "changed"
+            if selection:
+                return category, dict(additional_pointer_types=gain, directory=str(folder.resolve().relative_to(ROOT)),
+                                      candidate_sha256=row["candidate_sha256"], receipt_sha256=digest(folder/"pilot.json"))
             return category, {k: v for k, v in row.items() if k != "dead_sites"} | {"receipt_sha256": digest(folder / "pilot.json")}
 
-    result = dict(link_sha256=signature, binary_sha256=inventory["binary_sha256"], ranking_sha256=digest(ranking),
+    result = dict(link_sha256=signature, binary_sha256=binary, ranking_sha256=digest(ranking),
                   selected=len(selected), identical={}, changed={}, empty={}, errors={})
+    if selection:
+        result["compiler_selection_sha256"] = digest(selection)
+        result["selected_archives"] = sorted(selected)
     if max_compiler_sources is not None:
         result["max_compiler_sources"] = max_compiler_sources
     if narrow_sweep is not None:
@@ -156,6 +188,10 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
         scope = "all-scalar" if scalar_ffi == "all" else "libc" if scalar_ffi else "private-inlines"
         if scalar_ffi in ("variadic", "unused-types", "private-c"):
             scope = scalar_ffi
+        if selection:
+            scope = "selected-private-inlines"
+            if previous and any(previous.get(field) != result[field] for field in ("compiler_selection_sha256", "selected_archives")):
+                raise ValueError("output belongs to a different private helper archive selection")
         result["scope"] = scope
         if previous and (previous["link_sha256"] != signature or previous["ranking_sha256"] != result["ranking_sha256"]
                          or previous.get("scope", "libc" if scalar_ffi is True else "private-inlines") != scope):
@@ -171,7 +207,10 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
                 result[category][key] = str(exc)
             if digest(link) != signature:
                 raise ValueError("release changed during batch")
-            result["verified_pointer_types_removed"] = sum(r["raw_pointer_types_removed"] for r in result["identical"].values())
+            field = "additional_pointer_types" if selection else "raw_pointer_types_removed"
+            result["verified_pointer_types_removed"] = sum(r[field] for r in result["identical"].values())
+            if selection:
+                result["cold_changed_additional_pointer_types"] = sum(r[field] for r in result["changed"].values())
             with NamedTemporaryFile(mode="w", dir=output, delete=False) as tmp:
                 json.dump(result, tmp, indent=2, sort_keys=True)
                 tmp.write("\n")
@@ -187,7 +226,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--package", action="append", default=[])
     parser.add_argument("--exclude-package", action="append", default=[])
+    parser.add_argument("--archive", action="append", default=[], help="exact ranked archive to include")
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--selection", type=Path, help="collect offsets on previously selected compiler sources")
     scope.add_argument("--private-c", action="store_const", const="private-c", dest="scalar_ffi",
                        help="check unannotated private C functions with rustc")
     scope.add_argument("--unused-c-types", action="store_const", const="unused-types", dest="scalar_ffi")
@@ -201,4 +242,4 @@ if __name__ == "__main__":
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     sys.exit(0 if run(args.link, args.ranking, args.output, args.package, args.jobs, args.exclude_package, args.scalar_ffi, narrow_sweep=args.narrow_sweep,
-                      max_compiler_sources=args.max_compiler_sources) else 1)
+                      max_compiler_sources=args.max_compiler_sources, selection=args.selection, archives=args.archive) else 1)

@@ -77,6 +77,11 @@ def select(control, previous, batch_parent, results, output):
             iterator = passes[BOUNDED_CMSG]["facts"]
             details.update(bounded_cmsg_modules=len(iterator["modules"]), cmsg_pointer_types_removed=iterator["raw_pointer_types_removed"])
         replaced[key] = dict(gain=gain, **details, candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
+    return save_recount(control, previous, output, base, selected, replaced, {input_key: ledger["inputs"]})
+
+
+def save_recount(control, previous, output, base, selected, replaced, provenance):
+    """Replay all 499 names and serialize an exact selection delta for enrolled cold archives."""
     if not replaced:
         return None
     changed, identical = [], []
@@ -85,7 +90,7 @@ def select(control, previous, batch_parent, results, output):
         (identical if r["candidate_sha256"] == r["control_sha256"] else changed).append(ROOT / item["directory"])
     measured = plan(control, changed, extra_foreign=identical)
     if measured["archives"] != selected or base["counts"]["all"]["after"] - measured["counts"]["all"]["after"] != sum(r["gain"] for r in replaced.values()):
-        raise ValueError("complete compiler census differs from the selected literal builds")
+        raise ValueError("complete compiler census differs from the selected cold builds")
     with TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "selection"
         stage.mkdir()
@@ -93,7 +98,7 @@ def select(control, previous, batch_parent, results, output):
         write_result(manifest, measured)
         write_result(stage / "delta.json", pack(previous.read_bytes(), manifest.read_bytes()))
         proof = dict(compiler_control_sha256=digest(control), previous_selection_sha256=digest(previous),
-                     **{input_key: ledger["inputs"]}, selection_sha256=digest(manifest),
+                     **provenance, selection_sha256=digest(manifest),
                      selection_delta_sha256=digest(stage / "delta.json"), replacements=replaced, counts=measured["counts"])
         write_result(stage / "source.json", proof)
         stage.rename(output)

@@ -127,7 +127,7 @@ PACKAGES = {
 
 def e2fs_engine(key, row):
     if (Path(key).parts[2] == "e2fsprogs-1.47.4" and "rustc_archive" in row
-            and ("unused_after_foreign" in row or "ffi_passes" in row)):
+            and any(field in row for field in ("unused_after_foreign", "ffi_passes", "selected_closed_inlines"))):
         for engine in E2FSPROGS_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -136,7 +136,7 @@ def e2fs_engine(key, row):
 
 def routing_engine(key, row):
     if Path(key).parts[2] == "iproute2-7.3.0" and any(
-            field in row for field in ("unused_after_foreign", "ffi_passes", "group_helper_sha256")):
+            field in row for field in ("unused_after_foreign", "ffi_passes", "group_helper_sha256", "selected_closed_inlines")):
         for engine in IPROUTE2_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -153,6 +153,10 @@ def replay_selected_modules(modules, read, row, scanner=None):
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row))
+    if "selected_closed_inlines" in row:
+        from build_selected_closed_inlines import recorded
+        from build_scalar_ffi import replay_layer as replay_sources
+        return replay_sources(modules, read, row, None, transform=lambda c, s, _: recorded(row)(c, s))
     if "ffi_passes" in row:
         from build_ffi_cohort import transform
         from build_scalar_ffi import replay_layer as replay_sources
@@ -325,7 +329,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "ffi_passes" in row:
+                    if "selected_closed_inlines" in row:
+                        from build_selected_closed_inlines import build
+                        build(link, key, row["closed_inline_parent"], stage)
+                    elif "ffi_passes" in row:
                         from build_ffi_cohort import build
                         build(link, key, row.get("ffi_parent"), row["ffi_order"], stage)
                     elif receipt_scanner(row):
