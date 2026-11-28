@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Rustbox can share the translated Linux `msghdr` and `iovec` types while preserving the types exposed by each applet module. With GCC and Clang on both pinned Rust toolchains, the shared definitions matched all 13 native size, alignment and field-offset checks per profile. They also passed 2,244 local socket datagram comparisons covering empty buffers, every split of a 32-byte payload, scatter/gather order and the byte beyond the receive buffer. All four profiles passed Memcheck. [Canonical ABI and socket results](evidence/socket-message-layout-abi.json).
+
 The grouped link uses the local Docker volume `rustbox-optimized-dsfield-97ea665cc595e04d`. All 27 production linker inputs for the 26 GNU Inetutils programs match their independently regenerated checksums on that volume. An older volume contained the same control executable and a different telnetd archive. The linker now checks the installed parent slots before preparing large groups, reuses the verified parent bytes and regenerates the private symbol names of every changed archive. [Control, linker slots and source checksums](evidence/inetutils-optimized-control-slots.json).
 
 Shared glibc FILE definitions and their selected declaration passes removed **976 further raw-pointer type occurrences** across flex-2.6.4, inetutils-2.8, util-linux-2.42.4. The grouped source census is **614,993**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-614993.json).
