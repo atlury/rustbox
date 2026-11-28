@@ -154,7 +154,11 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
             def read(module):
                 return (store / modules[module]).read_bytes()
             row = rows[key]["pilot"]
-            if "bounded_parser" in row:
+            if "alias_chain_scanner_sha256" in row:
+                from build_scalar_alias_chains import NAME, transform as share_aliases
+                from build_scalar_ffi import replay_layer as replay_sources
+                changes = replay_sources(modules, read, row, syntax_tool(NAME), transform=share_aliases)
+            elif "bounded_parser" in row:
                 from build_bounded_parser_layer import transform as bounded
                 from build_scalar_ffi import replay_layer as replay_sources
                 def on_declarations(crate, sources, tool):
@@ -206,7 +210,7 @@ def materialize(link, manifest):
         directory = (ROOT / relative).resolve()
         if not directory.is_relative_to(ROOT / "work/analysis"):
             raise ValueError("build directory must remain inside the local analysis tree")
-        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row)
+        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or "alias_chain_scanner_sha256" in row)
         (identical if foreign else changed).append(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
         with directory.with_name(directory.name + ".materialize.lock").open("a") as lock:
@@ -220,7 +224,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "bounded_parser" in row:
+                    if "alias_chain_scanner_sha256" in row:
+                        from build_scalar_alias_chains import trial
+                        trial(link, key, stage)
+                    elif "bounded_parser" in row:
                         from build_bounded_parser_layer import build
                         build(link, row["declaration_parent"], stage)
                     elif "unused_after_foreign" in row:

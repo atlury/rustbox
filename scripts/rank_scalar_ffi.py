@@ -14,11 +14,12 @@ from check_cargo_private_inlines import ROOT, digest
 from verify_c_string_sources import syntax_tool
 
 
-def rank(link, *, variadic=False):
+def rank(link, *, variadic=False, alias_chains=False):
     raw = link.read_bytes()
     copies = defaultdict(Counter)
     by_signature = defaultdict(Counter)
-    tool = syntax_tool("variadic-ffi" if variadic else "scalar-ffi")
+    scanner = "scalar-alias-chains" if alias_chains else ("variadic-ffi" if variadic else "scalar-ffi")
+    tool = syntax_tool(scanner)
     with TemporaryDirectory() as tmp:
         directory = Path(tmp)
         def capture(archive, module, checksum, data):
@@ -51,12 +52,16 @@ def rank(link, *, variadic=False):
                 candidate_pointer_types=sum(totals.values()), archives=dict(totals), signatures=groups)
     if variadic:
         result["variadic_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/variadic-ffi.rs")
+    if alias_chains:
+        result["alias_chain_scanner_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/scalar-alias-chains.rs")
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("link", type=Path)
-    parser.add_argument("--variadic", action="store_true", help="rank C variadic declarations with matching fixed parameter types")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--alias-chains", action="store_true", help="resolve transitive aliases to absolute core C scalars")
+    mode.add_argument("--variadic", action="store_true", help="rank C variadic declarations with matching fixed parameter types")
     args = parser.parse_args()
-    print(json.dumps(rank(args.link, variadic=args.variadic), indent=2, sort_keys=True))
+    print(json.dumps(rank(args.link, variadic=args.variadic, alias_chains=args.alias_chains), indent=2, sort_keys=True))
