@@ -2599,6 +2599,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+A single Linux executable now combines 5 direct E2fsprogs archive rebuilds with the grouped Cargo package rebuilds. The verified selection has **673,727** raw-pointer occurrences. It passed 890 GCC and Clang command comparisons. [Physical executable and suites](evidence/cascaded-with-e2fs-673727.json) · [Compiler inputs](batches/cascaded-with-e2fs-673727.json).
+
 GNU Bison, Flex, M4, pkgconf, Procps-ng and XZ passed **764 command comparisons** on the previously public-tested multicall, 382 against each compiler. Bison generated and ran C and C++ parsers, and Flex generated scanners. [Compiler, driver, report and executable hashes](evidence/grouped-six-package-commands.json).
 
 Compiler-checked C strings and their selected declaration passes removed **192 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **653,404**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-653404.json).
