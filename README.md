@@ -2601,6 +2601,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped executable passed 1,238 canonical comparisons. Its verified compiler selection has **662,944 raw-pointer type occurrences** across 499 names. [Executable and archive identity](evidence/ffi-grouped-tested-662944.json).
+
 Shared glibc FILE definitions and their selected declaration passes removed **223 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **653,181**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-653181.json).
 
 The grouped executable with **665,456 raw-pointer type occurrences** in its compiler sources passed 1,238 canonical command comparisons. [Physical Linux link, archive hashes and command reports](evidence/ffi-grouped-tested-665456.json).
