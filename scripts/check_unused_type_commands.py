@@ -103,6 +103,32 @@ def e2fs_suite(cc, elf, stage, baseline, oracle):
                                     driver_sha256=digest(driver), report_sha256=digest(out))
 
 
+def file_less_suite(name, cc, elf, stage, baseline):
+    if name == "file":
+        from preview_file_compression_headers import commands
+        proof = "file-compression-header-multicall.json"
+        field = "public_command_comparisons"
+        pins = {"file": baseline["binaries"][cc]["sha256"],
+                "magic.mgc": baseline["compiled_magic_database"]["sha256"]}
+    else:
+        from preview_less_message_catalog import commands
+        proof = "less-checked-catalog-multicall.json"
+        field = "command_suites"
+        pins = {tool: row["sha256"] for tool, row in baseline["binaries"][cc].items()}
+    expected = json.loads((ROOT / "evidence" / proof).read_bytes())
+    result = commands(elf, stage, compilers=(cc,))
+    reports = {mode: digest(stage / mode / (cc + ".json")) for mode in ("applet", "subcommand")}
+    counts = result[field]
+    if counts != {mode + "-" + cc: expected[field][mode + "-" + cc] for mode in reports}:
+        raise ValueError(f"incomplete {name} {cc} command suite")
+    if name == "less" and (result["help_output_sha256"] != expected["help_output_sha256"]
+                           or result["help_commands"] != 3 * len(expected["help_output_sha256"])):
+        raise ValueError("Less catalog overrides differ")
+    return name + "-" + cc, dict(passed=sum(counts.values()), canonical_sha256=pins,
+                                 driver_sha256=digest(ROOT / "tests" / (name + "-oracle-differential.py")),
+                                 report_sha256=reports, **result)
+
+
 def inetutils_suite(cc, elf, stage, baseline):
     import runpy
     source = Path("/rustbox-inetutils") / ("oracle-" + cc)
@@ -131,6 +157,8 @@ def run_suite(package, cc, elf, stage, batches=()):
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
+    if name in ("file", "less"):
+        return file_less_suite(name, cc, elf, stage, baseline)
     if name == "inetutils":
         return inetutils_suite(cc, elf, stage, baseline)
     if name == "gzip":

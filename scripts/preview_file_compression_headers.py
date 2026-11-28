@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import sys
 
-from check_cargo_private_inlines import ROOT
+from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import namespace_file_library
 from preview_cargo_multicall import preview
 
@@ -22,8 +22,24 @@ def namespace(path, residues, release, stage):
     return archive, []
 
 
-def commands(elf, stage):
+def compare_applet(binary, cc, report):
     base = Path("/rustbox-file")
+    oracle = json.loads((ROOT / "evidence/file-5.48-oracle.json").read_bytes())
+    canonical = base / ("canonical-" + cc) / "src/file"
+    magic = base / "canonical-gcc/magic/magic"
+    if (digest(magic.with_suffix(".mgc")) != oracle["compiled_magic_database"]["sha256"]
+            or digest(canonical) != oracle["binaries"][cc]["sha256"]):
+        raise ValueError(f"File {cc} canonical executable or magic database changed")
+    subprocess.run([sys.executable, ROOT / "tests/file-oracle-differential.py", "--gcc", canonical,
+                    "--clang", binary, "--magic", magic, "--upstream-tests", base / "normalized-source/tests",
+                    "--output", report], check=True, stdout=subprocess.DEVNULL)
+    row = json.loads(report.read_bytes())
+    if not row["gcc_clang_exact"] or row["comparisons"] != oracle["cross_compiler_differential"]["comparisons"]:
+        raise ValueError("incomplete File command comparison")
+    return row["comparisons"]
+
+
+def commands(elf, stage, *, compilers=("gcc", "clang")):
     results = {}
     for mode in ("applet", "subcommand"):
         folder = stage / mode
@@ -34,16 +50,9 @@ def commands(elf, stage):
         else:
             binary.write_text("#!/bin/sh\nexec " + shlex.quote(str(elf)) + ' file "$@"\n')
             binary.chmod(0o755)
-        for cc in ("gcc", "clang"):
+        for cc in compilers:
             report = folder / (cc + ".json")
-            subprocess.run([sys.executable, ROOT/"tests/file-oracle-differential.py",
-                            "--gcc", base/("canonical-"+cc)/"src/file", "--clang", binary,
-                            "--magic", base/"canonical-gcc/magic/magic", "--upstream-tests", base/"normalized-source/tests",
-                            "--output", report], check=True, stdout=subprocess.DEVNULL)
-            row = json.loads(report.read_bytes())
-            if not row["gcc_clang_exact"] or row["comparisons"] != 174:
-                raise ValueError("incomplete file command comparison")
-            results[mode + "-" + cc] = row["comparisons"]
+            results[mode + "-" + cc] = compare_applet(binary, cc, report)
     return dict(public_command_comparisons=results)
 
 

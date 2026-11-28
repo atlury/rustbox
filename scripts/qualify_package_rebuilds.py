@@ -108,6 +108,8 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         for pkg, name in SMALL_PACKAGES.items():
             if pkg in packages:
                 volumes.append(("rustbox-" + pkg, "/rustbox-" + name))
+        if "file-5.48" in packages:
+            volumes.append(("rustbox-file-5.48", "/rustbox-file"))
         if "iproute2-7.3.0" in packages:
             volumes.append(("rustbox-iproute2-7.3.0", "/rustbox-iproute2"))
         if "e2fsprogs-1.47.4" in packages:

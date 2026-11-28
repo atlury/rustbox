@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import namespace_less_library
@@ -21,15 +22,23 @@ def namespaced(path, residues, release, stage):
     return mapped, []
 
 
-def commands(elf, work):
+def compare_applet(directory, cc, report):
+    oracle = ROOT / "work/analysis/less-710/oracle" / cc
+    baseline = json.loads((ROOT / "evidence/less-710-oracle.json").read_bytes())
+    pins = baseline["binaries"][cc]
+    if any(digest(oracle / name) != pins[name]["sha256"] for name in ("less", "lessecho")):
+        raise ValueError(f"unexpected canonical Less {cc} executable")
+    subprocess.run([sys.executable, ROOT / "tests/less-oracle-differential.py", "--gcc-directory", oracle,
+                    "--clang-directory", directory, "--output", report], check=True, stdout=subprocess.DEVNULL)
+    data = json.loads(report.read_bytes())
+    if data["cases"] != data["passed"] or data["passed"] != baseline["behavior"]["differential"]["passed"]:
+        raise ValueError("incomplete Less command differential")
+    return data["passed"]
+
+
+def commands(elf, work, *, compilers=("gcc", "clang")):
     oracle = ROOT / "work/analysis/less-710/oracle"
-    pins = json.loads((ROOT / "evidence/less-710-oracle.json").read_bytes())["binaries"]
-    executables = {}
-    for cc in ("gcc", "clang"):
-        directory = oracle / cc
-        if any(digest(directory / name) != pins[cc][name]["sha256"] for name in ("less", "lessecho")):
-            raise ValueError("unexpected canonical Less executable")
-        executables[cc] = directory / "less"
+    executables = {cc: oracle / cc / "less" for cc in compilers}
     suites = {}
     for mode in ("applet", "subcommand"):
         directory = work / mode
@@ -42,14 +51,9 @@ def commands(elf, work):
                 path.write_text("#!/bin/sh\nexec " + shlex.quote(str(elf)) + " " + name + ' "$@"\n')
                 path.chmod(0o755)
         executables[mode] = directory / "less"
-        for cc in ("gcc", "clang"):
+        for cc in compilers:
             report = directory / (cc + ".json")
-            subprocess.run(["python3", ROOT / "tests/less-oracle-differential.py", "--gcc-directory", oracle / cc,
-                            "--clang-directory", directory, "--output", report], check=True, stdout=subprocess.DEVNULL)
-            data = json.loads(report.read_bytes())
-            if data["cases"] != data["passed"] or not data["passed"]:
-                raise ValueError("incomplete Less command differential")
-            suites[mode + "-" + cc] = data["passed"]
+            suites[mode + "-" + cc] = compare_applet(directory, cc, report)
     cases = [(b"HELP catalog-test\\nline2\n", b"catalog-test\nline2"), (b"HELP first\nHELP second\n", b"second"),
              (b"HELP \xffraw\n", b"\xffraw"), (b"HELP help\\000discard\n", b"help" + bytes(8))]
     profiles = []

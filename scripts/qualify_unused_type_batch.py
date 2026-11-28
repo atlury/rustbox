@@ -23,6 +23,8 @@ from preview_cargo_multicall import preview_link, qualified_inputs
 from grouped_small_batches import batch_name, link_input as small_batch_input
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
+from preview_file_compression_headers import namespace as file_inputs
+from preview_less_message_catalog import namespaced as less_inputs
 from preview_gawk_ctype import namespace as gawk_inputs
 from preview_gnu_errno import namespace as gnu_inputs
 from preview_checked_buffer import zstd_namespace
@@ -96,12 +98,14 @@ PACKAGES = {
     "bc-1.08.2": simple_namespace("bc", namespace_bc_library),
     "curl-8.23.0": curl_inputs,
     "diffutils-3.12": diffutils_inputs,
+    "file-5.48": file_inputs,
     "findutils-4.10.0": findutils_inputs,
     "gawk-5.4.0": gawk_inputs,
     "gzip-1.14": partial(gnu_inputs, "gzip"),
     "grep-3.12": simple_namespace("grep", namespace_grep_library),
     "inetutils-2.8": inetutils_inputs,
     "kmod-34.3": simple_namespace("kmod", namespace_kmod_library),
+    "less-710": less_inputs,
     "lz4-1.11.1": lz4_inputs,
     "ncurses-6.6": simple_namespace("ncurses", namespace_ncurses_library),
     "patch-2.8": simple_namespace("patch", namespace_patch_library),

@@ -2595,6 +2595,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped linker reproduced the File and Less archives at their production linker positions, including 135 private symbols for File and 639 for Less. On the tested multicall, File matched 174 canonical cases and Less matched 22 in each dispatch mode against each compiler, for **784 command comparisons**. The File run also verified the compiled magic database. [File and Less linker inputs and command results](evidence/file-less-grouped-command-baseline.json).
+
 The executable that passed 722 canonical command comparisons now accounts for **664,406 raw-pointer type occurrences** across 499 names. Replaying twenty compatible archive selections removed another 1,943 occurrences from its compiler inputs and preserved every selected archive byte. [Tested ELF and compiler census](evidence/ffi-tested-664406.json).
 
 The separate grouped build has **661,191 occurrences** in its compiler inputs, 1,753 fewer than its previous census. The recount selected the strongest compatible cold build per archive and checked its exact parent source bytes. Its combined executable is still in qualification. [Source census and twenty archive changes](evidence/cascaded-source-661191.json).
