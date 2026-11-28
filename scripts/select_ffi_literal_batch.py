@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from archive_selection_delta import pack
-from build_ffi_cohort import NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT
+from build_ffi_cohort import LEAF_LAYOUTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT
 from qualify_ffi_cohort import namespace_available
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -22,7 +22,12 @@ def select(control, previous, batch_parent, results, output):
     selected = base["archives"].copy()
     replaced = {}
     stdio = "stdio_ranking_sha256" in ledger["inputs"]
-    allowed = (STDIO_LAYOUT,) if stdio else (NATIVE_LITERALS, LEGACY_LITERALS)
+    if "leaf_ranking_sha256" in ledger["inputs"]:
+        allowed, input_key = (LEAF_LAYOUTS,), "leaf_batch_inputs"
+    elif stdio:
+        allowed, input_key = (STDIO_LAYOUT,), "stdio_batch_inputs"
+    else:
+        allowed, input_key = (NATIVE_LITERALS, LEGACY_LITERALS), "literal_batch_inputs"
     for key, candidate in ledger["verified"].items():
         path = ROOT / candidate["directory"]
         row = read(path / "pilot.json")
@@ -46,7 +51,13 @@ def select(control, previous, batch_parent, results, output):
             continue
         selected[key] = dict(directory=candidate["directory"], pilot=row)
         facts = passes[order[-1]]["facts"]
-        details = dict(shared_FILE_definitions=len(facts["reexporting_modules"])) if stdio else dict(literal_conversions=facts["c_string_literals"])
+        if order[-1] == LEAF_LAYOUTS:
+            details = dict(shared_leaf_layouts=len(facts["leaf_layouts"]),
+                           reexported_definitions=sum(len(v["consumers"]) for v in facts["leaf_layouts"].values()))
+        elif stdio:
+            details = dict(shared_FILE_definitions=len(facts["reexporting_modules"]))
+        else:
+            details = dict(literal_conversions=facts["c_string_literals"])
         replaced[key] = dict(gain=gain, **details, candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
     if not replaced:
         return None
@@ -63,7 +74,6 @@ def select(control, previous, batch_parent, results, output):
         manifest = stage / "selection.json"
         write_result(manifest, measured)
         write_result(stage / "delta.json", pack(previous.read_bytes(), manifest.read_bytes()))
-        input_key = "stdio_batch_inputs" if stdio else "literal_batch_inputs"
         proof = dict(compiler_control_sha256=digest(control), previous_selection_sha256=digest(previous),
                      **{input_key: ledger["inputs"]}, selection_sha256=digest(manifest),
                      selection_delta_sha256=digest(stage / "delta.json"), replacements=replaced, counts=measured["counts"])

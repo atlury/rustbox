@@ -24,8 +24,12 @@ def check(link, ranking):
     if rank["link_report_sha256"] != digest(link):
         raise ValueError("expected the layout ranking for the supplied release")
     key, = (k for k in json.loads(link.read_bytes())["source_library_sha256"] if k.endswith("/libcurl_8_23_0_normalized_audit.a"))
-    expected = {row["name"]: row["declaration_and_field_types_sha256"]
-                for row in rank["layouts"] if row["name"] in PUBLIC and key in row["archives"]}
+    if "compiler_selection_sha256" in rank:
+        expected = {name: row["fingerprint"] for name, row in rank["archives"][key]["layouts"].items()
+                    if name in PUBLIC}
+    else:
+        expected = {row["name"]: row["declaration_and_field_types_sha256"]
+                    for row in rank["layouts"] if row["name"] in PUBLIC and key in row["archives"]}
     if expected.keys() != PUBLIC:
         raise ValueError("missing a ranked public curl layout")
     definitions, aliases, records = [], {}, {}

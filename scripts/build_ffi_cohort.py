@@ -25,6 +25,7 @@ ORDER = (NAME, SHARED, STATICS)
 NATIVE_LITERALS = "c-string-literals"
 LEGACY_LITERALS = "legacy-c-string-literals"
 STDIO_LAYOUT = "shared-stdio-layout"
+LEAF_LAYOUTS = "shared-leaf-layouts"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
 
@@ -50,6 +51,18 @@ def literal_pass(release, key):
 
 
 def run_pass(view, hashes, name):
+    if name == LEAF_LAYOUTS:
+        from collections import Counter
+        from build_leaf_layout_pilot import substitute
+        from rank_leaf_c_layouts import leaf_layouts
+        from rank_selected_leaf_layouts import select
+        counts = Counter()
+        for module in hashes:
+            counts.update(leaf_layouts((view / module).read_bytes()))
+        layouts = select(counts)
+        if not layouts:
+            return {}, dict(leaf_layouts={}, raw_pointer_types_removed=0)
+        return substitute(view, hashes, layouts, scanner=syntax_tool("leaf-layouts"))
     if name == STDIO_LAYOUT:
         from build_shared_stdio_pilot import substitute
         return substitute(view, hashes)
@@ -73,11 +86,13 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if STDIO_LAYOUT in order and parent and "group_helper_sha256" in parent:
         raise ValueError("shared stdio on owned IPRoute2 inputs needs per-engine route qualification")
+    if LEAF_LAYOUTS in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("leaf layouts on owned IPRoute2 inputs need per-engine route qualification")
     changed = {}
     if parent:
         changed = replay_selected_modules(sources, lambda m: (crate / m).read_bytes(), parent)
@@ -209,6 +224,7 @@ if __name__ == "__main__":
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
+    parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--reuse", type=Path, action="append", default=[])
     args = parser.parse_args()
@@ -225,13 +241,15 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout:
+        if args.shared_stdio_layout or args.shared_leaf_layouts:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
             passes.append(literal_pass(read(args.link), args.archive))
         if args.shared_stdio_layout:
             passes.append(STDIO_LAYOUT)
+        if args.shared_leaf_layouts:
+            passes.append(LEAF_LAYOUTS)
         if not passes:
             parser.error("select declaration rankings, checked C strings or shared stdio layouts")
         print(json.dumps(build(args.link, args.archive, parent, passes, args.output, reuse=args.reuse),

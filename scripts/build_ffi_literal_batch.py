@@ -8,12 +8,13 @@ import fcntl
 from hashlib import sha256
 from pathlib import Path
 
-from build_ffi_cohort import STDIO_LAYOUT, build, literal_pass, ranked_inputs
+from build_ffi_cohort import LEAF_LAYOUTS, STDIO_LAYOUT, build, literal_pass, ranked_inputs
 from qualify_ffi_cohort import remaining_passes
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
-def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio=False, defer_literals=None, exclude_packages=()):
+def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio=False, leaf=False,
+        defer_literals=None, exclude_packages=(), only_archives=()):
     release, current, ranks = read(control), read(selection), read(ranking)
     if (jobs < 1 or current["parent_link_sha256"] != digest(control)
             or ranks["compiler_selection_sha256"] != digest(selection)
@@ -23,7 +24,16 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
     ffi = ranked_inputs(control, ffi_rankings) if ffi_rankings else {}
     inputs = dict(control_sha256=digest(control), selection_sha256=digest(selection),
                   declaration_rankings_sha256=[digest(p) for p in ffi_rankings])
-    if stdio:
+    if leaf and stdio:
+        raise ValueError("select one final layout pass per ranking")
+    if leaf:
+        counts = {key: row["repeated_pointer_fields"] for key, row in ranks["archives"].items()}
+        if (ranks["repeated_pointer_fields"] != sum(counts.values())
+                or ranks["layout_source_sha256"] != digest(ROOT / "scripts/rank_leaf_c_layouts.py")
+                or ranks["syntax_source_sha256"] != digest(ROOT / "tools/private-inlines/src/bin/leaf-layouts.rs")):
+            raise ValueError("invalid C leaf layout ranking")
+        inputs["leaf_ranking_sha256"] = digest(ranking)
+    elif stdio:
         counts = {row["archive"]: row["repeated_pointer_fields"] for row in ranks["archives"]}
         if (len(counts) != len(ranks["archives"]) or ranks["repeated_pointer_fields"] != sum(counts.values())
                 or ranks["layout_source_sha256"] != digest(ROOT / "scripts/share_stdio_layout.py")):
@@ -44,6 +54,11 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
     if exclude_packages:
         counts = {k: count for k, count in counts.items() if Path(k).parts[2] not in exclude_packages}
         inputs["excluded_packages"] = sorted(set(exclude_packages))
+    if only_archives:
+        if set(only_archives) - counts.keys():
+            raise ValueError("requested archive is outside the selected ranking")
+        counts = {k: counts[k] for k in sorted(set(only_archives))}
+        inputs["selected_archives"] = sorted(counts)
     if not counts:
         raise ValueError("no ranked archives selected")
     by_key = defaultdict(list)
@@ -59,7 +74,7 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
         parent = current["archives"].get(key, {}).get("pilot")
         if parent and "group_helper_sha256" in parent:
             raise ValueError("owned route tables require the per-engine archive tests")
-        mode = STDIO_LAYOUT if stdio else literal_pass(release, key)
+        mode = LEAF_LAYOUTS if leaf else STDIO_LAYOUT if stdio else literal_pass(release, key)
         order = [*remaining_passes(parent, ffi.get(key, {})), mode]
         folder = archives / (Path(key).stem + "-" + sha256(key.encode()).hexdigest()[:12])
         if not folder.exists():
@@ -70,7 +85,12 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
                 or row["control_sha256"] != release["source_library_sha256"][key]
                 or row["candidate_sha256"] != digest(folder / Path(key).name)):
             raise ValueError(f"invalid combined archive for {key}")
-        if stdio:
+        if leaf:
+            from prepare_leaf_layouts import selection as layout_selection
+            if (layout_selection(facts) != ranks["archives"][key]["layouts"]
+                    or facts["raw_pointer_types_removed"] != counts[key]):
+                raise ValueError(f"parsed layout owners differ from the compiler-source ranking for {key}")
+        elif stdio:
             modules = facts["reexporting_modules"]
             if (not modules or len(set(modules)) != len(modules) or facts["provider"] in modules
                     or not 18 * len(modules) == facts["raw_pointer_types_removed"] <= counts[key]):
@@ -95,7 +115,7 @@ def run(control, selection, ranking, ffi_rankings, output, reuse, jobs, *, stdio
         # Inspect previously qualified inputs again on resume. Existing archives skip compilation.
         # Small cached controls can establish the whole path before larger compiles finish.
         keys = sorted(counts, key=lambda k: (not any(
-            read(p / "pilot.json").get("raw_pointer_types_removed" if stdio else "c_string_literals") == counts[k]
+            read(p / "pilot.json").get("raw_pointer_types_removed" if stdio or leaf else "c_string_literals") == counts[k]
             and k not in current["archives"] for p in by_key[k]), -counts[k], k))
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             tasks = {pool.submit(one, key): key for key in keys}
@@ -124,10 +144,13 @@ if __name__ == "__main__":
     cli.add_argument("--reuse", type=Path, action="append", default=[])
     cli.add_argument("--jobs", type=int, default=1)
     cli.add_argument("--shared-stdio-layouts", action="store_true", help="use a selected-source FILE layout ranking")
+    cli.add_argument("--shared-leaf-layouts", action="store_true", help="use a selected-source C leaf struct ranking")
+    cli.add_argument("--only-archive", action="append", default=[], help="build this ranked archive; repeat for a group")
     cli.add_argument("--defer-literals", type=Path, help="leave archives in this active literal ranking for a later combined build")
     cli.add_argument("--exclude-package", action="append", default=[])
     args = cli.parse_args()
     results = run(args.control, args.selection, args.ranking, args.declaration_ranking, args.output, args.reuse, args.jobs,
-                  stdio=args.shared_stdio_layouts, defer_literals=args.defer_literals, exclude_packages=args.exclude_package)
+                  stdio=args.shared_stdio_layouts, leaf=args.shared_leaf_layouts, only_archives=args.only_archive,
+                  defer_literals=args.defer_literals, exclude_packages=args.exclude_package)
     if results["failures"]:
         raise SystemExit("some archives need a retry; verified results are retained")

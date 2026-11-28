@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cargo_source_parent import archives_by_origin
+from build_ffi_cohort import LEAF_LAYOUTS, NoReduction, transform
 from build_leaf_layout_pilot import substitute
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 from prepare_leaf_layouts import replay_layer
@@ -31,6 +32,27 @@ class LayoutSelection(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scanner = syntax_tool("leaf-layouts")
+
+    def test_cohort_recounts_and_skips_ambiguous_names(self):
+        other = DECL.replace(b"record", b"other")
+        with TemporaryDirectory() as tmp:
+            crate = Path(tmp)
+            (crate / "lib.rs").write_bytes(b"pub mod a;\npub mod b;\npub mod c;\n")
+            for module in ("a.rs", "b.rs", "c.rs"):
+                # All modules have a distinct Rust type called record. Only the
+                # first two have the same ABI. The other type matches in all three.
+                record = DECL.replace(b"word", b"u16") if module == "c.rs" else DECL
+                (crate / module).write_bytes(b"pub type word = u8;\n" + record + other)
+            sources = {p.name:sha256(p.read_bytes()).hexdigest() for p in crate.glob("*.rs")}
+            edits, receipt = transform(crate, sources, None, [LEAF_LAYOUTS])
+            self.assertEqual(receipt["raw_pointer_types_removed"], 2)
+            self.assertEqual(set(edits), {"b.rs", "c.rs"})
+            self.assertEqual(set(receipt["ffi_passes"][LEAF_LAYOUTS]["facts"]["leaf_layouts"]), {"other"})
+            for module, data in edits.items():
+                (crate / module).write_bytes(data)
+                sources[module] = sha256(data).hexdigest()
+            with self.assertRaises(NoReduction):
+                transform(crate, sources, None, [LEAF_LAYOUTS])
 
     def test_refresh_finds_changed_archive_by_unique_compiler_origin(self):
         original = Path("build/bridge.a")
