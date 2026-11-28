@@ -27,6 +27,7 @@ LEGACY_LITERALS = "legacy-c-string-literals"
 STDIO_LAYOUT = "shared-stdio-layout"
 LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
+E2FS_DIRENT_TAIL = "e2fs-dirent-tail"
 BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
 HELP_NODES = "coreutils-help-nodes"
@@ -80,6 +81,9 @@ def run_pass(view, hashes, name):
     if name == BOUNDED_CMSG:
         from bounded_cmsg_next import substitute
         return substitute(view, hashes)
+    if name == E2FS_DIRENT_TAIL:
+        from e2fsprogs_dirent_tail import substitute
+        return substitute(view, hashes)
     if name == E2FS_OS_NAMES:
         from e2fsprogs_os_names import substitute
         return substitute(view, hashes)
@@ -118,7 +122,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -196,6 +200,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
+    if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
+        raise ValueError("bounded directory walks require an E2fsprogs archive")
     if EXCLUSIVE_OPTIONS in order and Path(key).parts[2] != "util-linux-2.42.4":
         raise ValueError("exclusive-option borrowing requires a util-linux archive")
     if (HELP_NODES in order or OPTION_BOUNDS in order) and Path(key).parts[2] != "coreutils-9.12":
@@ -275,6 +281,7 @@ if __name__ == "__main__":
     parser.add_argument("--shared-socket-layouts", action="store_true", help="share matching Linux socket message and vector layouts")
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
+    parser.add_argument("--e2fs-dirent-tail", action="store_true", help="bound E2fsprogs directory-record traversal")
     parser.add_argument("--e2fs-os-names", action="store_true", help="use the bounded E2fsprogs OS-name catalogue")
     parser.add_argument("--bounded-cmsg", action="store_true", help="use the bounded glibc ancillary-message iterator")
     parser.add_argument("--output", type=Path)
@@ -293,7 +300,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -304,6 +311,8 @@ if __name__ == "__main__":
             passes.append(LEAF_LAYOUTS)
         if args.e2fs_os_names:
             passes.append(E2FS_OS_NAMES)
+        if args.e2fs_dirent_tail:
+            passes.append(E2FS_DIRENT_TAIL)
         if args.bounded_cmsg:
             passes.append(BOUNDED_CMSG)
         if args.shared_socket_layouts:

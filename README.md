@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The E2fsprogs directory walker uses checked offsets for record lengths and checksum tails. Across GCC, Clang and both Rust toolchains it matched canonical C on **1,074,320 comparisons** of status and output address. All four Memcheck runs passed. Compiler-source replay found 13 engines with the same implementation and 169 candidate pointer removals. Run `scripts/qualify_e2fs_dirent_tail.py rank CONTROL SELECTION OUTPUT` to reproduce the inventory. [Algorithm and ABI checks](evidence/e2fsprogs-dirent-tail-oracle.json) · [Per-engine compiler sources](evidence/e2fsprogs-dirent-tail-ranked.json).
+
 The directory-walker baseline compares `debugfs` and `e2fsck` on 1 KiB and 4 KiB ext4 blocks with metadata checksums. It creates 151 files, deletes one, lists the directory, reads a non-UTF-8 filename and checks the filesystem. Both dispatch modes matched both canonical compilers in **32 comparisons**, including the resulting image bytes. [Baseline command and image hashes](evidence/e2fsprogs-dirent-tail-images-control.json).
 
 Compiler-checked C strings and their selected declaration passes removed **2,790 further raw-pointer type occurrences** across ncurses-6.6. The grouped source census is **584,097**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-584097.json).
