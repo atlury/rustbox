@@ -24,9 +24,30 @@ def inspect(elf):
     return dict(interpreter=interpreters[0] if interpreters else None, direct_needed=sorted(needed))
 
 
+def static_archive_inputs(linker_log):
+    from preview_cargo_multicall import COMMAND_SHA, linker_arguments
+
+    argv = linker_arguments(linker_log)
+    names = sorted({arg[2:] for arg in argv if arg.startswith("-l")})
+    if not names or any(arg.startswith("-L") for arg in argv):
+        raise ValueError("expected static archive lookups on the compiler's original search path")
+    libraries = {}
+    for name in names:
+        archive = "lib" + name + ".a"
+        result = subprocess.check_output([argv[0], "-print-file-name=" + archive], text=True).strip()
+        path = Path(result)
+        libraries[name] = (dict(filename=result, sha256=sha256(path.read_bytes()).hexdigest())
+                           if path.is_absolute() and path.is_file() else None)
+    return dict(linux_link_command_sha256=COMMAND_SHA, libraries=libraries,
+                missing=[name for name in names if libraries[name] is None])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
+    parser.add_argument("--linker-log", type=Path, help="also resolve the static form of every explicit -l argument")
     args = parser.parse_args()
-    print(json.dumps(dict(elf_sha256=sha256(args.elf.read_bytes()).hexdigest(), **inspect(args.elf)),
-                     sort_keys=True, indent=2))
+    result = dict(elf_sha256=sha256(args.elf.read_bytes()).hexdigest(), **inspect(args.elf))
+    if args.linker_log:
+        result["static_archive_inputs"] = static_archive_inputs(args.linker_log)
+    print(json.dumps(result, sort_keys=True, indent=2))

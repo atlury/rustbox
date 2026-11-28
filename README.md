@@ -241,6 +241,8 @@ Pointer removal is underway alongside static-link work. The later
 
 All 499 public names have reached multicall integration. The tested x86-64 executable for the **651,932** pointer checkpoint uses the Linux dynamic loader and has **34 direct shared-library dependencies**. The applets link into the executable from static Rust archives. The final fully static release remains outstanding. Recheck an executable with `python3 scripts/multicall_elf_linkage.py ELF` on Linux. [ELF hash, interpreter and dependency names](evidence/ffi-651932-runtime-linkage.json).
 
+In the pinned Linux image, Clang resolves static archives for 36 of the 38 explicit library arguments in the multicall link. `libeconf.a` and `libxtables.a` are missing. Transitive static dependencies still need a complete trial link. Pass `--linker-log LOG` to the ELF audit to reproduce these lookups. [Checked search results and archive hashes](evidence/multicall-static-archive-inputs.json).
+
 GNU Coreutils 9.12 also ships `libstdbuf.so` for the dynamically linked
 child that `stdbuf` launches. A copy of the multicall executable by itself
 could not run `stdbuf -o0`: canonical Coreutils and Rustbox both returned
