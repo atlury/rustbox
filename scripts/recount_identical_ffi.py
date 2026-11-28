@@ -37,6 +37,21 @@ def projected_commands(control, previous, projection, tested_control, tested_sel
     return commands
 
 
+def matching_link_inputs(release, selected, physical):
+    """Require the complete replacement set to resolve to the tested link's archive bytes."""
+    for key in selected.keys() | physical.keys():
+        original = release["source_library_sha256"][key]
+        def effective_hash(entries):
+            if key not in entries:
+                return original
+            row = entries[key]["pilot"]
+            if row["archive"] != key or row["control_sha256"] != original:
+                raise ValueError(f"compiler receipt belongs to a different archive for {key}")
+            return row["candidate_sha256"]
+        if effective_hash(selected) != effective_hash(physical):
+            raise ValueError(f"compiler-selected archive differs from the canonical-tested link for {key}")
+
+
 def archive_candidates(control, roots, alternatives):
     for root in roots:
         if not root.is_dir():
@@ -75,7 +90,7 @@ def compiler_parents(release, keys):
     return {key: source_list_digest(modules) for key, modules in files.items() if modules}
 
 
-def recount(control, previous, roots, output, tested=None, elf=None, *, projection=None, tested_control=None, tested_selection=None, alternatives=()):
+def recount(control, previous, roots, output, tested=None, elf=None, *, projection=None, tested_control=None, tested_selection=None, alternatives=(), physical_selection=None):
     release, original = read(control), read(previous)
     if original["parent_link_sha256"] != digest(control) or original["parent_binary_sha256"] != release["binary"]["sha256"]:
         raise ValueError("selection belongs to a different compiler control")
@@ -84,12 +99,18 @@ def recount(control, previous, roots, output, tested=None, elf=None, *, projecti
     proof = {"previous_selection_sha256": digest(previous), "compiler_control_sha256": digest(control)}
     if any((projection, tested_control, tested_selection)) and not all((projection, tested_control, tested_selection, tested)):
         raise ValueError("projected recount requires the original tested control, selection and canonical evidence")
+    if physical_selection and (projection or not tested):
+        raise ValueError("an alternate physical selection requires its canonical-tested executable on the same control")
     if alternatives:
         proof["compatible_selections_sha256"] = [digest(path) for path in alternatives]
     if tested:
         if projection:
             commands = projected_commands(control, previous, projection, tested_control, tested_selection, tested, elf)
             proof["projected_evidence_sha256"] = digest(projection)
+        elif physical_selection:
+            inputs, commands = checked_executable(control, physical_selection, tested, elf)
+            matching_link_inputs(release, original["archives"], inputs)
+            proof["physical_selection_sha256"] = digest(physical_selection)
         else:
             _, commands = checked_executable(control, previous, tested, elf)
         proof.update(tested_binary_sha256=commands["binary_sha256"], canonical_comparisons=commands["comparisons"],
@@ -147,6 +168,7 @@ if __name__ == "__main__":
         cli.add_argument(key, type=Path)
     cli.add_argument("roots", type=Path, nargs="*", help="cold archive directories or directories containing them")
     cli.add_argument("--compatible-selection", dest="alternatives", type=Path, action="append", default=[])
+    cli.add_argument("--physical-selection", type=Path, help="exact selected archive manifest used in the physical link on this control")
     cli.add_argument("--tested", type=Path)
     cli.add_argument("--elf", type=Path)
     for field in ("projection", "tested-control", "tested-selection"):
@@ -154,5 +176,5 @@ if __name__ == "__main__":
     args = cli.parse_args()
     report = recount(args.control, args.previous, args.roots, args.output, args.tested, args.elf,
                      projection=args.projection, tested_control=args.tested_control, tested_selection=args.tested_selection,
-                     alternatives=args.alternatives)
+                     alternatives=args.alternatives, physical_selection=args.physical_selection)
     print(report["counts"]["all"]["after"])
