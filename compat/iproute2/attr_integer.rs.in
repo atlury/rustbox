@@ -1,0 +1,9 @@
+#[inline]
+unsafe extern "C" fn rta_getattr_uBITS(rta: *const rtattr) -> __uBITS {
+    const _: [(); 4] = [(); ::core::mem::size_of::<rtattr>()];
+    const _: [(); 4] = [(); RTA_ALIGNTO as usize];
+    // The caller supplies a header followed by at least WIDTH payload bytes.
+    // A byte array has alignment one, including for 64-bit values in 4-byte-aligned attributes.
+    let bytes = unsafe { rta.add(1).cast::<[u8; WIDTH]>().read() };
+    uBITS::from_ne_bytes(bytes)
+}

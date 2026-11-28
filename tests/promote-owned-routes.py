@@ -38,6 +38,19 @@ class RouteParents(unittest.TestCase):
         with self.assertRaises(ValueError):
             promote.extends_owned_tables(dict(row, route_cmsg=dict(iterator, modules={"libnetlink.rs": 5})), previous)
 
+    def test_scalar_readers_bind_native_widths_and_input_sources(self):
+        from iproute2_attr_readers import CANONICAL, ORIGINAL, TEMPLATE
+        parent = dict(group_helper_sha256="group", candidate_sources_sha256="prior",
+                      candidate_sha256="archive", raw_pointer_types_removed=10)
+        readers = dict(originals_sha256=ORIGINAL, template_sha256=promote.digest(TEMPLATE),
+                       canonical_header_sha256=CANONICAL, modules={"libnetlink.rs": ["rta_getattr_u64"]},
+                       parent_sources_sha256="prior", raw_pointer_types_removed=3)
+        row = dict(parent, route_attr_readers=readers, candidate_sources_sha256="new", raw_pointer_types_removed=13)
+        self.assertTrue(promote.extends_owned_tables(row, parent))
+        self.assertFalse(promote.extends_owned_tables(dict(row, route_attr_readers=dict(readers, parent_sources_sha256="wrong")), parent))
+        with self.assertRaises(ValueError):
+            promote.extends_owned_tables(dict(row, route_attr_readers=dict(readers, raw_pointer_types_removed=6)), parent)
+
     def test_protodown_retains_the_two_existing_tables_and_declarations(self):
         parent = dict(raw_pointer_types_removed=538, route_declaration_parent={"source": "a"},
                       group_helper_sha256="group", helper_sha256="route", candidate_sha256="old",

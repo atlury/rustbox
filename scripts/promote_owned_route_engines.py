@@ -51,6 +51,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_closed_inlines")
         gain += groups["raw_pointer_types_removed"]
+    if "route_attr_readers" in row and "route_attr_readers" not in previous:
+        from iproute2_attr_readers import checked_oracle
+        readers = row["route_attr_readers"]
+        checked_oracle(readers)
+        if not gain and readers["parent_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_attr_readers")
+        gain += readers["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

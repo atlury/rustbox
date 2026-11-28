@@ -2627,6 +2627,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+IPRoute2’s four native-endian attribute readers now have an optional fixed-width Rust implementation. Each reader loads exactly one byte array after the four-byte routing header, with a compile-time check for the header size and alignment constant. The 64-bit reader accepts a payload at a four-byte boundary. The pinned IPRoute2 and Linux UAPI headers passed **163,856 scalar comparisons**, including guard-page cases, across two Rust toolchains and both GCC and Clang. All four Memcheck runs passed. Replaying the change after the preceding routing edits matched **310 reader definitions in 146 compiled modules across 18 engines**, equivalent to 930 pointer occurrences before private-helper diagnostics. The rolling count includes a reader change when its archive qualifies. [Canonical comparisons](evidence/iproute2-attribute-reader-oracle.json) · [Per-engine source replay](evidence/iproute2-attribute-reader-composition.json).
+
 Compiler-checked C strings and their selected declaration passes removed **7,363 further raw-pointer type occurrences** across curl-8.23.0. The grouped source census is **627,090**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-627090.json).
 
 Fresh compiler diagnostics confirmed 20 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **84** to **634,453** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-634453.json).

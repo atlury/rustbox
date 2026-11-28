@@ -57,6 +57,11 @@ def archive_checks(selection):
             if reports.get("cmsg") != checked_oracle(row["route_cmsg"]):
                 raise ValueError(f"ancillary-message comparison differs for {name}")
             expected.add("cmsg")
+        if "route_attr_readers" in row:
+            from iproute2_attr_readers import checked_oracle
+            if reports.get("attr_readers") != checked_oracle(row["route_attr_readers"]):
+                raise ValueError(f"attribute reader comparison differs for {name}")
+            expected.add("attr_readers")
         if set(reports) != expected:
             raise ValueError(f"incomplete owned {name} archive comparisons")
         results[name] = {k: v["report_sha256"] for k, v in reports.items()}

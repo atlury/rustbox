@@ -10,7 +10,7 @@ from link_rustbox_multicall import IPROUTE2_PROGRAMS
 from verify_unused_type_rebase import digest, read, write_result
 
 
-def check(link, selection, reference, output):
+def check(link, selection, reference, output, *, attr_readers=False):
     prior = read(reference)
     basis = read(selection)
     if (basis["parent_link_sha256"] != digest(link) or prior["compiler_selection_sha256"] != digest(selection)
@@ -23,24 +23,34 @@ def check(link, selection, reference, output):
             parent = parent.get("route_declaration_parent")
         def apply(c, s):
             # No compiler has nominated any site during this source-only check.
-            return substitute(c, s, parent, protodown=True, stdio=True, cmsg=True, closed_sites={})
+            return substitute(c, s, parent, protodown=True, stdio=True, cmsg=True, closed_sites={}, attr_readers=attr_readers)
         actual = replay(link, key, transform=apply)
         stage = actual["route_closed_inlines"]
+        reader_stage = actual.get("route_attr_readers")
+        before_readers = reader_stage["parent_sources_sha256"] if reader_stage else actual["candidate_sources_sha256"]
         if (stage["selected_closed_inlines"]["raw_pointer_types_removed"] != 0
                 or actual["route_stdio"]["raw_pointer_types_removed"] != known["field_pointer_types"]
                 or actual["route_cmsg"]["raw_pointer_types_removed"] != known["cmsg_pointer_types"]
                 or actual["protodown_pointer_types_removed"] != known["protodown_pointer_types"]
-                or stage["diagnostic_sources_sha256"] != actual["candidate_sources_sha256"]
-                or actual["candidate_sources_sha256"] != known["candidate_sources_sha256"]):
+                or stage["diagnostic_sources_sha256"] != before_readers
+                or before_readers != known["candidate_sources_sha256"]):
             raise ValueError(f"diagnostic overlay changed the composed production source for {key}")
         rows[key] = dict(production_sources_sha256=stage["diagnostic_sources_sha256"], **stage["hidden_inline_diagnostics"])
-    write_result(output, dict(compiler_selection_sha256=digest(selection), reference_sha256=digest(reference),
-                 diagnostic_candidates=sum(r["candidate_identifiers"] for r in rows.values()), engines=rows))
+        if attr_readers:
+            from iproute2_attr_readers import checked_oracle
+            rows[key].update(reader_final_sources_sha256=actual["candidate_sources_sha256"],
+                             readers=reader_stage, oracle=checked_oracle(reader_stage))
+    result = dict(compiler_selection_sha256=digest(selection), reference_sha256=digest(reference),
+                 diagnostic_candidates=sum(r["candidate_identifiers"] for r in rows.values()), engines=rows)
+    if attr_readers:
+        result["reader_pointer_types"] = sum(r["readers"]["raw_pointer_types_removed"] for r in rows.values())
+    write_result(output, result)
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for field in ("link", "selection", "reference", "output"):
         cli.add_argument(field, type=Path)
+    cli.add_argument("--attr-readers", action="store_true")
     args = cli.parse_args()
-    check(args.link, args.selection, args.reference, args.output)
+    check(args.link, args.selection, args.reference, args.output, attr_readers=args.attr_readers)
