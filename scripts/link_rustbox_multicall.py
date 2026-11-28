@@ -1488,6 +1488,10 @@ def coalesce_identical_archive_members(
     label: str,
 ) -> tuple[Path, list[str], int]:
     """Remove byte-identical Rust runtime members from a later staticlib."""
+    # ar extracts each archive in a separate temporary working directory.
+    provider = provider.absolute()
+    consumer = consumer.absolute()
+
     def members(path: Path) -> list[str]:
         return subprocess.run(
             ["ar", "t", str(path)], check=True, text=True, stdout=subprocess.PIPE
