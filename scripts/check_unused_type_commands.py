@@ -64,7 +64,7 @@ def prepare_programs(name, cc, elf, stage, baseline, directory):
         args = []
         for tool in ("cmp", "diff", "diff3", "sdiff"):
             args.extend(["--gcc-" + tool, canonical(tool), "--clang-" + tool, elf])
-    elif name in ("grep", "curl"):
+    elif name in ("grep", "curl", "sed", "patch"):
         candidate = elf
         if name == "curl":
             candidate = stage / cc / "curl"
@@ -106,6 +106,17 @@ def run_suite(package, cc, elf, stage):
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
+    if name == "iproute2":
+        from preview_routing_protocols import commands
+        cc_name = "clang-18" if cc == "clang" else cc
+        proof = json.loads((ROOT / "evidence/iproute2-routing-protocol-multicall.json").read_bytes())
+        current = commands(elf, stage, compilers=(cc_name,))
+        observed, expected = current["canonical"][cc_name], proof["canonical"][cc_name]
+        if (any(current[k] != proof[k] for k in ("public_names", "routel_source_sha256", "differential_driver_sha256"))
+                or any(observed[k] != expected[k] for k in ("canonical_sha256", "cases_per_mode", "modes", "filter_status"))):
+            raise ValueError(f"IPRoute2 canonical programs or command suite differ for {cc}")
+        return "iproute2-" + cc, dict(passed=observed["cases_per_mode"] * len(observed["modes"]),
+                                     **observed, driver_sha256=current["differential_driver_sha256"])
     if name == "e2fsprogs":
         return e2fs_suite(cc, elf, stage, baseline, directory)
     prepare = installed.prepare if name in installed.PACKAGES else prepare_programs

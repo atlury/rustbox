@@ -66,6 +66,8 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
     if not commands.exists():
         volumes = [("rustbox-" + pkg, "/rustbox-" + name) for pkg,name in (
             ("gawk-5.4.0","gawk"), ("findutils-4.10.0","findutils"), ("kmod-34.3","kmod"), ("shadow-4.20.4","shadow"))]
+        if "iproute2-7.3.0" in packages:
+            volumes.append(("rustbox-iproute2-7.3.0", "/rustbox-iproute2"))
         if "e2fsprogs-1.47.4" in packages:
             volumes.append(("rustbox-e2fsprogs-1.47.4", "/rustbox-e2fsprogs"))
         run("commands", volumes, ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",

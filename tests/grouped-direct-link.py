@@ -18,14 +18,22 @@ class GroupedDirectLink(unittest.TestCase):
             root = Path(tmp)
             records = {}
             direct = {}
+            routing = {}
             for name, package in (("mke2fs","e2fsprogs-1.47.4"), ("e2fsck","e2fsprogs-1.47.4"),
-                                  ("attr","attr-2.6.0")):
+                                  ("ip","iproute2-7.3.0"), ("tc","iproute2-7.3.0"), ("attr","attr-2.6.0")):
                 key = f"work/analysis/{package}/lib{name}_audit.a"
                 row = dict(archive=key, control_sha256="old-" + name, candidate_sha256="new-" + name)
-                if name != "attr":
+                if package.startswith("e2fsprogs"):
                     row.update(rustc_archive=key, unused_after_foreign={})
                     direct[name] = key
+                if package.startswith("iproute2"):
+                    row.update(cargo_archive=key, unused_after_foreign={})
+                    routing[name] = key
                 (root / name).mkdir()
+                if name in routing:
+                    candidate = root / name / Path(key).name
+                    candidate.write_bytes(name.encode())
+                    row["candidate_sha256"] = digest(candidate)
                 write_result(root / name / "pilot.json", row)
                 records[key] = dict(directory=name, pilot=row)
             control = root / "release.json"
@@ -41,6 +49,18 @@ class GroupedDirectLink(unittest.TestCase):
                     return list(direct), set(direct), {"engine_sha256": {e:prefix+e for e in direct}}
                 return build
 
+            def routing_inputs(release, archives, engines, resolve):
+                self.assertEqual(archives, set(routing.values()))
+                self.assertEqual(set(engines), set(routing))
+                def build(side, stage):
+                    hashes = {"bridge": "unchanged-bridge"}
+                    for engine, key in routing.items():
+                        archive, sha = resolve(engine, key, "old-" + engine)
+                        self.assertEqual(sha, digest(archive))
+                        hashes[engine] = sha if side == "candidate" else "old-" + engine
+                    return [*routing, "bridge"], set(routing), {"engine_archive_sha256": hashes}
+                return build
+
             def cargo_inputs(release, directory, row, namespace):
                 def build(side, stage):
                     field = "control_sha256" if side == "parent" else "candidate_sha256"
@@ -50,15 +70,17 @@ class GroupedDirectLink(unittest.TestCase):
             def inspect(link, raw, log, output, prepare, exercise):
                 for side, field in (("parent","control_sha256"), ("candidate","candidate_sha256")):
                     files, changed, metadata = prepare(side, root)
-                    self.assertEqual(len(files), 3)
-                    self.assertEqual(set(files), changed)
+                    self.assertEqual(len(files), 6)
+                    self.assertEqual(set(files) - {"bridge"}, changed)
                     self.assertEqual(metadata["archive_sha256"], {k:r["pilot"][field] for k,r in records.items()})
 
             with patch.object(group, "ROOT", root), patch.object(group, "qualified_inputs", cargo_inputs), \
                  patch.object(group, "e2fs_inputs", side_effect=direct_inputs) as mapper, \
+                 patch.object(group, "routing_inputs", side_effect=routing_inputs) as route_mapper, \
                  patch.object(group, "preview_link", side_effect=inspect) as linker:
                 group.relink(control, root / "log", selected, root / "out")
                 mapper.assert_called_once()
+                route_mapper.assert_called_once()
                 linker.assert_called_once()
 
 

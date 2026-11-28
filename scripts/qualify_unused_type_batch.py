@@ -15,7 +15,7 @@ from audit_linked_pointers import measure
 from build_unused_c_types import replay_layer
 from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_findutils_inputs, namespace_grep_library,
-                                   namespace_kmod_library, namespace_ncurses_library, namespace_shadow_library,
+                                   namespace_kmod_library, namespace_ncurses_library, namespace_patch_library, namespace_sed_library, namespace_shadow_library,
                                    namespace_tar_inputs)
 from preview_cargo_multicall import preview_link, qualified_inputs
 from preview_curl_month_array import namespace as curl_inputs
@@ -76,6 +76,8 @@ PACKAGES = {
     "grep-3.12": simple_namespace("grep", namespace_grep_library),
     "kmod-34.3": simple_namespace("kmod", namespace_kmod_library),
     "ncurses-6.6": simple_namespace("ncurses", namespace_ncurses_library),
+    "patch-2.8": simple_namespace("patch", namespace_patch_library),
+    "sed-4.10": simple_namespace("sed", namespace_sed_library),
     "shadow-4.20.4": shadow_inputs,
     "tar-1.35": tar_inputs,
 }

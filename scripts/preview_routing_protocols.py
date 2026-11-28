@@ -15,7 +15,7 @@ from link_rustbox_multicall import IPROUTE2_PROGRAMS, namespace_iproute2_program
 from preview_cargo_multicall import preview_link
 
 
-def commands(elf, stage):
+def commands(elf, stage, *, compilers=("gcc", "clang-18")):
     driver = ROOT / "tests/iproute2-multicall-differential.py"
     suite = runpy.run_path(str(driver))
     aliases = suite["ALIASES"]
@@ -31,7 +31,7 @@ def commands(elf, stage):
     filters = ["kernel", "static", "bgp", "255", "256", "unknown"]
     cases.extend(("ip", ("-4", "route", "show", "protocol", value)) for value in filters)
     reports = {}
-    for cc in ("gcc", "clang-18"):
+    for cc in compilers:
         canonical = Path("/rustbox-iproute2/programs-" + cc)
         env = dict(os.environ, TZ="UTC", PATH=str(canonical) + os.pathsep + os.environ["PATH"])
         observations = []
