@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+An additional **904 raw-pointer type occurrences** were removed from source while reproducing the archives used in the tested executable. The full compiler recount is **651,932** across 499 applet names. The executable passed 2,850 affected-package comparisons. [Exact archive bytes, executable and source selection](evidence/ffi-validated-651932.json).
+
 The executable linked from the 653,596-occurrence selection passed **2,850 canonical command comparisons**. Matching the exact archive bytes against retained compiler receipts removed another 760 source occurrences across 12 archives, giving **652,836** on that same ELF. [Source recount, ELF hash and canonical evidence](evidence/ffi-grouped-tested-652836.json).
 
 The grouped sources with **653,596 raw-pointer type occurrences** now have a physically tested Linux executable. All 38 canonical suites passed across 19 packages (2,850 comparisons). [Link inputs, executable and command tests](evidence/grouped-elf-653596.json).
