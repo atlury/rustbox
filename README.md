@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The control executable’s GNU linker map identifies a further set of functions to investigate. Across the 626,874-occurrence compiler sources, 4,840 translated functions have a discarded Rust section, a single spelling of their identifier in the archive’s Rust source, and no unqualified symbol in the executable. They account for 8,077 raw-pointer occurrences in archives with matching control bytes and 7,972 in archives that have since changed. These figures are candidates for inspection. Crediting a removal requires checking the private ABI, source, resulting executable and canonical behavior. The scan checked 10,214 symbol addresses against the executable. Reproduce it with `scripts/rank_discarded_c_exports.py CONTROL SELECTION MAP ELF OUTPUT --details FUNCTIONS`. [Per-archive linker and source evidence](evidence/linker-discarded-exports-626874.json).
+
 Compiler-checked C strings and their selected declaration passes removed **4,752 further raw-pointer type occurrences** across tar-1.35. The grouped source census is **615,969**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-615969.json).
 
 Fresh compiler diagnostics confirmed 147 unused private inline helpers in shadow-4.20.4. Removing them reduced the selected source count by **1,103** to **620,721** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-620721.json).
