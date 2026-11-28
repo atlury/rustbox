@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The executable linked from the 653,596-occurrence selection passed **2,850 canonical command comparisons**. Matching the exact archive bytes against retained compiler receipts removed another 760 source occurrences across 12 archives, giving **652,836** on that same ELF. [Source recount, ELF hash and canonical evidence](evidence/ffi-grouped-tested-652836.json).
+
 The grouped sources with **653,596 raw-pointer type occurrences** now have a physically tested Linux executable. All 38 canonical suites passed across 19 packages (2,850 comparisons). [Link inputs, executable and command tests](evidence/grouped-elf-653596.json).
 
 The control executable’s GNU linker map identifies a further set of functions to investigate. Across the 626,874-occurrence compiler sources, 4,840 translated functions have a discarded Rust section, a single spelling of their identifier in the archive’s Rust source, and no unqualified symbol in the executable. They account for 8,077 raw-pointer occurrences in archives with matching control bytes and 7,972 in archives that have since changed. These figures are candidates for inspection. Crediting a removal requires checking the private ABI, source, resulting executable and canonical behavior. The scan checked 10,214 symbol addresses against the executable. Reproduce it with `scripts/rank_discarded_c_exports.py CONTROL SELECTION MAP ELF OUTPUT --details FUNCTIONS`. [Per-archive linker and source evidence](evidence/linker-discarded-exports-626874.json).
