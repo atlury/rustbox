@@ -1,0 +1,114 @@
+{
+  "binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "checked_link_map_sha256": "a8b87caf98c5041c1e7e9fb6161121152ddd5f1c6af342d0668adae253c27d0d",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "engines": {
+    "iproute2": {
+      "arpd": {
+        "input_sha256": "f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6",
+        "linked_archive_sha256": "405fc4d9123af0813b4f8d7aaf65ad5cf0a986adc57262a9eda067d35e13c63b",
+        "symbols": 432
+      },
+      "bridge": {
+        "input_sha256": "c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a",
+        "linked_archive_sha256": "e5dd5628929d294257685660ab0f3b24fe0582ae41b26d12390ceb4189b07f6c",
+        "symbols": 445
+      },
+      "dcb": {
+        "input_sha256": "e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609",
+        "linked_archive_sha256": "93bf874dbfa535476d3dc5bb74091d43540d3d1461e3ef25446b0c0cfa8d65af",
+        "symbols": 477
+      },
+      "devlink": {
+        "input_sha256": "e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665",
+        "linked_archive_sha256": "c5926cbfa1564f15cf3d8961318df72268799b55135ed6b31c5ee3db4d92963a",
+        "symbols": 435
+      },
+      "dpll": {
+        "input_sha256": "8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831",
+        "linked_archive_sha256": "b427530c13b552b2558a60313e747a5a130c2c83140ca2d767e47e1bb32611a5",
+        "symbols": 427
+      },
+      "genl": {
+        "input_sha256": "2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7",
+        "linked_archive_sha256": "115662ba8f5aadd18b4b6df5bcf183abe0e0eb252f2aaf59291735cb3dce3775",
+        "symbols": 416
+      },
+      "ifstat": {
+        "input_sha256": "de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da",
+        "linked_archive_sha256": "3c0e83b8c38176886485c45a0075165fa235f83739dbee09c48cf2d2bc32c769",
+        "symbols": 429
+      },
+      "ip": {
+        "input_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+        "linked_archive_sha256": "b38c8d14545df1291687079743a20a8d2d701ecdda134349671befc64863d70a",
+        "symbols": 665
+      },
+      "lnstat": {
+        "input_sha256": "e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7",
+        "linked_archive_sha256": "444f24fee46429761d919534cef8061465a21a3eccfe6ed81f6e50ae756732d8",
+        "symbols": 414
+      },
+      "netshaper": {
+        "input_sha256": "cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11",
+        "linked_archive_sha256": "12d13a4753f429ebcff582b085207ba966b51c4ef979beb69a7c28117f4c682f",
+        "symbols": 417
+      },
+      "nstat": {
+        "input_sha256": "87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a",
+        "linked_archive_sha256": "04a3b8a30dc00fddc7ec97278f3300146e66b111ead0b4c49ae6441f5210be3b",
+        "symbols": 425
+      },
+      "rdma": {
+        "input_sha256": "457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569",
+        "linked_archive_sha256": "937e8d9c0a3e9d925622fea4496c4137fa2967835de3fa42a4a972737f56d82b",
+        "symbols": 498
+      },
+      "rtacct": {
+        "input_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+        "linked_archive_sha256": "bee4e807fd634425397f9943cb6875d05957de1a021a4e35693e48616bc886e5",
+        "symbols": 419
+      },
+      "rtmon": {
+        "input_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+        "linked_archive_sha256": "f22ce07792c17c2a5da1a06cbf09412a21f3b5d627c2812f6e51d4ecae354033",
+        "symbols": 410
+      },
+      "ss": {
+        "input_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+        "linked_archive_sha256": "bf804a7766103a491850986f969367d6072d74e97c1805d3049a74552bf27121",
+        "symbols": 447
+      },
+      "tc": {
+        "input_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+        "linked_archive_sha256": "32a2d8439dd21949dbb3068908f565a0a01bd12594e4c304057692a328b6ab14",
+        "symbols": 674
+      },
+      "tipc": {
+        "input_sha256": "9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7",
+        "linked_archive_sha256": "36b51abc2f2c815c0c17f328136c9b378ab4254d370019a5cabb2bd50304b3ae",
+        "symbols": 456
+      },
+      "vdpa": {
+        "input_sha256": "5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11",
+        "linked_archive_sha256": "e1678cf0a36d4e8cf676541462c7d413ad640a5e0afd38169c616db6a1d2903f",
+        "symbols": 422
+      }
+    }
+  },
+  "linker_command_sha256": "411fb9679311197f0273b170625142d2fa40e9016b74ba6255e2c4fe02f7183e",
+  "original_map_sha256": "ac9c4624c95b40c725394493c8d437830d568cefdfb30ab9dba999f48a592465",
+  "reconstructed": {
+    "rdma": {
+      "installed_sha256": "726d023bc7c54459f5a976c57be55994bb500a047b914572dac6bd751645c6b8",
+      "members": {
+        "std-44675f186029a4cd.std.c29fa2d9dbea2b0e-cgu.0.rcgu.o": {
+          "installed_sha256": "9db4b1405ab113c35f53eb723ea25e36ecb24237aba801227ac795a59e609d13",
+          "rebuilt_sha256": "0b134d0e46f688d1e7b9d3095978f5af696927ce2787a014dccb69fb4d6a960e"
+        }
+      },
+      "rebuilt_sha256": "937e8d9c0a3e9d925622fea4496c4137fa2967835de3fa42a4a972737f56d82b",
+      "slot": "src/.rustbox-iproute2/rdma/librdma_audit.a"
+    }
+  }
+}

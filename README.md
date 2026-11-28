@@ -239,7 +239,11 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
-All 499 public names have reached multicall integration. The tested x86-64 executable for the **651,932** pointer checkpoint uses the Linux dynamic loader and has **34 direct shared-library dependencies**. The applets link into the executable from static Rust archives. The final fully static release remains outstanding. Recheck an executable with `python3 scripts/multicall_elf_linkage.py ELF` on Linux. [ELF hash, interpreter and dependency names](evidence/ffi-651932-runtime-linkage.json).
+All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,425 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650425.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
+
+Subsequent archive builds brought the combined compiler-source count to **592,634**. Grouped executable and public test results are recorded separately as they finish. [Compiled source and archive hashes](evidence/cascaded-source-592634.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+
+Rebuilding all 18 IPRoute2 linker archives from their pinned inputs reproduced the complete control ELF byte for byte. One cached `rdma` archive differed in an unused Rust standard-library object. The grouped linker can reconstruct that archive and mount it read-only. It still checks each archive checksum and reproduces the full control executable before testing a candidate. [Rebuild script](scripts/reproduce_iproute2_link_inputs.py) · [Per-engine hashes and linker map evidence](evidence/reproduced-iproute2-link-inputs.json).
 
 In the pinned Linux image, Clang resolves static archives for 36 of the 38 explicit library arguments in the multicall link. `libeconf.a` and `libxtables.a` are missing. Transitive static dependencies still need a complete trial link. Pass `--linker-log LOG` to the ELF audit to reproduce these lookups. [Checked search results and archive hashes](evidence/multicall-static-archive-inputs.json).
 
