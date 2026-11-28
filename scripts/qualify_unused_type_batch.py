@@ -162,6 +162,12 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
                 def aliases(crate, sources, scanner):
                     return share_aliases(crate, sources, scanner, name=name)
                 changes = replay_sources(modules, read, row, syntax_tool(name), transform=aliases)
+            elif "private_c_helper_scanner_sha256" in row:
+                from build_private_c_helpers import recorded
+                from build_scalar_ffi import replay_layer as replay_sources
+                def helpers(crate, sources, tool):
+                    return recorded(row)(crate, sources)
+                changes = replay_sources(modules, read, row, None, transform=helpers)
             elif "bounded_parser" in row:
                 from build_bounded_parser_layer import transform as bounded
                 from build_scalar_ffi import replay_layer as replay_sources
@@ -214,7 +220,7 @@ def materialize(link, manifest):
         directory = (ROOT / relative).resolve()
         if not directory.is_relative_to(ROOT / "work/analysis"):
             raise ValueError("build directory must remain inside the local analysis tree")
-        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or receipt_scanner(row))
+        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or "private_c_helper_scanner_sha256" in row or receipt_scanner(row))
         (identical if foreign else changed).append(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
         with directory.with_name(directory.name + ".materialize.lock").open("a") as lock:
@@ -231,6 +237,9 @@ def materialize(link, manifest):
                     if receipt_scanner(row):
                         from build_scalar_alias_chains import trial
                         trial(link, key, stage, name=receipt_scanner(row))
+                    elif "private_c_helper_scanner_sha256" in row:
+                        from build_private_c_helpers import build
+                        build(link, key, stage)
                     elif "bounded_parser" in row:
                         from build_bounded_parser_layer import build
                         build(link, row["declaration_parent"], stage, include_cmp="bounded_cmp" in row)
