@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from check_cargo_private_inlines import ROOT, digest
 
-PACKAGES = {"findutils", "kmod", "ncurses", "shadow", "tar"}
+PACKAGES = {"findutils", "kmod", "lz4", "ncurses", "shadow", "tar", "zstd"}
 
 
 def snapshot_terminfo(source, archive):
@@ -69,6 +69,27 @@ def prepare(name, cc, elf, stage, baseline, directory):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.symlink_to(target)
 
+    if name in ("lz4", "zstd"):
+        source = directory / cc if name == "lz4" else directory / (cc + "-root/usr/bin")
+        inventory = baseline["inventory"]
+        canonical = stage / "canonical"
+        canonical.mkdir()
+        if name == "zstd":
+            # The upstream zstdless shell command invokes the Less pager on PATH.
+            pager = ROOT / "work/analysis/less-710/oracle/gcc"
+            less = json.loads((ROOT / "evidence/less-710-oracle.json").read_bytes())
+            for tool in ("less", "lessecho"):
+                pin(pager / tool, less["binaries"]["gcc"][tool]["sha256"])
+                (canonical / tool).symlink_to(pager / tool)
+        for tool in inventory["public_names"]:
+            if tool in inventory.get("canonical_scripts", []):
+                expected = digest(ROOT / "work/upstream" / directory.parent.name / "programs" / tool)
+            else:
+                expected = baseline["binaries"][cc]["sha256"]
+            pin(source / tool, expected)
+            (canonical / tool).symlink_to(source / tool)
+            entry(tool)
+        return ["--gcc-directory", canonical, "--clang-directory", dispatch], pins, baseline["behavior"]["differential"]["cases"]
     if name == "findutils":
         source = Path("/rustbox-findutils") / ("oracle-" + cc)
         installed = directory / (cc + "-root")
