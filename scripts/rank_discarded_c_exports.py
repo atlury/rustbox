@@ -77,6 +77,33 @@ def mapped_functions(map_file, nm, elf, releases):
     return {k: v - kept[k] for k,v in discarded.items()}, names, len(matched)
 
 
+def private_engine_exports(isolated, selected, release, physical, symbols):
+    """Retain only internal per-engine functions absent under both linker spellings."""
+    engines = {}
+    package_keys = {"iproute2-7.3.0":"iproute2", "e2fsprogs-1.47.4":"e2fsprogs", "inetutils-2.8":"inetutils"}
+    for key, entries in sorted(isolated.items()):
+        path = Path(key)
+        family = package_keys.get(path.parts[2])
+        engine_match = re.fullmatch(r"lib([a-z0-9_]+)_audit\.a", path.name)
+        if not family or not engine_match:
+            continue
+        engine = engine_match[1]
+        exports = release[family + "_namespaced_symbols"].get(engine)
+        row = selected["archives"].get(key, {}).get("pilot", {})
+        sha = row.get("candidate_sha256", release["source_library_sha256"][key])
+        if not exports or physical[key] != sha:
+            continue
+        prefix = f"rustbox_{family}_{engine}_private_"
+        private = set(exports)
+        names = {name: facts for name,facts in entries.items() if name in private
+                 and name.encode() not in symbols and (prefix+name).encode() not in symbols
+                 and facts["archive_identifier_uses"] == 1 and not facts["unqualified_symbol_in_elf"]}
+        if names:
+            engines[key] = dict(family=family, engine=engine, namespace_prefix=prefix, archive_sha256=sha,
+                                functions=names, pointer_types=sum(f["pointer_types"] for f in names.values()))
+    return engines
+
+
 def tested_map(control, group, archive, elf, destination):
     from qualify_projected_archives import checked_executable
 
@@ -101,21 +128,21 @@ def tested_map(control, group, archive, elf, destination):
     return physical, commands["binary_sha256"], proof_hash, proof["selection_sha256"]
 
 
-def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None):
+def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None, private_engines=None, private_groups=None):
     release = read(control)
     if tested_group is not None:
         with TemporaryDirectory() as tmp:
             raw = Path(tmp) / "link.map"
             keys, elf_sha, proof, selection_sha = tested_map(control, tested_group, map_file, elf, raw)
-            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha)
+            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha, private_engines, private_groups)
             result["tested_group_evidence_sha256"] = proof
             result["physical_selection_sha256"] = selection_sha
             return result
     return rank_map(control, selection, map_file, elf, nm, details,
-                    release["source_library_sha256"], release["binary"]["sha256"])
+                    release["source_library_sha256"], release["binary"]["sha256"], private_engines, private_groups)
 
 
-def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha):
+def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, private_engines, private_groups):
     original = read(control)["source_library_sha256"]
     if digest(elf) != elf_sha:
         raise ValueError("supply the physical executable for this map")
@@ -138,6 +165,10 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha):
                     (root / h).write_bytes(data)
                 uses[h].append((key,str(module)))
         selected, pinned = inspect_selection(control, selection, collect)
+        groups = None
+        if private_groups:
+            from private_export_groups import PrivateGroups
+            groups = PrivateGroups(read(control), keys, selected, symbols, candidates)
         scanner = syntax_tool("pointer-functions")
         hashes = sorted(uses)
         for offset in range(0,len(hashes),32):
@@ -156,6 +187,8 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha):
                     for key, module in uses[h]:
                         if identifier not in candidates[key]:
                             continue
+                        if groups is not None:
+                            groups.observe(key, module, identifier, body, count, WORD)
                         if name in found[key]:
                             ambiguous.add((key,name))
                         found[key][name] = dict(module=module, pointer_types=count, source_sha256=h,
@@ -177,8 +210,19 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha):
             isolated_rows[key] = isolated
     if map_sha != digest(map_file) or elf_sha != digest(elf):
         raise ValueError("control map or executable changed during the scan")
+    if private_groups:
+        rows = groups.finish(references)
+        write_result(private_groups, dict(control_sha256=digest(control), selection_sha256=pinned, elf_sha256=elf_sha,
+                     map_sha256=map_sha, confirmed_symbol_addresses=addresses, archives=rows,
+                     pointer_types=sum(r["pointer_types"] for r in rows.values()),
+                     additional_to_isolated=sum(r["additional_to_isolated"] for r in rows.values())))
     if details:
         write_result(details, isolated_rows)
+    if private_engines:
+        engines = private_engine_exports(isolated_rows, selected, read(control), keys, symbols)
+        write_result(private_engines, dict(control_sha256=digest(control), selection_sha256=pinned, elf_sha256=elf_sha,
+                                           map_sha256=map_sha, confirmed_symbol_addresses=addresses, archives=engines,
+                                           pointer_types=sum(r["pointer_types"] for r in engines.values())))
     totals = {label:sum(row["isolated_pointer_types"] for row in archives.values() if row["control_archive_bytes_match"] == same)
               for label,same in (("archive_bytes_match",True),("different_archive_bytes",False))}
     return dict(control_sha256=digest(control), compiler_selection_sha256=pinned, compiler_pointer_types=selected["counts"]["all"]["after"],
@@ -194,5 +238,7 @@ if __name__ == "__main__":
     cli.add_argument("--nm", default="nm", help="GNU nm or llvm-nm with ELF support")
     cli.add_argument("--details", type=Path, help="write per-function source hashes and lexical counts")
     cli.add_argument("--tested-group", type=Path, help="directory with verified.json and selection.json for the input ELF and compressed map")
+    cli.add_argument("--private-engines", type=Path, help="write source nominations from matching private per-engine namespaces")
+    cli.add_argument("--private-groups", type=Path, help="measure closed groups of private discarded definitions")
     args = cli.parse_args()
-    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group))
+    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group, private_engines=args.private_engines, private_groups=args.private_groups))

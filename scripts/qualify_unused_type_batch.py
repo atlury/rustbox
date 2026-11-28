@@ -126,8 +126,8 @@ PACKAGES = {
 
 
 def e2fs_engine(key, row):
-    if (Path(key).parts[2] == "e2fsprogs-1.47.4" and "rustc_archive" in row
-            and any(field in row for field in ("unused_after_foreign", "ffi_passes", "selected_closed_inlines"))):
+    if Path(key).parts[2] == "e2fsprogs-1.47.4" and ("private_engine_exports" in row or
+            ("rustc_archive" in row and any(field in row for field in ("unused_after_foreign", "ffi_passes", "selected_closed_inlines")))):
         for engine in E2FSPROGS_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -154,6 +154,10 @@ def replay_selected_modules(modules, read, row, scanner=None):
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row),
             attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row))
+    if "private_engine_exports" in row:
+        from build_scalar_ffi import replay_layer as replay_sources
+        from build_e2fsprogs_private_exports import transform
+        return replay_sources(modules, read, row, None, transform=lambda crate,sources,_: transform(crate, sources, row["private_engine_exports"]))
     if "discarded_private_wrappers" in row:
         from build_scalar_ffi import replay_layer as replay_sources
         from qualify_less_unused_wrappers import transform
@@ -334,7 +338,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "discarded_private_wrappers" in row:
+                    if "private_engine_exports" in row:
+                        from build_e2fsprogs_private_exports import build
+                        build(link, key, row["private_engine_exports"], stage)
+                    elif "discarded_private_wrappers" in row:
                         from qualify_less_unused_wrappers import build_parent
                         build_parent(link, key, row["wrapper_parent"], stage)
                     elif "selected_closed_inlines" in row:
@@ -437,7 +444,10 @@ def relink(link, log, selection, output):
             namespace = adapter(ROOT / key, release, report["parent_link_sha256"], namespace)
         stages[key] = qualified_inputs(release, directory, row, namespace)
 
-    e2fs = e2fs_inputs(release, direct, directories) if direct else None
+    engine_records = {}
+    control_hash = report["parent_link_sha256"]
+    e2fs = e2fs_inputs(release, direct, directories, control_hash=control_hash,
+                       capture=engine_records.setdefault("e2fsprogs", {})) if direct else None
 
     def resolve_routing(engine, key, expected):
         selected, row, archive = routing[engine]
@@ -445,7 +455,8 @@ def relink(link, log, selection, output):
             raise ValueError(f"IPRoute2 archive differs from its compiler receipt for {engine}")
         return archive, row["candidate_sha256"]
 
-    iproute = routing_inputs(release, {key for key, _, _ in routing.values()}, routing, resolve_routing) if routing else None
+    iproute = routing_inputs(release, {key for key, _, _ in routing.values()}, routing, resolve_routing,
+                             control_hash=control_hash, capture=engine_records.setdefault("iproute2", {})) if routing else None
 
     def prepare(name, stage):
         objects, changed, hashes = [], set(), dict(identical)
@@ -462,7 +473,10 @@ def relink(link, log, selection, output):
             objects.extend(files)
             changed.update(replaced)
             hashes[key] = meta["archive_sha256"]
-        return objects, changed, dict(archive_sha256=hashes)
+        metadata = dict(archive_sha256=hashes)
+        if name == "parent" and engine_records:
+            metadata["namespace_control"] = engine_records
+        return objects, changed, metadata
 
     preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()),
                  keep_candidate_map=True,

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from preview_cargo_multicall import retain_link_map
-from rank_discarded_c_exports import mapped_functions, tested_map
+from rank_discarded_c_exports import mapped_functions, private_engine_exports, tested_map
 
 
 class LinkerSections(unittest.TestCase):
@@ -57,6 +57,19 @@ class LinkerSections(unittest.TestCase):
             elf.write_bytes(b"wrong executable")
             with self.assertRaisesRegex(ValueError, "executable"):
                 tested_map(control, root, archive, elf, root / "another")
+
+    def test_matching_private_engine_exports_only(self):
+        key = "work/analysis/e2fsprogs-1.47.4/target/release/libe2fsck_audit.a"
+        fn = dict(archive_identifier_uses=1, unqualified_symbol_in_elf=False, pointer_types=3)
+        rows = {key:{name:fn for name in ("unused","kept","public","exported")}}
+        original = dict(source_library_sha256={key:"base"},
+                        e2fsprogs_namespaced_symbols={"e2fsck":["unused","kept","exported"]})
+        selected = dict(archives={key:dict(pilot=dict(candidate_sha256="changed"))})
+        elf_symbols = {b"rustbox_e2fsprogs_e2fsck_private_kept", b"exported"}
+        result = private_engine_exports(rows, selected, original, {key:"changed"}, elf_symbols)
+        self.assertEqual(set(result[key]["functions"]), {"unused"})
+        self.assertEqual(result[key]["pointer_types"], 3)
+        self.assertFalse(private_engine_exports(rows, selected, original, {key:"base"}, elf_symbols))
 
     def test_discarded_ownership(self):
         with TemporaryDirectory() as tmp:

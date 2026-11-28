@@ -29,8 +29,9 @@ def remaining_passes(parent, ranked):
     applied = set()
     while parent:
         applied.update(parent.get("ffi_order", []))
+        applied.update(parent.get("private_engine_passes", {}))
         applied.add(receipt_scanner(parent))
-        parent = parent.get("ffi_parent") or parent.get("closed_inline_parent")
+        parent = parent.get("ffi_parent") or parent.get("closed_inline_parent") or parent.get("private_engine_exports", {}).get("compiler_parent")
     return [name for name in ranked if name not in applied]
 
 

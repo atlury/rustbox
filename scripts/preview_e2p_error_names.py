@@ -15,13 +15,15 @@ PACKAGE = ROOT / "tests/e2fsprogs-error-names"
 BUILD = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
 
 
-def engine_inputs(release, selected, directories):
+def engine_inputs(release, selected, directories, *, control_hash=None, capture=None):
     inputs = release["source_library_sha256"]
     runtime, = [ROOT / key for key in inputs if Path(key).name == "libprocps_ng_4_0_7_normalized_audit.a"]
     if digest(runtime) != inputs[str(runtime.relative_to(ROOT))]:
         raise ValueError("unexpected shared Rust runtime archive")
 
-    map_engines = engine_mapper(namespace_e2fsprogs_programs)
+    from grouped_engine_control import installed_control
+    cached = installed_control(release, control_hash, "e2fsprogs") if control_hash else None
+    map_engines = engine_mapper(namespace_e2fsprogs_programs, installed=cached, capture=capture)
 
     def prepare(which, stage):
         libraries = {}
@@ -46,7 +48,9 @@ def engine_inputs(release, selected, directories):
                 raise ValueError("different Rust runtime selection for " + engine)
             libraries[engine] = built
         mapped, symbols = map_engines(which, libraries, stage)
-        if symbols != release["e2fsprogs_namespaced_symbols"]:
+        from build_e2fsprogs_private_exports import candidate_symbols
+        expected = candidate_symbols(release, selected) if which == "candidate" else release["e2fsprogs_namespaced_symbols"]
+        if symbols != expected:
             raise ValueError("E2fsprogs C symbol isolation differs")
         return list(mapped.values()), {mapped[engine] for engine in selected}, dict(engine_sha256=hashes)
 

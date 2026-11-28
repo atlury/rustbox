@@ -116,7 +116,7 @@ def group_commands(elf, stage, *, checked=None):
     return dict(checked, group_profiles=profiles, group_public_comparisons=4 * len(PROFILES) * len(QUERIES))
 
 
-def qualified_engines(release, selected, wanted_names, resolve):
+def qualified_engines(release, selected, wanted_names, resolve, *, control_hash=None, capture=None):
     """Map exactly the named engine replacements into both complete link commands."""
     package_inputs = {key: value for key, value in release["source_library_sha256"].items()
                       if Path(key).parts[2] == "iproute2-7.3.0"}
@@ -127,7 +127,9 @@ def qualified_engines(release, selected, wanted_names, resolve):
     if set(selected) != {inputs[f"lib{name}_audit.a"][0] for name in wanted_names}:
         raise ValueError("incomplete selection of verified engines")
 
-    map_engines = engine_mapper(namespace_iproute2_programs)
+    from grouped_engine_control import installed_control
+    cached = installed_control(release, control_hash, "iproute2") if control_hash else None
+    map_engines = engine_mapper(namespace_iproute2_programs, installed=cached, capture=capture)
 
     def prepare(which, stage):
         archives, hashes = {}, {}

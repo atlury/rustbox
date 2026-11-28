@@ -54,31 +54,49 @@ def linker_arguments(log):
     return raw[0]
 
 
-def engine_mapper(namespace):
-    """Reuse namespace outputs only within one control/candidate link pair."""
+def engine_mapper(namespace, *, installed=None, capture=None):
+    """Map changed engines and check exact input/output bytes before reusing a control."""
     control = {}
 
     def prepare(which, libraries, stage):
         if which == "parent":
             control.clear()
+            if capture is not None:
+                capture.clear()
         checksums = {name: digest(path) for name, path in libraries.items()}
-        rebuild = [name for name, sha in checksums.items()
-                   if name not in control or control[name][0] != (sha, libraries[name].name)]
-        outputs, symbols = namespace(libraries, stage, programs=rebuild)
+        outputs, symbols, rebuild = {}, {}, []
         for name, source in libraries.items():
-            if name in outputs:
-                if which == "parent":
-                    mapped = outputs[name]
-                    control[name] = ((checksums[name], source.name), mapped, mapped.relative_to(stage),
-                                     digest(mapped), symbols[name])
-                continue
-            _, mapped, relative, checksum, names = control[name]
-            if digest(mapped) != checksum:
-                raise ValueError(f"verified namespace archive changed for {name}")
-            target = stage / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.hardlink_to(mapped)
-            outputs[name], symbols[name] = target, names
+            key = (checksums[name], source.name)
+            if name in control and control[name][0] == key:
+                _, mapped, relative, checksum, names = control[name]
+                if digest(mapped) != checksum:
+                    raise ValueError(f"verified namespace archive changed for {name}")
+                target = stage / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if mapped.is_symlink():
+                    target.symlink_to(mapped.resolve(strict=True))
+                else:
+                    target.hardlink_to(mapped)
+                outputs[name], symbols[name] = target, names
+            elif which == "parent" and installed and (cached := installed(name, source, checksums[name])):
+                relative, original, names = cached
+                target = stage / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(original.resolve(strict=True))
+                outputs[name], symbols[name] = target, names
+            else:
+                rebuild.append(name)
+        fresh, fresh_symbols = namespace(libraries, stage, programs=rebuild)
+        if fresh.keys() != set(rebuild) or fresh_symbols.keys() != set(rebuild):
+            raise ValueError("binutils returned a different set of engine archives")
+        outputs.update(fresh)
+        symbols.update(fresh_symbols)
+        if which == "parent":
+            for name, mapped in outputs.items():
+                checksum = digest(mapped)
+                control[name] = ((checksums[name], libraries[name].name), mapped, mapped.relative_to(stage), checksum, symbols[name])
+                if capture is not None:
+                    capture[name] = dict(input_sha256=checksums[name], linked_archive_sha256=checksum, symbols=len(symbols[name]))
         return {name: outputs[name] for name in libraries}, symbols
 
     return prepare
