@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from bounded_cmsg_next import checked_oracle
-from build_ffi_cohort import BOUNDED_CMSG, LEAF_LAYOUTS, SOCKET_LAYOUTS, UNUSED_LAYOUTS, build
+from build_ffi_cohort import BOUNDED_CMSG, LEAF_LAYOUTS, SOCKET_LAYOUTS, UNUSED_LAYOUTS, NoReduction, build
 from qualify_ffi_cohort import namespace_available, remaining_passes
 from select_ffi_literal_batch import save_recount
 from share_socket_message_layouts import PINS
@@ -53,8 +53,10 @@ def check(directory):
     order = row["ffi_order"]
     facts = row["ffi_passes"][SOCKET_LAYOUTS]["facts"]
     checked_layout(facts)
+    if not facts["groups"] and row["ffi_passes"][SOCKET_LAYOUTS]["before"] != row["ffi_passes"][SOCKET_LAYOUTS]["after"]:
+        raise ValueError("empty socket layout pass changed the compiler inputs")
     if (SOCKET_LAYOUTS not in order or order != [n for n in PASSES if n in order]
-            or facts["declaration_sha256"] != PINS or facts["raw_pointer_types_removed"] <= 0
+            or facts["declaration_sha256"] != PINS or facts["raw_pointer_types_removed"] < 0
             or facts["raw_pointer_types_removed"] != sum(g["pointer_types_removed"] for g in facts["groups"])
             or digest(directory / Path(row["archive"]).name) != row["candidate_sha256"]):
         raise ValueError("unexpected socket layout archive or compiler recipe")
@@ -102,9 +104,10 @@ def batch(control, selection, output, keys):
         fcntl.flock(lock,fcntl.LOCK_EX)
         inputs = dict(control_sha256=digest(control), selection_sha256=digest(selection), abi_sha256=abi_witness(), archives=keys)
         result_path = output / "results.json"
-        results = read(result_path) if result_path.exists() else dict(inputs=inputs, verified={}, failures={})
+        results = read(result_path) if result_path.exists() else dict(inputs=inputs, verified={}, unchanged={}, failures={})
         if results["inputs"] != inputs:
             raise ValueError("saved socket batch belongs to other compiler inputs")
+        results.setdefault("unchanged", {})
         for key in keys:
             if key not in release["source_library_sha256"] or Path(key).parts[2] == "iproute2-7.3.0":
                 raise ValueError(f"unsupported archive in generic socket batch: {key}")
@@ -122,7 +125,13 @@ def batch(control, selection, output, keys):
                 results["verified"][key] = dict(directory=str(dest.resolve().relative_to(ROOT)), candidate_sha256=row["candidate_sha256"],
                                                 pilot_sha256=digest(dest/"pilot.json"))
                 results["failures"].pop(key,None)
+                results["unchanged"].pop(key,None)
+            except NoReduction:
+                results["unchanged"][key] = (parent or {}).get("candidate_sources_sha256")
+                results["verified"].pop(key,None)
+                results["failures"].pop(key,None)
             except Exception as err:
+                results["unchanged"].pop(key,None)
                 results["verified"].pop(key,None)
                 results["failures"][key] = str(err)
             write_result(result_path,results)
