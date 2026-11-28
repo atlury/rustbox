@@ -67,6 +67,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_unused_layouts")
         gain += layouts["raw_pointer_types_removed"]
+    if "route_socket_layouts" in row and "route_socket_layouts" not in previous:
+        from qualify_socket_message_archives import checked_layout
+        stage = row["route_socket_layouts"]
+        checked_layout(stage)
+        if not gain and stage["parent_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_socket_layouts")
+        gain += stage["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

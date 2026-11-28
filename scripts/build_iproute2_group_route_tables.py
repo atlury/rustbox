@@ -19,6 +19,7 @@ RECIPE = ".rustbox-route-declaration-parent.json"
 PROTODOWN = ".rustbox-protodown-reasons"
 STDIO = ".rustbox-route-shared-stdio"
 CMSG = ".rustbox-route-bounded-cmsg"
+SOCKET = ".rustbox-route-socket-layouts"
 UNUSED_LAYOUTS = ".rustbox-route-unused-layouts"
 ATTR_READERS = ".rustbox-route-attr-readers"
 CLOSED = ".rustbox-route-closed-helpers"
@@ -72,7 +73,7 @@ def apply_layer(crate, sources, changes, transform):
 
 
 def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cmsg=False,
-               diagnose=None, closed_sites=None, attr_readers=False, unused_layouts=False):
+               diagnose=None, closed_sites=None, attr_readers=False, unused_layouts=False, socket_layouts=False):
     module, = (name for name in sources if Path(name).name == "rt_names.rs")
     original = (crate / module).read_bytes()
     from check_e2fsprogs_dirhash_arrays import source_list_digest
@@ -124,7 +125,13 @@ def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cms
         changes.update(edits)
         total += stage["raw_pointer_types_removed"]
         facts.update(route_unused_layouts=stage, candidate_module_sha256=sha256(changes[module]).hexdigest())
-    if attr_readers or unused_layouts:
+    if socket_layouts:
+        from share_socket_message_layouts import substitute as messages
+        edits, stage = apply_layer(crate, sources, changes, messages)
+        changes.update(edits)
+        total += stage["raw_pointer_types_removed"]
+        facts.update(route_socket_layouts=stage, candidate_module_sha256=sha256(changes[module]).hexdigest())
+    if attr_readers or unused_layouts or socket_layouts:
         observed = sum(len(POINTER.findall((crate / n).read_bytes())) - len(POINTER.findall(data))
                        for n, data in changes.items())
         if total != observed:
@@ -144,11 +151,13 @@ def read_recipe(folder):
     return json.loads(recipe.read_bytes()) if recipe.exists() else None
 
 
-def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False):
+def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != archive or parent["control_sha256"] != release["source_library_sha256"][archive]):
         raise ValueError("declaration parent belongs to another compiler archive")
     def prepare(folder):
+        if socket_layouts:
+            (folder / SOCKET).touch(exist_ok=False)
         if unused_layouts:
             (folder / UNUSED_LAYOUTS).touch(exist_ok=False)
         if attr_readers:
@@ -174,7 +183,7 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
         def replay_from_row(row):
             sites = closed_sites_from(row) if closed else None
             return lambda c, s: substitute(c, s, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites,
-                                           attr_readers=attr_readers, unused_layouts=unused_layouts)
+                                           attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts)
         build_pair(link, output, archive, Path(__file__).name, ["--direct", archive], None,
                    replay_from_receipt=replay_from_row, prepare_stage=prepare)
 
@@ -182,7 +191,8 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
 def from_recipe(crate, files, recipe_dir, diagnose=None):
     return substitute(crate, files, read_recipe(recipe_dir), protodown=(recipe_dir / PROTODOWN).is_file(),
                       stdio=(recipe_dir / STDIO).is_file(), cmsg=(recipe_dir / CMSG).is_file(), diagnose=diagnose,
-                      attr_readers=(recipe_dir / ATTR_READERS).is_file(), unused_layouts=(recipe_dir / UNUSED_LAYOUTS).is_file())
+                      attr_readers=(recipe_dir / ATTR_READERS).is_file(), unused_layouts=(recipe_dir / UNUSED_LAYOUTS).is_file(),
+                      socket_layouts=(recipe_dir / SOCKET).is_file())
 
 
 if __name__ == "__main__":
@@ -195,6 +205,7 @@ if __name__ == "__main__":
     parser.add_argument("--protodown", action="store_true", help="also replace the 32-slot protodown table and its lookup cache")
     parser.add_argument("--shared-stdio", action="store_true", help="also share identical FILE layouts on the final engine sources")
     parser.add_argument("--post-unused-c-types", action="store_true", help="rescan the final routing source for unreachable C layouts")
+    parser.add_argument("--shared-socket-layouts", action="store_true")
     parser.add_argument("--attr-readers", action="store_true", help="also use fixed-width native-endian routing attribute readers")
     parser.add_argument("--closed-helpers", action="store_true", help="also diagnose private inline helpers on the final owned engine sources")
     parser.add_argument("--bounded-cmsg", action="store_true", help="also replace the exact glibc ancillary-message iterator")
@@ -231,6 +242,6 @@ if __name__ == "__main__":
             parent = selection["archives"].get(args.archive, {}).get("pilot")
             if parent and "group_helper_sha256" in parent:
                 parent = parent.get("route_declaration_parent")
-        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types)
+        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts)
     else:
         parser.error("supply --link, --archive and --output")

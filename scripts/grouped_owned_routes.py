@@ -62,6 +62,11 @@ def archive_checks(selection):
             if reports.get("attr_readers") != checked_oracle(row["route_attr_readers"]):
                 raise ValueError(f"attribute reader comparison differs for {name}")
             expected.add("attr_readers")
+        if "route_socket_layouts" in row:
+            from qualify_socket_message_archives import checked_layout
+            if reports.get("socket_layouts") != checked_layout(row["route_socket_layouts"]):
+                raise ValueError(f"socket layout ABI checks differ for {name}")
+            expected.add("socket_layouts")
         if set(reports) != expected:
             raise ValueError(f"incomplete owned {name} archive comparisons")
         results[name] = {k: v["report_sha256"] for k, v in reports.items()}

@@ -1,0 +1,874 @@
+{
+  "candidate_pointer_types_removed": 1664,
+  "compiler_selection_sha256": "fdf224c119472c678e1c236ec4e08ea95714953974f5c2c57479f996b1878a13",
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "engines": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a": {
+      "candidate_sources_sha256": "fe7bf90359fba09098585bec98a01591bade42d98d9a06491c5df66a95bbe809",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/misc/arpd.rs"
+            ],
+            "pointer_types_removed": 36,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "3092f1dc859cd039de738546d4e6f66576c1a96fa2d3fe5695134ace079a0327",
+        "raw_pointer_types_removed": 36
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "candidate_sources_sha256": "15620c70a4bc8ddd1dbe360ccb00630645dab32806875303c7a87946d23a3635",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/dcb/dcb.rs",
+            "modules": [
+              "src/dcb/dcb.rs",
+              "src/dcb/dcb_app.rs",
+              "src/dcb/dcb_apptrust.rs",
+              "src/dcb/dcb_buffer.rs",
+              "src/dcb/dcb_dcbx.rs",
+              "src/dcb/dcb_ets.rs",
+              "src/dcb/dcb_maxrate.rs",
+              "src/dcb/dcb_pfc.rs",
+              "src/dcb/dcb_rewr.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/json_print_math.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/lib/utils_math.rs"
+            ],
+            "pointer_types_removed": 84,
+            "vector_provider": "src/dcb/dcb.rs"
+          }
+        ],
+        "parent_sources_sha256": "154d2c276f7889de22c89e5f6c45a94ac5b973a3424ba942d35d540e7671b14f",
+        "raw_pointer_types_removed": 84
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "candidate_sources_sha256": "5a605462151021668532544d4e85b5d73205508f817a2933fe00c70fdefb905c",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/devlink/devlink.rs",
+            "modules": [
+              "src/devlink/devlink.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mnlg.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/lib/utils_math.rs"
+            ],
+            "pointer_types_removed": 52,
+            "vector_provider": "src/devlink/devlink.rs"
+          }
+        ],
+        "parent_sources_sha256": "893ad28fb1771f2f6954e9df6b6c42114d185d49936dd2fd80635ebd2e6ee5c9",
+        "raw_pointer_types_removed": 52
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "candidate_sources_sha256": "c5b19c8d9d59e9b8778dd9466d10c6b474b450e38c8f05abd69a3ace552aac9c",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/dpll/dpll.rs",
+            "modules": [
+              "src/dpll/dpll.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mnlg.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 44,
+            "vector_provider": "src/dpll/dpll.rs"
+          }
+        ],
+        "parent_sources_sha256": "8ada3a251997b0228a881b9e2be18b2abe266ccb1221cb24953481028e295207",
+        "raw_pointer_types_removed": 44
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "candidate_sources_sha256": "92d2241352d7c8fa33451781e322e5b03ff92b9ac003621999b177bca8366ac8",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/genl/ctrl.rs",
+            "modules": [
+              "src/genl/ctrl.rs",
+              "src/genl/genl.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 40,
+            "vector_provider": "src/genl/ctrl.rs"
+          }
+        ],
+        "parent_sources_sha256": "006a2c75171ca57606459d3c4257c9deebbb57da6e87e5391bc57998df11b419",
+        "raw_pointer_types_removed": 40
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "candidate_sources_sha256": "096df60da490363e8e29ebf1b486dd34a4cd6995796995e8361363d2e2fdc5c6",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/misc/ifstat.rs"
+            ],
+            "pointer_types_removed": 36,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "16353484fd55cedfa585d2b0e7a7e05f32c4481d55baec90fc855839a8375f14",
+        "raw_pointer_types_removed": 36
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a": {
+      "candidate_sources_sha256": "c44bd1a792c595b856ec17e2fa7b35e18e344f5745ad0119326f2a5af04cf344",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/ip/ip.rs",
+            "modules": [
+              "src/ip/ip.rs",
+              "src/ip/ip6tunnel.rs",
+              "src/ip/ipaddress.rs",
+              "src/ip/ipaddrlabel.rs",
+              "src/ip/ipfou.rs",
+              "src/ip/ipila.rs",
+              "src/ip/ipioam6.rs",
+              "src/ip/ipl2tp.rs",
+              "src/ip/iplink.rs",
+              "src/ip/iplink_amt.rs",
+              "src/ip/iplink_bareudp.rs",
+              "src/ip/iplink_batadv.rs",
+              "src/ip/iplink_bond.rs",
+              "src/ip/iplink_bond_slave.rs",
+              "src/ip/iplink_bridge.rs",
+              "src/ip/iplink_bridge_slave.rs",
+              "src/ip/iplink_can.rs",
+              "src/ip/iplink_dsa.rs",
+              "src/ip/iplink_dummy.rs",
+              "src/ip/iplink_geneve.rs",
+              "src/ip/iplink_gtp.rs",
+              "src/ip/iplink_hsr.rs",
+              "src/ip/iplink_ifb.rs",
+              "src/ip/iplink_ipoib.rs",
+              "src/ip/iplink_ipvlan.rs",
+              "src/ip/iplink_macvlan.rs",
+              "src/ip/iplink_netdevsim.rs",
+              "src/ip/iplink_netkit.rs",
+              "src/ip/iplink_nlmon.rs",
+              "src/ip/iplink_ovpn.rs",
+              "src/ip/iplink_rmnet.rs",
+              "src/ip/iplink_team.rs",
+              "src/ip/iplink_vcan.rs",
+              "src/ip/iplink_virt_wifi.rs",
+              "src/ip/iplink_vlan.rs",
+              "src/ip/iplink_vrf.rs",
+              "src/ip/iplink_vxcan.rs",
+              "src/ip/iplink_vxlan.rs",
+              "src/ip/iplink_wwan.rs",
+              "src/ip/iplink_xdp.rs",
+              "src/ip/iplink_xstats.rs",
+              "src/ip/ipmacsec.rs",
+              "src/ip/ipmaddr.rs",
+              "src/ip/ipmonitor.rs",
+              "src/ip/ipmptcp.rs",
+              "src/ip/ipmroute.rs",
+              "src/ip/ipneigh.rs",
+              "src/ip/ipnetconf.rs",
+              "src/ip/ipnetns.rs",
+              "src/ip/ipnexthop.rs",
+              "src/ip/ipntable.rs",
+              "src/ip/ipprefix.rs",
+              "src/ip/iproute.rs",
+              "src/ip/iproute_lwtunnel.rs",
+              "src/ip/iprule.rs",
+              "src/ip/ipseg6.rs",
+              "src/ip/ipstats.rs",
+              "src/ip/iptoken.rs",
+              "src/ip/iptunnel.rs",
+              "src/ip/iptuntap.rs",
+              "src/ip/ipvrf.rs",
+              "src/ip/ipxfrm.rs",
+              "src/ip/link_gre.rs",
+              "src/ip/link_gre6.rs",
+              "src/ip/link_ip6tnl.rs",
+              "src/ip/link_iptnl.rs",
+              "src/ip/link_veth.rs",
+              "src/ip/link_vti.rs",
+              "src/ip/link_vti6.rs",
+              "src/ip/link_xfrm.rs",
+              "src/ip/rtm_map.rs",
+              "src/ip/tcp_metrics.rs",
+              "src/ip/tunnel.rs",
+              "src/ip/xfrm_monitor.rs",
+              "src/ip/xfrm_policy.rs",
+              "src/ip/xfrm_state.rs",
+              "src/lib/bpf_glue.rs",
+              "src/lib/bpf_legacy.rs",
+              "src/lib/bpf_libbpf.rs",
+              "src/lib/bridge.rs",
+              "src/lib/color.rs",
+              "src/lib/exec.rs",
+              "src/lib/fs.rs",
+              "src/lib/inet_proto.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libgenl.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/ll_proto.rs",
+              "src/lib/ll_types.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/sha1.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 384,
+            "vector_provider": "src/ip/ip.rs"
+          }
+        ],
+        "parent_sources_sha256": "f5eb011baf9332718530d64f76d4299dac09dddc1ad9aa85911bdc468e58f84b",
+        "raw_pointer_types_removed": 384
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "candidate_sources_sha256": "5ce9719ac166cf127fd341a868bc177159ba011d30a3fcca206511d394afa02a",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 32,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "38cdaa01cfdae74d70e070b88c5fe1ebcae38f164ca20b3d87b9a358e9442cd6",
+        "raw_pointer_types_removed": 32
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "candidate_sources_sha256": "3128ee84bbd59c01a79f646126f9b26aea824cd75bbabdc18c252fa1d28ed84d",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libgenl.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/lib/utils_math.rs",
+              "src/netshaper/netshaper.rs"
+            ],
+            "pointer_types_removed": 44,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "88fe7214a8b56412ee11d6d019e64665b8f7b4121493c57e12b896ed0a580d4e",
+        "raw_pointer_types_removed": 44
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a": {
+      "candidate_sources_sha256": "9f55d29bb06248db32d6723e10ef39355a9da29a67146b963a13611f5597e0fb",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/misc/nstat.rs"
+            ],
+            "pointer_types_removed": 36,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "8a26395fa5f419d1f7ec6a7679d4c6329fe7636dfef8585b9d3062191f743c6c",
+        "raw_pointer_types_removed": 36
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a": {
+      "candidate_sources_sha256": "8f9f5cae0d2440e8fffc056d2b326d23e2fc80fa413924513a9b9e93f3016e58",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/fs.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/rdma/dev.rs",
+              "src/rdma/link.rs",
+              "src/rdma/monitor.rs",
+              "src/rdma/rdma.rs",
+              "src/rdma/res.rs",
+              "src/rdma/res_cmid.rs",
+              "src/rdma/res_cq.rs",
+              "src/rdma/res_ctx.rs",
+              "src/rdma/res_frmr_pools.rs",
+              "src/rdma/res_mr.rs",
+              "src/rdma/res_pd.rs",
+              "src/rdma/res_qp.rs",
+              "src/rdma/res_srq.rs",
+              "src/rdma/stat.rs",
+              "src/rdma/stat_mr.rs",
+              "src/rdma/sys.rs",
+              "src/rdma/utils.rs"
+            ],
+            "pointer_types_removed": 112,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "c55d1a090561a32e89f85d335674363d6076c4532571fd76374ef02b63415aeb",
+        "raw_pointer_types_removed": 112
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a": {
+      "candidate_sources_sha256": "4a2d040101f55d1cfe60bee7dbfde069ed5d0dcafbf1d0b47bd1ce0abf939d50",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/misc/rtacct.rs"
+            ],
+            "pointer_types_removed": 36,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "111b9682dfc139661984f66fd1e7e56935b28a62566efb5e3ca23c577d0c8f92",
+        "raw_pointer_types_removed": 36
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a": {
+      "candidate_sources_sha256": "116fb7d7b61b3d43d20c54fcb08baf5208356ecdef9cb4252f63e72d8c6f023f",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/ip/rtmon.rs",
+            "modules": [
+              "src/ip/rtmon.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 36,
+            "vector_provider": "src/ip/rtmon.rs"
+          }
+        ],
+        "parent_sources_sha256": "be37dee2491b8e4583d664ac5fe9f60e3a831af3d4e9656237994f03dcfd78cc",
+        "raw_pointer_types_removed": 36
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a": {
+      "candidate_sources_sha256": "ff8c4026b45c1ae63a57db73f0078ebd381571d16969ef823e4d1326786257a1",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/cg_map.rs",
+            "modules": [
+              "src/lib/cg_map.rs",
+              "src/lib/color.rs",
+              "src/lib/escape.rs",
+              "src/lib/fs.rs",
+              "src/lib/inet_proto.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/ll_proto.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/misc/ss.rs",
+              "src/misc/ssfilter_check.rs"
+            ],
+            "pointer_types_removed": 64,
+            "vector_provider": "src/lib/cg_map.rs"
+          }
+        ],
+        "parent_sources_sha256": "e24219681b09ee203943e2fb6cdfeeee195f0ef86601659f0abc0925fc969ec9",
+        "raw_pointer_types_removed": 64
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a": {
+      "candidate_sources_sha256": "7541cf87fa2587c60753cf0965d65bd33ea32851950ed36f0a0781a07b6b08e6",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/bpf_glue.rs",
+            "modules": [
+              "src/lib/bpf_glue.rs",
+              "src/lib/bpf_legacy.rs",
+              "src/lib/bpf_libbpf.rs",
+              "src/lib/color.rs",
+              "src/lib/inet_proto.rs",
+              "src/lib/json_print.rs",
+              "src/lib/json_print_math.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/ll_proto.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/names.rs",
+              "src/lib/namespace.rs",
+              "src/lib/ppp_proto.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/sha1.rs",
+              "src/lib/utils.rs",
+              "src/lib/utils_math.rs",
+              "src/tc/e_bpf.rs",
+              "src/tc/em_canid.rs",
+              "src/tc/em_cmp.rs",
+              "src/tc/em_ipset.rs",
+              "src/tc/em_ipt.rs",
+              "src/tc/em_meta.rs",
+              "src/tc/em_nbyte.rs",
+              "src/tc/em_u32.rs",
+              "src/tc/emp_ematch_lex.rs",
+              "src/tc/emp_ematch_tab.rs",
+              "src/tc/f_basic.rs",
+              "src/tc/f_bpf.rs",
+              "src/tc/f_cgroup.rs",
+              "src/tc/f_flow.rs",
+              "src/tc/f_flower.rs",
+              "src/tc/f_fw.rs",
+              "src/tc/f_matchall.rs",
+              "src/tc/f_route.rs",
+              "src/tc/f_u32.rs",
+              "src/tc/m_action.rs",
+              "src/tc/m_bpf.rs",
+              "src/tc/m_connmark.rs",
+              "src/tc/m_csum.rs",
+              "src/tc/m_ct.rs",
+              "src/tc/m_ctinfo.rs",
+              "src/tc/m_ematch.rs",
+              "src/tc/m_estimator.rs",
+              "src/tc/m_gact.rs",
+              "src/tc/m_gate.rs",
+              "src/tc/m_ife.rs",
+              "src/tc/m_mirred.rs",
+              "src/tc/m_mpls.rs",
+              "src/tc/m_nat.rs",
+              "src/tc/m_pedit.rs",
+              "src/tc/m_police.rs",
+              "src/tc/m_sample.rs",
+              "src/tc/m_simple.rs",
+              "src/tc/m_skbedit.rs",
+              "src/tc/m_skbmod.rs",
+              "src/tc/m_tunnel_key.rs",
+              "src/tc/m_vlan.rs",
+              "src/tc/p_eth.rs",
+              "src/tc/p_icmp.rs",
+              "src/tc/p_ip.rs",
+              "src/tc/p_ip6.rs",
+              "src/tc/p_tcp.rs",
+              "src/tc/p_udp.rs",
+              "src/tc/q_cake.rs",
+              "src/tc/q_cbs.rs",
+              "src/tc/q_choke.rs",
+              "src/tc/q_clsact.rs",
+              "src/tc/q_codel.rs",
+              "src/tc/q_drr.rs",
+              "src/tc/q_dualpi2.rs",
+              "src/tc/q_etf.rs",
+              "src/tc/q_ets.rs",
+              "src/tc/q_fifo.rs",
+              "src/tc/q_fq.rs",
+              "src/tc/q_fq_codel.rs",
+              "src/tc/q_fq_pie.rs",
+              "src/tc/q_gred.rs",
+              "src/tc/q_hfsc.rs",
+              "src/tc/q_hhf.rs",
+              "src/tc/q_htb.rs",
+              "src/tc/q_ingress.rs",
+              "src/tc/q_mqprio.rs",
+              "src/tc/q_multiq.rs",
+              "src/tc/q_netem.rs",
+              "src/tc/q_pie.rs",
+              "src/tc/q_plug.rs",
+              "src/tc/q_prio.rs",
+              "src/tc/q_qfq.rs",
+              "src/tc/q_red.rs",
+              "src/tc/q_sfb.rs",
+              "src/tc/q_sfq.rs",
+              "src/tc/q_skbprio.rs",
+              "src/tc/q_taprio.rs",
+              "src/tc/q_tbf.rs",
+              "src/tc/tc.rs",
+              "src/tc/tc_class.rs",
+              "src/tc/tc_core.rs",
+              "src/tc/tc_estimator.rs",
+              "src/tc/tc_exec.rs",
+              "src/tc/tc_filter.rs",
+              "src/tc/tc_monitor.rs",
+              "src/tc/tc_qdisc.rs",
+              "src/tc/tc_qevent.rs",
+              "src/tc/tc_red.rs",
+              "src/tc/tc_stab.rs",
+              "src/tc/tc_util.rs"
+            ],
+            "pointer_types_removed": 436,
+            "vector_provider": "src/lib/bpf_glue.rs"
+          }
+        ],
+        "parent_sources_sha256": "873bcc1d895a84f1c5f7b4131dc212dba73cae78ef5269b0d5e144ebda00178c",
+        "raw_pointer_types_removed": 436
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/dsfield-names/9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7/libtipc_audit.a": {
+      "candidate_sources_sha256": "ac0d0e95e211ead7b5fd87665ce76e178495ecc8fdcba02a1c84d8be4cd58634",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/tipc/bearer.rs",
+              "src/tipc/cmdl.rs",
+              "src/tipc/link.rs",
+              "src/tipc/media.rs",
+              "src/tipc/misc.rs",
+              "src/tipc/msg.rs",
+              "src/tipc/nametable.rs",
+              "src/tipc/node.rs",
+              "src/tipc/peer.rs",
+              "src/tipc/socket.rs",
+              "src/tipc/tipc.rs"
+            ],
+            "pointer_types_removed": 80,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "bcd0f49d826bf4bf032ffe71ba7e7cfc473d3cf6a4e46800b8ec8d745366105e",
+        "raw_pointer_types_removed": 80
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a": {
+      "candidate_sources_sha256": "2a32865f097b73285355e882790037ac5a31952c5b3d36bee909289ee50362b9",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/lib/color.rs",
+            "modules": [
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mnl_utils.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs",
+              "src/vdpa/vdpa.rs"
+            ],
+            "pointer_types_removed": 40,
+            "vector_provider": "src/lib/color.rs"
+          }
+        ],
+        "parent_sources_sha256": "96e6d471af0fa0340230bda68d3daf2f8be8fb52660c69fe45cf6a5e2d8eeb9b",
+        "raw_pointer_types_removed": 40
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a": {
+      "candidate_sources_sha256": "8cc122e2cc09dafa0f23af96a6d528cdc567c929600874071ecb02bd89d3c1ff",
+      "oracle": {
+        "canonical_reference": "socket-message-layout-abi.json",
+        "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+      },
+      "stage": {
+        "declaration_sha256": {
+          "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+          "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+        },
+        "groups": [
+          {
+            "header_provider": "src/bridge/bridge.rs",
+            "modules": [
+              "src/bridge/bridge.rs",
+              "src/bridge/fdb.rs",
+              "src/bridge/link.rs",
+              "src/bridge/mdb.rs",
+              "src/bridge/monitor.rs",
+              "src/bridge/mst.rs",
+              "src/bridge/vlan.rs",
+              "src/bridge/vni.rs",
+              "src/lib/bridge.rs",
+              "src/lib/color.rs",
+              "src/lib/json_print.rs",
+              "src/lib/libnetlink.rs",
+              "src/lib/ll_addr.rs",
+              "src/lib/ll_map.rs",
+              "src/lib/mpls_ntop.rs",
+              "src/lib/mpls_pton.rs",
+              "src/lib/namespace.rs",
+              "src/lib/rt_names.rs",
+              "src/lib/utils.rs"
+            ],
+            "pointer_types_removed": 72,
+            "vector_provider": "src/bridge/bridge.rs"
+          }
+        ],
+        "parent_sources_sha256": "0168f6566db7ce7470aea2055bb963c65472c12a4c4ee6c62ec6bade67bd3d82",
+        "raw_pointer_types_removed": 72
+      }
+    }
+  },
+  "previous_stage_sha256": "2a5701fe95753be0dbecdeb404816f72718427fe1f68bd8ed068a59e2750a564"
+}

@@ -80,6 +80,19 @@ class RouteParents(unittest.TestCase):
         self.assertTrue(promote.extends_owned_tables(both, row))
         self.assertFalse(promote.extends_owned_tables(both, dict(row, candidate_sources_sha256="other")))
 
+    def test_socket_layouts_bind_to_the_selected_engine(self):
+        from share_socket_message_layouts import PINS
+        parent = dict(group_helper_sha256="group", raw_pointer_types_removed=14,
+                      candidate_sources_sha256="old", candidate_sha256="old-elf")
+        group = dict(header_provider="one", vector_provider="one", modules=["one","two"], pointer_types_removed=4)
+        stage = dict(declaration_sha256=PINS, groups=[group], raw_pointer_types_removed=4, parent_sources_sha256="old")
+        row = dict(parent, route_socket_layouts=stage, raw_pointer_types_removed=18, candidate_sources_sha256="new")
+        self.assertTrue(promote.extends_owned_tables(row,parent))
+        self.assertFalse(promote.extends_owned_tables(dict(row, raw_pointer_types_removed=17),parent))
+        self.assertFalse(promote.extends_owned_tables(dict(row, route_socket_layouts=dict(stage, parent_sources_sha256="other")),parent))
+        with self.assertRaises(ValueError):
+            promote.extends_owned_tables(dict(row, route_socket_layouts=dict(stage, groups=[])),parent)
+
     def test_exact_declaration_parent(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

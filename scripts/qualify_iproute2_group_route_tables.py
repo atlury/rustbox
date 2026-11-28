@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -34,13 +34,13 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts)
         pilot = json.loads((trial / "pilot.json").read_bytes())
         if closed != ("route_closed_inlines" in pilot):
             raise ValueError("stored route helper diagnostic mode differs from this qualification")
         sites = closed_sites_from(pilot)
         def apply(crate, modules):
-            return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites, attr_readers=attr_readers, unused_layouts=unused_layouts)
+            return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts)
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
             raise ValueError(f"{engine} differs from its joint compiler source replay")
@@ -78,6 +78,9 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
         if cmsg:
             from bounded_cmsg_next import checked_oracle
             checks["cmsg"] = checked_oracle(pilot["route_cmsg"])
+        if socket_layouts:
+            from qualify_socket_message_archives import checked_layout
+            checks["socket_layouts"] = checked_layout(pilot["route_socket_layouts"])
         if attr_readers:
             from iproute2_attr_readers import checked_oracle
             checks["attr_readers"] = checked_oracle(pilot["route_attr_readers"])
@@ -97,9 +100,10 @@ if __name__ == "__main__":
     parser.add_argument("--protodown", action="store_true")
     parser.add_argument("--shared-stdio", action="store_true")
     parser.add_argument("--post-unused-c-types", action="store_true")
+    parser.add_argument("--shared-socket-layouts", action="store_true")
     parser.add_argument("--attr-readers", action="store_true")
     parser.add_argument("--closed-helpers", action="store_true")
     parser.add_argument("--bounded-cmsg", action="store_true")
     args = parser.parse_args()
     print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection,
-                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types), sort_keys=True, indent=2))
+                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts), sort_keys=True, indent=2))
