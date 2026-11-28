@@ -1947,6 +1947,8 @@ On the 703,346-occurrence compiler selection, the device-group source rewrite st
 
 On the optimized compiler selection, the complete ip archive reproduced its control and the owned group rewrite removed 267 more occurrences. The rebuilt candidate was byte-identical to the archive already verified on 52,811 group and DS-field lookups, 86 public filters and nine Memcheck runs. [Compiler and oracle records](evidence/iproute2-ip-group-names-fixed-parent.json)
 
+Both invocation modes passed the group and DS-field filters on the linked executable. [Full executable comparison](evidence/group-ip-fixed-parent-multicall.json)
+
 The route-table pilot replaces a 256-bucket raw linked-list index with owned names. Across seven configurations and three initialization paths, it matched 173,243 canonical lookups from GCC and Clang and passed seven Memcheck runs. The tests include directory overlays, dangling symlinks, malformed files, unsigned conversion, retained pointers and raw names. All 18 compiler source sets accepted the rewrite (271 fewer occurrences each) and produced identical module bytes when applied before or after the device-group rewrite. The 4,878 projected occurrences await a combined ELF census. [Route-table comparisons](evidence/iproute2-route-tables-standalone.json) · [Compiler source projection](evidence/iproute2-route-tables-optimized-sources.json)
 
 The complete translated ip archive reproduced the same 173,243 canonical lookup results. The archive passed Memcheck on each configuration and all 63 public route-table filters. [Optimized ip archive](evidence/iproute2-ip-owned-route-tables.json)
