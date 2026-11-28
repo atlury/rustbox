@@ -154,6 +154,10 @@ def replay_selected_modules(modules, read, row, scanner=None):
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row),
             attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row))
+    if "discarded_private_wrappers" in row:
+        from build_scalar_ffi import replay_layer as replay_sources
+        from qualify_less_unused_wrappers import transform
+        return replay_sources(modules, read, row, None, transform=lambda crate,sources,_: transform(crate, sources, row["wrapper_parent"]))
     if "selected_closed_inlines" in row:
         from build_selected_closed_inlines import recorded
         from build_scalar_ffi import replay_layer as replay_sources
@@ -330,7 +334,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "selected_closed_inlines" in row:
+                    if "discarded_private_wrappers" in row:
+                        from qualify_less_unused_wrappers import build_parent
+                        build_parent(link, key, row["wrapper_parent"], stage)
+                    elif "selected_closed_inlines" in row:
                         from build_selected_closed_inlines import build
                         build(link, key, row["closed_inline_parent"], stage, probe_hidden="hidden_inline_diagnostics" in row)
                     elif "ffi_passes" in row:
@@ -422,6 +429,9 @@ def relink(link, log, selection, output):
             batch_paths[Path(key)] = 1
         package = Path(key).parts[2]
         namespace = PACKAGES[package]
+        if package == "less-710":
+            from qualify_less_unused_wrappers import qualified_namespace
+            namespace = qualified_namespace(row)
         if package == "inetutils-2.8":
             from grouped_inetutils_control import adapter
             namespace = adapter(ROOT / key, release, report["parent_link_sha256"], namespace)

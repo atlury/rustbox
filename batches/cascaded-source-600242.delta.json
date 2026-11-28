@@ -1,0 +1,158 @@
+{
+  "counts": {
+    "all": {
+      "after": 600242,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 535252,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "11c1e045c5af06e796b6b6f283eebe3c7b7f5bd4e59af29681768a80debcf0a5",
+  "replacements": {
+    "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a": {
+      "directory": "work/analysis/linker-pointer-liveness/less",
+      "pilot": {
+        "archive": "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a",
+        "candidate_sha256": "92815b30113768ac734702142af816ba028779e510e24864e461450e9209cf4c",
+        "candidate_sources_sha256": "c240e45111d597ff7ed0793f8399a16456d0476eac1dca2d25992ddc80936b70",
+        "compiler_selected_sources": 40,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "8bc04efc48267bec72b1ee58f01dc78d2826527efdf64de082ca416768aae689",
+        "discarded_private_wrappers": {
+          "lstrtopos": "19902d1b3efd031f95b66c92d9eef1e1bd6429cae8bd2185ab12d90da8e1129e",
+          "lstrtoul": "2e5ec633b9d644ae2cfc67cbc05a5856b2665aa3b6d91c5b5f6dd9c5e5137f3e"
+        },
+        "parent_sources_sha256": "7c8691bb7c92de366b39bbcecfad2456d19e1e7c94d0a6a189f0628119b1a10f",
+        "raw_pointer_types_removed": 56,
+        "wrapper_parent": {
+          "archive": "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a",
+          "candidate_sha256": "8bc04efc48267bec72b1ee58f01dc78d2826527efdf64de082ca416768aae689",
+          "candidate_sources_sha256": "18b00014082f6a19f5a0ac30b379d779f2bcaa0092e93967e0c79aefe2ced35b",
+          "compiler_selected_sources": 40,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "8bc04efc48267bec72b1ee58f01dc78d2826527efdf64de082ca416768aae689",
+          "ffi_order": [
+            "scalar-alias-chains",
+            "foreign-pointer-statics"
+          ],
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "18b00014082f6a19f5a0ac30b379d779f2bcaa0092e93967e0c79aefe2ced35b",
+              "before": "232c19205bf4d69d8cb27067e1c75752f113ba9b4b2f1353801387bc7f1607df",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 19,
+                "scalar_ffi": {
+                  "curr_ifile": {
+                    "copies": 8,
+                    "provider": "src/ch.rs",
+                    "signature": "static mut curr_ifile: *mut ::core::ffi::c_void;"
+                  },
+                  "every_first_cmd": {
+                    "copies": 4,
+                    "provider": "src/command.rs",
+                    "signature": "static mut every_first_cmd: *mut ::core::ffi::c_char;"
+                  },
+                  "first_cmd_at_prompt": {
+                    "copies": 2,
+                    "provider": "src/command.rs",
+                    "signature": "static mut first_cmd_at_prompt: *mut ::core::ffi::c_char;"
+                  },
+                  "ml_examine": {
+                    "copies": 2,
+                    "provider": "src/command.rs",
+                    "signature": "static mut ml_examine: *mut ::core::ffi::c_void;"
+                  },
+                  "ml_search": {
+                    "copies": 2,
+                    "provider": "src/command.rs",
+                    "signature": "static mut ml_search: *mut ::core::ffi::c_void;"
+                  },
+                  "namelogfile": {
+                    "copies": 3,
+                    "provider": "src/ch.rs",
+                    "signature": "static mut namelogfile: *mut ::core::ffi::c_char;"
+                  },
+                  "old_ifile": {
+                    "copies": 3,
+                    "provider": "src/edit.rs",
+                    "signature": "static mut old_ifile: *mut ::core::ffi::c_void;"
+                  },
+                  "tagoption": {
+                    "copies": 2,
+                    "provider": "src/forwback.rs",
+                    "signature": "static mut tagoption: *mut ::core::ffi::c_char;"
+                  },
+                  "tags": {
+                    "copies": 2,
+                    "provider": "src/main.rs",
+                    "signature": "static mut tags: *mut ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "scalar-alias-chains": {
+              "after": "232c19205bf4d69d8cb27067e1c75752f113ba9b4b2f1353801387bc7f1607df",
+              "before": "7c8691bb7c92de366b39bbcecfad2456d19e1e7c94d0a6a189f0628119b1a10f",
+              "facts": {
+                "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 27,
+                "scalar_ffi": {
+                  "back_line": {
+                    "copies": 3,
+                    "provider": "src/forwback.rs",
+                    "signature": "fn back_line(a0: ::core::ffi::c_long, a1: *mut ::core::ffi::c_long, a2: *mut ::core::ffi::c_uint) -> ::core::ffi::c_long;"
+                  },
+                  "back_raw_line": {
+                    "copies": 2,
+                    "provider": "src/linenum.rs",
+                    "signature": "fn back_raw_line(a0: ::core::ffi::c_long, a1: *mut *const ::core::ffi::c_char, a2: *mut usize) -> ::core::ffi::c_long;"
+                  },
+                  "forw_line": {
+                    "copies": 4,
+                    "provider": "src/forwback.rs",
+                    "signature": "fn forw_line(a0: ::core::ffi::c_long, a1: *mut ::core::ffi::c_long, a2: *mut ::core::ffi::c_uint) -> ::core::ffi::c_long;"
+                  },
+                  "forw_line_seg": {
+                    "copies": 2,
+                    "provider": "src/forwback.rs",
+                    "signature": "fn forw_line_seg(a0: ::core::ffi::c_long, a1: ::core::ffi::c_uint, a2: ::core::ffi::c_uint, a3: ::core::ffi::c_uint, a4: ::core::ffi::c_uint, a5: ::core::ffi::c_uint, a6: *mut ::core::ffi::c_long, a7: *mut ::core::ffi::c_uint) -> ::core::ffi::c_long;"
+                  },
+                  "forw_raw_line": {
+                    "copies": 4,
+                    "provider": "src/edit.rs",
+                    "signature": "fn forw_raw_line(a0: ::core::ffi::c_long, a1: *mut *const ::core::ffi::c_char, a2: *mut usize) -> ::core::ffi::c_long;"
+                  },
+                  "is_hilited_attr": {
+                    "copies": 2,
+                    "provider": "src/input.rs",
+                    "signature": "fn is_hilited_attr(a0: ::core::ffi::c_long, a1: ::core::ffi::c_long, a2: ::core::ffi::c_int, a3: *mut ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                  },
+                  "linenumtoa": {
+                    "copies": 2,
+                    "provider": "src/line.rs",
+                    "signature": "fn linenumtoa(a0: ::core::ffi::c_long, a1: *mut ::core::ffi::c_char, a2: ::core::ffi::c_int);"
+                  },
+                  "postoa": {
+                    "copies": 2,
+                    "provider": "src/mark.rs",
+                    "signature": "fn postoa(a0: ::core::ffi::c_long, a1: *mut ::core::ffi::c_char, a2: ::core::ffi::c_int);"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+              }
+            }
+          },
+          "parent_sources_sha256": "7c8691bb7c92de366b39bbcecfad2456d19e1e7c94d0a6a189f0628119b1a10f",
+          "raw_pointer_types_removed": 46
+        }
+      }
+    }
+  },
+  "selection_sha256": "0dae1d71f4a3c6a48b64a0935990ddbce4fbfd1a8060c197c3ccc13749678f50"
+}
