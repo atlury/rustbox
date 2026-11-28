@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from build_scalar_alias_chains import receipt_scanner
 from qualify_projected_archives import checked_executable
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -29,7 +30,7 @@ def recount(control, previous, roots, output, tested=None, elf=None):
             raise ValueError(f"missing cold-build directory {root}")
         for path in sorted(root.glob("*/pilot.json")):
             row = read(path)
-            if not ("alias_chain_scanner_sha256" in row or "shared_layout_scanner_sha256" in row):
+            if not receipt_scanner(row):
                 continue
             key = row["archive"]
             parent = original["archives"].get(key, {}).get("pilot", {})

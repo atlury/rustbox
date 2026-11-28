@@ -25,14 +25,20 @@ SYMBOLS = {"free", "malloc", "realloc", "calloc", "strcmp", "strncmp", "strlen",
 IMPORT_TAIL = re.compile(rb"(?: use crate(?:::[A-Za-z_][A-Za-z_0-9]*)+;)*(?=[\r\n]|\Z)")
 
 
-def substitute(crate, sources, tool, *, all_interfaces=False):
+def declaration_name(signature, statics=False):
+    if statics:
+        return signature.split(":", 1)[0].split()[-1]
+    return signature[3:signature.index("(")]
+
+
+def substitute(crate, sources, tool, *, all_interfaces=False, statics=False):
     selected = json.loads(subprocess.check_output([tool, crate], input=json.dumps(sorted(sources)).encode()))
     if not selected.keys() <= sources.keys():
         raise ValueError("foreign declaration outside compiler inputs")
     groups = defaultdict(lambda: defaultdict(list))
     for module, declarations in selected.items():
         for signature, start, end, after in declarations:
-            symbol = signature[3:signature.index("(")]
+            symbol = declaration_name(signature, statics)
             if symbol in SYMBOLS or (all_interfaces and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol)):
                 groups[symbol][signature].append((module, start, end, after))
 
@@ -74,7 +80,7 @@ def substitute(crate, sources, tool, *, all_interfaces=False):
                 raise ValueError("overlapping foreign declaration edits")
             old = data[start:end]
             if replacement is None:
-                if not old.startswith(b"fn ") or not old.endswith(b";"):
+                if not old.startswith(b"static " if statics else b"fn ") or not old.endswith(b";"):
                     raise ValueError("unexpected foreign declaration range")
                 replacement = old.translate(WHITESPACE)
             elif replacement.startswith(b" use ") and (data[start-1:start] != b"}" or not IMPORT_TAIL.match(data, start)):

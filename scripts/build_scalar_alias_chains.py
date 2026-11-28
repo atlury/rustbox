@@ -21,15 +21,25 @@ from qualify_iproute2_combined_names import write_result
 NAME = "scalar-alias-chains"
 MARKER = ".rustbox-scalar-alias-chains"
 SHARED = "shared-layout-ffi"
-SHARED_INPUT = ".rustbox-shared-layout-ffi"
+STATICS = "foreign-pointer-statics"
+SCANNERS = {NAME: "alias_chain_scanner_sha256", SHARED: "shared_layout_scanner_sha256", STATICS: "static_ffi_scanner_sha256"}
+OPTIONS = {SHARED: "--shared-layouts", STATICS: "--statics"}
+MARKERS = {SHARED: ".rustbox-shared-layout-ffi", STATICS: ".rustbox-foreign-pointer-statics"}
+
+
+def receipt_scanner(row):
+    found = [name for name, field in SCANNERS.items() if field in row]
+    if len(found) > 1:
+        raise ValueError("ambiguous FFI scanner receipt")
+    return found[0] if found else None
 
 
 def scanner_field(name):
-    return "shared_layout_scanner_sha256" if name == SHARED else "alias_chain_scanner_sha256"
+    return SCANNERS[name]
 
 
 def transform(crate, sources, scanner=None, *, name=NAME):
-    edits, facts = substitute(crate, sources, scanner or syntax_tool(name), all_interfaces=True)
+    edits, facts = substitute(crate, sources, scanner or syntax_tool(name), all_interfaces=True, statics=name == STATICS)
     facts[scanner_field(name)] = digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs"))
     return edits, facts
 
@@ -42,13 +52,13 @@ def trial(link, key, output=None, *, name=NAME):
     if output is None:
         return direct_receipt(link, key, apply) if direct else replay(link, key, transform=apply)
     if direct:
-        build_pair(link, output, key, Path(__file__).name, ["--direct", key, *(["--shared-layouts"] if name == SHARED else [])], apply)
+        build_pair(link, output, key, Path(__file__).name, ["--direct", key, *([OPTIONS[name]] if name in OPTIONS else [])], apply)
     else:
         def prepare(crate):
-            if (crate / SHARED_INPUT).exists():
+            if any((crate / marker).exists() for marker in MARKERS.values()):
                 raise ValueError("unexpected scanner selection marker")
-            if name == SHARED:
-                (crate / SHARED_INPUT).touch()
+            if name in MARKERS:
+                (crate / MARKERS[name]).touch()
         stage_selected_archive(link, output, key, MARKER, Path(__file__).name, prepare_crate=prepare, linux_scratch=True)
         replay(link, key, output, transform=apply)
     return json.loads((output / "pilot.json").read_bytes())
@@ -100,12 +110,17 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--direct")
     parser.add_argument("--archive")
-    parser.add_argument("--shared-layouts", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    for option in OPTIONS.values():
+        mode.add_argument(option, action="store_true")
     args = parser.parse_args()
-    name = SHARED if args.shared_layouts else NAME
+    name = STATICS if args.statics else (SHARED if args.shared_layouts else NAME)
     if args.mounted:
         def mounted(crate, sources):
-            return transform(crate, sources, name=SHARED if (crate / SHARED_INPUT).is_file() else NAME)
+            found = [n for n, marker in MARKERS.items() if (crate / marker).is_file()]
+            if len(found) > 1:
+                raise ValueError("ambiguous scanner marker in compiler crate")
+            return transform(crate, sources, name=found[0] if found else NAME)
         compile_mounted_sources(args.mounted, mounted, MARKER, allow_identical=True)
     elif args.direct:
         mounted_pair(Path("/trial/release.json"), Path("/trial/result"), args.direct,

@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from audit_linked_pointers import measure
+from build_scalar_alias_chains import receipt_scanner
 from build_unused_c_types import replay_layer
 from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_findutils_inputs, namespace_grep_library,
@@ -154,10 +155,10 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
             def read(module):
                 return (store / modules[module]).read_bytes()
             row = rows[key]["pilot"]
-            if "alias_chain_scanner_sha256" in row or "shared_layout_scanner_sha256" in row:
-                from build_scalar_alias_chains import NAME, SHARED, transform as share_aliases
+            if receipt_scanner(row):
+                from build_scalar_alias_chains import transform as share_aliases
                 from build_scalar_ffi import replay_layer as replay_sources
-                name = SHARED if "shared_layout_scanner_sha256" in row else NAME
+                name = receipt_scanner(row)
                 def aliases(crate, sources, scanner):
                     return share_aliases(crate, sources, scanner, name=name)
                 changes = replay_sources(modules, read, row, syntax_tool(name), transform=aliases)
@@ -213,7 +214,7 @@ def materialize(link, manifest):
         directory = (ROOT / relative).resolve()
         if not directory.is_relative_to(ROOT / "work/analysis"):
             raise ValueError("build directory must remain inside the local analysis tree")
-        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or "alias_chain_scanner_sha256" in row or "shared_layout_scanner_sha256" in row)
+        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ranges" in row or "unused_after_foreign" in row or receipt_scanner(row))
         (identical if foreign else changed).append(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
         with directory.with_name(directory.name + ".materialize.lock").open("a") as lock:
@@ -227,9 +228,9 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "alias_chain_scanner_sha256" in row or "shared_layout_scanner_sha256" in row:
-                        from build_scalar_alias_chains import NAME, SHARED, trial
-                        trial(link, key, stage, name=SHARED if "shared_layout_scanner_sha256" in row else NAME)
+                    if receipt_scanner(row):
+                        from build_scalar_alias_chains import trial
+                        trial(link, key, stage, name=receipt_scanner(row))
                     elif "bounded_parser" in row:
                         from build_bounded_parser_layer import build
                         build(link, row["declaration_parent"], stage)
