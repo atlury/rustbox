@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **5,050 further raw-pointer type occurrences** across bison-3.8.2. The grouped source census is **621,824**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-621824.json).
+
 Scanning the **626,874-occurrence** selected sources a second time found **2,345 pointer occurrences in newly unused C layouts across 41 of 127 static archives**. The first cold-build group covers ten E2fsprogs, LZ4 and util-linux archives. On the routing sources, scanning after the owned tables, shared structs, ancillary iterator and integer-reader rewrites found **1,019 occurrences across 16 engines** before any compiler-nominated private helper deletions. These are source projections pending cold builds. Use `scripts/rank_unused_c_types.py CONTROL --selection SELECTION` for the cross-package scan and `--post-unused-c-types` on the IPRoute2 qualifier to perform both passes in one build. [Cross-package ranking](evidence/selected-unused-layouts-626874.json) · [Per-engine replay](evidence/iproute2-post-unused-layouts.json).
 
 The curl and Shadow archive replacements linked in the same static multicall and passed **182 canonical command comparisons** across GCC and Clang. Their two cold source receipts account for **14,167 pointer occurrences**. [Archive, command and executable hashes](evidence/curl-shadow-literal-multicall.json).
