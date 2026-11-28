@@ -1943,7 +1943,9 @@ The complete translated ip archive reproduced the same 173,243 canonical lookup 
 
 All 18 cold-built engines with owned routing tables matched both canonical compilers across 3,118,374 lookup cases and passed 126 Memcheck runs. [Verified routing-table archives](evidence/iproute2-owned-route-tables-archives.json) The full multicall with 18 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-all-route-tables-multicall.json)
 
-This linked executable has 698,072 raw-pointer type occurrences across its compiler inputs. [Whole-source census](evidence/route-tables-all-compiler-census.json) The full multicall with 1 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-ip-route-tables-multicall.json)
+This linked executable has 698,072 raw-pointer type occurrences across its compiler inputs. [Whole-source census](evidence/route-tables-all-compiler-census.json)
+
+The same executable passed all 884 dispatcher checks and 14,022 batch comparisons. [Public suites](evidence/route-tables-all-public.json) The full multicall with 1 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-ip-route-tables-multicall.json)
 
 This linked executable has 702,679 raw-pointer type occurrences across its compiler inputs. [Whole-source census](evidence/route-tables-ip-compiler-census.json)
 
