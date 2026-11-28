@@ -2627,7 +2627,7 @@ To cold-build positive candidates in descending order and resume after an interr
 
 Run `python3 -B scripts/build_cascaded_declarations.py --link CONTROL --foreign FOREIGN_SELECTION --rank --jobs 2 --output RANKING.json` to rank every archive. Replace the ranking arguments with `--archive ARCHIVE --output NEW_DIRECTORY` for an isolated Linux cold build and independent source replay.
 
-<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **672,812 raw-pointer type occurrences** across 499 names, or 608,728 when identical sources count once. [Full source census and tested executable SHA-256](evidence/ten-package-projected-672812.json).<!-- /projected-stacked-count -->
+<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **672,500 raw-pointer type occurrences** across 499 names, or 607,807 when identical sources count once. [Full source census and tested executable SHA-256](evidence/ten-package-projected-672500.json).<!-- /projected-stacked-count -->
 
 Shadow's cold Linux build combines the unused-type and unused foreign-declaration cleanups inside the same archive. The two edits remove **1,379** pointer occurrences and reproduce the archive used by the ten-package executable byte-for-byte. Both source hashes and the archive are pinned. [Shadow cold-build receipt](evidence/stacked-shadow-declarations.json)
 
