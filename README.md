@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+All 26 GNU Inetutils names passed **208** byte-for-byte `--usage` comparisons at margins 36 and 79 on the public-tested executable. The checks cover GCC and Clang upstream builds, explicit Rustbox commands and applet symlinks. [Output hashes and command status](evidence/inetutils-argp-usage-commands-control.json).
+
 Compiler-checked C strings and their selected declaration passes removed **4,022 further raw-pointer type occurrences** across e2fsprogs-1.47.4, file-5.48. The grouped source census is **575,933**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-575933.json).
 
 E2fsprogs archives containing the bounded OS-name lookup passed **35,024 canonical C ABI comparisons**. Their combined source changes remove **130** additional raw-pointer occurrences, bringing the selected sources to **579,955** across 499 applet names. [Exact compiler sources and archive checks](evidence/cascaded-source-579955.json).
