@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The current compiler sources for arpd, tc passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 3,834 further raw-pointer type occurrences and the grouped source census is **610,949**. [Compiler and archive test receipts](evidence/cascaded-source-610949.json).
+
 GNU Coreutils documentation lookups and their unused layouts removed **210** raw-pointer occurrences across 6 cold archives. The selected source count is **614,783** for 499 names. [Per-archive lookup and layout totals](evidence/cascaded-source-614783.json).
 
 Sharing compatible `msghdr` and `iovec` definitions projects **3,575 fewer raw-pointer field occurrences in 44 archives** on the 615,969-occurrence compiler selection. Replaying all 18 IPRoute2 engines after their attribute-reader and unused-layout changes gives **1,664** candidate removals within that routing scope. The two measurements overlap. Cold builds and canonical command checks determine which changes enter the multicall count. Use `scripts/qualify_socket_message_archives.py batch CONTROL SELECTION OUTPUT ARCHIVE...` for a resumable archive group. IPRoute2 uses `scripts/qualify_iproute2_group_route_tables.py --shared-socket-layouts` to preserve its route-specific comparisons. [Per-archive source inventory](evidence/socket-message-layout-candidates.json) · [IPRoute2 source replay](evidence/iproute2-post-socket-layouts.json).

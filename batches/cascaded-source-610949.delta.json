@@ -1,0 +1,4392 @@
+{
+  "counts": {
+    "all": {
+      "after": 610949,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 545450,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "440ae28d59b5811ed826b4e3887604fb1166a048382de40bdbae04307da32e8c",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a": {
+      "directory": "work/analysis/protodown/combined/arpd",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a",
+        "candidate_module_sha256": "53d020550e74526fcbb5150be50eed90d8ab8f4c2092e4937c8f3137992553b1",
+        "candidate_sha256": "2cc2533aba6478ebc24bd5d31ebc75f118d0613c015948bd059131527537f2bf",
+        "candidate_sources_sha256": "43028abb85ceaa92bc7270122450563ac100dba03493ceedd944ea43eb95decc",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/release/libarpd_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "c0ee2c1d9d595852f185fc7c89dadd92ef0e34260a48286555882f9ad757d94c",
+        "control_sha256": "f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "384e5d046e0ef1f38fd8e53a8aae40384f21a0e8e4b5958a1fbe127ee0c4663c",
+        "protodown_helper_sha256": "b5579763dafad0eb8f0343a5a7b76fdab3c7af019a3d9c22f9094c5174a4ae74",
+        "protodown_pointer_types_removed": 8,
+        "raw_pointer_types_removed": 851,
+        "route_attr_readers": {
+          "canonical_header_sha256": "145a7a5a984b539acc2e33a79651e9f449fbb9e1c7d7a38cd0804536f333ad4d",
+          "modules": {
+            "src/lib/utils.rs": [
+              "rta_getattr_u32"
+            ]
+          },
+          "originals_sha256": {
+            "rta_getattr_u16": "f21df5dcfe8f31de70125cc1f4f97080c819f31491241e55ea7b167ec8f9914c",
+            "rta_getattr_u32": "0f3b678405ee1aa55c2f0e06d0401197549e48d9b9221f8ccea25c3c5b1590a7",
+            "rta_getattr_u64": "dccb4c3e9dd89e20822bf5449f39f6328f33f6c7a1997f8f40fa86c42ac63c6c",
+            "rta_getattr_u8": "b0b57b1425d2c39c40076c0bb08012c1fe03ed4dac0045d45ede42f1b70ea060"
+          },
+          "parent_sources_sha256": "2be4843b7b7c91a208bed5b221b82f5bdf283289d9484d3df79bd436a243e292",
+          "raw_pointer_types_removed": 3,
+          "template_sha256": "eb719d0328f5b2b34ca54533da6e54086b04146d459d3851a3e6f2dda2c7081c"
+        },
+        "route_closed_inlines": {
+          "diagnostic_sources_sha256": "bfef7a1dd98aff899e41f28d8aa3d9b7c934d8c1a6b47bdf88fdbec0fc2a5887",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 44,
+            "rename_map_sha256": "c0e85ef09cea76df89f1792ec53fa587af623ac7f31498cc8864c69d93c0121a",
+            "source_sha256": "13d5f676b9d9fba52ae2358725c4ee038a890e170cd1343e8123fdbe85cf0e04"
+          },
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/color.rs": {
+                "__cmsg_nxthdr": 11056,
+                "__jiffies_to_tv": 13471,
+                "__tv_to_jiffies": 13059
+              },
+              "src/lib/json_print.rs": {
+                "__cmsg_nxthdr": 10644,
+                "__jiffies_to_tv": 14063,
+                "__tv_to_jiffies": 13651
+              },
+              "src/lib/libnetlink.rs": {
+                "__jiffies_to_tv": 38024,
+                "__tv_to_jiffies": 37612
+              },
+              "src/lib/ll_addr.rs": {
+                "__cmsg_nxthdr": 9294,
+                "__jiffies_to_tv": 19487,
+                "__swab16s": 16028,
+                "__swahb32s": 16394,
+                "__swahw32s": 16305,
+                "__tv_to_jiffies": 19075
+              },
+              "src/lib/ll_map.rs": {
+                "__cmsg_nxthdr": 18937,
+                "__jiffies_to_tv": 24254,
+                "__tv_to_jiffies": 23842
+              },
+              "src/lib/mpls_ntop.rs": {
+                "__cmsg_nxthdr": 7274,
+                "__jiffies_to_tv": 17865,
+                "__swab16s": 14002,
+                "__swahb32s": 14368,
+                "__swahw32s": 14279,
+                "__tv_to_jiffies": 17453
+              },
+              "src/lib/mpls_pton.rs": {
+                "__cmsg_nxthdr": 7377,
+                "__jiffies_to_tv": 17627,
+                "__swab16s": 14105,
+                "__swahb32s": 14471,
+                "__swahw32s": 14382,
+                "__tv_to_jiffies": 17215
+              },
+              "src/lib/rt_names.rs": {
+                "__cmsg_nxthdr": 11578,
+                "__jiffies_to_tv": 14186,
+                "__tv_to_jiffies": 13774
+              },
+              "src/lib/utils.rs": {
+                "__cmsg_nxthdr": 41709,
+                "__jiffies_to_tv": 54665,
+                "__swab16s": 47761,
+                "__swahb32s": 48127,
+                "__swahw32s": 48038,
+                "__tv_to_jiffies": 54253
+              },
+              "src/misc/arpd.rs": {
+                "__cmsg_nxthdr": 36165,
+                "__jiffies_to_tv": 48195,
+                "__swab16s": 44123,
+                "__swahb32s": 44489,
+                "__swahw32s": 44400,
+                "__tv_to_jiffies": 47783
+              }
+            },
+            "private_helpers_removed": 44,
+            "raw_pointer_types_removed": 62,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "route_cmsg": {
+          "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+          "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+          "modules": {
+            "src/lib/color.rs": 6,
+            "src/lib/json_print.rs": 6,
+            "src/lib/libnetlink.rs": 6,
+            "src/lib/ll_addr.rs": 6,
+            "src/lib/ll_map.rs": 6,
+            "src/lib/mpls_ntop.rs": 6,
+            "src/lib/mpls_pton.rs": 6,
+            "src/lib/rt_names.rs": 6,
+            "src/lib/utils.rs": 6,
+            "src/misc/arpd.rs": 6
+          },
+          "parent_sources_sha256": "78fea024265e7a06f83743841ec42d440e4b134e4b4d39a160fdebec9fa2cecc",
+          "raw_pointer_types_removed": 60
+        },
+        "route_stdio": {
+          "parent_sources_sha256": "4b5aa7d3e390e99a9eb74208706a4bae94d4e6bfc5383f800df840329c09d7de",
+          "provider": "src/lib/color.rs",
+          "raw_pointer_types_removed": 180,
+          "reexporting_modules": [
+            "src/lib/json_print.rs",
+            "src/lib/json_writer.rs",
+            "src/lib/libnetlink.rs",
+            "src/lib/ll_addr.rs",
+            "src/lib/ll_map.rs",
+            "src/lib/mpls_ntop.rs",
+            "src/lib/mpls_pton.rs",
+            "src/lib/rt_names.rs",
+            "src/lib/utils.rs",
+            "src/misc/arpd.rs"
+          ]
+        }
+      }
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a": {
+      "directory": "work/analysis/protodown/combined/tc",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+        "candidate_module_sha256": "1fd4b13c0cffcee71e9b553eddbc3e0cc624e577d7b56cc1b011684ebbbb0f1b",
+        "candidate_sha256": "0df23b2946aa1d0313b2bb87df6eae910dac75d8e732eacf3a1e7d8d7d5f76b3",
+        "candidate_sources_sha256": "328cfa877aee31116ecf9c90fb92441f5ffe435affe936b3b9449fa229ca288e",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/release/libtc_audit.a",
+        "compiler_selected_sources": 114,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "951dcc843caa6337079498163d6a7b38a37e992e040ec9044c979d3d22013f94",
+        "control_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "6a4dd5e10ad6f9ca942947d57e0c196bd56a5ef8c2b49355489dcadf4fb139c1",
+        "protodown_helper_sha256": "b5579763dafad0eb8f0343a5a7b76fdab3c7af019a3d9c22f9094c5174a4ae74",
+        "protodown_pointer_types_removed": 8,
+        "raw_pointer_types_removed": 4945,
+        "route_closed_inlines": {
+          "diagnostic_sources_sha256": "81f247ee729a7bc2a9bd207f6746448f3d7dc05a0a52fef35e4fcf963ea7b849",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 365,
+            "rename_map_sha256": "b86692d57d2b82ad57d8888465809494d2c752ad2207dd625d623ae9555e66c1",
+            "source_sha256": "b5194ad507f839226420a97c09b33c6e280dd7a7837668e9e9fc7feae9112b16"
+          },
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/bpf_glue.rs": {
+                "__cmsg_nxthdr": 24781,
+                "__jiffies_to_tv": 27588,
+                "__tv_to_jiffies": 27176
+              },
+              "src/lib/bpf_legacy.rs": {
+                "__cmsg_nxthdr": 63346,
+                "__jiffies_to_tv": 67801,
+                "__tv_to_jiffies": 67389
+              },
+              "src/lib/bpf_libbpf.rs": {
+                "__cmsg_nxthdr": 32154,
+                "__jiffies_to_tv": 34637,
+                "__tv_to_jiffies": 34225
+              },
+              "src/lib/color.rs": {
+                "__cmsg_nxthdr": 9995,
+                "__jiffies_to_tv": 12410,
+                "__tv_to_jiffies": 11998
+              },
+              "src/lib/inet_proto.rs": {
+                "__cmsg_nxthdr": 9454,
+                "__jiffies_to_tv": 11869,
+                "__tv_to_jiffies": 11457
+              },
+              "src/lib/json_print.rs": {
+                "__cmsg_nxthdr": 10868,
+                "__jiffies_to_tv": 14287,
+                "__tv_to_jiffies": 13875
+              },
+              "src/lib/json_print_math.rs": {
+                "__cmsg_nxthdr": 8899,
+                "__jiffies_to_tv": 14101,
+                "__tv_to_jiffies": 13689
+              },
+              "src/lib/libnetlink.rs": {
+                "__jiffies_to_tv": 38198,
+                "__tv_to_jiffies": 37786
+              },
+              "src/lib/ll_addr.rs": {
+                "__cmsg_nxthdr": 9395,
+                "__jiffies_to_tv": 19588,
+                "__swab16s": 16129,
+                "__swahb32s": 16495,
+                "__swahw32s": 16406,
+                "__tv_to_jiffies": 19176
+              },
+              "src/lib/ll_map.rs": {
+                "__cmsg_nxthdr": 19083,
+                "__jiffies_to_tv": 24400,
+                "__tv_to_jiffies": 23988
+              },
+              "src/lib/ll_proto.rs": {
+                "__cmsg_nxthdr": 8849,
+                "__jiffies_to_tv": 22483,
+                "__swab16s": 19386,
+                "__swahb32s": 19752,
+                "__swahw32s": 19663,
+                "__tv_to_jiffies": 22071
+              },
+              "src/lib/mpls_ntop.rs": {
+                "__cmsg_nxthdr": 8552,
+                "__jiffies_to_tv": 19143,
+                "__swab16s": 15280,
+                "__swahb32s": 15646,
+                "__swahw32s": 15557,
+                "__tv_to_jiffies": 18731
+              },
+              "src/lib/mpls_pton.rs": {
+                "__cmsg_nxthdr": 7389,
+                "__jiffies_to_tv": 17639,
+                "__swab16s": 14117,
+                "__swahb32s": 14483,
+                "__swahw32s": 14394,
+                "__tv_to_jiffies": 17227
+              },
+              "src/lib/names.rs": {
+                "__cmsg_nxthdr": 9195,
+                "__jiffies_to_tv": 11610,
+                "__tv_to_jiffies": 11198
+              },
+              "src/lib/namespace.rs": {
+                "__cmsg_nxthdr": 19094,
+                "__jiffies_to_tv": 22594,
+                "__tv_to_jiffies": 22182
+              },
+              "src/lib/ppp_proto.rs": {
+                "__cmsg_nxthdr": 10156,
+                "__jiffies_to_tv": 12734,
+                "__tv_to_jiffies": 12322
+              },
+              "src/lib/rt_names.rs": {
+                "__cmsg_nxthdr": 11758,
+                "__jiffies_to_tv": 14366,
+                "__tv_to_jiffies": 13954
+              },
+              "src/lib/sha1.rs": {
+                "__cmsg_nxthdr": 7921,
+                "__jiffies_to_tv": 10910,
+                "__tv_to_jiffies": 10498
+              },
+              "src/lib/utils.rs": {
+                "__cmsg_nxthdr": 42176,
+                "__jiffies_to_tv": 55132,
+                "__swab16s": 48228,
+                "__swahb32s": 48594,
+                "__swahw32s": 48505,
+                "__tv_to_jiffies": 54720
+              },
+              "src/lib/utils_math.rs": {
+                "__cmsg_nxthdr": 8812,
+                "__jiffies_to_tv": 11227,
+                "__tv_to_jiffies": 10815
+              },
+              "src/tc/e_bpf.rs": {
+                "__cmsg_nxthdr": 10299,
+                "__jiffies_to_tv": 13174,
+                "__tv_to_jiffies": 12762
+              },
+              "src/tc/em_canid.rs": {
+                "__cmsg_nxthdr": 10920,
+                "__jiffies_to_tv": 13642,
+                "__tv_to_jiffies": 13230
+              },
+              "src/tc/em_cmp.rs": {
+                "__cmsg_nxthdr": 11014,
+                "__jiffies_to_tv": 13672,
+                "__tv_to_jiffies": 13260
+              },
+              "src/tc/em_ipset.rs": {
+                "__cmsg_nxthdr": 14283,
+                "__jiffies_to_tv": 24773,
+                "__swab16s": 21199,
+                "__swahb32s": 21565,
+                "__swahw32s": 21476,
+                "__tv_to_jiffies": 24361
+              },
+              "src/tc/em_ipt.rs": {
+                "__cmsg_nxthdr": 22504,
+                "__jiffies_to_tv": 34192,
+                "__swab16s": 29430,
+                "__swahb32s": 29796,
+                "__swahw32s": 29707,
+                "__tv_to_jiffies": 33780
+              },
+              "src/tc/em_meta.rs": {
+                "__cmsg_nxthdr": 15311,
+                "__jiffies_to_tv": 18443,
+                "__tv_to_jiffies": 18031
+              },
+              "src/tc/em_nbyte.rs": {
+                "__cmsg_nxthdr": 11116,
+                "__jiffies_to_tv": 13774,
+                "__tv_to_jiffies": 13362
+              },
+              "src/tc/em_u32.rs": {
+                "__cmsg_nxthdr": 10958,
+                "__jiffies_to_tv": 13616,
+                "__tv_to_jiffies": 13204
+              },
+              "src/tc/emp_ematch_lex.rs": {
+                "__cmsg_nxthdr": 8936,
+                "__jiffies_to_tv": 11351,
+                "__tv_to_jiffies": 10939
+              },
+              "src/tc/emp_ematch_tab.rs": {
+                "__cmsg_nxthdr": 10632,
+                "__jiffies_to_tv": 13047,
+                "__tv_to_jiffies": 12635
+              },
+              "src/tc/f_basic.rs": {
+                "__cmsg_nxthdr": 13414,
+                "__jiffies_to_tv": 17180,
+                "__tv_to_jiffies": 16768
+              },
+              "src/tc/f_bpf.rs": {
+                "__cmsg_nxthdr": 18628,
+                "__jiffies_to_tv": 23837,
+                "__tv_to_jiffies": 23425
+              },
+              "src/tc/f_cgroup.rs": {
+                "__cmsg_nxthdr": 12756,
+                "__jiffies_to_tv": 15781,
+                "__tv_to_jiffies": 15369
+              },
+              "src/tc/f_flow.rs": {
+                "__cmsg_nxthdr": 16174,
+                "__jiffies_to_tv": 20214,
+                "__tv_to_jiffies": 19802
+              },
+              "src/tc/f_flower.rs": {
+                "__cmsg_nxthdr": 34441,
+                "__jiffies_to_tv": 51070,
+                "__swab16s": 41241,
+                "__swahb32s": 41607,
+                "__swahw32s": 41518,
+                "__tv_to_jiffies": 50658
+              },
+              "src/tc/f_fw.rs": {
+                "__cmsg_nxthdr": 12958,
+                "__jiffies_to_tv": 17246,
+                "__tv_to_jiffies": 16834
+              },
+              "src/tc/f_matchall.rs": {
+                "__cmsg_nxthdr": 12412,
+                "__jiffies_to_tv": 16746,
+                "__tv_to_jiffies": 16334
+              },
+              "src/tc/f_route.rs": {
+                "__cmsg_nxthdr": 13015,
+                "__jiffies_to_tv": 17055,
+                "__tv_to_jiffies": 16643
+              },
+              "src/tc/f_u32.rs": {
+                "__cmsg_nxthdr": 19280,
+                "__jiffies_to_tv": 25410,
+                "__tv_to_jiffies": 24998
+              },
+              "src/tc/m_action.rs": {
+                "__cmsg_nxthdr": 21274,
+                "__jiffies_to_tv": 27217,
+                "__tv_to_jiffies": 26805
+              },
+              "src/tc/m_bpf.rs": {
+                "__cmsg_nxthdr": 17915,
+                "__jiffies_to_tv": 22791,
+                "__tv_to_jiffies": 22379
+              },
+              "src/tc/m_connmark.rs": {
+                "__cmsg_nxthdr": 11459,
+                "__jiffies_to_tv": 14742,
+                "__tv_to_jiffies": 14330
+              },
+              "src/tc/m_csum.rs": {
+                "__cmsg_nxthdr": 12258,
+                "__jiffies_to_tv": 15541,
+                "__tv_to_jiffies": 15129
+              },
+              "src/tc/m_ct.rs": {
+                "__cmsg_nxthdr": 16563,
+                "__jiffies_to_tv": 20686,
+                "__tv_to_jiffies": 20274
+              },
+              "src/tc/m_ctinfo.rs": {
+                "__cmsg_nxthdr": 13212,
+                "__jiffies_to_tv": 18892,
+                "__tv_to_jiffies": 18480
+              },
+              "src/tc/m_ematch.rs": {
+                "__cmsg_nxthdr": 14195,
+                "__jiffies_to_tv": 17633,
+                "__tv_to_jiffies": 17221
+              },
+              "src/tc/m_estimator.rs": {
+                "__cmsg_nxthdr": 7946,
+                "__jiffies_to_tv": 10361,
+                "__tv_to_jiffies": 9949
+              },
+              "src/tc/m_gact.rs": {
+                "__cmsg_nxthdr": 11893,
+                "__jiffies_to_tv": 15176,
+                "__tv_to_jiffies": 14764
+              },
+              "src/tc/m_gate.rs": {
+                "__cmsg_nxthdr": 16363,
+                "__jiffies_to_tv": 21966,
+                "__tv_to_jiffies": 21554
+              },
+              "src/tc/m_ife.rs": {
+                "__cmsg_nxthdr": 13008,
+                "__jiffies_to_tv": 25065,
+                "__swab16s": 19880,
+                "__swahb32s": 20246,
+                "__swahw32s": 20157,
+                "__tv_to_jiffies": 24653
+              },
+              "src/tc/m_mirred.rs": {
+                "__cmsg_nxthdr": 12403,
+                "__jiffies_to_tv": 15686,
+                "__tv_to_jiffies": 15274
+              },
+              "src/tc/m_mpls.rs": {
+                "__cmsg_nxthdr": 12875,
+                "__jiffies_to_tv": 17641,
+                "__tv_to_jiffies": 17229
+              },
+              "src/tc/m_nat.rs": {
+                "__cmsg_nxthdr": 12271,
+                "__jiffies_to_tv": 15554,
+                "__tv_to_jiffies": 15142
+              },
+              "src/tc/m_pedit.rs": {
+                "__cmsg_nxthdr": 16896,
+                "__jiffies_to_tv": 21647,
+                "__tv_to_jiffies": 21235
+              },
+              "src/tc/m_police.rs": {
+                "__cmsg_nxthdr": 16466,
+                "__jiffies_to_tv": 21693,
+                "__tv_to_jiffies": 21281
+              },
+              "src/tc/m_sample.rs": {
+                "__cmsg_nxthdr": 11356,
+                "__jiffies_to_tv": 15440,
+                "__tv_to_jiffies": 15028
+              },
+              "src/tc/m_simple.rs": {
+                "__cmsg_nxthdr": 11162,
+                "__jiffies_to_tv": 14445,
+                "__tv_to_jiffies": 14033
+              },
+              "src/tc/m_skbedit.rs": {
+                "__cmsg_nxthdr": 13354,
+                "__jiffies_to_tv": 18760,
+                "__swab16s": 25487,
+                "__swahb32s": 25853,
+                "__swahw32s": 25764,
+                "__tv_to_jiffies": 18348
+              },
+              "src/tc/m_skbmod.rs": {
+                "__cmsg_nxthdr": 13270,
+                "__jiffies_to_tv": 25053,
+                "__swab16s": 20070,
+                "__swahb32s": 20436,
+                "__swahw32s": 20347,
+                "__tv_to_jiffies": 24641
+              },
+              "src/tc/m_tunnel_key.rs": {
+                "__cmsg_nxthdr": 17506,
+                "__jiffies_to_tv": 22760,
+                "__tv_to_jiffies": 22348
+              },
+              "src/tc/m_vlan.rs": {
+                "__cmsg_nxthdr": 13104,
+                "__jiffies_to_tv": 17332,
+                "__tv_to_jiffies": 16920
+              },
+              "src/tc/p_eth.rs": {
+                "__cmsg_nxthdr": 10799,
+                "__jiffies_to_tv": 13214,
+                "__tv_to_jiffies": 12802
+              },
+              "src/tc/p_icmp.rs": {
+                "__cmsg_nxthdr": 10279,
+                "__jiffies_to_tv": 12694,
+                "__tv_to_jiffies": 12282
+              },
+              "src/tc/p_ip.rs": {
+                "__cmsg_nxthdr": 11066,
+                "__jiffies_to_tv": 13481,
+                "__tv_to_jiffies": 13069
+              },
+              "src/tc/p_ip6.rs": {
+                "__cmsg_nxthdr": 10891,
+                "__jiffies_to_tv": 13306,
+                "__tv_to_jiffies": 12894
+              },
+              "src/tc/p_tcp.rs": {
+                "__cmsg_nxthdr": 10799,
+                "__jiffies_to_tv": 13214,
+                "__tv_to_jiffies": 12802
+              },
+              "src/tc/p_udp.rs": {
+                "__cmsg_nxthdr": 10799,
+                "__jiffies_to_tv": 13214,
+                "__tv_to_jiffies": 12802
+              },
+              "src/tc/q_cake.rs": {
+                "__cmsg_nxthdr": 19579,
+                "__jiffies_to_tv": 25138,
+                "__tv_to_jiffies": 24726
+              },
+              "src/tc/q_cbs.rs": {
+                "__cmsg_nxthdr": 11666,
+                "__jiffies_to_tv": 14343,
+                "__tv_to_jiffies": 13931
+              },
+              "src/tc/q_choke.rs": {
+                "__cmsg_nxthdr": 13316,
+                "__jiffies_to_tv": 16739,
+                "__tv_to_jiffies": 16327
+              },
+              "src/tc/q_clsact.rs": {
+                "__cmsg_nxthdr": 8516,
+                "__jiffies_to_tv": 11094,
+                "__tv_to_jiffies": 10682
+              },
+              "src/tc/q_codel.rs": {
+                "__cmsg_nxthdr": 12886,
+                "__jiffies_to_tv": 16892,
+                "__tv_to_jiffies": 16480
+              },
+              "src/tc/q_drr.rs": {
+                "__cmsg_nxthdr": 11156,
+                "__jiffies_to_tv": 14296,
+                "__tv_to_jiffies": 13884
+              },
+              "src/tc/q_dualpi2.rs": {
+                "__cmsg_nxthdr": 15802,
+                "__jiffies_to_tv": 20588,
+                "__tv_to_jiffies": 20176
+              },
+              "src/tc/q_etf.rs": {
+                "__cmsg_nxthdr": 11807,
+                "__jiffies_to_tv": 14836,
+                "__tv_to_jiffies": 14424
+              },
+              "src/tc/q_ets.rs": {
+                "__cmsg_nxthdr": 11810,
+                "__jiffies_to_tv": 15564,
+                "__tv_to_jiffies": 15152
+              },
+              "src/tc/q_fifo.rs": {
+                "__cmsg_nxthdr": 10918,
+                "__jiffies_to_tv": 13849,
+                "__tv_to_jiffies": 13437
+              },
+              "src/tc/q_fq.rs": {
+                "__cmsg_nxthdr": 16306,
+                "__jiffies_to_tv": 21383,
+                "__tv_to_jiffies": 20971
+              },
+              "src/tc/q_fq_codel.rs": {
+                "__cmsg_nxthdr": 15144,
+                "__jiffies_to_tv": 20136,
+                "__tv_to_jiffies": 19724
+              },
+              "src/tc/q_fq_pie.rs": {
+                "__cmsg_nxthdr": 13434,
+                "__jiffies_to_tv": 17429,
+                "__tv_to_jiffies": 17017
+              },
+              "src/tc/q_gred.rs": {
+                "__cmsg_nxthdr": 16906,
+                "__jiffies_to_tv": 21168,
+                "__tv_to_jiffies": 20756
+              },
+              "src/tc/q_hfsc.rs": {
+                "__cmsg_nxthdr": 14264,
+                "__jiffies_to_tv": 17848,
+                "__tv_to_jiffies": 17436
+              },
+              "src/tc/q_hhf.rs": {
+                "__cmsg_nxthdr": 12477,
+                "__jiffies_to_tv": 16158,
+                "__tv_to_jiffies": 15746
+              },
+              "src/tc/q_htb.rs": {
+                "__cmsg_nxthdr": 17045,
+                "__jiffies_to_tv": 22578,
+                "__tv_to_jiffies": 22166
+              },
+              "src/tc/q_ingress.rs": {
+                "__cmsg_nxthdr": 8993,
+                "__jiffies_to_tv": 11947,
+                "__tv_to_jiffies": 11535
+              },
+              "src/tc/q_mqprio.rs": {
+                "__cmsg_nxthdr": 14724,
+                "__jiffies_to_tv": 18996,
+                "__tv_to_jiffies": 18584
+              },
+              "src/tc/q_multiq.rs": {
+                "__cmsg_nxthdr": 10858,
+                "__jiffies_to_tv": 13885,
+                "__tv_to_jiffies": 13473
+              },
+              "src/tc/q_netem.rs": {
+                "__cmsg_nxthdr": 19883,
+                "__jiffies_to_tv": 24853,
+                "__tv_to_jiffies": 24441
+              },
+              "src/tc/q_pie.rs": {
+                "__cmsg_nxthdr": 12637,
+                "__jiffies_to_tv": 16681,
+                "__tv_to_jiffies": 16269
+              },
+              "src/tc/q_plug.rs": {
+                "__cmsg_nxthdr": 10216,
+                "__jiffies_to_tv": 12631,
+                "__tv_to_jiffies": 12219
+              },
+              "src/tc/q_prio.rs": {
+                "__cmsg_nxthdr": 12277,
+                "__jiffies_to_tv": 15954,
+                "__tv_to_jiffies": 15542
+              },
+              "src/tc/q_qfq.rs": {
+                "__cmsg_nxthdr": 10748,
+                "__jiffies_to_tv": 14427,
+                "__tv_to_jiffies": 14015
+              },
+              "src/tc/q_red.rs": {
+                "__cmsg_nxthdr": 16035,
+                "__jiffies_to_tv": 19709,
+                "__tv_to_jiffies": 19297
+              },
+              "src/tc/q_sfb.rs": {
+                "__cmsg_nxthdr": 12577,
+                "__jiffies_to_tv": 15802,
+                "__tv_to_jiffies": 15390
+              },
+              "src/tc/q_sfq.rs": {
+                "__cmsg_nxthdr": 13591,
+                "__jiffies_to_tv": 17303,
+                "__tv_to_jiffies": 16891
+              },
+              "src/tc/q_skbprio.rs": {
+                "__cmsg_nxthdr": 10546,
+                "__jiffies_to_tv": 13226,
+                "__tv_to_jiffies": 12814
+              },
+              "src/tc/q_taprio.rs": {
+                "__cmsg_nxthdr": 17252,
+                "__jiffies_to_tv": 23655,
+                "__list_del": 24890,
+                "__tv_to_jiffies": 23243
+              },
+              "src/tc/q_tbf.rs": {
+                "__cmsg_nxthdr": 16639,
+                "__jiffies_to_tv": 21080,
+                "__tv_to_jiffies": 20668
+              },
+              "src/tc/tc.rs": {
+                "__cmsg_nxthdr": 16452,
+                "__jiffies_to_tv": 19405,
+                "__tv_to_jiffies": 18993
+              },
+              "src/tc/tc_class.rs": {
+                "__cmsg_nxthdr": 20619,
+                "__jiffies_to_tv": 25174,
+                "__list_add": 70631,
+                "__list_del": 70873,
+                "__tv_to_jiffies": 24762
+              },
+              "src/tc/tc_core.rs": {
+                "__cmsg_nxthdr": 10029,
+                "__jiffies_to_tv": 12526,
+                "__tv_to_jiffies": 12114
+              },
+              "src/tc/tc_estimator.rs": {
+                "__cmsg_nxthdr": 8267,
+                "__jiffies_to_tv": 10764,
+                "__tv_to_jiffies": 10352
+              },
+              "src/tc/tc_exec.rs": {
+                "__cmsg_nxthdr": 9258,
+                "__jiffies_to_tv": 11673,
+                "__tv_to_jiffies": 11261
+              },
+              "src/tc/tc_filter.rs": {
+                "__cmsg_nxthdr": 19534,
+                "__jiffies_to_tv": 24625,
+                "__tv_to_jiffies": 24213
+              },
+              "src/tc/tc_monitor.rs": {
+                "__cmsg_nxthdr": 15534,
+                "__jiffies_to_tv": 18576,
+                "__tv_to_jiffies": 18164
+              },
+              "src/tc/tc_qdisc.rs": {
+                "__cmsg_nxthdr": 21269,
+                "__jiffies_to_tv": 26565,
+                "__tv_to_jiffies": 26153
+              },
+              "src/tc/tc_qevent.rs": {
+                "__cmsg_nxthdr": 10234,
+                "__jiffies_to_tv": 13556,
+                "__tv_to_jiffies": 13144
+              },
+              "src/tc/tc_red.rs": {
+                "__cmsg_nxthdr": 7441,
+                "__jiffies_to_tv": 10106,
+                "__tv_to_jiffies": 9694
+              },
+              "src/tc/tc_stab.rs": {
+                "__cmsg_nxthdr": 10224,
+                "__jiffies_to_tv": 13442,
+                "__tv_to_jiffies": 13030
+              },
+              "src/tc/tc_util.rs": {
+                "__cmsg_nxthdr": 16412,
+                "__jiffies_to_tv": 23987,
+                "__tv_to_jiffies": 23575
+              }
+            },
+            "private_helpers_removed": 365,
+            "raw_pointer_types_removed": 587,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "route_cmsg": {
+          "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+          "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+          "modules": {
+            "src/lib/bpf_glue.rs": 6,
+            "src/lib/bpf_legacy.rs": 6,
+            "src/lib/bpf_libbpf.rs": 6,
+            "src/lib/color.rs": 6,
+            "src/lib/inet_proto.rs": 6,
+            "src/lib/json_print.rs": 6,
+            "src/lib/json_print_math.rs": 6,
+            "src/lib/libnetlink.rs": 6,
+            "src/lib/ll_addr.rs": 6,
+            "src/lib/ll_map.rs": 6,
+            "src/lib/ll_proto.rs": 6,
+            "src/lib/mpls_ntop.rs": 6,
+            "src/lib/mpls_pton.rs": 6,
+            "src/lib/names.rs": 6,
+            "src/lib/namespace.rs": 6,
+            "src/lib/ppp_proto.rs": 6,
+            "src/lib/rt_names.rs": 6,
+            "src/lib/sha1.rs": 6,
+            "src/lib/utils.rs": 6,
+            "src/lib/utils_math.rs": 6,
+            "src/tc/e_bpf.rs": 6,
+            "src/tc/em_canid.rs": 6,
+            "src/tc/em_cmp.rs": 6,
+            "src/tc/em_ipset.rs": 6,
+            "src/tc/em_ipt.rs": 6,
+            "src/tc/em_meta.rs": 6,
+            "src/tc/em_nbyte.rs": 6,
+            "src/tc/em_u32.rs": 6,
+            "src/tc/emp_ematch_lex.rs": 6,
+            "src/tc/emp_ematch_tab.rs": 6,
+            "src/tc/f_basic.rs": 6,
+            "src/tc/f_bpf.rs": 6,
+            "src/tc/f_cgroup.rs": 6,
+            "src/tc/f_flow.rs": 6,
+            "src/tc/f_flower.rs": 6,
+            "src/tc/f_fw.rs": 6,
+            "src/tc/f_matchall.rs": 6,
+            "src/tc/f_route.rs": 6,
+            "src/tc/f_u32.rs": 6,
+            "src/tc/m_action.rs": 6,
+            "src/tc/m_bpf.rs": 6,
+            "src/tc/m_connmark.rs": 6,
+            "src/tc/m_csum.rs": 6,
+            "src/tc/m_ct.rs": 6,
+            "src/tc/m_ctinfo.rs": 6,
+            "src/tc/m_ematch.rs": 6,
+            "src/tc/m_estimator.rs": 6,
+            "src/tc/m_gact.rs": 6,
+            "src/tc/m_gate.rs": 6,
+            "src/tc/m_ife.rs": 6,
+            "src/tc/m_mirred.rs": 6,
+            "src/tc/m_mpls.rs": 6,
+            "src/tc/m_nat.rs": 6,
+            "src/tc/m_pedit.rs": 6,
+            "src/tc/m_police.rs": 6,
+            "src/tc/m_sample.rs": 6,
+            "src/tc/m_simple.rs": 6,
+            "src/tc/m_skbedit.rs": 6,
+            "src/tc/m_skbmod.rs": 6,
+            "src/tc/m_tunnel_key.rs": 6,
+            "src/tc/m_vlan.rs": 6,
+            "src/tc/p_eth.rs": 6,
+            "src/tc/p_icmp.rs": 6,
+            "src/tc/p_ip.rs": 6,
+            "src/tc/p_ip6.rs": 6,
+            "src/tc/p_tcp.rs": 6,
+            "src/tc/p_udp.rs": 6,
+            "src/tc/q_cake.rs": 6,
+            "src/tc/q_cbs.rs": 6,
+            "src/tc/q_choke.rs": 6,
+            "src/tc/q_clsact.rs": 6,
+            "src/tc/q_codel.rs": 6,
+            "src/tc/q_drr.rs": 6,
+            "src/tc/q_dualpi2.rs": 6,
+            "src/tc/q_etf.rs": 6,
+            "src/tc/q_ets.rs": 6,
+            "src/tc/q_fifo.rs": 6,
+            "src/tc/q_fq.rs": 6,
+            "src/tc/q_fq_codel.rs": 6,
+            "src/tc/q_fq_pie.rs": 6,
+            "src/tc/q_gred.rs": 6,
+            "src/tc/q_hfsc.rs": 6,
+            "src/tc/q_hhf.rs": 6,
+            "src/tc/q_htb.rs": 6,
+            "src/tc/q_ingress.rs": 6,
+            "src/tc/q_mqprio.rs": 6,
+            "src/tc/q_multiq.rs": 6,
+            "src/tc/q_netem.rs": 6,
+            "src/tc/q_pie.rs": 6,
+            "src/tc/q_plug.rs": 6,
+            "src/tc/q_prio.rs": 6,
+            "src/tc/q_qfq.rs": 6,
+            "src/tc/q_red.rs": 6,
+            "src/tc/q_sfb.rs": 6,
+            "src/tc/q_sfq.rs": 6,
+            "src/tc/q_skbprio.rs": 6,
+            "src/tc/q_taprio.rs": 6,
+            "src/tc/q_tbf.rs": 6,
+            "src/tc/tc.rs": 6,
+            "src/tc/tc_class.rs": 6,
+            "src/tc/tc_core.rs": 6,
+            "src/tc/tc_estimator.rs": 6,
+            "src/tc/tc_exec.rs": 6,
+            "src/tc/tc_filter.rs": 6,
+            "src/tc/tc_monitor.rs": 6,
+            "src/tc/tc_qdisc.rs": 6,
+            "src/tc/tc_qevent.rs": 6,
+            "src/tc/tc_red.rs": 6,
+            "src/tc/tc_stab.rs": 6,
+            "src/tc/tc_util.rs": 6
+          },
+          "parent_sources_sha256": "e260a240851dcd20b36ee0b9fa2b3e3b75ada307cbbae31c7596edf5062f0239",
+          "raw_pointer_types_removed": 660
+        },
+        "route_declaration_parent": {
+          "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+          "candidate_sha256": "17829eaced64681cb06c4dc6720461a5bb280a39ef0d7c619628cdece0c9d189",
+          "candidate_sources_sha256": "d9f034b6b9a6386e760171d58b06528910d218a7a446d43331a9e0b128de3f94",
+          "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/release/libtc_audit.a",
+          "compiler_selected_sources": 114,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+          "ffi_order": [
+            "scalar-alias-chains",
+            "foreign-pointer-statics"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+            "candidate_sha256": "17829eaced64681cb06c4dc6720461a5bb280a39ef0d7c619628cdece0c9d189",
+            "candidate_sources_sha256": "9ae406afffc2cb535e24b78fb41d66afcf6afd1989a62aca29afc69f143b39c4",
+            "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/release/libtc_audit.a",
+            "compiler_selected_sources": 114,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+            "foreign_declarations": {
+              "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+              "candidate_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+              "candidate_sources_sha256": "743737484d67651bc4d4d32d532e717f8f23eb92b24f8c38c33f526466d14841",
+              "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/release/libtc_audit.a",
+              "compiler_selected_sources": 114,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+              "declarations_removed": 763,
+              "parent_sources_sha256": "6a4dd5e10ad6f9ca942947d57e0c196bd56a5ef8c2b49355489dcadf4fb139c1",
+              "ranges": {
+                "src/lib/bpf_glue.rs": [
+                  [
+                    829,
+                    1009
+                  ],
+                  [
+                    1014,
+                    1061
+                  ],
+                  [
+                    1066,
+                    1139
+                  ],
+                  [
+                    1862,
+                    1916
+                  ],
+                  [
+                    1921,
+                    1957
+                  ],
+                  [
+                    1962,
+                    2021
+                  ],
+                  [
+                    2026,
+                    2067
+                  ]
+                ],
+                "src/lib/bpf_legacy.rs": [
+                  [
+                    2179,
+                    2359
+                  ],
+                  [
+                    2479,
+                    2526
+                  ],
+                  [
+                    2531,
+                    2604
+                  ],
+                  [
+                    11300,
+                    11354
+                  ],
+                  [
+                    11359,
+                    11395
+                  ],
+                  [
+                    11400,
+                    11459
+                  ],
+                  [
+                    11464,
+                    11505
+                  ]
+                ],
+                "src/lib/bpf_libbpf.rs": [
+                  [
+                    884,
+                    1064
+                  ],
+                  [
+                    1069,
+                    1116
+                  ],
+                  [
+                    1121,
+                    1194
+                  ],
+                  [
+                    4412,
+                    4466
+                  ],
+                  [
+                    4471,
+                    4507
+                  ],
+                  [
+                    4512,
+                    4571
+                  ],
+                  [
+                    4576,
+                    4617
+                  ]
+                ],
+                "src/lib/color.rs": [
+                  [
+                    539,
+                    719
+                  ],
+                  [
+                    782,
+                    829
+                  ],
+                  [
+                    834,
+                    907
+                  ],
+                  [
+                    2033,
+                    2087
+                  ],
+                  [
+                    2092,
+                    2128
+                  ],
+                  [
+                    2133,
+                    2192
+                  ],
+                  [
+                    2197,
+                    2238
+                  ]
+                ],
+                "src/lib/inet_proto.rs": [
+                  [
+                    413,
+                    593
+                  ],
+                  [
+                    598,
+                    645
+                  ],
+                  [
+                    650,
+                    723
+                  ],
+                  [
+                    1712,
+                    1766
+                  ],
+                  [
+                    1771,
+                    1807
+                  ],
+                  [
+                    1812,
+                    1871
+                  ],
+                  [
+                    1876,
+                    1917
+                  ]
+                ],
+                "src/lib/json_print.rs": [
+                  [
+                    741,
+                    921
+                  ],
+                  [
+                    974,
+                    1021
+                  ],
+                  [
+                    1026,
+                    1099
+                  ],
+                  [
+                    4644,
+                    4698
+                  ],
+                  [
+                    4703,
+                    4739
+                  ],
+                  [
+                    4744,
+                    4803
+                  ],
+                  [
+                    4808,
+                    4849
+                  ]
+                ],
+                "src/lib/json_print_math.rs": [
+                  [
+                    413,
+                    593
+                  ],
+                  [
+                    598,
+                    645
+                  ],
+                  [
+                    650,
+                    723
+                  ],
+                  [
+                    1566,
+                    1620
+                  ],
+                  [
+                    1625,
+                    1661
+                  ],
+                  [
+                    1666,
+                    1725
+                  ],
+                  [
+                    1730,
+                    1771
+                  ]
+                ],
+                "src/lib/json_writer.rs": [
+                  [
+                    639,
+                    819
+                  ],
+                  [
+                    914,
+                    961
+                  ],
+                  [
+                    966,
+                    1039
+                  ]
+                ],
+                "src/lib/libnetlink.rs": [
+                  [
+                    1102,
+                    1282
+                  ],
+                  [
+                    1825,
+                    1872
+                  ],
+                  [
+                    1877,
+                    1950
+                  ],
+                  [
+                    4379,
+                    4433
+                  ],
+                  [
+                    4438,
+                    4474
+                  ],
+                  [
+                    4479,
+                    4538
+                  ],
+                  [
+                    4543,
+                    4584
+                  ]
+                ],
+                "src/lib/ll_addr.rs": [
+                  [
+                    650,
+                    830
+                  ],
+                  [
+                    835,
+                    882
+                  ],
+                  [
+                    887,
+                    960
+                  ],
+                  [
+                    2231,
+                    2285
+                  ],
+                  [
+                    2290,
+                    2326
+                  ],
+                  [
+                    2331,
+                    2390
+                  ],
+                  [
+                    2395,
+                    2436
+                  ]
+                ],
+                "src/lib/ll_map.rs": [
+                  [
+                    708,
+                    888
+                  ],
+                  [
+                    941,
+                    988
+                  ],
+                  [
+                    993,
+                    1066
+                  ],
+                  [
+                    3365,
+                    3419
+                  ],
+                  [
+                    3424,
+                    3460
+                  ],
+                  [
+                    3465,
+                    3524
+                  ],
+                  [
+                    3529,
+                    3570
+                  ]
+                ],
+                "src/lib/ll_proto.rs": [
+                  [
+                    329,
+                    509
+                  ],
+                  [
+                    514,
+                    561
+                  ],
+                  [
+                    566,
+                    639
+                  ],
+                  [
+                    894,
+                    948
+                  ],
+                  [
+                    953,
+                    989
+                  ],
+                  [
+                    994,
+                    1053
+                  ],
+                  [
+                    1058,
+                    1099
+                  ]
+                ],
+                "src/lib/mpls_ntop.rs": [
+                  [
+                    561,
+                    741
+                  ],
+                  [
+                    746,
+                    793
+                  ],
+                  [
+                    798,
+                    871
+                  ],
+                  [
+                    1117,
+                    1171
+                  ],
+                  [
+                    1176,
+                    1212
+                  ],
+                  [
+                    1217,
+                    1276
+                  ],
+                  [
+                    1281,
+                    1322
+                  ]
+                ],
+                "src/lib/mpls_pton.rs": [
+                  [
+                    544,
+                    724
+                  ],
+                  [
+                    729,
+                    776
+                  ],
+                  [
+                    781,
+                    854
+                  ],
+                  [
+                    1276,
+                    1330
+                  ],
+                  [
+                    1335,
+                    1371
+                  ],
+                  [
+                    1376,
+                    1435
+                  ],
+                  [
+                    1440,
+                    1481
+                  ]
+                ],
+                "src/lib/names.rs": [
+                  [
+                    1043,
+                    1223
+                  ],
+                  [
+                    1228,
+                    1275
+                  ],
+                  [
+                    1280,
+                    1353
+                  ],
+                  [
+                    2157,
+                    2211
+                  ],
+                  [
+                    2216,
+                    2252
+                  ],
+                  [
+                    2257,
+                    2316
+                  ],
+                  [
+                    2321,
+                    2362
+                  ]
+                ],
+                "src/lib/namespace.rs": [
+                  [
+                    1111,
+                    1291
+                  ],
+                  [
+                    1296,
+                    1343
+                  ],
+                  [
+                    1348,
+                    1421
+                  ],
+                  [
+                    2999,
+                    3053
+                  ],
+                  [
+                    3058,
+                    3094
+                  ],
+                  [
+                    3099,
+                    3158
+                  ],
+                  [
+                    3163,
+                    3204
+                  ]
+                ],
+                "src/lib/ppp_proto.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    809,
+                    863
+                  ],
+                  [
+                    868,
+                    904
+                  ],
+                  [
+                    909,
+                    968
+                  ],
+                  [
+                    973,
+                    1014
+                  ]
+                ],
+                "src/lib/rt_names.rs": [
+                  [
+                    1104,
+                    1284
+                  ],
+                  [
+                    1289,
+                    1336
+                  ],
+                  [
+                    1341,
+                    1414
+                  ],
+                  [
+                    2936,
+                    2990
+                  ],
+                  [
+                    2995,
+                    3031
+                  ],
+                  [
+                    3036,
+                    3095
+                  ],
+                  [
+                    3100,
+                    3141
+                  ]
+                ],
+                "src/lib/sha1.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ],
+                  [
+                    956,
+                    1010
+                  ],
+                  [
+                    1015,
+                    1051
+                  ],
+                  [
+                    1056,
+                    1115
+                  ],
+                  [
+                    1120,
+                    1161
+                  ]
+                ],
+                "src/lib/utils.rs": [
+                  [
+                    1880,
+                    1927
+                  ],
+                  [
+                    1932,
+                    2005
+                  ]
+                ],
+                "src/lib/utils_math.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    1252,
+                    1306
+                  ],
+                  [
+                    1311,
+                    1347
+                  ],
+                  [
+                    1352,
+                    1411
+                  ],
+                  [
+                    1416,
+                    1457
+                  ]
+                ],
+                "src/tc/e_bpf.rs": [
+                  [
+                    543,
+                    723
+                  ],
+                  [
+                    728,
+                    775
+                  ],
+                  [
+                    780,
+                    853
+                  ],
+                  [
+                    1859,
+                    1913
+                  ],
+                  [
+                    1918,
+                    1954
+                  ],
+                  [
+                    1959,
+                    2018
+                  ],
+                  [
+                    2023,
+                    2064
+                  ]
+                ],
+                "src/tc/em_canid.rs": [
+                  [
+                    510,
+                    690
+                  ],
+                  [
+                    695,
+                    742
+                  ],
+                  [
+                    747,
+                    820
+                  ],
+                  [
+                    1825,
+                    1879
+                  ],
+                  [
+                    1884,
+                    1920
+                  ],
+                  [
+                    1925,
+                    1984
+                  ],
+                  [
+                    1989,
+                    2030
+                  ]
+                ],
+                "src/tc/em_cmp.rs": [
+                  [
+                    420,
+                    600
+                  ],
+                  [
+                    605,
+                    652
+                  ],
+                  [
+                    657,
+                    730
+                  ],
+                  [
+                    1491,
+                    1545
+                  ],
+                  [
+                    1550,
+                    1586
+                  ],
+                  [
+                    1591,
+                    1650
+                  ],
+                  [
+                    1655,
+                    1696
+                  ]
+                ],
+                "src/tc/em_ipset.rs": [
+                  [
+                    481,
+                    661
+                  ],
+                  [
+                    804,
+                    851
+                  ],
+                  [
+                    856,
+                    929
+                  ],
+                  [
+                    2667,
+                    2721
+                  ],
+                  [
+                    2726,
+                    2762
+                  ],
+                  [
+                    2767,
+                    2826
+                  ],
+                  [
+                    2831,
+                    2872
+                  ]
+                ],
+                "src/tc/em_ipt.rs": [
+                  [
+                    2419,
+                    2599
+                  ],
+                  [
+                    2604,
+                    2651
+                  ],
+                  [
+                    2656,
+                    2729
+                  ],
+                  [
+                    4039,
+                    4093
+                  ],
+                  [
+                    4098,
+                    4134
+                  ],
+                  [
+                    4139,
+                    4198
+                  ],
+                  [
+                    4203,
+                    4244
+                  ]
+                ],
+                "src/tc/em_meta.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2056,
+                    2110
+                  ],
+                  [
+                    2115,
+                    2151
+                  ],
+                  [
+                    2156,
+                    2215
+                  ],
+                  [
+                    2220,
+                    2261
+                  ]
+                ],
+                "src/tc/em_nbyte.rs": [
+                  [
+                    420,
+                    600
+                  ],
+                  [
+                    605,
+                    652
+                  ],
+                  [
+                    657,
+                    730
+                  ],
+                  [
+                    1552,
+                    1606
+                  ],
+                  [
+                    1611,
+                    1647
+                  ],
+                  [
+                    1652,
+                    1711
+                  ],
+                  [
+                    1716,
+                    1757
+                  ]
+                ],
+                "src/tc/em_u32.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1949,
+                    2003
+                  ],
+                  [
+                    2008,
+                    2044
+                  ],
+                  [
+                    2049,
+                    2108
+                  ],
+                  [
+                    2113,
+                    2154
+                  ]
+                ],
+                "src/tc/emp_ematch_lex.rs": [
+                  [
+                    621,
+                    675
+                  ],
+                  [
+                    680,
+                    716
+                  ],
+                  [
+                    721,
+                    780
+                  ],
+                  [
+                    785,
+                    826
+                  ],
+                  [
+                    1399,
+                    1579
+                  ],
+                  [
+                    1800,
+                    1847
+                  ],
+                  [
+                    1852,
+                    1925
+                  ]
+                ],
+                "src/tc/emp_ematch_tab.rs": [
+                  [
+                    408,
+                    588
+                  ],
+                  [
+                    593,
+                    640
+                  ],
+                  [
+                    645,
+                    718
+                  ],
+                  [
+                    1501,
+                    1555
+                  ],
+                  [
+                    1560,
+                    1596
+                  ],
+                  [
+                    1601,
+                    1660
+                  ],
+                  [
+                    1665,
+                    1706
+                  ]
+                ],
+                "src/tc/f_basic.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2339,
+                    2393
+                  ],
+                  [
+                    2398,
+                    2434
+                  ],
+                  [
+                    2439,
+                    2498
+                  ],
+                  [
+                    2503,
+                    2544
+                  ]
+                ],
+                "src/tc/f_bpf.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3153,
+                    3207
+                  ],
+                  [
+                    3212,
+                    3248
+                  ],
+                  [
+                    3253,
+                    3312
+                  ],
+                  [
+                    3317,
+                    3358
+                  ]
+                ],
+                "src/tc/f_cgroup.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2114,
+                    2168
+                  ],
+                  [
+                    2173,
+                    2209
+                  ],
+                  [
+                    2214,
+                    2273
+                  ],
+                  [
+                    2278,
+                    2319
+                  ]
+                ],
+                "src/tc/f_flow.rs": [
+                  [
+                    565,
+                    745
+                  ],
+                  [
+                    750,
+                    797
+                  ],
+                  [
+                    802,
+                    875
+                  ],
+                  [
+                    3177,
+                    3231
+                  ],
+                  [
+                    3236,
+                    3272
+                  ],
+                  [
+                    3277,
+                    3336
+                  ],
+                  [
+                    3341,
+                    3382
+                  ]
+                ],
+                "src/tc/f_flower.rs": [
+                  [
+                    792,
+                    972
+                  ],
+                  [
+                    977,
+                    1024
+                  ],
+                  [
+                    1029,
+                    1102
+                  ],
+                  [
+                    8699,
+                    8753
+                  ],
+                  [
+                    8758,
+                    8794
+                  ],
+                  [
+                    8799,
+                    8858
+                  ],
+                  [
+                    8863,
+                    8904
+                  ]
+                ],
+                "src/tc/f_fw.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3112,
+                    3166
+                  ],
+                  [
+                    3171,
+                    3207
+                  ],
+                  [
+                    3212,
+                    3271
+                  ],
+                  [
+                    3276,
+                    3317
+                  ]
+                ],
+                "src/tc/f_matchall.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2735,
+                    2789
+                  ],
+                  [
+                    2794,
+                    2830
+                  ],
+                  [
+                    2835,
+                    2894
+                  ],
+                  [
+                    2899,
+                    2940
+                  ]
+                ],
+                "src/tc/f_route.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2888,
+                    2942
+                  ],
+                  [
+                    2947,
+                    2983
+                  ],
+                  [
+                    2988,
+                    3047
+                  ],
+                  [
+                    3052,
+                    3093
+                  ]
+                ],
+                "src/tc/f_u32.rs": [
+                  [
+                    920,
+                    1100
+                  ],
+                  [
+                    1105,
+                    1152
+                  ],
+                  [
+                    1157,
+                    1230
+                  ],
+                  [
+                    6320,
+                    6374
+                  ],
+                  [
+                    6379,
+                    6415
+                  ],
+                  [
+                    6420,
+                    6479
+                  ],
+                  [
+                    6484,
+                    6525
+                  ]
+                ],
+                "src/tc/m_action.rs": [
+                  [
+                    594,
+                    774
+                  ],
+                  [
+                    827,
+                    874
+                  ],
+                  [
+                    879,
+                    952
+                  ],
+                  [
+                    5662,
+                    5716
+                  ],
+                  [
+                    5721,
+                    5757
+                  ],
+                  [
+                    5762,
+                    5821
+                  ],
+                  [
+                    5826,
+                    5867
+                  ]
+                ],
+                "src/tc/m_bpf.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3451,
+                    3505
+                  ],
+                  [
+                    3510,
+                    3546
+                  ],
+                  [
+                    3551,
+                    3610
+                  ],
+                  [
+                    3615,
+                    3656
+                  ]
+                ],
+                "src/tc/m_connmark.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2832,
+                    2886
+                  ],
+                  [
+                    2891,
+                    2927
+                  ],
+                  [
+                    2932,
+                    2991
+                  ],
+                  [
+                    2996,
+                    3037
+                  ]
+                ],
+                "src/tc/m_csum.rs": [
+                  [
+                    565,
+                    745
+                  ],
+                  [
+                    750,
+                    797
+                  ],
+                  [
+                    802,
+                    875
+                  ],
+                  [
+                    3033,
+                    3087
+                  ],
+                  [
+                    3092,
+                    3128
+                  ],
+                  [
+                    3133,
+                    3192
+                  ],
+                  [
+                    3197,
+                    3238
+                  ]
+                ],
+                "src/tc/m_ct.rs": [
+                  [
+                    850,
+                    1030
+                  ],
+                  [
+                    1035,
+                    1082
+                  ],
+                  [
+                    1087,
+                    1160
+                  ],
+                  [
+                    5737,
+                    5791
+                  ],
+                  [
+                    5796,
+                    5832
+                  ],
+                  [
+                    5837,
+                    5896
+                  ],
+                  [
+                    5901,
+                    5942
+                  ]
+                ],
+                "src/tc/m_ctinfo.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    4019,
+                    4073
+                  ],
+                  [
+                    4078,
+                    4114
+                  ],
+                  [
+                    4119,
+                    4178
+                  ],
+                  [
+                    4183,
+                    4224
+                  ]
+                ],
+                "src/tc/m_ematch.rs": [
+                  [
+                    1186,
+                    1366
+                  ],
+                  [
+                    1371,
+                    1418
+                  ],
+                  [
+                    1423,
+                    1496
+                  ],
+                  [
+                    3790,
+                    3844
+                  ],
+                  [
+                    3849,
+                    3885
+                  ],
+                  [
+                    3890,
+                    3949
+                  ],
+                  [
+                    3954,
+                    3995
+                  ]
+                ],
+                "src/tc/m_estimator.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1337,
+                    1391
+                  ],
+                  [
+                    1396,
+                    1432
+                  ],
+                  [
+                    1437,
+                    1496
+                  ],
+                  [
+                    1501,
+                    1542
+                  ]
+                ],
+                "src/tc/m_gact.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3061,
+                    3115
+                  ],
+                  [
+                    3120,
+                    3156
+                  ],
+                  [
+                    3161,
+                    3220
+                  ],
+                  [
+                    3225,
+                    3266
+                  ]
+                ],
+                "src/tc/m_gate.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    4829,
+                    4883
+                  ],
+                  [
+                    4888,
+                    4924
+                  ],
+                  [
+                    4929,
+                    4988
+                  ],
+                  [
+                    4993,
+                    5034
+                  ]
+                ],
+                "src/tc/m_ife.rs": [
+                  [
+                    624,
+                    804
+                  ],
+                  [
+                    809,
+                    856
+                  ],
+                  [
+                    861,
+                    934
+                  ],
+                  [
+                    3652,
+                    3706
+                  ],
+                  [
+                    3711,
+                    3747
+                  ],
+                  [
+                    3752,
+                    3811
+                  ],
+                  [
+                    3816,
+                    3857
+                  ]
+                ],
+                "src/tc/m_mirred.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3521,
+                    3575
+                  ],
+                  [
+                    3580,
+                    3616
+                  ],
+                  [
+                    3621,
+                    3680
+                  ],
+                  [
+                    3685,
+                    3726
+                  ]
+                ],
+                "src/tc/m_mpls.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3256,
+                    3310
+                  ],
+                  [
+                    3315,
+                    3351
+                  ],
+                  [
+                    3356,
+                    3415
+                  ],
+                  [
+                    3420,
+                    3461
+                  ]
+                ],
+                "src/tc/m_nat.rs": [
+                  [
+                    565,
+                    745
+                  ],
+                  [
+                    750,
+                    797
+                  ],
+                  [
+                    802,
+                    875
+                  ],
+                  [
+                    3440,
+                    3494
+                  ],
+                  [
+                    3499,
+                    3535
+                  ],
+                  [
+                    3540,
+                    3599
+                  ],
+                  [
+                    3604,
+                    3645
+                  ]
+                ],
+                "src/tc/m_pedit.rs": [
+                  [
+                    792,
+                    972
+                  ],
+                  [
+                    977,
+                    1024
+                  ],
+                  [
+                    1029,
+                    1102
+                  ],
+                  [
+                    4794,
+                    4848
+                  ],
+                  [
+                    4853,
+                    4889
+                  ],
+                  [
+                    4894,
+                    4953
+                  ],
+                  [
+                    4958,
+                    4999
+                  ]
+                ],
+                "src/tc/m_police.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    4853,
+                    4907
+                  ],
+                  [
+                    4912,
+                    4948
+                  ],
+                  [
+                    4953,
+                    5012
+                  ],
+                  [
+                    5017,
+                    5058
+                  ]
+                ],
+                "src/tc/m_sample.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2905,
+                    2959
+                  ],
+                  [
+                    2964,
+                    3000
+                  ],
+                  [
+                    3005,
+                    3064
+                  ],
+                  [
+                    3069,
+                    3110
+                  ]
+                ],
+                "src/tc/m_simple.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2745,
+                    2799
+                  ],
+                  [
+                    2804,
+                    2840
+                  ],
+                  [
+                    2845,
+                    2904
+                  ],
+                  [
+                    2909,
+                    2950
+                  ]
+                ],
+                "src/tc/m_skbedit.rs": [
+                  [
+                    481,
+                    661
+                  ],
+                  [
+                    666,
+                    713
+                  ],
+                  [
+                    718,
+                    791
+                  ],
+                  [
+                    3803,
+                    3857
+                  ],
+                  [
+                    3862,
+                    3898
+                  ],
+                  [
+                    3903,
+                    3962
+                  ],
+                  [
+                    3967,
+                    4008
+                  ]
+                ],
+                "src/tc/m_skbmod.rs": [
+                  [
+                    624,
+                    804
+                  ],
+                  [
+                    809,
+                    856
+                  ],
+                  [
+                    861,
+                    934
+                  ],
+                  [
+                    4180,
+                    4234
+                  ],
+                  [
+                    4239,
+                    4275
+                  ],
+                  [
+                    4280,
+                    4339
+                  ],
+                  [
+                    4344,
+                    4385
+                  ]
+                ],
+                "src/tc/m_tunnel_key.rs": [
+                  [
+                    538,
+                    718
+                  ],
+                  [
+                    723,
+                    770
+                  ],
+                  [
+                    775,
+                    848
+                  ],
+                  [
+                    5654,
+                    5708
+                  ],
+                  [
+                    5713,
+                    5749
+                  ],
+                  [
+                    5754,
+                    5813
+                  ],
+                  [
+                    5818,
+                    5859
+                  ]
+                ],
+                "src/tc/m_vlan.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3221,
+                    3275
+                  ],
+                  [
+                    3280,
+                    3316
+                  ],
+                  [
+                    3321,
+                    3380
+                  ],
+                  [
+                    3385,
+                    3426
+                  ]
+                ],
+                "src/tc/p_eth.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    971,
+                    1025
+                  ],
+                  [
+                    1030,
+                    1066
+                  ],
+                  [
+                    1071,
+                    1130
+                  ],
+                  [
+                    1135,
+                    1176
+                  ]
+                ],
+                "src/tc/p_icmp.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    809,
+                    863
+                  ],
+                  [
+                    868,
+                    904
+                  ],
+                  [
+                    909,
+                    968
+                  ],
+                  [
+                    973,
+                    1014
+                  ]
+                ],
+                "src/tc/p_ip.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    1104,
+                    1158
+                  ],
+                  [
+                    1163,
+                    1199
+                  ],
+                  [
+                    1204,
+                    1263
+                  ],
+                  [
+                    1268,
+                    1309
+                  ]
+                ],
+                "src/tc/p_ip6.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    971,
+                    1025
+                  ],
+                  [
+                    1030,
+                    1066
+                  ],
+                  [
+                    1071,
+                    1130
+                  ],
+                  [
+                    1135,
+                    1176
+                  ]
+                ],
+                "src/tc/p_tcp.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    971,
+                    1025
+                  ],
+                  [
+                    1030,
+                    1066
+                  ],
+                  [
+                    1071,
+                    1130
+                  ],
+                  [
+                    1135,
+                    1176
+                  ]
+                ],
+                "src/tc/p_udp.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    971,
+                    1025
+                  ],
+                  [
+                    1030,
+                    1066
+                  ],
+                  [
+                    1071,
+                    1130
+                  ],
+                  [
+                    1135,
+                    1176
+                  ]
+                ],
+                "src/tc/q_cake.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    4228,
+                    4282
+                  ],
+                  [
+                    4287,
+                    4323
+                  ],
+                  [
+                    4328,
+                    4387
+                  ],
+                  [
+                    4392,
+                    4433
+                  ]
+                ],
+                "src/tc/q_cbs.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2416,
+                    2470
+                  ],
+                  [
+                    2475,
+                    2511
+                  ],
+                  [
+                    2516,
+                    2575
+                  ],
+                  [
+                    2580,
+                    2621
+                  ]
+                ],
+                "src/tc/q_choke.rs": [
+                  [
+                    539,
+                    719
+                  ],
+                  [
+                    724,
+                    771
+                  ],
+                  [
+                    776,
+                    849
+                  ],
+                  [
+                    3073,
+                    3127
+                  ],
+                  [
+                    3132,
+                    3168
+                  ],
+                  [
+                    3173,
+                    3232
+                  ],
+                  [
+                    3237,
+                    3278
+                  ]
+                ],
+                "src/tc/q_clsact.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    961,
+                    1015
+                  ],
+                  [
+                    1020,
+                    1056
+                  ],
+                  [
+                    1061,
+                    1120
+                  ],
+                  [
+                    1125,
+                    1166
+                  ]
+                ],
+                "src/tc/q_codel.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2955,
+                    3009
+                  ],
+                  [
+                    3014,
+                    3050
+                  ],
+                  [
+                    3055,
+                    3114
+                  ],
+                  [
+                    3119,
+                    3160
+                  ]
+                ],
+                "src/tc/q_drr.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2110,
+                    2164
+                  ],
+                  [
+                    2169,
+                    2205
+                  ],
+                  [
+                    2210,
+                    2269
+                  ],
+                  [
+                    2274,
+                    2315
+                  ]
+                ],
+                "src/tc/q_dualpi2.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3782,
+                    3836
+                  ],
+                  [
+                    3841,
+                    3877
+                  ],
+                  [
+                    3882,
+                    3941
+                  ],
+                  [
+                    3946,
+                    3987
+                  ]
+                ],
+                "src/tc/q_etf.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2271,
+                    2325
+                  ],
+                  [
+                    2330,
+                    2366
+                  ],
+                  [
+                    2371,
+                    2430
+                  ],
+                  [
+                    2435,
+                    2476
+                  ]
+                ],
+                "src/tc/q_ets.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2494,
+                    2548
+                  ],
+                  [
+                    2553,
+                    2589
+                  ],
+                  [
+                    2594,
+                    2653
+                  ],
+                  [
+                    2658,
+                    2699
+                  ]
+                ],
+                "src/tc/q_fifo.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1881,
+                    1935
+                  ],
+                  [
+                    1940,
+                    1976
+                  ],
+                  [
+                    1981,
+                    2040
+                  ],
+                  [
+                    2045,
+                    2086
+                  ]
+                ],
+                "src/tc/q_fq.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    4098,
+                    4152
+                  ],
+                  [
+                    4157,
+                    4193
+                  ],
+                  [
+                    4198,
+                    4257
+                  ],
+                  [
+                    4262,
+                    4303
+                  ]
+                ],
+                "src/tc/q_fq_codel.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3923,
+                    3977
+                  ],
+                  [
+                    3982,
+                    4018
+                  ],
+                  [
+                    4023,
+                    4082
+                  ],
+                  [
+                    4087,
+                    4128
+                  ]
+                ],
+                "src/tc/q_fq_pie.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3070,
+                    3124
+                  ],
+                  [
+                    3129,
+                    3165
+                  ],
+                  [
+                    3170,
+                    3229
+                  ],
+                  [
+                    3234,
+                    3275
+                  ]
+                ],
+                "src/tc/q_gred.rs": [
+                  [
+                    619,
+                    799
+                  ],
+                  [
+                    804,
+                    851
+                  ],
+                  [
+                    856,
+                    929
+                  ],
+                  [
+                    4580,
+                    4634
+                  ],
+                  [
+                    4639,
+                    4675
+                  ],
+                  [
+                    4680,
+                    4739
+                  ],
+                  [
+                    4744,
+                    4785
+                  ]
+                ],
+                "src/tc/q_hfsc.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3680,
+                    3734
+                  ],
+                  [
+                    3739,
+                    3775
+                  ],
+                  [
+                    3780,
+                    3839
+                  ],
+                  [
+                    3844,
+                    3885
+                  ]
+                ],
+                "src/tc/q_hhf.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2580,
+                    2634
+                  ],
+                  [
+                    2639,
+                    2675
+                  ],
+                  [
+                    2680,
+                    2739
+                  ],
+                  [
+                    2744,
+                    2785
+                  ]
+                ],
+                "src/tc/q_htb.rs": [
+                  [
+                    538,
+                    718
+                  ],
+                  [
+                    723,
+                    770
+                  ],
+                  [
+                    775,
+                    848
+                  ],
+                  [
+                    4370,
+                    4429
+                  ],
+                  [
+                    4434,
+                    4475
+                  ]
+                ],
+                "src/tc/q_ingress.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1344,
+                    1398
+                  ],
+                  [
+                    1403,
+                    1439
+                  ],
+                  [
+                    1444,
+                    1503
+                  ],
+                  [
+                    1508,
+                    1549
+                  ]
+                ],
+                "src/tc/q_mqprio.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3791,
+                    3845
+                  ],
+                  [
+                    3850,
+                    3886
+                  ],
+                  [
+                    3891,
+                    3950
+                  ],
+                  [
+                    3955,
+                    3996
+                  ]
+                ],
+                "src/tc/q_multiq.rs": [
+                  [
+                    565,
+                    745
+                  ],
+                  [
+                    750,
+                    797
+                  ],
+                  [
+                    802,
+                    875
+                  ],
+                  [
+                    1912,
+                    1966
+                  ],
+                  [
+                    1971,
+                    2007
+                  ],
+                  [
+                    2012,
+                    2071
+                  ],
+                  [
+                    2076,
+                    2117
+                  ]
+                ],
+                "src/tc/q_netem.rs": [
+                  [
+                    935,
+                    982
+                  ],
+                  [
+                    987,
+                    1060
+                  ],
+                  [
+                    5777,
+                    5831
+                  ],
+                  [
+                    5836,
+                    5872
+                  ],
+                  [
+                    5877,
+                    5936
+                  ],
+                  [
+                    5941,
+                    5982
+                  ]
+                ],
+                "src/tc/q_pie.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2813,
+                    2867
+                  ],
+                  [
+                    2872,
+                    2908
+                  ],
+                  [
+                    2913,
+                    2972
+                  ],
+                  [
+                    2977,
+                    3018
+                  ]
+                ],
+                "src/tc/q_plug.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1471,
+                    1525
+                  ],
+                  [
+                    1530,
+                    1566
+                  ],
+                  [
+                    1571,
+                    1630
+                  ],
+                  [
+                    1635,
+                    1676
+                  ]
+                ],
+                "src/tc/q_prio.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2986,
+                    3040
+                  ],
+                  [
+                    3045,
+                    3081
+                  ],
+                  [
+                    3086,
+                    3145
+                  ],
+                  [
+                    3150,
+                    3191
+                  ]
+                ],
+                "src/tc/q_qfq.rs": [
+                  [
+                    533,
+                    713
+                  ],
+                  [
+                    718,
+                    765
+                  ],
+                  [
+                    770,
+                    843
+                  ],
+                  [
+                    2220,
+                    2274
+                  ],
+                  [
+                    2279,
+                    2315
+                  ],
+                  [
+                    2320,
+                    2379
+                  ],
+                  [
+                    2384,
+                    2425
+                  ]
+                ],
+                "src/tc/q_red.rs": [
+                  [
+                    539,
+                    719
+                  ],
+                  [
+                    724,
+                    771
+                  ],
+                  [
+                    776,
+                    849
+                  ],
+                  [
+                    3393,
+                    3447
+                  ],
+                  [
+                    3452,
+                    3488
+                  ],
+                  [
+                    3493,
+                    3552
+                  ],
+                  [
+                    3557,
+                    3598
+                  ]
+                ],
+                "src/tc/q_sfb.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2729,
+                    2783
+                  ],
+                  [
+                    2788,
+                    2824
+                  ],
+                  [
+                    2829,
+                    2888
+                  ],
+                  [
+                    2893,
+                    2934
+                  ]
+                ],
+                "src/tc/q_sfq.rs": [
+                  [
+                    539,
+                    719
+                  ],
+                  [
+                    724,
+                    771
+                  ],
+                  [
+                    776,
+                    849
+                  ],
+                  [
+                    3348,
+                    3402
+                  ],
+                  [
+                    3407,
+                    3443
+                  ],
+                  [
+                    3448,
+                    3507
+                  ],
+                  [
+                    3512,
+                    3553
+                  ]
+                ],
+                "src/tc/q_skbprio.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1683,
+                    1737
+                  ],
+                  [
+                    1742,
+                    1778
+                  ],
+                  [
+                    1783,
+                    1842
+                  ],
+                  [
+                    1847,
+                    1888
+                  ]
+                ],
+                "src/tc/q_taprio.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    3978,
+                    4032
+                  ],
+                  [
+                    4037,
+                    4073
+                  ],
+                  [
+                    4078,
+                    4137
+                  ],
+                  [
+                    4142,
+                    4183
+                  ]
+                ],
+                "src/tc/q_tbf.rs": [
+                  [
+                    538,
+                    718
+                  ],
+                  [
+                    723,
+                    770
+                  ],
+                  [
+                    775,
+                    848
+                  ],
+                  [
+                    3942,
+                    3996
+                  ],
+                  [
+                    4001,
+                    4037
+                  ],
+                  [
+                    4042,
+                    4101
+                  ],
+                  [
+                    4106,
+                    4147
+                  ]
+                ],
+                "src/tc/tc.rs": [
+                  [
+                    645,
+                    825
+                  ],
+                  [
+                    830,
+                    877
+                  ],
+                  [
+                    882,
+                    955
+                  ],
+                  [
+                    2831,
+                    2885
+                  ],
+                  [
+                    2890,
+                    2926
+                  ],
+                  [
+                    2931,
+                    2990
+                  ],
+                  [
+                    2995,
+                    3036
+                  ]
+                ],
+                "src/tc/tc_class.rs": [
+                  [
+                    736,
+                    916
+                  ],
+                  [
+                    969,
+                    1016
+                  ],
+                  [
+                    1021,
+                    1094
+                  ],
+                  [
+                    4684,
+                    4738
+                  ],
+                  [
+                    4743,
+                    4779
+                  ],
+                  [
+                    4784,
+                    4843
+                  ],
+                  [
+                    4848,
+                    4889
+                  ]
+                ],
+                "src/tc/tc_core.rs": [
+                  [
+                    560,
+                    740
+                  ],
+                  [
+                    745,
+                    792
+                  ],
+                  [
+                    797,
+                    870
+                  ],
+                  [
+                    1250,
+                    1304
+                  ],
+                  [
+                    1309,
+                    1345
+                  ],
+                  [
+                    1350,
+                    1409
+                  ],
+                  [
+                    1414,
+                    1455
+                  ]
+                ],
+                "src/tc/tc_estimator.rs": [
+                  [
+                    244,
+                    424
+                  ],
+                  [
+                    429,
+                    476
+                  ],
+                  [
+                    481,
+                    554
+                  ],
+                  [
+                    874,
+                    928
+                  ],
+                  [
+                    933,
+                    969
+                  ],
+                  [
+                    974,
+                    1033
+                  ],
+                  [
+                    1038,
+                    1079
+                  ]
+                ],
+                "src/tc/tc_exec.rs": [
+                  [
+                    565,
+                    745
+                  ],
+                  [
+                    750,
+                    797
+                  ],
+                  [
+                    802,
+                    875
+                  ],
+                  [
+                    1700,
+                    1754
+                  ],
+                  [
+                    1759,
+                    1795
+                  ],
+                  [
+                    1800,
+                    1859
+                  ],
+                  [
+                    1864,
+                    1905
+                  ]
+                ],
+                "src/tc/tc_filter.rs": [
+                  [
+                    425,
+                    605
+                  ],
+                  [
+                    658,
+                    705
+                  ],
+                  [
+                    710,
+                    783
+                  ],
+                  [
+                    4758,
+                    4812
+                  ],
+                  [
+                    4817,
+                    4853
+                  ],
+                  [
+                    4858,
+                    4917
+                  ],
+                  [
+                    4922,
+                    4963
+                  ]
+                ],
+                "src/tc/tc_monitor.rs": [
+                  [
+                    610,
+                    790
+                  ],
+                  [
+                    843,
+                    890
+                  ],
+                  [
+                    895,
+                    968
+                  ],
+                  [
+                    1996,
+                    2050
+                  ],
+                  [
+                    2055,
+                    2091
+                  ],
+                  [
+                    2096,
+                    2155
+                  ],
+                  [
+                    2160,
+                    2201
+                  ]
+                ],
+                "src/tc/tc_qdisc.rs": [
+                  [
+                    567,
+                    747
+                  ],
+                  [
+                    800,
+                    847
+                  ],
+                  [
+                    852,
+                    925
+                  ],
+                  [
+                    4842,
+                    4896
+                  ],
+                  [
+                    4901,
+                    4937
+                  ],
+                  [
+                    4942,
+                    5001
+                  ],
+                  [
+                    5006,
+                    5047
+                  ]
+                ],
+                "src/tc/tc_qevent.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2276,
+                    2330
+                  ],
+                  [
+                    2335,
+                    2371
+                  ],
+                  [
+                    2376,
+                    2435
+                  ],
+                  [
+                    2440,
+                    2481
+                  ]
+                ],
+                "src/tc/tc_red.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    1339,
+                    1393
+                  ],
+                  [
+                    1398,
+                    1434
+                  ],
+                  [
+                    1439,
+                    1498
+                  ],
+                  [
+                    1503,
+                    1544
+                  ]
+                ],
+                "src/tc/tc_stab.rs": [
+                  [
+                    396,
+                    576
+                  ],
+                  [
+                    581,
+                    628
+                  ],
+                  [
+                    633,
+                    706
+                  ],
+                  [
+                    2691,
+                    2745
+                  ],
+                  [
+                    2750,
+                    2786
+                  ],
+                  [
+                    2791,
+                    2850
+                  ],
+                  [
+                    2855,
+                    2896
+                  ]
+                ],
+                "src/tc/tc_util.rs": [
+                  [
+                    930,
+                    1110
+                  ],
+                  [
+                    1115,
+                    1162
+                  ],
+                  [
+                    1167,
+                    1240
+                  ],
+                  [
+                    5687,
+                    5741
+                  ],
+                  [
+                    5746,
+                    5782
+                  ]
+                ]
+              },
+              "raw_pointer_types_removed": 658,
+              "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+              "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+            },
+            "parent_sources_sha256": "6a4dd5e10ad6f9ca942947d57e0c196bd56a5ef8c2b49355489dcadf4fb139c1",
+            "raw_pointer_types_removed": 1396,
+            "unused_after_foreign": {
+              "changed_modules": 111,
+              "raw_pointer_types_removed": 738,
+              "removed_declarations": {
+                "struct": 142,
+                "type": 136
+              },
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "d9f034b6b9a6386e760171d58b06528910d218a7a446d43331a9e0b128de3f94",
+              "before": "bb835c9f9890cdb49e8c79b57206b31261b7c64508c9ef7a16ad91f4e4aefa77",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 10,
+                "scalar_ffi": {
+                  "_SL_": {
+                    "copies": 11,
+                    "provider": "src/lib/json_print.rs",
+                    "signature": "static mut _SL_: *const ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "scalar-alias-chains": {
+              "after": "bb835c9f9890cdb49e8c79b57206b31261b7c64508c9ef7a16ad91f4e4aefa77",
+              "before": "9ae406afffc2cb535e24b78fb41d66afcf6afd1989a62aca29afc69f143b39c4",
+              "facts": {
+                "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 18,
+                "scalar_ffi": {
+                  "get_be16": {
+                    "copies": 4,
+                    "provider": "src/tc/f_flower.rs",
+                    "signature": "fn get_be16(a0: *mut ::core::ffi::c_ushort, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                  },
+                  "get_be32": {
+                    "copies": 3,
+                    "provider": "src/tc/f_flower.rs",
+                    "signature": "fn get_be32(a0: *mut ::core::ffi::c_uint, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                  },
+                  "get_clock_name": {
+                    "copies": 3,
+                    "provider": "src/tc/m_gate.rs",
+                    "signature": "fn get_clock_name(a0: ::core::ffi::c_int) -> *const ::core::ffi::c_char;"
+                  },
+                  "inet_ntop": {
+                    "copies": 3,
+                    "provider": "src/lib/ll_addr.rs",
+                    "signature": "fn inet_ntop(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: *mut ::core::ffi::c_char, a3: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+              }
+            }
+          },
+          "parent_sources_sha256": "6a4dd5e10ad6f9ca942947d57e0c196bd56a5ef8c2b49355489dcadf4fb139c1",
+          "raw_pointer_types_removed": 1424
+        },
+        "route_stdio": {
+          "parent_sources_sha256": "9085c3339bbf5dc056b3eff85d3aded3860547d5269a5d69d20aff667b234660",
+          "provider": "src/lib/bpf_glue.rs",
+          "raw_pointer_types_removed": 1728,
+          "reexporting_modules": [
+            "src/lib/bpf_legacy.rs",
+            "src/lib/bpf_libbpf.rs",
+            "src/lib/color.rs",
+            "src/lib/json_print.rs",
+            "src/lib/json_writer.rs",
+            "src/lib/libnetlink.rs",
+            "src/lib/ll_addr.rs",
+            "src/lib/ll_map.rs",
+            "src/lib/mpls_pton.rs",
+            "src/lib/names.rs",
+            "src/lib/namespace.rs",
+            "src/lib/rt_names.rs",
+            "src/lib/utils.rs",
+            "src/tc/e_bpf.rs",
+            "src/tc/em_canid.rs",
+            "src/tc/em_cmp.rs",
+            "src/tc/em_ipset.rs",
+            "src/tc/em_ipt.rs",
+            "src/tc/em_meta.rs",
+            "src/tc/em_nbyte.rs",
+            "src/tc/em_u32.rs",
+            "src/tc/emp_ematch_lex.rs",
+            "src/tc/emp_ematch_tab.rs",
+            "src/tc/f_basic.rs",
+            "src/tc/f_bpf.rs",
+            "src/tc/f_cgroup.rs",
+            "src/tc/f_flow.rs",
+            "src/tc/f_flower.rs",
+            "src/tc/f_fw.rs",
+            "src/tc/f_matchall.rs",
+            "src/tc/f_route.rs",
+            "src/tc/f_u32.rs",
+            "src/tc/m_action.rs",
+            "src/tc/m_bpf.rs",
+            "src/tc/m_connmark.rs",
+            "src/tc/m_csum.rs",
+            "src/tc/m_ct.rs",
+            "src/tc/m_ctinfo.rs",
+            "src/tc/m_ematch.rs",
+            "src/tc/m_estimator.rs",
+            "src/tc/m_gact.rs",
+            "src/tc/m_gate.rs",
+            "src/tc/m_ife.rs",
+            "src/tc/m_mirred.rs",
+            "src/tc/m_mpls.rs",
+            "src/tc/m_nat.rs",
+            "src/tc/m_pedit.rs",
+            "src/tc/m_police.rs",
+            "src/tc/m_sample.rs",
+            "src/tc/m_simple.rs",
+            "src/tc/m_skbedit.rs",
+            "src/tc/m_skbmod.rs",
+            "src/tc/m_tunnel_key.rs",
+            "src/tc/m_vlan.rs",
+            "src/tc/q_cake.rs",
+            "src/tc/q_cbs.rs",
+            "src/tc/q_choke.rs",
+            "src/tc/q_clsact.rs",
+            "src/tc/q_codel.rs",
+            "src/tc/q_drr.rs",
+            "src/tc/q_dualpi2.rs",
+            "src/tc/q_etf.rs",
+            "src/tc/q_ets.rs",
+            "src/tc/q_fifo.rs",
+            "src/tc/q_fq.rs",
+            "src/tc/q_fq_codel.rs",
+            "src/tc/q_fq_pie.rs",
+            "src/tc/q_gred.rs",
+            "src/tc/q_hfsc.rs",
+            "src/tc/q_hhf.rs",
+            "src/tc/q_htb.rs",
+            "src/tc/q_ingress.rs",
+            "src/tc/q_mqprio.rs",
+            "src/tc/q_multiq.rs",
+            "src/tc/q_netem.rs",
+            "src/tc/q_pie.rs",
+            "src/tc/q_plug.rs",
+            "src/tc/q_prio.rs",
+            "src/tc/q_qfq.rs",
+            "src/tc/q_red.rs",
+            "src/tc/q_sfb.rs",
+            "src/tc/q_sfq.rs",
+            "src/tc/q_skbprio.rs",
+            "src/tc/q_taprio.rs",
+            "src/tc/q_tbf.rs",
+            "src/tc/tc.rs",
+            "src/tc/tc_class.rs",
+            "src/tc/tc_core.rs",
+            "src/tc/tc_exec.rs",
+            "src/tc/tc_filter.rs",
+            "src/tc/tc_monitor.rs",
+            "src/tc/tc_qdisc.rs",
+            "src/tc/tc_qevent.rs",
+            "src/tc/tc_red.rs",
+            "src/tc/tc_stab.rs",
+            "src/tc/tc_util.rs"
+          ]
+        }
+      }
+    }
+  },
+  "selection_sha256": "7d763b8944da0a8b16c3c838f917a148d843c7e6dbfe57bf525d6bf5bd45f0c8"
+}
