@@ -165,6 +165,13 @@ def check_bounded_parsers(selected, elf, root):
         if parser["helper_sha256"] != digest(HELPER) or any(current[k] != baseline[k] for k in fields):
             raise ValueError(f"bounded {package} differs from its canonical command baseline")
         results[package] = dict(baseline_sha256=digest(baseline_path), **{k: current[k] for k in fields})
+        if "bounded_cmp" in entry["pilot"]:
+            from build_cmp_buffers import HELPER as cmp_helper
+            from check_cmp_buffers import commands as cmp_commands, verify_baseline
+            if package != "diffutils-3.12" or digest(cmp_helper) != entry["pilot"]["bounded_cmp"]["helper_sha256"]:
+                raise ValueError("unexpected bounded cmp archive or helper")
+            observed = cmp_commands(elf)
+            results[package]["cmp_buffers"] = dict(baseline_sha256=verify_baseline(observed), **observed)
     return results
 
 

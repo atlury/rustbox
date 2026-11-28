@@ -100,6 +100,12 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
     checked = read(commands)
     suites = {package.split("-")[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
     bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
+    for key, item in selected["archives"].items():
+        if "bounded_cmp" in item["pilot"]:
+            cmp = checked.get("bounded_parsers", {}).get(Path(key).parts[2], {}).get("cmp_buffers", {})
+            from check_cmp_buffers import verify_baseline
+            if cmp.get("baseline_sha256") != verify_baseline(cmp):
+                raise ValueError("missing bounded cmp command comparisons for the selected archive")
     if (set(checked.get("bounded_parsers", {})) != bounded or checked["binary_sha256"] != digest(elf) or checked["selection_sha256"] != digest(selection)
             or checked["side"] != "candidate" or set(checked["suites"]) != suites
             or any(s["passed"] <= 0 for s in checked["suites"].values())
