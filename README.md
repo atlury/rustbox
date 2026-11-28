@@ -2603,6 +2603,8 @@ The ordinary multicall build selected all three compatible cleanup layers and re
 
 On this compiler selection, 106 archives contain up to 2,751 repeated pointer types in private C variadic declarations. The scanner preserves the ellipsis and the fixed argument types. The first Cargo and direct-rustc trials reproduced their original controls; 2 candidate archives were byte-identical and eliminated 29 repeated pointer types. Use `scripts/rank_scalar_ffi.py LINK --variadic` and `scripts/batch_closed_inlines.py LINK RANKING OUTPUT --variadic-ffi`. [Variadic ranking](evidence/rustbox-variadic-ffi-ranking.json) · [Initial archive comparisons](evidence/variadic-ffi-first-archives.json)
 
+The full variadic sweep qualified 2,741 fewer declarations across 105 byte-identical archives. [Compiler sweep](evidence/rustbox-variadic-ffi-sweep.json)
+
 The initial variadic compiler selection reduced the checked multicall source count from 708,717 to 708,688 with 2 byte-identical archives. The final build option is `--shared-variadic-ffi MANIFEST`. [Variadic initial census](evidence/dsfield-initial-variadic-ffi-recount.json)
 
 Ten repeated ncurses C struct definitions can share their existing Rust definitions on this compiler selection. The ncurses archive remained byte-identical. A full recount reduced the candidate from **708,688 to 708,188** raw-pointer type occurrences (550,759 when identical source files count once). The affected fields still have their C ABI pointer types. [Ncurses candidate census](evidence/dsfield-ncurses-leaf-recount.json)
