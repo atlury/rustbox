@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: 0BSD
 import argparse
 from collections import Counter, defaultdict
+import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -75,12 +77,49 @@ def mapped_functions(map_file, nm, elf, releases):
     return {k: v - kept[k] for k,v in discarded.items()}, names, len(matched)
 
 
-def rank(control, selection, map_file, elf, nm, *, details=None):
+def tested_map(control, group, archive, elf, destination):
+    from qualify_projected_archives import checked_executable
+
+    selection, evidence = group / "selection.json", group / "verified.json"
+    proof_bytes = evidence.read_bytes()
+    proof_hash = sha256(proof_bytes).hexdigest()
+    proof = json.loads(proof_bytes)
+    inputs, commands = checked_executable(control, selection, evidence, elf)
     release = read(control)
-    if digest(elf) != release["binary"]["sha256"]:
-        raise ValueError("supply the physical executable from the source compiler control")
+    physical = dict(release["source_library_sha256"])
+    for key, row in inputs.items():
+        if physical.get(key) != row["pilot"]["control_sha256"]:
+            raise ValueError(f"archive {key} does not belong to the control")
+        physical[key] = row["pilot"]["candidate_sha256"]
+    receipt = proof["link"]["candidate_link_map"]
+    if digest(archive) != receipt["gzip_sha256"]:
+        raise ValueError("compressed link map differs from the tested link receipt")
+    with gzip.open(archive, "rb") as src, destination.open("xb") as out:
+        shutil.copyfileobj(src, out)
+    if digest(destination) != receipt["sha256"] or digest(evidence) != proof_hash:
+        raise ValueError("raw link map or command evidence differs")
+    return physical, commands["binary_sha256"], proof_hash, proof["selection_sha256"]
+
+
+def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None):
+    release = read(control)
+    if tested_group is not None:
+        with TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "link.map"
+            keys, elf_sha, proof, selection_sha = tested_map(control, tested_group, map_file, elf, raw)
+            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha)
+            result["tested_group_evidence_sha256"] = proof
+            result["physical_selection_sha256"] = selection_sha
+            return result
+    return rank_map(control, selection, map_file, elf, nm, details,
+                    release["source_library_sha256"], release["binary"]["sha256"])
+
+
+def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha):
+    original = read(control)["source_library_sha256"]
+    if digest(elf) != elf_sha:
+        raise ValueError("supply the physical executable for this map")
     map_sha = digest(map_file)
-    keys = release["source_library_sha256"]
     candidates, symbols, addresses = mapped_functions(map_file, nm, elf, keys)
     references, uses, found = defaultdict(Counter), defaultdict(list), defaultdict(dict)
     ambiguous = set()
@@ -129,21 +168,21 @@ def rank(control, selection, map_file, elf, nm, *, details=None):
         if not sites:
             continue
         parent = selected["archives"].get(key, {}).get("pilot", {})
-        same = parent.get("candidate_sha256", keys[key]) == keys[key]
+        same = parent.get("candidate_sha256", original[key]) == keys[key]
         isolated = {n:r for n,r in sites.items() if r["archive_identifier_uses"] == 1 and not r["unqualified_symbol_in_elf"]}
         archives[key] = dict(control_archive_bytes_match=same, functions=len(sites),
                              pointer_types=sum(r["pointer_types"] for r in sites.values()),
                              isolated_functions=len(isolated), isolated_pointer_types=sum(r["pointer_types"] for r in isolated.values()))
         if isolated:
             isolated_rows[key] = isolated
-    if map_sha != digest(map_file) or release["binary"]["sha256"] != digest(elf):
+    if map_sha != digest(map_file) or elf_sha != digest(elf):
         raise ValueError("control map or executable changed during the scan")
     if details:
         write_result(details, isolated_rows)
     totals = {label:sum(row["isolated_pointer_types"] for row in archives.values() if row["control_archive_bytes_match"] == same)
               for label,same in (("archive_bytes_match",True),("different_archive_bytes",False))}
     return dict(control_sha256=digest(control), compiler_selection_sha256=pinned, compiler_pointer_types=selected["counts"]["all"]["after"],
-                map_sha256=map_sha, elf_sha256=release["binary"]["sha256"], confirmed_symbol_addresses=addresses,
+                map_sha256=map_sha, elf_sha256=elf_sha, confirmed_symbol_addresses=addresses,
                 scanner_sha256=digest(ROOT/"tools/private-inlines/src/bin/pointer-functions.rs"), archives=archives,
                 isolated_pointer_types=totals)
 
@@ -154,5 +193,6 @@ if __name__ == "__main__":
         cli.add_argument(arg, type=Path)
     cli.add_argument("--nm", default="nm", help="GNU nm or llvm-nm with ELF support")
     cli.add_argument("--details", type=Path, help="write per-function source hashes and lexical counts")
+    cli.add_argument("--tested-group", type=Path, help="directory with verified.json and selection.json for the input ELF and compressed map")
     args = cli.parse_args()
-    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details))
+    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group))

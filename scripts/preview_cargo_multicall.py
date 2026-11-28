@@ -1,5 +1,6 @@
 """Relink one qualified Cargo archive in isolation against the saved complete Linux link command."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -82,7 +83,19 @@ def engine_mapper(namespace):
     return prepare
 
 
-def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=(), repeated_build_inputs=None):
+def retain_link_map(source, target):
+    """Keep the GNU linker map beside its ELF in the same atomic result directory."""
+    checksum = sha256()
+    with source.open("rb") as src, target.open("xb") as dst:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=dst, mtime=0, compresslevel=1) as zipped:
+            while chunk := src.read(1024 * 1024):
+                checksum.update(chunk)
+                zipped.write(chunk)
+    return dict(sha256=checksum.hexdigest(), gzip_sha256=digest(target))
+
+
+def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=(),
+                 repeated_build_inputs=None, keep_candidate_map=False):
     """Replay the full linker command with explicitly selected inputs and compare the complete control ELF."""
     release = json.loads(parent_bytes)
     if output.exists():
@@ -125,6 +138,8 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
             if name == "candidate":
                 checks.update(exercise(elf, stage))
                 shutil.copy2(elf, result / "rustbox")
+                if keep_candidate_map:
+                    checks["candidate_link_map"] = retain_link_map(stage / "link.map", result / "link.map.gz")
         if parent.read_bytes() != parent_bytes:
             raise ValueError("source release changed during the comparison")
         checks.update(parent_link_report_sha256=sha256(parent_bytes).hexdigest(), linker_command_sha256=COMMAND_SHA)

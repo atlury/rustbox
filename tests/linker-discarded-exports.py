@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """0BSD. Exercise discarded Rust section ownership and live ELF address checks."""
+from hashlib import sha256
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -7,10 +9,55 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from rank_discarded_c_exports import mapped_functions
+from preview_cargo_multicall import retain_link_map
+from rank_discarded_c_exports import mapped_functions, tested_map
 
 
 class LinkerSections(unittest.TestCase):
+    def test_candidate_map_requires_the_tested_elf_and_archive_inputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def save(path, obj):
+                path.write_text(json.dumps(obj))
+                return sha256(path.read_bytes()).hexdigest()
+            elf = root / "rustbox"
+            elf.write_bytes(b"candidate")
+            elf_sha = sha256(elf.read_bytes()).hexdigest()
+            control = root / "release.json"
+            control_sha = save(control, dict(binary=dict(sha256="old-elf"),
+                                             source_library_sha256={"one.a":"original", "two.a":"same"}))
+            row = dict(pilot=dict(control_sha256="original", candidate_sha256="new"))
+            selected = dict(parent_link_sha256=control_sha, parent_binary_sha256="old-elf",
+                            counts={"all":{"after":42}}, archives={"one.a":row})
+            selection = save(root / "selection.json", selected)
+            raw = root / "link.map"
+            raw.write_bytes(b" GNU ld map " * 200000)
+            archive = root / "link.map.gz"
+            receipt = retain_link_map(raw, archive)
+            self.assertEqual(receipt, retain_link_map(raw, root / "copy.gz"))
+            comparison = dict(candidate_link_map=receipt, parent_link_report_sha256=control_sha,
+                              selection_sha256=selection,
+                              parent=dict(sha256="old-elf", archive_sha256={"one.a":"original"}),
+                              candidate=dict(sha256=elf_sha, archive_sha256={"one.a":"new"}))
+            commands = dict(selection_sha256=selection, binary_sha256=elf_sha, side="candidate",
+                            suites={"gcc":{"passed":3}}, comparisons=3)
+            evidence = dict(selection_sha256=selection, counts=selected["counts"], link=comparison, commands=commands)
+            proof_sha = save(root / "verified.json", evidence)
+            unpacked = root / "decoded"
+            self.assertEqual(tested_map(control, root, archive, elf, unpacked),
+                             ({"one.a":"new", "two.a":"same"}, elf_sha, proof_sha, selection))
+            self.assertEqual(unpacked.read_bytes(), raw.read_bytes())
+            receipt["sha256"] = "incorrect"
+            save(root / "verified.json", evidence)
+            with self.assertRaisesRegex(ValueError, "raw link map"):
+                tested_map(control, root, archive, elf, root / "bad")
+            archive.write_bytes(b"wrong map")
+            with self.assertRaisesRegex(ValueError, "compressed link map"):
+                tested_map(control, root, archive, elf, root / "another")
+            elf.write_bytes(b"wrong executable")
+            with self.assertRaisesRegex(ValueError, "executable"):
+                tested_map(control, root, archive, elf, root / "another")
+
     def test_discarded_ownership(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "link.map"

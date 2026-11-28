@@ -455,6 +455,7 @@ def relink(link, log, selection, output):
         return objects, changed, dict(archive_sha256=hashes)
 
     preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()),
+                 keep_candidate_map=True,
                  **({"direct_archives": batch_paths} if batch_paths else {}),
                  **({"repeated_build_inputs": repeated} if repeated else {}))
 
