@@ -1939,7 +1939,7 @@ The route-table pilot replaces a 256-bucket raw linked-list index with owned nam
 
 The complete translated ip archive reproduced the same 173,243 canonical lookup results. The archive passed Memcheck on each configuration and all 63 public route-table filters. [Optimized ip archive](evidence/iproute2-ip-owned-route-tables.json)
 
-All 18 cold-built engines with owned routing tables matched both canonical compilers across 3,118,374 lookup cases and passed 126 Memcheck runs. [Verified routing-table archives](evidence/iproute2-owned-route-tables-archives.json) The full multicall with 1 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-ip-route-tables-multicall.json)
+All 18 cold-built engines with owned routing tables matched both canonical compilers across 3,118,374 lookup cases and passed 126 Memcheck runs. [Verified routing-table archives](evidence/iproute2-owned-route-tables-archives.json) The full multicall with 18 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-all-route-tables-multicall.json) The full multicall with 1 replacement archive(s) passed all 63 route-table filters via both invocation modes against both canonical compilers. [Public executable comparison](evidence/iproute2-ip-route-tables-multicall.json)
 
 This linked executable has 702,679 raw-pointer type occurrences across its compiler inputs. [Whole-source census](evidence/route-tables-ip-compiler-census.json)
 
