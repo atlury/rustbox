@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 14 unused private inline helpers in inetutils-2.8, procps-ng-4.0.7. Removing them reduced the selected source count by **24** to **610,925** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-610925.json).
+
 The current compiler sources for arpd, tc passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 3,834 further raw-pointer type occurrences and the grouped source census is **610,949**. [Compiler and archive test receipts](evidence/cascaded-source-610949.json).
 
 GNU Coreutils documentation lookups and their unused layouts removed **210** raw-pointer occurrences across 6 cold archives. The selected source count is **614,783** for 499 names. [Per-archive lookup and layout totals](evidence/cascaded-source-614783.json).
