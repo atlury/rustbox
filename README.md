@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The current compiler sources for ip passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 8 further raw-pointer type occurrences and the grouped source census is **642,288**. [Compiler and archive test receipts](evidence/cascaded-source-642288.json).
+
 The executable with **660,286 raw-pointer type occurrences** in its verified source selection passed **884 dispatch checks**, **14,022 public command comparisons**, and 1,238 affected-package comparisons. The source and command receipts identify the same ELF SHA-256. [Source selection and test hashes](evidence/ffi-grouped-public-660286.json).
 
 The executable built from the **661,191-occurrence** selection passed all **884 dispatch checks** and **14,022 public comparisons**, following 1,238 affected-package checks against the canonical compilers. [Executable and public suite hashes](evidence/ffi-grouped-public-661191.json).
