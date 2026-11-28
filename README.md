@@ -2625,6 +2625,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Shared glibc FILE definitions and their selected declaration passes removed **734 further raw-pointer type occurrences** across util-linux-2.42.4. The grouped source census is **642,296**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-642296.json).
+
 The bounded ancillary-message iterator, shared FILE and leaf structs and their selected declaration passes removed **281 further raw-pointer type occurrences** across inetutils-2.8. The grouped source census is **643,030**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-643030.json).
 
 Compiler-checked C strings and their selected declaration passes removed **8,953 further raw-pointer type occurrences** across procps-ng-4.0.7. The grouped source census is **643,311**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-643311.json).
