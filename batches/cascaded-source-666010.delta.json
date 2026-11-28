@@ -1,0 +1,263 @@
+{
+  "counts": {
+    "all": {
+      "after": 666010,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 596326,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "573d314955b3fdde0367e9dc28a233228b74832c37f4b911fb36701c88f1ac80",
+  "replacements": {
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "directory": "work/analysis/noninline-c-helpers/batch/libbc_1_08_2_normalized_audit-550096ad7a0f",
+      "pilot": {
+        "archive": "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+        "candidate_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+        "candidate_sources_sha256": "ebedce0fda38899b3a57c971b96104a47e4fe631eecd044e6e6646001d64fc41",
+        "compiler_selected_sources": 23,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+        "dead_sites": {
+          "src/bc/scan.rs": {
+            "yyunput": 156642
+          }
+        },
+        "parent_sources_sha256": "dedf4b520d89c383680e639e1b323212fcb0045b7f0b83fd4c78613cd0ea8826",
+        "private_c_helper_scanner_sha256": "771ab40e00efe7bc8966d33e3704a501c7054bc7b2642317fd87b29c87242dbf",
+        "private_helpers_removed": 1,
+        "raw_pointer_types_removed": 6,
+        "referenced_helpers_removed": 0,
+        "referenced_pointer_types_removed": 0,
+        "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "directory": "work/analysis/foreign-pointer-statics/batch/libcoreutils_small_05_normalized_reachable-8d4decf19d19",
+      "pilot": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+        "candidate_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+        "candidate_sources_sha256": "5a5e886f0949a08b270c065d852f50328e3a2b52104b106328b2a783d1cc66db",
+        "compiler_selected_sources": 17,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+        "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+        "raw_pointer_types_removed": 45,
+        "scalar_ffi": {
+          "Version": {
+            "copies": 10,
+            "provider": "src/basenc.rs",
+            "signature": "static mut Version: *const ::core::ffi::c_char;"
+          },
+          "optarg": {
+            "copies": 7,
+            "provider": "src/basenc.rs",
+            "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+          },
+          "program_name": {
+            "copies": 11,
+            "provider": "src/basenc.rs",
+            "signature": "static mut program_name: *const ::core::ffi::c_char;"
+          },
+          "stderr": {
+            "copies": 9,
+            "provider": "src/chroot.rs",
+            "signature": "static mut stderr: *mut crate::src::basenc::_IO_FILE;"
+          },
+          "stdin": {
+            "copies": 4,
+            "provider": "src/cksum.rs",
+            "signature": "static mut stdin: *mut crate::src::basenc::_IO_FILE;"
+          },
+          "stdout": {
+            "copies": 10,
+            "provider": "src/chroot.rs",
+            "signature": "static mut stdout: *mut crate::src::basenc::_IO_FILE;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+        "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "directory": "work/analysis/scalar-alias-chains/verified-layout-batch/libftpd_audit-be86826d2218",
+      "pilot": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a",
+        "candidate_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+        "candidate_sources_sha256": "fc1bb00f1658f8b5e7af76a50b14cd4d92d8932c801e4c8e9116fc466eecf279",
+        "compiler_selected_sources": 54,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+        "parent_sources_sha256": "13595d3873f41f94932df604314ca73cf0a8b4614ddd5946a7763c3f18401cd8",
+        "raw_pointer_types_removed": 184,
+        "scalar_ffi": {
+          "__getdelim": {
+            "copies": 27,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_long;"
+          },
+          "__overflow": {
+            "copies": 27,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn __overflow(a0: *mut crate::src::ftpd::auth::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "__uflow": {
+            "copies": 27,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn __uflow(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fclose": {
+            "copies": 5,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn fclose(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fdopen": {
+            "copies": 3,
+            "provider": "src/ftpd/ftpd.rs",
+            "signature": "fn fdopen(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char) -> *mut crate::src::ftpd::auth::_IO_FILE;"
+          },
+          "fflush": {
+            "copies": 3,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn fflush(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fileno": {
+            "copies": 4,
+            "provider": "src/ftpd/ftpcmd.rs",
+            "signature": "fn fileno(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "flockfile": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn flockfile(a0: *mut crate::src::ftpd::auth::_IO_FILE);"
+          },
+          "funlockfile": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn funlockfile(a0: *mut crate::src::ftpd::auth::_IO_FILE);"
+          },
+          "getc": {
+            "copies": 2,
+            "provider": "src/ftpd/ftpcmd.rs",
+            "signature": "fn getc(a0: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "putc": {
+            "copies": 4,
+            "provider": "src/ftpd/ftpcmd.rs",
+            "signature": "fn putc(a0: ::core::ffi::c_int, a1: *mut crate::src::ftpd::auth::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "rpl_fopen": {
+            "copies": 4,
+            "provider": "src/ftpd/conf.rs",
+            "signature": "fn rpl_fopen(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut crate::src::ftpd::auth::_IO_FILE;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+        "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+      }
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "directory": "work/analysis/scalar-alias-chains/verified-layout-batch/libpatch_2_8_normalized_audit-fefe797aa3b1",
+      "pilot": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a",
+        "candidate_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+        "candidate_sources_sha256": "e43d5d051b2f41ddb0021d915dad12cd0445d4f7298ae6b5e27560d7c1feffe4",
+        "compiler_selected_sources": 69,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+        "parent_sources_sha256": "dc9f1f566dfd6e6ef43713df8c04f34a9b676692388cee4ef2a4a8de521eb753",
+        "raw_pointer_types_removed": 169,
+        "scalar_ffi": {
+          "Fclose": {
+            "copies": 2,
+            "provider": "src/src/patch.rs",
+            "signature": "fn Fclose(a0: *mut crate::src::lib::argmatch::_IO_FILE);"
+          },
+          "Fflush": {
+            "copies": 4,
+            "provider": "src/src/merge.rs",
+            "signature": "fn Fflush(a0: *mut crate::src::lib::argmatch::_IO_FILE);"
+          },
+          "Fputc": {
+            "copies": 3,
+            "provider": "src/src/merge.rs",
+            "signature": "fn Fputc(a0: ::core::ffi::c_int, a1: *mut crate::src::lib::argmatch::_IO_FILE);"
+          },
+          "Fputs": {
+            "copies": 4,
+            "provider": "src/src/merge.rs",
+            "signature": "fn Fputs(a0: *const ::core::ffi::c_char, a1: *mut crate::src::lib::argmatch::_IO_FILE);"
+          },
+          "Fwrite": {
+            "copies": 3,
+            "provider": "src/src/merge.rs",
+            "signature": "fn Fwrite(a0: *const ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::lib::argmatch::_IO_FILE);"
+          },
+          "__getdelim": {
+            "copies": 24,
+            "provider": "src/lib/backup_find.rs",
+            "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_long;"
+          },
+          "__overflow": {
+            "copies": 24,
+            "provider": "src/lib/backup_find.rs",
+            "signature": "fn __overflow(a0: *mut crate::src::lib::argmatch::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "__uflow": {
+            "copies": 24,
+            "provider": "src/lib/backup_find.rs",
+            "signature": "fn __uflow(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fclose": {
+            "copies": 3,
+            "provider": "src/lib/close_stream.rs",
+            "signature": "fn fclose(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fdopen": {
+            "copies": 2,
+            "provider": "src/src/patch.rs",
+            "signature": "fn fdopen(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char) -> *mut crate::src::lib::argmatch::_IO_FILE;"
+          },
+          "ferror": {
+            "copies": 4,
+            "provider": "src/lib/close_stream.rs",
+            "signature": "fn ferror(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fflush": {
+            "copies": 2,
+            "provider": "src/lib/error.rs",
+            "signature": "fn fflush(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fileno": {
+            "copies": 2,
+            "provider": "src/src/patch.rs",
+            "signature": "fn fileno(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fputc": {
+            "copies": 2,
+            "provider": "src/lib/parse_datetime.rs",
+            "signature": "fn fputc(a0: ::core::ffi::c_int, a1: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "fputs": {
+            "copies": 3,
+            "provider": "src/lib/parse_datetime.rs",
+            "signature": "fn fputs(a0: *const ::core::ffi::c_char, a1: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_int;"
+          },
+          "ftello": {
+            "copies": 2,
+            "provider": "src/src/pch.rs",
+            "signature": "fn ftello(a0: *mut crate::src::lib::argmatch::_IO_FILE) -> ::core::ffi::c_long;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+        "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+      }
+    }
+  },
+  "selection_sha256": "ac9db646af2e5d4dab24bd78d235afe1f308f5644199ce62b496e2bd1c3f1212"
+}

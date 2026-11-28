@@ -8,6 +8,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from build_ffi_cohort import NoReduction, build, ranked_inputs, read
@@ -105,8 +106,38 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
             write_result(receipt, rows)
 
 
-def link_cohort(control, original, link_log, directory, through, output, volume):
+def compatible_selection(control, original, extra):
     base = read(original)
+    if extra is None:
+        return base
+    selected = read(extra)
+    release = read(control)
+    if (selected["parent_link_sha256"] != base["parent_link_sha256"] or digest(control) != base["parent_link_sha256"]
+            or selected["parent_binary_sha256"] != base["parent_binary_sha256"]
+            or not base["archives"].keys() <= selected["archives"].keys()):
+        raise ValueError("additional compiler selection has a different base")
+    gains = 0
+    for key, item in selected["archives"].items():
+        parent = base["archives"].get(key)
+        if parent == item:
+            continue
+        row = item["pilot"]
+        expected = release["source_library_sha256"][key]
+        old = parent["pilot"] if parent else {}
+        gain = row["raw_pointer_types_removed"] - old.get("raw_pointer_types_removed", 0)
+        if (gain <= 0 or row["control_sha256"] != expected
+                or row["candidate_sha256"] != old.get("candidate_sha256", expected)
+                or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])):
+            raise ValueError(f"extra compiler selection changes archive bytes or loses a reduction for {key}")
+        gains += gain
+    if base["counts"]["all"]["after"] - gains != selected["counts"]["all"]["after"]:
+        raise ValueError("extra compiler selection has a different aggregate reduction")
+    return selected
+
+
+def link_cohort(control, original, link_log, directory, through, output, volume, extra=None):
+    base = read(original)
+    effective = compatible_selection(control, original, extra)
     schedule = read(directory / "schedule.json")
     if (schedule["previous_selection_sha256"] != digest(original) or schedule["control_sha256"] != digest(control)
             or not 1 <= through <= len(schedule["cohorts"])):
@@ -123,15 +154,18 @@ def link_cohort(control, original, link_log, directory, through, output, volume)
             row = read(folder / "pilot.json")
             if digest(folder / "pilot.json") != item["pilot_sha256"] or row.get("ffi_parent") != base["archives"].get(key,{}).get("pilot"):
                 raise ValueError(f"unexpected compiler receipt for {key}")
+            previous_row = effective["archives"].get(key, {}).get("pilot", {})
+            if row["raw_pointer_types_removed"] <= previous_row.get("raw_pointer_types_removed", 0):
+                continue
             if row["candidate_sha256"] == row["control_sha256"]:
                 identical.append(folder)
             elif namespace_available(key,row):
                 changed.append(folder)
             else:
                 deferred[key] = "requires a package link adapter and canonical command suite"
-    if not changed and not identical:
+    if not changed and not identical and extra is None:
         raise ValueError("no qualified archives for this cohort")
-    qualify(control, original, link_log, output, changed, volume, extra_identical=identical)
+    qualify(control, extra or original, link_log, output, changed, volume, extra_identical=identical)
     write_result(output / "cohorts.json", dict(through=through, schedule_sha256=digest(directory/"schedule.json"),
                  verified_sha256=digest(output/"verified.json"), deferred=deferred))
 
@@ -169,6 +203,14 @@ def public_suites(output):
             "--jobs", "4", "--output", mounted/"batch.json"]),
     ]
     env = dict(os.environ, RUSTBOX_MULTICALL_TEST_BINARY=str(elf.resolve()))
+    receipt = output / "public.json"
+    if receipt.exists():
+        saved = read(receipt)
+        if (saved["binary_sha256"] != binary or set(saved["suites"]) != {name for name, _, _ in suites}
+                or any(saved["suites"][name] != dict(passed=count, report_sha256=digest(reports / (name + ".json")))
+                       for name, count, _ in suites)):
+            raise ValueError("saved public checks differ from the executable or test reports")
+        return
     results = {}
     for name, count, cmd in suites:
         with (reports / (name + ".log")).open("w") as log:
@@ -181,7 +223,7 @@ def public_suites(output):
     write_result(output/"public.json", dict(binary_sha256=binary, suites=results))
 
 
-def follow(control, previous, directory, link_log, output, volume, interval):
+def follow(control, previous, directory, link_log, output, volume, interval, extra=None):
     if interval <= 0:
         raise ValueError("poll interval must be positive")
     schedule = read(directory / "schedule.json")
@@ -195,11 +237,14 @@ def follow(control, previous, directory, link_log, output, volume, interval):
             continue
         # Pick up all finished cohorts in one link when cold builds have advanced.
         receipts = [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]
-        revision = sha256("".join(receipts).encode()).hexdigest()[:12]
+        revision = sha256(("".join(receipts) + (digest(extra) if extra else "")).encode()).hexdigest()[:12]
         result = output / f"through-{ready}-{revision}"
-        with result.with_suffix(".lock").open("a") as lock:
+        with result.with_suffix(".follow.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            link_cohort(control, previous, link_log, directory, ready, result, volume)
+            # A new process picks up package adapters registered during a long build.
+            subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
+                            str(ready), result, "--coreutils-volume", volume,
+                            *(["--unchanged-selection", extra] if extra else [])], check=True)
             if receipts != [digest(directory / f"cohort-{i}.json") for i in range(1, ready+1)]:
                 raise ValueError("archive receipts changed during the physical link")
             if ready == len(groups):
@@ -226,14 +271,15 @@ if __name__ == "__main__":
         if p is l:
             p.add_argument("through",type=int)
         p.add_argument("output",type=Path)
+        p.add_argument("--unchanged-selection", type=Path, help="include stronger sources with exactly the scheduled archive bytes")
         p.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
     f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":
         build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed)
     elif a.mode == "follow":
-        follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval)
+        follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval, a.unchanged_selection)
     else:
         with a.output.with_name(a.output.name+".lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            link_cohort(a.control,a.previous,a.link_log,a.directory,a.through,a.output,a.coreutils_volume)
+            link_cohort(a.control,a.previous,a.link_log,a.directory,a.through,a.output,a.coreutils_volume,a.unchanged_selection)

@@ -2593,6 +2593,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped build has **666,010 raw-pointer type occurrences** in its compiler-source selection. Four compatible cold archives remove another 238 from the 666,248 selection. This includes three additional occurrences in GNU patch. The grouped build driver accepts this manifest with `--unchanged-selection`, checks the archive hashes and keeps the stronger compatible input for each archive. The `follow` command runs canonical suites on completed groups and the 884 dispatcher and 14,022 public cases on the final executable. [Source census](evidence/cascaded-source-666010.json) · [Compiler selection delta](batches/cascaded-source-666010.delta.json).
+
 The compiler inputs for the tested multicall executable now contain **666,398 raw-pointer type occurrences** across 499 applet names. Four byte-identical Linux archives account for the 286-occurrence reduction from 666,684. They remove 184 occurrences in Inetutils `ftpd`, 51 in Flex, 45 in Coreutils and 6 in GNU bc. Their archive hashes match the inputs to the executable that passed 722 canonical command comparisons. [Archive hashes and executable evidence](evidence/ffi-tested-666398.json) · [Compiler selection delta](batches/ffi-tested-666398.delta.json).
 
 Three Linux archive builds bring the compiler-source count to **666,248 raw-pointer type occurrences** across 499 names. The reductions beyond the 666,757 checkpoint are 234 in `e2fsck`, 224 in `debugfs` and 51 in Flex. The grouped executable check is pending. [Archive receipts](evidence/cascaded-source-666248.json) · [Reproducible compiler selection](batches/cascaded-source-666248.delta.json).
