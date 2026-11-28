@@ -126,10 +126,10 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     checked = read(commands)
     if owned:
         filters = checked.get("owned_route_tables", {})
-        previous = read(PUBLIC)
+        public_reference = read(PUBLIC)
         if (filters.get("engines") != archive_checks(selected) or filters.get("archive_evidence_sha256") != digest(ARCHIVES)
                 or filters.get("public_reference_sha256") != digest(PUBLIC)
-                or filters.get("comparisons") != {f: previous[f] for f in FIELDS}):
+                or filters.get("comparisons") != {f: public_reference[f] for f in FIELDS}):
             raise ValueError("owned route-table checks differ from the qualified engines or public filters")
     suites = {package.rsplit("-", 1)[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
     bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
