@@ -146,6 +146,9 @@ def replay_selected_modules(modules, read, row, scanner=None):
         def aliases(crate, sources, scanner):
             return share_aliases(crate, sources, scanner, name=name)
         return replay_sources(modules, read, row, syntax_tool(name), transform=aliases)
+    elif "variadic_scanner_sha256" in row:
+        from build_variadic_ffi import replay_layer as replay_variadic
+        return replay_variadic(modules, read, row, syntax_tool("variadic-ffi"))
     elif "private_c_helper_scanner_sha256" in row:
         from build_private_c_helpers import recorded
         from build_scalar_ffi import replay_layer as replay_sources
@@ -170,7 +173,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
         from build_scalar_ffi import replay_layer as replay_sources
         from build_stacked_declarations import transform
         def stacked(crate, sources, tool):
-            return transform(crate, sources, row["unused_types"], row["foreign_declarations"], tool)
+            return transform(crate, sources, row.get("private_helpers") or row["unused_types"], row["foreign_declarations"], tool)
         return replay_sources(modules, read, row, scanner or syntax_tool("unused-c-types"), transform=stacked)
     else:
         return replay_layer(modules, read, row, scanner or syntax_tool("unused-c-types"))
@@ -260,7 +263,7 @@ def materialize(link, manifest):
         directory = (ROOT / relative).resolve()
         if not directory.is_relative_to(ROOT / "work/analysis"):
             raise ValueError("build directory must remain inside the local analysis tree")
-        foreign = row["control_sha256"] == row["candidate_sha256"] and ("ffi_passes" in row or "ranges" in row or "unused_after_foreign" in row or "private_c_helper_scanner_sha256" in row or receipt_scanner(row))
+        foreign = row["control_sha256"] == row["candidate_sha256"]
         (identical if foreign else changed).append(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
         with directory.with_name(directory.name + ".materialize.lock").open("a") as lock:
@@ -280,6 +283,9 @@ def materialize(link, manifest):
                     elif receipt_scanner(row):
                         from build_scalar_alias_chains import trial
                         trial(link, key, stage, name=receipt_scanner(row))
+                    elif "variadic_scanner_sha256" in row:
+                        from build_variadic_ffi import build
+                        build(link, key, stage)
                     elif "private_c_helper_scanner_sha256" in row:
                         from build_private_c_helpers import build
                         build(link, key, stage)
@@ -293,9 +299,9 @@ def materialize(link, manifest):
                         trial(link, foreign_manifest, key, stage)
                     elif "foreign_declarations" in row:
                         from build_stacked_declarations import build
-                        build(link, row["unused_types"], row["foreign_declarations"], key, stage)
+                        build(link, row.get("private_helpers") or row["unused_types"], row["foreign_declarations"], key, stage)
                     else:
-                        script = "build_current_foreign_declarations.py" if foreign else "build_unused_c_types.py"
+                        script = "build_current_foreign_declarations.py" if "ranges" in row else "build_unused_c_types.py"
                         subprocess.run([sys.executable, "-B", ROOT / "scripts" / script,
                                         "--link", link, "--archive", key, "--output", stage], check=True)
                     verify(stage)

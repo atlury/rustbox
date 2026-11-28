@@ -32,12 +32,17 @@ class Recount(unittest.TestCase):
                 folder.mkdir(parents=True)
                 write_result(folder / "pilot.json", {**base, "archive":key, "control_sha256":sha, "candidate_sha256":sha,
                                                      "alias_chain_scanner_sha256":"scanner", "raw_pointer_types_removed":5})
+            stale = batch / "stale-stronger"
+            stale.mkdir()
+            wrong_parent = read(batch / "exact/pilot.json")
+            wrong_parent.update(parent_sources_sha256="older modules", raw_pointer_types_removed=90)
+            write_result(stale / "pilot.json", wrong_parent)
             def replay(control, changed, extra_foreign):
                 self.assertEqual(changed, [old])
                 self.assertEqual(extra_foreign, [batch / "exact"])
                 return dict(counts={"all":{"after":95}}, archives={"a":entry,
                             "b":dict(directory="batch/exact", pilot=read(batch/"exact/pilot.json"))})
-            with patch.object(gate, "ROOT", root), patch.object(gate, "plan", replay):
+            with patch.object(gate, "compiler_parents", return_value={"b": "parent"}), patch.object(gate, "ROOT", root), patch.object(gate, "plan", replay):
                 report = gate.recount(control, previous, [batch], root / "result")
                 self.assertEqual(set(report["identical_replacements"]), {"b"})
                 entry["pilot"] = {**base,"candidate_sha256":"different"}

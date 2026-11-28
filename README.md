@@ -2595,6 +2595,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The executable that passed 722 canonical command comparisons now accounts for **664,406 raw-pointer type occurrences** across 499 names. Replaying twenty compatible archive selections removed another 1,943 occurrences from its compiler inputs and preserved every selected archive byte. [Tested ELF and compiler census](evidence/ffi-tested-664406.json).
+
+The separate grouped build has **661,191 occurrences** in its compiler inputs, 1,753 fewer than its previous census. The recount selected the strongest compatible cold build per archive and checked its exact parent source bytes. Its combined executable is still in qualification. [Source census and twenty archive changes](evidence/cascaded-source-661191.json).
+
 All 25 Coreutils and util-linux archives in the pointer-removal queue reproduced their production linker inputs byte for byte. Fourteen archives link directly and eleven use private symbol names. Coreutils batch 01 occupies two positions in the link and supplies 328 runtime objects shared with gzip. [Archive hashes and all 26 linker positions](evidence/small-batch-production-link-slots.json).
 
 The grouped linker can replace any of the 26 GNU Inetutils archives individually. Regenerating all 26 reproduced the installed archives byte for byte, including all 4,625 private symbol mappings. Telnet’s separate printf object also matched its production linker input. The existing multicall passed 133 command cases against each of the GCC and Clang builds. To repeat the archive comparison on Linux, run `python3 tests/grouped-inetutils.py CONTROL LINK_LOG OUTPUT` with the pinned Coreutils and Inetutils build volumes mounted. [Archive and command results](evidence/inetutils-grouped-link-and-commands.json).

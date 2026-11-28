@@ -29,7 +29,13 @@ def transform(crate, sources, types, foreign, tool=None):
             or types["archive"] != foreign["archive"]
             or not (types["control_sha256"] == foreign["control_sha256"] == foreign["candidate_sha256"])):
         raise ValueError("both cold builds must start from the same compiler inputs and archive")
-    modified, type_facts = unused_types(crate, sources, tool)
+    if "private_c_helper_scanner_sha256" in types:
+        from build_private_c_helpers import recorded
+        modified, type_facts = recorded(types)(crate, sources)
+        primary_field = "private_helpers"
+    else:
+        modified, type_facts = unused_types(crate, sources, tool)
+        primary_field = "unused_types"
     erased, foreign_facts = apply_spans(crate, sources, foreign["ranges"])
     for pilot, changes, facts in ((types, modified, type_facts), (foreign, erased, foreign_facts)):
         if (source_digest(sources, changes) != pilot["candidate_sources_sha256"]
@@ -50,7 +56,7 @@ def transform(crate, sources, types, foreign, tool=None):
                   for m, data in modified.items())
     if removed != types["raw_pointer_types_removed"] + foreign["raw_pointer_types_removed"]:
         raise ValueError("independent pointer recount differs from the disjoint edits")
-    return modified, dict(raw_pointer_types_removed=removed, unused_types=types, foreign_declarations=foreign)
+    return modified, {primary_field: types, "foreign_declarations": foreign, "raw_pointer_types_removed": removed}
 
 
 def build(link, types, foreign, archive, output):
@@ -108,9 +114,13 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.mounted:
+        from check_cargo_private_inlines import ROOT, layout
+        crate, _ = layout(args.mounted)
+        primary, foreign = json.loads((ROOT / crate / INPUTS).read_bytes())
         def mounted(crate, sources):
-            return transform(crate, sources, *json.loads((crate / INPUTS).read_bytes()))
-        compile_mounted_sources(args.mounted, mounted, MARKER, allow_identical=False)
+            return transform(crate, sources, primary, foreign)
+        compile_mounted_sources(args.mounted, mounted, MARKER,
+                                allow_identical=primary["control_sha256"] == primary["candidate_sha256"])
     elif all((args.link, args.types, args.foreign, args.output)) and (args.archive or args.all):
         types, foreign = (json.loads(path.read_bytes())["archives"] for path in (args.types, args.foreign))
         if args.all:

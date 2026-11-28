@@ -5,7 +5,9 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from audit_linked_pointers import measure
 from build_scalar_alias_chains import receipt_scanner
+from check_e2fsprogs_dirhash_arrays import source_list_digest
 from qualify_projected_archives import checked_executable
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -41,7 +43,9 @@ def archive_candidates(control, roots, alternatives):
             raise ValueError(f"missing cold-build directory {root}")
         for path in sorted(root.glob("*/pilot.json")):
             row = read(path)
-            if receipt_scanner(row) or "ffi_passes" in row or "private_c_helper_scanner_sha256" in row:
+            known = ("ffi_passes", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
+                     "removed_declarations", "variadic_scanner_sha256")
+            if receipt_scanner(row) or any(field in row for field in known):
                 yield path, row
     for manifest in alternatives:
         other = read(manifest)
@@ -53,6 +57,19 @@ def archive_candidates(control, roots, alternatives):
                     or item["pilot"] != read(path)):
                 raise ValueError(f"compatible selection differs from its cold receipt for {key}")
             yield path, item["pilot"]
+
+
+def compiler_parents(release, keys):
+    files = {key: {} for key in keys}
+    if files:
+        def observe(archive, module, checksum, data):
+            selected = files.get(str(archive))
+            if selected is not None:
+                if str(module) in selected:
+                    raise ValueError(f"duplicate compiler source {archive}/{module}")
+                selected[str(module)] = checksum.hex()
+        measure(release, inspect_module=observe)
+    return {key: source_list_digest(modules) for key, modules in files.items() if modules}
 
 
 def recount(control, previous, roots, output, tested=None, elf=None, *, projection=None, tested_control=None, tested_selection=None, alternatives=()):
@@ -77,12 +94,18 @@ def recount(control, previous, roots, output, tested=None, elf=None, *, projecti
 
     archives = {key: ROOT / item["directory"] for key, item in original["archives"].items()}
     selected = {}
-    for path, row in archive_candidates(control, roots, alternatives):
+    candidates = list(archive_candidates(control, roots, alternatives))
+    # Older cold builds can have the same archive hash and different parent
+    # source bytes. Check unselected archives before ranking those receipts.
+    unselected = {row["archive"] for _, row in candidates if row["archive"] not in original["archives"]
+                  and row["control_sha256"] == row["candidate_sha256"] == release["source_library_sha256"].get(row["archive"])}
+    parents = compiler_parents(release, unselected)
+    for path, row in candidates:
         key = row["archive"]
         parent = original["archives"].get(key, {}).get("pilot", {})
         expected = release["source_library_sha256"].get(key)
         if (expected != row["control_sha256"] or row["candidate_sha256"] != parent.get("candidate_sha256", expected)
-                or (parent and row["parent_sources_sha256"] != parent["parent_sources_sha256"])):
+                or row["parent_sources_sha256"] != parent.get("parent_sources_sha256", parents.get(key))):
             continue
         gain = row["raw_pointer_types_removed"] - parent.get("raw_pointer_types_removed", 0)
         if gain > selected.get(key, {}).get("gain", 0):

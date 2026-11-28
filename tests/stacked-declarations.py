@@ -29,7 +29,7 @@ class StackedDeclarations(unittest.TestCase):
         self.type_only = self.original.replace(definition, definition.translate(WHITESPACE))
         self.expected = self.type_only.replace(declaration, declaration.translate(WHITESPACE))
 
-    def run_pair(self, type_only, stale=False):
+    def run_pair(self, type_only, stale=False, helper=False):
         def receipt(data):
             return dict(archive="test.a", control_sha256="control", candidate_sha256="control",
                         raw_pointer_types_removed=1, parent_sources_sha256=stacked.source_list_digest(self.sources),
@@ -39,13 +39,22 @@ class StackedDeclarations(unittest.TestCase):
         foreign["ranges"] = {"lib.rs": [self.span]}
         if stale:
             types["candidate_sources_sha256"] = "different"
-        with patch.object(stacked, "unused_types", return_value=({"lib.rs": type_only}, {})), \
+        if helper:
+            types["private_c_helper_scanner_sha256"] = "fixture"
+        with patch("build_private_c_helpers.recorded", return_value=lambda crate, sources: ({"lib.rs": type_only}, {})), \
+             patch.object(stacked, "unused_types", return_value=({"lib.rs": type_only}, {})), \
              patch.object(stacked, "apply_spans", return_value=({"lib.rs": self.erased}, {})):
             return stacked.transform(self.crate, self.sources, types, foreign)
 
     def test_two_removals_in_one_module(self):
         changes, facts = self.run_pair(self.type_only)
         self.assertEqual(changes, {"lib.rs": self.expected})
+        self.assertEqual(facts["raw_pointer_types_removed"], 2)
+
+    def test_private_helper_and_foreign_declaration(self):
+        changes, facts = self.run_pair(self.type_only, helper=True)
+        self.assertEqual(changes, {"lib.rs": self.expected})
+        self.assertIn("private_helpers", facts)
         self.assertEqual(facts["raw_pointer_types_removed"], 2)
 
     def test_double_counted_range(self):
