@@ -6,6 +6,7 @@ import fcntl
 from pathlib import Path
 import subprocess
 
+from check_unused_type_commands import changed_packages
 from qualify_unused_type_batch import plan
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
@@ -29,7 +30,11 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
         override[key] = path
     archives.update(override)
     selection = output / "selection.json"
-    selected = plan(control, list(archives.values()))
+    identical = {key for key, row in original["archives"].items()
+                 if key not in override and row["pilot"]["control_sha256"] == row["pilot"]["candidate_sha256"]}
+    selected = plan(control, [path for key, path in archives.items() if key not in identical],
+                    extra_foreign=[archives[key] for key in sorted(identical)])
+    packages = changed_packages(selected)
     for key, row in original["archives"].items():
         if key not in override and row != selected["archives"][key]:
             raise ValueError(f"unchanged package receipt differs for {key}")
@@ -61,13 +66,14 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
     if not commands.exists():
         volumes = [("rustbox-" + pkg, "/rustbox-" + name) for pkg,name in (
             ("gawk-5.4.0","gawk"), ("findutils-4.10.0","findutils"), ("kmod-34.3","kmod"), ("shadow-4.20.4","shadow"))]
-        if any(Path(key).parts[2] == "e2fsprogs-1.47.4" for key in archives):
+        if "e2fsprogs-1.47.4" in packages:
             volumes.append(("rustbox-e2fsprogs-1.47.4", "/rustbox-e2fsprogs"))
         run("commands", volumes, ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
-                                  "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json"])
+                                  "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json", "--changed-only"])
     checked = read(commands)
-    suites = {Path(key).parts[2].split("-")[0] + "-" + cc for key in archives for cc in ("gcc","clang")}
-    if (checked["binary_sha256"] != digest(elf) or checked["selection_sha256"] != digest(selection)
+    suites = {package.split("-")[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
+    bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
+    if (set(checked.get("bounded_parsers", {})) != bounded or checked["binary_sha256"] != digest(elf) or checked["selection_sha256"] != digest(selection)
             or checked["side"] != "candidate" or set(checked["suites"]) != suites
             or any(s["passed"] <= 0 for s in checked["suites"].values())
             or checked["comparisons"] != sum(s["passed"] for s in checked["suites"].values())):

@@ -142,7 +142,13 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
             def read(module):
                 return (store / modules[module]).read_bytes()
             row = rows[key]["pilot"]
-            if "unused_after_foreign" in row:
+            if "bounded_parser" in row:
+                from build_bounded_parser_layer import transform as bounded
+                from build_scalar_ffi import replay_layer as replay_sources
+                def on_declarations(crate, sources, tool):
+                    return bounded(crate, sources, row["declaration_parent"], tool)
+                changes = replay_sources(modules, read, row, scanner, transform=on_declarations)
+            elif "unused_after_foreign" in row:
                 from build_cascaded_declarations import transform as cascade
                 from build_scalar_ffi import replay_layer as replay_sources
                 def after_foreign(crate, sources, tool):
@@ -202,7 +208,10 @@ def materialize(link, manifest):
             else:
                 with TemporaryDirectory(dir=directory.parent) as tmp:
                     stage = Path(tmp) / "archive"
-                    if "unused_after_foreign" in row:
+                    if "bounded_parser" in row:
+                        from build_bounded_parser_layer import build
+                        build(link, row["declaration_parent"], stage)
+                    elif "unused_after_foreign" in row:
                         from build_cascaded_declarations import trial
                         foreign_manifest = Path(tmp) / "foreign.json"
                         write_result(foreign_manifest, {"archives": {key: {"pilot": row["foreign_declarations"]}}})

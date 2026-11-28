@@ -121,12 +121,49 @@ def run_suite(package, cc, elf, stage):
     return name + "-" + cc, dict(passed=passed, canonical_sha256=pins, report_sha256=digest(out), driver_sha256=digest(driver))
 
 
-def check(elf, selection, comparison, *, side="candidate"):
+def changed_packages(selection):
+    return {Path(key).parts[2] for key, row in selection["archives"].items()
+            if row["pilot"]["candidate_sha256"] != row["pilot"]["control_sha256"]}
+
+
+def check_bounded_parsers(selected, elf, root):
+    results = {}
+    for key, entry in selected["archives"].items():
+        parser = entry["pilot"].get("bounded_parser")
+        if parser is None:
+            continue
+        package = Path(key).parts[2]
+        if package == "diffutils-3.12":
+            from build_diff_script_runs import HELPER
+            from preview_diff_script_runs import commands
+            baseline_path = ROOT / "evidence/diff-bounded-script-archive-and-baseline.json"
+            baseline = json.loads(baseline_path.read_bytes())["baseline"]
+            current = commands(elf)
+            fields = ("script_cases", "commands_per_case", "outcome_sha256")
+        elif package == "curl-8.23.0":
+            from build_curl_scheme_lookup import HELPER
+            from preview_curl_scheme_lookup import public_commands
+            baseline_path = ROOT / "evidence/curl-byte-scheme-command-baseline.json"
+            baseline = json.loads(baseline_path.read_bytes())
+            stage = root / "curl-scheme-cases"
+            stage.mkdir()
+            current = public_commands(elf, stage)
+            fields = ("public_cases", "commands_per_case", "observed_sha256")
+        else:
+            raise ValueError(f"missing bounded parser oracle for {package}")
+        if parser["helper_sha256"] != digest(HELPER) or any(current[k] != baseline[k] for k in fields):
+            raise ValueError(f"bounded {package} differs from its canonical command baseline")
+        results[package] = dict(baseline_sha256=digest(baseline_path), **{k: current[k] for k in fields})
+    return results
+
+
+def check(elf, selection, comparison, *, side="candidate", changed_only=False):
     report = json.loads(comparison.read_bytes())
     checksum = report[side]["sha256"]
     if report["selection_sha256"] != digest(selection) or checksum != digest(elf):
         raise ValueError("selection, link and executable must match")
-    groups = {Path(k).parts[2] for k in json.loads(selection.read_bytes())["archives"]}
+    selected = json.loads(selection.read_bytes())
+    groups = changed_packages(selected) if changed_only else {Path(k).parts[2] for k in selected["archives"]}
     if not groups:
         raise ValueError("no packages selected")
     with TemporaryDirectory() as tmp:
@@ -139,8 +176,12 @@ def check(elf, selection, comparison, *, side="candidate"):
             jobs = [workers.submit(run_suite, package, cc, local, root / (package + "-" + cc))
                     for package in sorted(groups) for cc in ("gcc", "clang")]
             results = dict(job.result() for job in jobs)
-    return dict(binary_sha256=checksum, side=side, selection_sha256=digest(selection), suites=results,
-                comparisons=sum(r["passed"] for r in results.values()))
+        parsers = check_bounded_parsers(selected, local, root)
+    result = dict(binary_sha256=checksum, side=side, selection_sha256=digest(selection), suites=results,
+                  comparisons=sum(r["passed"] for r in results.values()))
+    if parsers:
+        result["bounded_parsers"] = parsers
+    return result
 
 
 
@@ -149,5 +190,6 @@ if __name__ == "__main__":
     for field in ("elf", "selection", "comparison", "output"):
         parser.add_argument(field, type=Path)
     parser.add_argument("--side", choices=["parent", "candidate"], default="candidate")
+    parser.add_argument("--changed-only", action="store_true", help="exercise packages with byte-changing archives")
     a = parser.parse_args()
-    write_result(a.output, check(a.elf.resolve(), a.selection, a.comparison, side=a.side))
+    write_result(a.output, check(a.elf.resolve(), a.selection, a.comparison, side=a.side, changed_only=a.changed_only))
