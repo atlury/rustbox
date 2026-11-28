@@ -1,0 +1,2243 @@
+{
+  "counts": {
+    "all": {
+      "after": 635484,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 568769,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "f33cfb1b5a4e7e54d4f2187d7e3fcc2006f1cb38b80c78b21a615e82bb968414",
+  "replacements": {
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/literal-cold/archives/libshadow_4_20_4_normalized_audit-6b9a128472d8",
+      "pilot": {
+        "archive": "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a",
+        "candidate_sha256": "557bc4cea7fda7a6cc9d0fc3ff17838cc00f4de0ee3fd5c1dc982d7d20cd185f",
+        "candidate_sources_sha256": "fd4cf0526e6da322e69650a88dc8e20153d29d2952670fcbc5cbc80dbcd14d59",
+        "compiler_selected_sources": 198,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+        "ffi_order": [
+          "legacy-c-string-literals"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a",
+          "candidate_sha256": "f96706703a099728bd0f231409f5df0ffcf6f47a366fc57247c6e0cee2d27e24",
+          "candidate_sources_sha256": "acfaf4a327a7304367e91246c624502232217b848f18c5d382ae5bc58b23df2f",
+          "compiler_selected_sources": 198,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+          "ffi_order": [
+            "scalar-alias-chains",
+            "foreign-pointer-statics"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a",
+            "candidate_sha256": "f96706703a099728bd0f231409f5df0ffcf6f47a366fc57247c6e0cee2d27e24",
+            "candidate_sources_sha256": "83c3a880a891b5d7814693e6cd906cbf2c6216806efc6646a39398bc08cc0d9e",
+            "compiler_selected_sources": 198,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+            "foreign_declarations": {
+              "archive": "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a",
+              "candidate_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+              "candidate_sources_sha256": "49ac345671f6838c4fd3093b93cfc2fe304c5b9fc4bd1e74487c6cf3e8b35f4c",
+              "compiler_selected_sources": 198,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+              "declarations_removed": 413,
+              "parent_sources_sha256": "42b41eb3cb293cc986536a848d058aed4dc98c284e776d3c351d8bb02e3a32ff",
+              "ranges": {
+                "src/lib/addgrps.rs": [
+                  [
+                    557,
+                    737
+                  ],
+                  [
+                    742,
+                    789
+                  ],
+                  [
+                    794,
+                    867
+                  ]
+                ],
+                "src/lib/age.rs": [
+                  [
+                    303,
+                    483
+                  ],
+                  [
+                    716,
+                    763
+                  ],
+                  [
+                    768,
+                    841
+                  ]
+                ],
+                "src/lib/agetpass.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/alloc/calloc.rs": [
+                  [
+                    431,
+                    611
+                  ],
+                  [
+                    616,
+                    663
+                  ],
+                  [
+                    668,
+                    741
+                  ]
+                ],
+                "src/lib/alloc/malloc.rs": [
+                  [
+                    440,
+                    620
+                  ],
+                  [
+                    625,
+                    672
+                  ],
+                  [
+                    677,
+                    750
+                  ]
+                ],
+                "src/lib/alloc/realloc.rs": [
+                  [
+                    431,
+                    611
+                  ],
+                  [
+                    616,
+                    663
+                  ],
+                  [
+                    668,
+                    741
+                  ]
+                ],
+                "src/lib/basename.rs": [
+                  [
+                    172,
+                    352
+                  ],
+                  [
+                    357,
+                    404
+                  ],
+                  [
+                    409,
+                    482
+                  ]
+                ],
+                "src/lib/chkname.rs": [
+                  [
+                    1360,
+                    1540
+                  ],
+                  [
+                    1545,
+                    1592
+                  ],
+                  [
+                    1597,
+                    1670
+                  ]
+                ],
+                "src/lib/chowndir.rs": [
+                  [
+                    598,
+                    778
+                  ],
+                  [
+                    783,
+                    830
+                  ],
+                  [
+                    835,
+                    908
+                  ]
+                ],
+                "src/lib/chowntty.rs": [
+                  [
+                    481,
+                    661
+                  ],
+                  [
+                    666,
+                    713
+                  ],
+                  [
+                    718,
+                    791
+                  ]
+                ],
+                "src/lib/cleanup.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/cleanup_group.rs": [
+                  [
+                    257,
+                    437
+                  ],
+                  [
+                    442,
+                    489
+                  ],
+                  [
+                    494,
+                    567
+                  ]
+                ],
+                "src/lib/cleanup_user.rs": [
+                  [
+                    257,
+                    437
+                  ],
+                  [
+                    442,
+                    489
+                  ],
+                  [
+                    494,
+                    567
+                  ]
+                ],
+                "src/lib/commonio.rs": [
+                  [
+                    3041,
+                    3088
+                  ],
+                  [
+                    3093,
+                    3166
+                  ]
+                ],
+                "src/lib/console.rs": [
+                  [
+                    460,
+                    640
+                  ],
+                  [
+                    645,
+                    692
+                  ],
+                  [
+                    697,
+                    770
+                  ]
+                ],
+                "src/lib/copydir.rs": [
+                  [
+                    1737,
+                    1917
+                  ],
+                  [
+                    1922,
+                    1969
+                  ],
+                  [
+                    1974,
+                    2047
+                  ]
+                ],
+                "src/lib/csrand.rs": [
+                  [
+                    522,
+                    702
+                  ],
+                  [
+                    707,
+                    754
+                  ],
+                  [
+                    759,
+                    832
+                  ]
+                ],
+                "src/lib/encrypt.rs": [
+                  [
+                    393,
+                    573
+                  ],
+                  [
+                    578,
+                    625
+                  ],
+                  [
+                    630,
+                    703
+                  ]
+                ],
+                "src/lib/env.rs": [
+                  [
+                    844,
+                    1024
+                  ],
+                  [
+                    1029,
+                    1076
+                  ],
+                  [
+                    1081,
+                    1154
+                  ]
+                ],
+                "src/lib/exit_if_null.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/failure.rs": [
+                  [
+                    340,
+                    520
+                  ],
+                  [
+                    525,
+                    572
+                  ],
+                  [
+                    577,
+                    650
+                  ]
+                ],
+                "src/lib/fd.rs": [
+                  [
+                    431,
+                    478
+                  ],
+                  [
+                    483,
+                    556
+                  ]
+                ],
+                "src/lib/fields.rs": [
+                  [
+                    580,
+                    760
+                  ],
+                  [
+                    765,
+                    812
+                  ],
+                  [
+                    817,
+                    890
+                  ]
+                ],
+                "src/lib/find_new_gid.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/find_new_sub_gids.rs": [
+                  [
+                    257,
+                    437
+                  ],
+                  [
+                    442,
+                    489
+                  ],
+                  [
+                    494,
+                    567
+                  ]
+                ],
+                "src/lib/find_new_sub_uids.rs": [
+                  [
+                    257,
+                    437
+                  ],
+                  [
+                    442,
+                    489
+                  ],
+                  [
+                    494,
+                    567
+                  ]
+                ],
+                "src/lib/find_new_uid.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/fs/mkstemp/fmkomstemp.rs": [
+                  [
+                    133,
+                    313
+                  ],
+                  [
+                    318,
+                    365
+                  ],
+                  [
+                    370,
+                    443
+                  ]
+                ],
+                "src/lib/fs/readlink/areadlink.rs": [
+                  [
+                    499,
+                    679
+                  ],
+                  [
+                    684,
+                    731
+                  ],
+                  [
+                    736,
+                    809
+                  ]
+                ],
+                "src/lib/get_pid.rs": [
+                  [
+                    763,
+                    943
+                  ],
+                  [
+                    948,
+                    995
+                  ],
+                  [
+                    1000,
+                    1073
+                  ]
+                ],
+                "src/lib/getdef.rs": [
+                  [
+                    908,
+                    1088
+                  ],
+                  [
+                    1241,
+                    1288
+                  ],
+                  [
+                    1293,
+                    1366
+                  ]
+                ],
+                "src/lib/getgr_nam_gid.rs": [
+                  [
+                    538,
+                    718
+                  ],
+                  [
+                    723,
+                    770
+                  ],
+                  [
+                    775,
+                    848
+                  ]
+                ],
+                "src/lib/getrange.rs": [
+                  [
+                    648,
+                    828
+                  ],
+                  [
+                    833,
+                    880
+                  ],
+                  [
+                    885,
+                    958
+                  ]
+                ],
+                "src/lib/gettime.rs": [
+                  [
+                    454,
+                    634
+                  ],
+                  [
+                    639,
+                    686
+                  ],
+                  [
+                    691,
+                    764
+                  ]
+                ],
+                "src/lib/groupio.rs": [
+                  [
+                    594,
+                    774
+                  ],
+                  [
+                    779,
+                    826
+                  ],
+                  [
+                    831,
+                    904
+                  ]
+                ],
+                "src/lib/groupmem.rs": [
+                  [
+                    699,
+                    879
+                  ],
+                  [
+                    884,
+                    931
+                  ],
+                  [
+                    936,
+                    1009
+                  ]
+                ],
+                "src/lib/hushed.rs": [
+                  [
+                    722,
+                    902
+                  ],
+                  [
+                    907,
+                    954
+                  ],
+                  [
+                    959,
+                    1032
+                  ]
+                ],
+                "src/lib/idmapping.rs": [
+                  [
+                    957,
+                    1137
+                  ],
+                  [
+                    1142,
+                    1189
+                  ],
+                  [
+                    1194,
+                    1267
+                  ]
+                ],
+                "src/lib/io/fgets/fgets.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/io/fprintf.rs": [
+                  [
+                    134,
+                    314
+                  ],
+                  [
+                    319,
+                    366
+                  ],
+                  [
+                    371,
+                    444
+                  ]
+                ],
+                "src/lib/isexpired.rs": [
+                  [
+                    395,
+                    575
+                  ],
+                  [
+                    580,
+                    627
+                  ],
+                  [
+                    632,
+                    705
+                  ]
+                ],
+                "src/lib/limits.rs": [
+                  [
+                    658,
+                    838
+                  ],
+                  [
+                    933,
+                    980
+                  ],
+                  [
+                    985,
+                    1058
+                  ]
+                ],
+                "src/lib/list.rs": [
+                  [
+                    666,
+                    846
+                  ],
+                  [
+                    851,
+                    898
+                  ],
+                  [
+                    903,
+                    976
+                  ]
+                ],
+                "src/lib/log.rs": [
+                  [
+                    305,
+                    485
+                  ],
+                  [
+                    490,
+                    537
+                  ],
+                  [
+                    542,
+                    615
+                  ]
+                ],
+                "src/lib/loginprompt.rs": [
+                  [
+                    1043,
+                    1223
+                  ],
+                  [
+                    1228,
+                    1275
+                  ],
+                  [
+                    1280,
+                    1353
+                  ]
+                ],
+                "src/lib/mail.rs": [
+                  [
+                    659,
+                    839
+                  ],
+                  [
+                    912,
+                    959
+                  ],
+                  [
+                    964,
+                    1037
+                  ]
+                ],
+                "src/lib/motd.rs": [
+                  [
+                    524,
+                    704
+                  ],
+                  [
+                    709,
+                    756
+                  ],
+                  [
+                    761,
+                    834
+                  ]
+                ],
+                "src/lib/myname.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/nss.rs": [
+                  [
+                    964,
+                    1011
+                  ],
+                  [
+                    1016,
+                    1089
+                  ]
+                ],
+                "src/lib/obscure.rs": [
+                  [
+                    760,
+                    940
+                  ],
+                  [
+                    945,
+                    992
+                  ],
+                  [
+                    997,
+                    1070
+                  ]
+                ],
+                "src/lib/port.rs": [
+                  [
+                    624,
+                    804
+                  ],
+                  [
+                    845,
+                    892
+                  ],
+                  [
+                    897,
+                    970
+                  ]
+                ],
+                "src/lib/prefix_flag.rs": [
+                  [
+                    755,
+                    935
+                  ],
+                  [
+                    940,
+                    987
+                  ],
+                  [
+                    992,
+                    1065
+                  ]
+                ],
+                "src/lib/pwauth.rs": [
+                  [
+                    373,
+                    553
+                  ],
+                  [
+                    558,
+                    605
+                  ],
+                  [
+                    610,
+                    683
+                  ]
+                ],
+                "src/lib/pwd2spwd.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/pwd_init.rs": [
+                  [
+                    137,
+                    317
+                  ],
+                  [
+                    322,
+                    369
+                  ],
+                  [
+                    374,
+                    447
+                  ]
+                ],
+                "src/lib/pwdcheck.rs": [
+                  [
+                    257,
+                    437
+                  ],
+                  [
+                    442,
+                    489
+                  ],
+                  [
+                    494,
+                    567
+                  ]
+                ],
+                "src/lib/pwio.rs": [
+                  [
+                    224,
+                    404
+                  ],
+                  [
+                    409,
+                    456
+                  ],
+                  [
+                    461,
+                    534
+                  ]
+                ],
+                "src/lib/pwmem.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/remove_tree.rs": [
+                  [
+                    322,
+                    502
+                  ],
+                  [
+                    507,
+                    554
+                  ],
+                  [
+                    559,
+                    632
+                  ]
+                ],
+                "src/lib/root_flag.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/run_part.rs": [
+                  [
+                    1134,
+                    1314
+                  ],
+                  [
+                    1319,
+                    1366
+                  ],
+                  [
+                    1371,
+                    1444
+                  ]
+                ],
+                "src/lib/salt.rs": [
+                  [
+                    451,
+                    631
+                  ],
+                  [
+                    636,
+                    683
+                  ],
+                  [
+                    688,
+                    761
+                  ]
+                ],
+                "src/lib/setugid.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    358,
+                    405
+                  ],
+                  [
+                    410,
+                    483
+                  ]
+                ],
+                "src/lib/setupenv.rs": [
+                  [
+                    1015,
+                    1195
+                  ],
+                  [
+                    1268,
+                    1315
+                  ],
+                  [
+                    1320,
+                    1393
+                  ]
+                ],
+                "src/lib/sgroupio.rs": [
+                  [
+                    723,
+                    903
+                  ],
+                  [
+                    908,
+                    955
+                  ],
+                  [
+                    960,
+                    1033
+                  ]
+                ],
+                "src/lib/shadow/group/sgetgrent.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/shadow/grp/agetgroups.rs": [
+                  [
+                    450,
+                    630
+                  ],
+                  [
+                    635,
+                    682
+                  ],
+                  [
+                    687,
+                    760
+                  ]
+                ],
+                "src/lib/shadow/gshadow/endsgent.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadow/gshadow/fgetsgent.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/shadow/gshadow/getsgent.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadow/gshadow/getsgnam.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadow/gshadow/gshadow.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadow/gshadow/putsgent.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/shadow/gshadow/setsgent.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadow/gshadow/sgetsgent.rs": [
+                  [
+                    793,
+                    973
+                  ],
+                  [
+                    978,
+                    1025
+                  ],
+                  [
+                    1030,
+                    1103
+                  ]
+                ],
+                "src/lib/shadow/passwd/sgetpwent.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/shadowio.rs": [
+                  [
+                    296,
+                    476
+                  ],
+                  [
+                    481,
+                    528
+                  ],
+                  [
+                    533,
+                    606
+                  ]
+                ],
+                "src/lib/shadowlog.rs": [
+                  [
+                    159,
+                    206
+                  ],
+                  [
+                    211,
+                    284
+                  ]
+                ],
+                "src/lib/shadowmem.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/shell.rs": [
+                  [
+                    319,
+                    499
+                  ],
+                  [
+                    552,
+                    599
+                  ],
+                  [
+                    604,
+                    677
+                  ]
+                ],
+                "src/lib/spawn.rs": [
+                  [
+                    487,
+                    667
+                  ],
+                  [
+                    672,
+                    719
+                  ],
+                  [
+                    724,
+                    797
+                  ]
+                ],
+                "src/lib/string/sprintf/aprintf.rs": [
+                  [
+                    409,
+                    589
+                  ],
+                  [
+                    594,
+                    641
+                  ],
+                  [
+                    646,
+                    719
+                  ]
+                ],
+                "src/lib/string/sprintf/seprintf.rs": [
+                  [
+                    373,
+                    553
+                  ],
+                  [
+                    558,
+                    605
+                  ],
+                  [
+                    610,
+                    683
+                  ]
+                ],
+                "src/lib/string/sprintf/stprintf.rs": [
+                  [
+                    189,
+                    369
+                  ],
+                  [
+                    374,
+                    421
+                  ],
+                  [
+                    426,
+                    499
+                  ]
+                ],
+                "src/lib/string/strdup/memdup.rs": [
+                  [
+                    440,
+                    620
+                  ],
+                  [
+                    625,
+                    672
+                  ],
+                  [
+                    677,
+                    750
+                  ]
+                ],
+                "src/lib/string/strdup/strdup.rs": [
+                  [
+                    475,
+                    655
+                  ],
+                  [
+                    660,
+                    707
+                  ],
+                  [
+                    712,
+                    785
+                  ]
+                ],
+                "src/lib/string/strdup/strndup.rs": [
+                  [
+                    475,
+                    655
+                  ],
+                  [
+                    660,
+                    707
+                  ],
+                  [
+                    712,
+                    785
+                  ]
+                ],
+                "src/lib/string/strtok/astrsep2ls.rs": [
+                  [
+                    445,
+                    625
+                  ],
+                  [
+                    630,
+                    677
+                  ],
+                  [
+                    682,
+                    755
+                  ]
+                ],
+                "src/lib/strtoday.rs": [
+                  [
+                    646,
+                    826
+                  ],
+                  [
+                    831,
+                    878
+                  ],
+                  [
+                    883,
+                    956
+                  ]
+                ],
+                "src/lib/sub.rs": [
+                  [
+                    205,
+                    385
+                  ],
+                  [
+                    390,
+                    437
+                  ],
+                  [
+                    442,
+                    515
+                  ]
+                ],
+                "src/lib/subordinateio.rs": [
+                  [
+                    957,
+                    1137
+                  ],
+                  [
+                    1142,
+                    1189
+                  ],
+                  [
+                    1194,
+                    1267
+                  ]
+                ],
+                "src/lib/sulog.rs": [
+                  [
+                    544,
+                    724
+                  ],
+                  [
+                    835,
+                    882
+                  ],
+                  [
+                    887,
+                    960
+                  ]
+                ],
+                "src/lib/time/day_to_str.rs": [
+                  [
+                    140,
+                    320
+                  ],
+                  [
+                    325,
+                    372
+                  ],
+                  [
+                    377,
+                    450
+                  ]
+                ],
+                "src/lib/ttytype.rs": [
+                  [
+                    603,
+                    783
+                  ],
+                  [
+                    950,
+                    997
+                  ],
+                  [
+                    1002,
+                    1075
+                  ]
+                ],
+                "src/lib/tz.rs": [
+                  [
+                    460,
+                    640
+                  ],
+                  [
+                    645,
+                    692
+                  ],
+                  [
+                    697,
+                    770
+                  ]
+                ],
+                "src/lib/ulimit.rs": [
+                  [
+                    247,
+                    427
+                  ],
+                  [
+                    432,
+                    479
+                  ],
+                  [
+                    484,
+                    557
+                  ]
+                ],
+                "src/lib/user_busy.rs": [
+                  [
+                    955,
+                    1135
+                  ],
+                  [
+                    1188,
+                    1235
+                  ],
+                  [
+                    1240,
+                    1313
+                  ]
+                ],
+                "src/lib/utmp.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    653,
+                    700
+                  ],
+                  [
+                    705,
+                    778
+                  ]
+                ],
+                "src/lib/valid.rs": [
+                  [
+                    125,
+                    305
+                  ],
+                  [
+                    310,
+                    357
+                  ],
+                  [
+                    362,
+                    435
+                  ]
+                ],
+                "src/lib/write_full.rs": [
+                  [
+                    309,
+                    489
+                  ],
+                  [
+                    494,
+                    541
+                  ],
+                  [
+                    546,
+                    619
+                  ]
+                ],
+                "src/lib/xgetgrgid.rs": [
+                  [
+                    876,
+                    1056
+                  ],
+                  [
+                    1061,
+                    1108
+                  ],
+                  [
+                    1113,
+                    1186
+                  ]
+                ],
+                "src/lib/xgetgrnam.rs": [
+                  [
+                    896,
+                    1076
+                  ],
+                  [
+                    1081,
+                    1128
+                  ],
+                  [
+                    1133,
+                    1206
+                  ]
+                ],
+                "src/lib/xgetpwnam.rs": [
+                  [
+                    898,
+                    1078
+                  ],
+                  [
+                    1083,
+                    1130
+                  ],
+                  [
+                    1135,
+                    1208
+                  ]
+                ],
+                "src/lib/xgetpwuid.rs": [
+                  [
+                    878,
+                    1058
+                  ],
+                  [
+                    1063,
+                    1110
+                  ],
+                  [
+                    1115,
+                    1188
+                  ]
+                ],
+                "src/lib/xgetspnam.rs": [
+                  [
+                    400,
+                    580
+                  ],
+                  [
+                    585,
+                    632
+                  ],
+                  [
+                    637,
+                    710
+                  ]
+                ],
+                "src/lib/xprefix_getpwnam.rs": [
+                  [
+                    666,
+                    846
+                  ],
+                  [
+                    851,
+                    898
+                  ],
+                  [
+                    903,
+                    976
+                  ]
+                ],
+                "src/lib/yesno.rs": [
+                  [
+                    493,
+                    540
+                  ],
+                  [
+                    545,
+                    618
+                  ]
+                ],
+                "src/libsubid/api.rs": [
+                  [
+                    286,
+                    466
+                  ],
+                  [
+                    471,
+                    518
+                  ],
+                  [
+                    523,
+                    596
+                  ]
+                ],
+                "src/src/chage.rs": [
+                  [
+                    1405,
+                    1585
+                  ],
+                  [
+                    1748,
+                    1795
+                  ],
+                  [
+                    1800,
+                    1873
+                  ]
+                ],
+                "src/src/chfn.rs": [
+                  [
+                    910,
+                    1090
+                  ],
+                  [
+                    1253,
+                    1300
+                  ],
+                  [
+                    1305,
+                    1378
+                  ]
+                ],
+                "src/src/chgpasswd.rs": [
+                  [
+                    954,
+                    1134
+                  ],
+                  [
+                    1229,
+                    1276
+                  ],
+                  [
+                    1281,
+                    1354
+                  ]
+                ],
+                "src/src/chpasswd.rs": [
+                  [
+                    954,
+                    1134
+                  ],
+                  [
+                    1285,
+                    1332
+                  ],
+                  [
+                    1337,
+                    1410
+                  ]
+                ],
+                "src/src/chsh.rs": [
+                  [
+                    899,
+                    1079
+                  ],
+                  [
+                    1242,
+                    1289
+                  ],
+                  [
+                    1294,
+                    1367
+                  ]
+                ],
+                "src/src/faillog.rs": [
+                  [
+                    1406,
+                    1586
+                  ],
+                  [
+                    2318,
+                    2365
+                  ],
+                  [
+                    2370,
+                    2443
+                  ]
+                ],
+                "src/src/getsubids.rs": [
+                  [
+                    514,
+                    561
+                  ],
+                  [
+                    566,
+                    639
+                  ]
+                ],
+                "src/src/gpasswd.rs": [
+                  [
+                    1694,
+                    1874
+                  ],
+                  [
+                    2037,
+                    2084
+                  ],
+                  [
+                    2089,
+                    2162
+                  ]
+                ],
+                "src/src/groupadd.rs": [
+                  [
+                    929,
+                    1109
+                  ],
+                  [
+                    1204,
+                    1251
+                  ],
+                  [
+                    1256,
+                    1329
+                  ]
+                ],
+                "src/src/groupdel.rs": [
+                  [
+                    430,
+                    610
+                  ],
+                  [
+                    705,
+                    752
+                  ],
+                  [
+                    757,
+                    830
+                  ]
+                ],
+                "src/src/groupmod.rs": [
+                  [
+                    1170,
+                    1350
+                  ],
+                  [
+                    1445,
+                    1492
+                  ],
+                  [
+                    1497,
+                    1570
+                  ]
+                ],
+                "src/src/grpck.rs": [
+                  [
+                    492,
+                    672
+                  ],
+                  [
+                    835,
+                    882
+                  ],
+                  [
+                    887,
+                    960
+                  ]
+                ],
+                "src/src/grpconv.rs": [
+                  [
+                    681,
+                    861
+                  ],
+                  [
+                    956,
+                    1003
+                  ],
+                  [
+                    1008,
+                    1081
+                  ]
+                ],
+                "src/src/grpunconv.rs": [
+                  [
+                    320,
+                    500
+                  ],
+                  [
+                    595,
+                    642
+                  ],
+                  [
+                    647,
+                    720
+                  ]
+                ],
+                "src/src/lastlog.rs": [
+                  [
+                    1330,
+                    1510
+                  ],
+                  [
+                    2164,
+                    2211
+                  ],
+                  [
+                    2216,
+                    2289
+                  ]
+                ],
+                "src/src/login.rs": [
+                  [
+                    2249,
+                    2429
+                  ],
+                  [
+                    2502,
+                    2549
+                  ],
+                  [
+                    2554,
+                    2627
+                  ]
+                ],
+                "src/src/login_nopam.rs": [
+                  [
+                    1536,
+                    1716
+                  ],
+                  [
+                    1721,
+                    1768
+                  ],
+                  [
+                    1773,
+                    1846
+                  ]
+                ],
+                "src/src/newgidmap.rs": [
+                  [
+                    568,
+                    748
+                  ],
+                  [
+                    753,
+                    800
+                  ],
+                  [
+                    805,
+                    878
+                  ]
+                ],
+                "src/src/newgrp.rs": [
+                  [
+                    734,
+                    914
+                  ],
+                  [
+                    1057,
+                    1104
+                  ],
+                  [
+                    1109,
+                    1182
+                  ]
+                ],
+                "src/src/newuidmap.rs": [
+                  [
+                    434,
+                    614
+                  ],
+                  [
+                    619,
+                    666
+                  ],
+                  [
+                    671,
+                    744
+                  ]
+                ],
+                "src/src/newusers.rs": [
+                  [
+                    1094,
+                    1274
+                  ],
+                  [
+                    1473,
+                    1520
+                  ],
+                  [
+                    1525,
+                    1598
+                  ]
+                ],
+                "src/src/nologin.rs": [
+                  [
+                    205,
+                    252
+                  ],
+                  [
+                    257,
+                    330
+                  ]
+                ],
+                "src/src/passwd.rs": [
+                  [
+                    1283,
+                    1463
+                  ],
+                  [
+                    1626,
+                    1673
+                  ],
+                  [
+                    1678,
+                    1751
+                  ]
+                ],
+                "src/src/pwck.rs": [
+                  [
+                    778,
+                    958
+                  ],
+                  [
+                    1121,
+                    1168
+                  ],
+                  [
+                    1173,
+                    1246
+                  ]
+                ],
+                "src/src/pwconv.rs": [
+                  [
+                    374,
+                    554
+                  ],
+                  [
+                    649,
+                    696
+                  ],
+                  [
+                    701,
+                    774
+                  ]
+                ],
+                "src/src/pwunconv.rs": [
+                  [
+                    320,
+                    500
+                  ],
+                  [
+                    595,
+                    642
+                  ],
+                  [
+                    647,
+                    720
+                  ]
+                ],
+                "src/src/su.rs": [
+                  [
+                    2359,
+                    2539
+                  ],
+                  [
+                    2702,
+                    2749
+                  ],
+                  [
+                    2754,
+                    2827
+                  ]
+                ],
+                "src/src/suauth.rs": [
+                  [
+                    615,
+                    795
+                  ],
+                  [
+                    890,
+                    937
+                  ],
+                  [
+                    942,
+                    1015
+                  ]
+                ],
+                "src/src/useradd.rs": [
+                  [
+                    3571,
+                    3751
+                  ],
+                  [
+                    4066,
+                    4113
+                  ],
+                  [
+                    4118,
+                    4191
+                  ]
+                ],
+                "src/src/userdel.rs": [
+                  [
+                    994,
+                    1174
+                  ],
+                  [
+                    1269,
+                    1316
+                  ],
+                  [
+                    1321,
+                    1394
+                  ]
+                ],
+                "src/src/usermod.rs": [
+                  [
+                    1456,
+                    1636
+                  ],
+                  [
+                    1779,
+                    1826
+                  ],
+                  [
+                    1831,
+                    1904
+                  ]
+                ],
+                "src/src/vipw.rs": [
+                  [
+                    3298,
+                    3478
+                  ],
+                  [
+                    3824,
+                    3871
+                  ],
+                  [
+                    3876,
+                    3949
+                  ]
+                ]
+              },
+              "raw_pointer_types_removed": 812,
+              "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+              "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+            },
+            "parent_sources_sha256": "42b41eb3cb293cc986536a848d058aed4dc98c284e776d3c351d8bb02e3a32ff",
+            "raw_pointer_types_removed": 2009,
+            "unused_after_foreign": {
+              "changed_modules": 155,
+              "raw_pointer_types_removed": 1197,
+              "removed_declarations": {
+                "struct": 176,
+                "type": 432
+              },
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "acfaf4a327a7304367e91246c624502232217b848f18c5d382ae5bc58b23df2f",
+              "before": "363f0e2c5b915cd99da89bd955f344d596e1ef0877b12768dd1b6c3bbc280160",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 27,
+                "scalar_ffi": {
+                  "environ": {
+                    "copies": 5,
+                    "provider": "src/lib/env.rs",
+                    "signature": "static mut environ: *mut *mut ::core::ffi::c_char;"
+                  },
+                  "newenvp": {
+                    "copies": 3,
+                    "provider": "src/src/login.rs",
+                    "signature": "static mut newenvp: *mut *mut ::core::ffi::c_char;"
+                  },
+                  "optarg": {
+                    "copies": 16,
+                    "provider": "src/src/chage.rs",
+                    "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "scalar-alias-chains": {
+              "after": "363f0e2c5b915cd99da89bd955f344d596e1ef0877b12768dd1b6c3bbc280160",
+              "before": "83c3a880a891b5d7814693e6cd906cbf2c6216806efc6646a39398bc08cc0d9e",
+              "facts": {
+                "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 30,
+                "scalar_ffi": {
+                  "find_new_sub_gids": {
+                    "copies": 3,
+                    "provider": "src/src/newusers.rs",
+                    "signature": "fn find_new_sub_gids(a0: ::core::ffi::c_uint, a1: *mut ::core::ffi::c_uint, a2: *mut ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "find_new_sub_uids": {
+                    "copies": 3,
+                    "provider": "src/src/newusers.rs",
+                    "signature": "fn find_new_sub_uids(a0: ::core::ffi::c_uint, a1: *mut ::core::ffi::c_uint, a2: *mut ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "read": {
+                    "copies": 4,
+                    "provider": "src/lib/commonio.rs",
+                    "signature": "fn read(a0: ::core::ffi::c_int, a1: *mut ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                  },
+                  "sub_gid_add": {
+                    "copies": 3,
+                    "provider": "src/src/newusers.rs",
+                    "signature": "fn sub_gid_add(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_uint, a2: ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "sub_gid_remove": {
+                    "copies": 2,
+                    "provider": "src/src/userdel.rs",
+                    "signature": "fn sub_gid_remove(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_uint, a2: ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "sub_uid_add": {
+                    "copies": 3,
+                    "provider": "src/src/newusers.rs",
+                    "signature": "fn sub_uid_add(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_uint, a2: ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "sub_uid_remove": {
+                    "copies": 2,
+                    "provider": "src/src/userdel.rs",
+                    "signature": "fn sub_uid_remove(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_uint, a2: ::core::ffi::c_ulong) -> ::core::ffi::c_int;"
+                  },
+                  "time": {
+                    "copies": 11,
+                    "provider": "src/lib/age.rs",
+                    "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                  },
+                  "user_busy": {
+                    "copies": 2,
+                    "provider": "src/src/userdel.rs",
+                    "signature": "fn user_busy(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+                  },
+                  "write": {
+                    "copies": 3,
+                    "provider": "src/lib/readpassphrase.rs",
+                    "signature": "fn write(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+              }
+            }
+          },
+          "parent_sources_sha256": "42b41eb3cb293cc986536a848d058aed4dc98c284e776d3c351d8bb02e3a32ff",
+          "raw_pointer_types_removed": 2066
+        },
+        "ffi_passes": {
+          "legacy-c-string-literals": {
+            "after": "fd4cf0526e6da322e69650a88dc8e20153d29d2952670fcbc5cbc80dbcd14d59",
+            "before": "acfaf4a327a7304367e91246c624502232217b848f18c5d382ae5bc58b23df2f",
+            "facts": {
+              "c_string_literals": 3402,
+              "legacy_compiler": "nightly-2023-04-15",
+              "modules": {
+                "src/lib/addgrps.rs": 10,
+                "src/lib/age.rs": 11,
+                "src/lib/agetpass.rs": 4,
+                "src/lib/alloc/calloc.rs": 3,
+                "src/lib/alloc/malloc.rs": 3,
+                "src/lib/alloc/realloc.rs": 3,
+                "src/lib/basename.rs": 1,
+                "src/lib/chkhash.rs": 7,
+                "src/lib/chkname.rs": 18,
+                "src/lib/chowndir.rs": 2,
+                "src/lib/chowntty.rs": 7,
+                "src/lib/cleanup.rs": 18,
+                "src/lib/cleanup_group.rs": 12,
+                "src/lib/cleanup_user.rs": 8,
+                "src/lib/commonio.rs": 38,
+                "src/lib/console.rs": 6,
+                "src/lib/copydir.rs": 25,
+                "src/lib/encrypt.rs": 7,
+                "src/lib/env.rs": 10,
+                "src/lib/exit_if_null.rs": 3,
+                "src/lib/failure.rs": 12,
+                "src/lib/fd.rs": 1,
+                "src/lib/fields.rs": 9,
+                "src/lib/find_new_gid.rs": 25,
+                "src/lib/find_new_sub_gids.rs": 14,
+                "src/lib/find_new_sub_uids.rs": 14,
+                "src/lib/find_new_uid.rs": 25,
+                "src/lib/fs/readlink/areadlink.rs": 3,
+                "src/lib/get_pid.rs": 6,
+                "src/lib/getdef.rs": 23,
+                "src/lib/getrange.rs": 3,
+                "src/lib/gettime.rs": 5,
+                "src/lib/groupio.rs": 13,
+                "src/lib/groupmem.rs": 3,
+                "src/lib/hushed.rs": 4,
+                "src/lib/idmapping.rs": 21,
+                "src/lib/isexpired.rs": 1,
+                "src/lib/limits.rs": 29,
+                "src/lib/list.rs": 31,
+                "src/lib/log.rs": 5,
+                "src/lib/loginprompt.rs": 6,
+                "src/lib/mail.rs": 12,
+                "src/lib/motd.rs": 3,
+                "src/lib/myname.rs": 1,
+                "src/lib/nss.rs": 28,
+                "src/lib/obscure.rs": 15,
+                "src/lib/port.rs": 20,
+                "src/lib/prefix_flag.rs": 36,
+                "src/lib/pwauth.rs": 4,
+                "src/lib/pwdcheck.rs": 2,
+                "src/lib/pwio.rs": 5,
+                "src/lib/pwmem.rs": 3,
+                "src/lib/readpassphrase.rs": 2,
+                "src/lib/remove_tree.rs": 2,
+                "src/lib/root_flag.rs": 13,
+                "src/lib/run_part.rs": 12,
+                "src/lib/salt.rs": 21,
+                "src/lib/setugid.rs": 8,
+                "src/lib/setupenv.rs": 36,
+                "src/lib/sgroupio.rs": 8,
+                "src/lib/shadow/group/sgetgrent.rs": 10,
+                "src/lib/shadow/grp/agetgroups.rs": 3,
+                "src/lib/shadow/gshadow/fgetsgent.rs": 3,
+                "src/lib/shadow/gshadow/putsgent.rs": 3,
+                "src/lib/shadow/gshadow/sgetsgent.rs": 4,
+                "src/lib/shadow/passwd/sgetpwent.rs": 4,
+                "src/lib/shadowio.rs": 3,
+                "src/lib/shadowlog.rs": 1,
+                "src/lib/shadowmem.rs": 3,
+                "src/lib/shell.rs": 4,
+                "src/lib/spawn.rs": 6,
+                "src/lib/string/sprintf/aprintf.rs": 3,
+                "src/lib/string/strdup/memdup.rs": 3,
+                "src/lib/string/strdup/strdup.rs": 3,
+                "src/lib/string/strdup/strndup.rs": 3,
+                "src/lib/string/strtok/astrsep2ls.rs": 4,
+                "src/lib/strtoday.rs": 3,
+                "src/lib/sub.rs": 7,
+                "src/lib/subordinateio.rs": 27,
+                "src/lib/sulog.rs": 8,
+                "src/lib/ttytype.rs": 8,
+                "src/lib/tz.rs": 3,
+                "src/lib/user_busy.rs": 21,
+                "src/lib/utmp.rs": 25,
+                "src/lib/valid.rs": 4,
+                "src/lib/xgetgrgid.rs": 6,
+                "src/lib/xgetgrnam.rs": 6,
+                "src/lib/xgetpwnam.rs": 6,
+                "src/lib/xgetpwuid.rs": 6,
+                "src/lib/xgetspnam.rs": 6,
+                "src/lib/xprefix_getpwnam.rs": 6,
+                "src/lib/yesno.rs": 1,
+                "src/libsubid/api.rs": 3,
+                "src/src/chage.rs": 102,
+                "src/src/chfn.rs": 100,
+                "src/src/chgpasswd.rs": 66,
+                "src/src/chpasswd.rs": 72,
+                "src/src/chsh.rs": 51,
+                "src/src/faillog.rs": 51,
+                "src/src/getsubids.rs": 11,
+                "src/src/gpasswd.rs": 92,
+                "src/src/groupadd.rs": 57,
+                "src/src/groupdel.rs": 34,
+                "src/src/groupmod.rs": 79,
+                "src/src/grpck.rs": 70,
+                "src/src/grpconv.rs": 30,
+                "src/src/grpunconv.rs": 30,
+                "src/src/lastlog.rs": 54,
+                "src/src/login.rs": 111,
+                "src/src/login_nopam.rs": 31,
+                "src/src/newgidmap.rs": 20,
+                "src/src/newgrp.rs": 49,
+                "src/src/newuidmap.rs": 12,
+                "src/src/newusers.rs": 155,
+                "src/src/nologin.rs": 10,
+                "src/src/passwd.rs": 130,
+                "src/src/pwck.rs": 76,
+                "src/src/pwconv.rs": 37,
+                "src/src/pwunconv.rs": 30,
+                "src/src/su.rs": 97,
+                "src/src/suauth.rs": 42,
+                "src/src/useradd.rs": 383,
+                "src/src/userdel.rs": 115,
+                "src/src/usermod.rs": 252,
+                "src/src/vipw.rs": 67
+              },
+              "raw_ffi_pointer_extractions": 3402,
+              "raw_pointer_types_removed": 6804,
+              "syntax_source_sha256": "f5c3fa0e04d87e60eabe9d81a02f05ff41e8d208eda718cf6670c6a3b4a39ead"
+            }
+          }
+        },
+        "parent_sources_sha256": "42b41eb3cb293cc986536a848d058aed4dc98c284e776d3c351d8bb02e3a32ff",
+        "raw_pointer_types_removed": 8870
+      }
+    }
+  },
+  "selection_sha256": "f4bc0be9fe54bb1b04191fc0a80912d2d4baad015534a80188eda05a94ebf574"
+}
