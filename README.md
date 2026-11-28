@@ -2627,6 +2627,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **7,363 further raw-pointer type occurrences** across curl-8.23.0. The grouped source census is **627,090**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-627090.json).
+
 Fresh compiler diagnostics confirmed 20 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **84** to **634,453** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-634453.json).
 
 An exact archive-byte recount removed **947 more raw-pointer type occurrences** across 13 archives. The selected compiler sources now contain **634,537** across the 499 applet names. [Per-archive source and byte receipts](evidence/cascaded-source-634537.json).
