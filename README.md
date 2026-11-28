@@ -611,7 +611,7 @@ including those first 78) and eight GNU grep modules (16 fields). All
 matched their controls byte for byte. To select those 132 reductions on
 the native-string parent, pass
 `--va-list-layouts batches/multicall-va-list-subsets.json`.
-[Two-archive selection](batches/multicall-va-list-subsets.json)
+The completed 43-archive search qualified 1,398 repeated fields across 31 byte-identical archives, including the initial 132. [Expanded source selection](batches/multicall-va-list-subsets.json)
 
 In ncurses, 132 modules shared the variadic layout and removed another 264
 duplicate pointer fields. All 266 compiler inputs replayed, and the archive
