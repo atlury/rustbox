@@ -30,6 +30,28 @@ def echo(command, size):
                   b"<min>/<avg>/<max>/<stddev>", output, flags=re.MULTILINE)
 
 
+def bounded_modules(row):
+    removed = set()
+    while row:
+        passes = row.get("ffi_passes", {})
+        if "bounded-cmsg-next" in passes:
+            facts = passes["bounded-cmsg-next"]["facts"]
+            checked_oracle(facts)
+            surviving = sorted(set(facts["modules"]) - removed)
+            if "src/ping/ping6.rs" not in surviving:
+                raise ValueError("the public ping6 engine no longer uses its bounded ancillary iterator")
+            return facts, surviving
+        if "selected_closed_inlines" in row:
+            sites = row["selected_closed_inlines"]["dead_sites"]
+            removed.update(name for name, helpers in sites.items() if "__cmsg_nxthdr" in helpers)
+            row = row["closed_inline_parent"]
+        elif passes and set(passes) <= {"shared-leaf-layouts", "shared-socket-layouts", "post-unused-c-types"}:
+            row = row.get("ffi_parent")
+        else:
+            break
+    raise ValueError("expected a checked bounded ancillary iterator in the ping6 source history")
+
+
 def check(folder, output):
     elf = folder / "linked/rustbox"
     comparison = read(folder / "linked/comparison.json")
@@ -37,11 +59,11 @@ def check(folder, output):
     key, = [k for k in manifest["archives"] if Path(k).name == "libping6_audit.a"]
     item = manifest["archives"][key]
     row = item["pilot"]
-    facts = row["ffi_passes"]["bounded-cmsg-next"]["facts"]
-    checked_oracle(facts)
+    facts, surviving = bounded_modules(row)
     if (not facts["modules"] or comparison["selection_sha256"] != digest(folder / "selection.json")
             or digest(elf) != comparison["candidate"]["sha256"]
             or comparison["candidate"]["archive_sha256"][key] != row["candidate_sha256"]
+            or read(ROOT / item["directory"] / "pilot.json") != row
             or digest(ROOT / item["directory"] / Path(key).name) != row["candidate_sha256"]):
         raise ValueError("selected archive, source, link or executable differs from the bounded ping6 trial")
     baseline = read(ROOT / "evidence/inetutils-2.8-oracle.json")["binaries"]
@@ -58,7 +80,7 @@ def check(folder, output):
                 raise ValueError(f"loopback echo differs at payload size {size} with {cc}")
     write_result(output, dict(comparisons=2 * len(sizes), canonical_sha256=refs, executable_sha256=digest(elf),
                               archive_sha256=row["candidate_sha256"], selection_sha256=digest(folder / "selection.json"),
-                              candidate_sources_sha256=row["candidate_sources_sha256"], bounded_cmsg=facts,
+                              candidate_sources_sha256=row["candidate_sources_sha256"], bounded_cmsg=facts, surviving_bounded_modules=surviving,
                               normalized_stdout_sha256={str(s): sha256(actual[s]).hexdigest() for s in sizes},
                               driver_sha256=digest(Path(__file__))))
 
