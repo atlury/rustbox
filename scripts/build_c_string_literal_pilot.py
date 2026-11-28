@@ -23,7 +23,7 @@ def static_array_edits(crate, spans, tool):
     return {name: edits for name, edits in covered.items() if edits}
 
 
-def rewrite(crate, sources, tool, legacy_mode=None, modules=None, *, array_tool=None):
+def rewrite(crate, sources, tool, legacy_mode=None, modules=None, *, array_tool=None, reuse_legacy=False):
     if legacy_mode not in (None, legacy.MODE):
         raise ValueError("unsupported legacy C-string compiler")
     selected = sorted(sources) if modules is None else sorted(modules)
@@ -60,7 +60,7 @@ def rewrite(crate, sources, tool, legacy_mode=None, modules=None, *, array_tool=
         if "lib.rs" not in sources:
             raise ValueError("legacy C strings require the compiler-selected crate root")
         root = (crate / "lib.rs").read_bytes()
-        replacements["lib.rs"] = legacy.crate_root(root, replacements.get("lib.rs", root))
+        replacements["lib.rs"] = legacy.crate_root(root, replacements.get("lib.rs", root), reuse=reuse_legacy)
     total = sum(counts.values())
     return replacements, dict(c_string_literals=total, modules=counts, raw_pointer_types_removed=2 * total,
                               raw_ffi_pointer_extractions=total, syntax_tool_sha256=digest(tool),

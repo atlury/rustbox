@@ -25,7 +25,10 @@ def expression(spelling):
     return 'crate::rustbox_checked_c_str!(b' + spelling[1:end] + '\\0")' + spelling[end+1:]
 
 
-def crate_root(original, source):
+def crate_root(original, source, *, reuse=False):
+    if reuse and original.count(MACRO) == source.count(MACRO) == 1:
+        if all(data.startswith(FEATURE + b" ") and data.count(FEATURE) == 1 for data in (original, source)):
+            return source
     if NAME in original or FEATURE in original or not original.startswith(b"#!["):
         raise ValueError("unexpected crate root for legacy C strings")
     return FEATURE + b" " + source + MACRO

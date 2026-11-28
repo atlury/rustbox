@@ -4,6 +4,7 @@
 import argparse
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from build_checked_errno import replay
 from build_scalar_alias_chains import NAME, SHARED, STATICS, scanner_field, transform as share
 from cargo_archive_pilot import compile_mounted_sources, stage_selected_archive
 from cargo_source_parent import cargo_origin, direct_crate
-from check_cargo_private_inlines import ROOT, digest
+from check_cargo_private_inlines import ROOT, digest, layout
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 from direct_source_pair import build_pair, direct_receipt, mounted_pair
 from prune_private_inlines import POINTER
@@ -21,6 +22,8 @@ from qualify_unused_type_batch import replay_selected_modules
 from verify_c_string_sources import syntax_tool
 
 ORDER = (NAME, SHARED, STATICS)
+NATIVE_LITERALS = "c-string-literals"
+LEGACY_LITERALS = "legacy-c-string-literals"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
 
@@ -29,8 +32,45 @@ class NoReduction(ValueError):
     pass
 
 
+def literal_pass(release, key):
+    from legacy_checked_c_strings import MODE
+    origin = cargo_origin(release, key)
+    crate = direct_crate(origin) or layout(origin)[0]
+    config = (ROOT / crate / "rust-toolchain.toml").read_text()
+    channels = re.findall(r'^\s*channel\s*=\s*"([^"]+)"', config, re.MULTILINE)
+    if len(channels) != 1:
+        raise ValueError(f"expected one pinned Rust toolchain for {key}")
+    if channels[0] == MODE:
+        return LEGACY_LITERALS
+    version = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", channels[0])
+    if not version or tuple(map(int, version.groups())) < (1, 77, 0):
+        raise ValueError(f"unrecognized native C-string compiler for {key}: {channels[0]}")
+    return NATIVE_LITERALS
+
+
+def run_pass(view, hashes, name):
+    if name in (NATIVE_LITERALS, LEGACY_LITERALS):
+        import legacy_checked_c_strings as legacy
+        from build_c_string_literal_pilot import rewrite
+        edits, facts = rewrite(view, hashes, syntax_tool(NATIVE_LITERALS),
+                               legacy.MODE if name == LEGACY_LITERALS else None, reuse_legacy=True)
+        # Linux and the host use different executables. Both independently check
+        # every literal's contents and reproduce the final Rust source digest.
+        del facts["syntax_tool_sha256"]
+        facts["syntax_source_sha256"] = digest(ROOT / "tools/private-inlines/src/bin/c-string-literals.rs")
+        return edits, facts
+    try:
+        return share(view, hashes, syntax_tool(name), name=name)
+    except ValueError as error:
+        if str(error) != "no repeated eligible libc interfaces in this crate":
+            raise
+        return {}, {scanner_field(name): digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs")),
+                    "raw_pointer_types_removed": 0}
+
+
 def transform(crate, sources, parent, order):
-    if not order or list(order) != [name for name in ORDER if name in order]:
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS) if name in order]
+            or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     changed = {}
     if parent:
@@ -58,13 +98,7 @@ def transform(crate, sources, parent, order):
         if parent and before != parent["candidate_sources_sha256"]:
             raise ValueError("initial FFI sources differ from the selected parent")
         for name in order:
-            try:
-                edits, facts = share(view, hashes, syntax_tool(name), name=name)
-            except ValueError as error:
-                if str(error) != "no repeated eligible libc interfaces in this crate":
-                    raise
-                edits, facts = {}, {scanner_field(name): digest(ROOT / "tools/private-inlines/src/bin" / (name + ".rs")),
-                                    "raw_pointer_types_removed": 0}
+            edits, facts = run_pass(view, hashes, name)
             local_delta = 0
             for module, data in edits.items():
                 target = view / module
@@ -167,6 +201,7 @@ if __name__ == "__main__":
     parser.add_argument("--selection", type=Path)
     parser.add_argument("--ranking", type=Path, action="append", default=[])
     parser.add_argument("--archive")
+    parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--reuse", type=Path, action="append", default=[])
     args = parser.parse_args()
@@ -181,9 +216,13 @@ if __name__ == "__main__":
         mounted_pair(folder / "release.json", folder / "result", args.direct,
                      lambda c,s: transform(c,s,recipe["parent"],recipe["order"]), allow_identical=True)
     elif args.link and args.archive:
-        ranked = ranked_inputs(args.link, args.ranking)
+        passes = list(ranked_inputs(args.link, args.ranking)[args.archive]) if args.ranking else []
+        if args.c_string_literals:
+            passes.append(literal_pass(read(args.link), args.archive))
+        if not passes:
+            parser.error("supply three declaration rankings or --c-string-literals")
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
-        print(json.dumps(build(args.link, args.archive, parent, list(ranked[args.archive]), args.output, reuse=args.reuse),
+        print(json.dumps(build(args.link, args.archive, parent, passes, args.output, reuse=args.reuse),
                          sort_keys=True))
     else:
         parser.error("supply the compiler control, archive and three rankings")

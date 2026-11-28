@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Enroll compiled C-string layers whose edit sequence preserves the selected applet sources."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from archive_selection_delta import pack
+from build_ffi_cohort import NATIVE_LITERALS, LEGACY_LITERALS
+from qualify_ffi_cohort import namespace_available
+from qualify_unused_type_batch import plan
+from verify_unused_type_rebase import ROOT, digest, read, write_result
+
+
+def select(control, previous, batch_parent, results, output):
+    base = read(previous)
+    source = read(batch_parent)
+    ledger = read(results)
+    if (ledger["inputs"]["control_sha256"] != base["parent_link_sha256"] or digest(control) != base["parent_link_sha256"]
+            or source["parent_link_sha256"] != digest(control) or ledger["inputs"]["selection_sha256"] != digest(batch_parent)):
+        raise ValueError("literal batch and selected sources require the same compiler control")
+    selected = base["archives"].copy()
+    replaced = {}
+    for key, candidate in ledger["verified"].items():
+        path = ROOT / candidate["directory"]
+        row = read(path / "pilot.json")
+        parent = source["archives"].get(key, {}).get("pilot")
+        if (row["archive"] != key or row.get("ffi_parent") != parent or digest(path / "pilot.json") != candidate["pilot_sha256"]
+                or row["candidate_sha256"] != candidate["candidate_sha256"] or digest(path / Path(key).name) != row["candidate_sha256"]):
+            raise ValueError(f"literal archive differs from its cold compiler receipt for {key}")
+        order = row["ffi_order"]
+        if order[-1] not in (NATIVE_LITERALS, LEGACY_LITERALS):
+            raise ValueError(f"expected a final C-string source transformation for {key}")
+        passes = row["ffi_passes"]
+        old = selected.get(key, {}).get("pilot")
+        gain = row["raw_pointer_types_removed"] - (old["raw_pointer_types_removed"] if old else 0)
+        if gain <= 0:
+            continue
+        # An overlapping declaration batch may have qualified while this archive compiled.
+        # Accept it only if its complete compiler input is one of this build's source states.
+        if old != parent and (old is None or old["candidate_sources_sha256"] not in {passes[n]["after"] for n in order}):
+            continue
+        if row["candidate_sha256"] != row["control_sha256"] and not namespace_available(key, row):
+            continue
+        selected[key] = dict(directory=candidate["directory"], pilot=row)
+        replaced[key] = dict(gain=gain, literal_conversions=passes[order[-1]]["facts"]["c_string_literals"],
+                             candidate_sha256=row["candidate_sha256"], pilot_sha256=candidate["pilot_sha256"])
+    if not replaced:
+        return None
+    changed, identical = [], []
+    for item in selected.values():
+        r = item["pilot"]
+        (identical if r["candidate_sha256"] == r["control_sha256"] else changed).append(ROOT / item["directory"])
+    measured = plan(control, changed, extra_foreign=identical)
+    if measured["archives"] != selected or base["counts"]["all"]["after"] - measured["counts"]["all"]["after"] != sum(r["gain"] for r in replaced.values()):
+        raise ValueError("complete compiler census differs from the selected literal builds")
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "selection"
+        stage.mkdir()
+        manifest = stage / "selection.json"
+        write_result(manifest, measured)
+        write_result(stage / "delta.json", pack(previous.read_bytes(), manifest.read_bytes()))
+        proof = dict(compiler_control_sha256=digest(control), previous_selection_sha256=digest(previous),
+                     literal_batch_inputs=ledger["inputs"], selection_sha256=digest(manifest),
+                     selection_delta_sha256=digest(stage / "delta.json"), replacements=replaced, counts=measured["counts"])
+        write_result(stage / "source.json", proof)
+        stage.rename(output)
+    return proof
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for name in ("control", "previous", "batch_parent", "results", "output"):
+        cli.add_argument(name, type=Path)
+    args = cli.parse_args()
+    report = select(args.control, args.previous, args.batch_parent, args.results, args.output)
+    print(report["counts"]["all"]["after"] if report else "no stronger compatible literal archives")

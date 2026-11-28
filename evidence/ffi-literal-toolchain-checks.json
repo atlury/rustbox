@@ -1,0 +1,22 @@
+{
+  "driver_sha256": "4c78f2ab740abcc16f1bc60b916f31d731a5329de1c2d03a85df4f5ea17b3008",
+  "linux_profiles": [
+    "c-string-literals fresh crate passed",
+    "legacy-c-string-literals fresh crate passed",
+    "legacy-c-string-literals existing validator passed"
+  ],
+  "printf": {
+    "archive_sha256": "a808eaa377d526da023bbdabe0f9fade0e4212d1e52c6df4485f20b9433eccb5",
+    "candidate_pilot_sha256": "b35170391ad16ecd6952c0c20ae3c7d7a60476a5611bb291321cba3dfe777b7a",
+    "candidate_sources_sha256": "b91f86d3a1b34a6617c8bf8b4bcc0084948d9a4149cfa112af87d754619a8f3e",
+    "control_sha256": "606d195055f306c477d8b326425cd1dc871229f4af76bdbddd1e86d041686594",
+    "conversions": 96,
+    "explicit_casts_removed": 192,
+    "old_pilot_sha256": "090aae5980ab1c0d4fd0aa86f0f1d0694d0f38cf200479901536f168b6093bb2"
+  },
+  "ranked_conversions_by_compiler_mode": {
+    "c-string-literals": 21798,
+    "legacy-c-string-literals": 16509
+  },
+  "ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418"
+}

@@ -197,7 +197,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
         return replay_layer(modules, read, row, scanner or syntax_tool("unused-c-types"))
 
 
-def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
+def plan(link, pilots, *, identical_foreign=False, extra_foreign=(), inspect_candidate=None):
     raw = link.read_bytes()
     release = json.loads(raw)
     rows, sources = {}, {}
@@ -237,6 +237,8 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
                 blob = store / sha
                 if not blob.exists():
                     blob.write_bytes(data)
+            elif inspect_candidate is not None:
+                inspect_candidate(archive, module, checksum, data)
 
         audit = measure(release, inspect_module=observe, include_standalone_modules=True)
         def totals():
@@ -258,6 +260,15 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
                 removed += pointers[old] - pointers[new]
                 frequency[old] -= 1
                 frequency[new] += 1
+            if inspect_candidate is not None:
+                for module, original_sha in modules.items():
+                    if module in changes:
+                        data = changes[module]
+                        checksum = sha256(data).digest()
+                    else:
+                        data = read(module)
+                        checksum = bytes.fromhex(original_sha)
+                    inspect_candidate(Path(key), Path(module), checksum, data)
             if removed != row["raw_pointer_types_removed"]:
                 raise ValueError(f"source recount differs from compiler receipt for {key}")
         after = totals()
