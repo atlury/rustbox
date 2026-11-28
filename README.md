@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Nine pending or previously failed archive slots in the 106-archive FFI schedule reused cold builds from the selected compiler sources. Each retained archive matched its original or rebased parent, its source receipt and the required FFI passes. The reused curl archive matches the input tested in 182 curl and Shadow comparisons. This avoids duplicate rebuilds and leaves the pointer census unchanged. [Per-archive reuse receipts](evidence/reused-ffi-cohort-archives.json).
+
 The current compiler sources for ip passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 3,728 further raw-pointer type occurrences and the grouped source census is **580,369**. [Compiler and archive test receipts](evidence/cascaded-source-580369.json).
 
 The E2fsprogs directory walker uses checked offsets for record lengths and checksum tails. Across GCC, Clang and both Rust toolchains it matched canonical C on **1,074,320 comparisons** of status and output address. All four Memcheck runs passed. Compiler-source replay found 13 engines with the same implementation and 169 candidate pointer removals. Run `scripts/qualify_e2fs_dirent_tail.py rank CONTROL SELECTION OUTPUT` to reproduce the inventory. [Algorithm and ABI checks](evidence/e2fsprogs-dirent-tail-oracle.json) · [Per-engine compiler sources](evidence/e2fsprogs-dirent-tail-ranked.json).
