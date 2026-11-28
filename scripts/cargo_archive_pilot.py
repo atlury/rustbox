@@ -32,6 +32,17 @@ def compile_mounted_archive(archive, module, transform, marker):
     compile_mounted_sources(archive, substitute, marker, allow_identical=False)
 
 
+
+def verify_inputs(expected, observed, stage):
+    if expected == observed:
+        return
+    missing = sorted(expected.keys() - observed.keys())
+    extra = sorted(observed.keys() - expected.keys())
+    changed = {name: (expected[name], observed[name]) for name in sorted(expected.keys() & observed.keys())
+               if expected[name] != observed[name]}
+    raise ValueError(f"{stage} compiler inputs differ: missing {missing}, extra {extra}, changed {changed}")
+
+
 def compile_mounted_sources(archive, substitute, marker, *, allow_identical):
     import tomllib
 
@@ -48,10 +59,12 @@ def compile_mounted_sources(archive, substitute, marker, *, allow_identical):
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), RUSTUP_TOOLCHAIN=channel)
 
     def build(sources):
+        # Reject a mismatched source projection before a large optimized build.
+        staged = {name: digest(crate / name) for name in sources if (crate / name).is_file()}
+        verify_inputs(sources, staged, "staged")
         subprocess.run(["cargo", "build", "--locked", "--offline", "--release"], cwd=crate, env=env, check=True)
         compiled = {str(p.relative_to(source)): digest(ROOT / p) for p in rust_inputs(built)}
-        if compiled != sources:
-            raise ValueError("archive compiler input set or source bytes differ")
+        verify_inputs(sources, compiled, "archive")
         return digest(built)
 
     sources = record.pop("sources")
