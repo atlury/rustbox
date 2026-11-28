@@ -2599,7 +2599,7 @@ To cold-build positive candidates in descending order and resume after an interr
 
 Run `python3 -B scripts/build_cascaded_declarations.py --link CONTROL --foreign FOREIGN_SELECTION --rank --jobs 2 --output RANKING.json` to rank every archive. Replace the ranking arguments with `--archive ARCHIVE --output NEW_DIRECTORY` for an isolated Linux cold build and independent source replay.
 
-<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **678,000 raw-pointer type occurrences** across all 499 names, or **608,258** when identical compiler inputs are counted once. It combines cleanups within 2 rebuilt packages and uses 10 further byte-identical archive builds. [Compiler recount and executable evidence](evidence/ten-package-projected-678000.json) · [Foreign declaration receipts](batches/current-foreign-declarations-684256.json).<!-- /projected-stacked-count -->
+<!-- projected-stacked-count -->The ten-package Linux executable has a verified compiler selection with **677,416 raw-pointer type occurrences** across all 499 names, or **607,680** when identical compiler inputs are counted once. It combines cleanups within 2 rebuilt packages and uses 11 further byte-identical archive builds. [Compiler recount and executable evidence](evidence/ten-package-projected-677416.json) · [Foreign declaration receipts](batches/current-foreign-declarations-683672.json).<!-- /projected-stacked-count -->
 
 Shadow's cold Linux build combines the unused-type and unused foreign-declaration cleanups inside the same archive. The two edits remove **1,379** pointer occurrences and reproduce the archive used by the ten-package executable byte-for-byte. Both source hashes and the archive are pinned. [Shadow cold-build receipt](evidence/stacked-shadow-declarations.json)
 
@@ -2621,7 +2621,7 @@ python3 -B scripts/qualify_projected_archives.py \
   work/analysis/dsfield-pointer-rollup-688873/release.json work/analysis/projected-recount.json
 ```
 
-The ten-package Linux build has **686,133 raw-pointer type occurrences** across the full selection. Findutils, Kmod, ncurses, Shadow and tar join curl, Gawk, grep, Diffutils and ACL. The linked executable passed 678 canonical command comparisons across GCC and Clang builds. [Link and tests](evidence/ten-package-unused-types-686133.json) · [Compiler selection](batches/ten-package-unused-types-686133.json).
+The ten-package Linux build has **686,133 raw-pointer type occurrences** across the full selection. Findutils, Kmod, ncurses, Shadow and tar join curl, Gawk, grep, Diffutils and ACL. The linked executable passed 678 canonical command comparisons across GCC and Clang builds. [Link and tests](evidence/ten-package-unused-types-686133.json) · [884 dispatcher and 14,022 batch results](evidence/ten-package-public-686133.json) · [Compiler selection](batches/ten-package-unused-types-686133.json).
 
 The grouped command harness checks Findutils, Kmod, ncurses, Shadow and GNU tar against their canonical GCC and Clang builds. To speed up ncurses tests on Linux VMs, run `python3 scripts/unused_type_package_oracles.py` on the build host. It packs each installed terminal database into a single file. The harness verifies its [canonical checksum](evidence/ncurses-terminfo-snapshots.json) before extracting it into a private Linux directory.
 
