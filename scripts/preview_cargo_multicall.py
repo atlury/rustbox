@@ -45,14 +45,19 @@ def preview(parent, log, pilot, output, qualified, namespace, exercise):
     preview_link(parent, parent_bytes, log, output, prepare, exercise)
 
 
+def linker_arguments(log):
+    raw = [shlex.split(s) for s in log.read_text().splitlines() if s.startswith("clang-18 -DSINGLE_BINARY")]
+    if len(raw) != 1 or sha256(json.dumps(raw[0], separators=(",", ":")).encode()).hexdigest() != COMMAND_SHA:
+        raise ValueError("unrecognized final Linux link command")
+    return raw[0]
+
+
 def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=()):
     """Replay the full linker command with explicitly selected inputs and compare the complete control ELF."""
     release = json.loads(parent_bytes)
     if output.exists():
         raise ValueError("expected a new multicall comparison directory")
-    raw = [shlex.split(s) for s in log.read_text().splitlines() if s.startswith("clang-18 -DSINGLE_BINARY")]
-    if len(raw) != 1 or sha256(json.dumps(raw[0], separators=(",", ":")).encode()).hexdigest() != COMMAND_SHA:
-        raise ValueError("unrecognized final Linux link command")
+    arguments = linker_arguments(log)
     build = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
     if digest(build / "src/rustbox") != release["binary"]["sha256"]:
         raise ValueError("installed ELF differs from the specified parent")
@@ -65,7 +70,7 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
             objects, changed, metadata = prepare(name, stage)
             if not changed or not changed <= set(objects) or len(objects) != len(set(objects)):
                 raise ValueError("expected distinct linker inputs and candidate archives")
-            cmd = [str(build / "lib/.rustbox-libcoreutils.a") if x == "lib/libcoreutils.a" else x for x in raw[0]]
+            cmd = [str(build / "lib/.rustbox-libcoreutils.a") if x == "lib/libcoreutils.a" else x for x in arguments]
             for obj in objects:
                 relative = obj.relative_to(stage)
                 old = (ROOT if relative in direct_archives else build) / relative

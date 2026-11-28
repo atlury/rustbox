@@ -2593,6 +2593,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The small-batch command checks now have pinned canonical inputs for **23 Coreutils batches and 14 util-linux batches**. The inventory records GCC and Clang compilation databases, executable hashes and the uninstalled libraries used by util-linux wrappers. Regenerate it inside the Linux build environment with `python3 -B scripts/grouped_small_batches.py OUTPUT`. [Canonical compiler and program hashes](evidence/small-batch-canonical-programs.json).
+
 GNU gzip is registered for grouped archive builds. Its 14 public names passed **432 comparisons** on the tested executable, covering all 108 cases through applet symlinks and `rustbox COMMAND` against GCC and Clang builds of GNU gzip. Rebuilding the Rust and gnulib link inputs reproduced both production archive hashes after coalescing 328 shared runtime members. [Command and archive results](evidence/gnu-gzip-cohort-commands.json).
 
 The current grouped link selects compiler sources with **665,456 raw-pointer type occurrences**. A full replay of four cold Linux archives removes 554 occurrences beyond the 666,010 checkpoint. Diffutils removes 273, `tune2fs` removes 190, GNU patch removes 46, and curl removes 45. The Diffutils and patch archives retain their previously selected bytes. The grouped executable and its command suites are being checked. [Per-archive and per-pass evidence](evidence/cascaded-source-665456.json) · [Reproducible selection](batches/cascaded-source-665456.delta.json).
