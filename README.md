@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **3,419 further raw-pointer type occurrences** across findutils-4.10.0. The grouped source census is **596,823**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-596823.json).
+
 E2fsprogs has 48 additional control comparisons for `badblocks`, `e2freefrag` and `e4defrag`. Both entry paths matched canonical GCC and Clang on temporary regular files, including a formatted ext2 image, read-only block scans, filesystem reports and error cases. The tests compare exit status, output bytes and the bad-block list, and hash each input before and after execution. [Filesystem fixtures and control results](evidence/e2fsprogs-private-exports-filesystem-control.json).
 
 The current control executable matched GNU Coreutils in all 128 exact help-output comparisons for `factor`, `od`, `seq` and `sort`. The comparisons cover both dispatch forms, GCC and Clang oracles, two locales and four terminal settings. Both programs receive the same applet name in `argv[0]`. [Control ELF and help-output hashes](evidence/coreutils-option-markup-baseline.json).

@@ -1,0 +1,1601 @@
+{
+  "counts": {
+    "all": {
+      "after": 596823,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 531829,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "0dae1d71f4a3c6a48b64a0935990ddbce4fbfd1a8060c197c3ccc13749678f50",
+  "replacements": {
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "directory": "work/analysis/combined-ffi-progress/literal-cold/archives/libfindutils_4_10_0_combined-8b08fe1f55f7",
+      "pilot": {
+        "archive": "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a",
+        "candidate_sha256": "9c00cfd401ce7e8237eeeb57af498560ca186ceb380a005bb8fc7269886aada0",
+        "candidate_sources_sha256": "8f058e5106d7884f3abd766e3828ea6e2ae6827bbe5fff162c93036b8f5af118",
+        "compiler_selected_sources": 192,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "b6def5e6a86efc3bc82d66f15829b5fd0c3e19a46dfc6d0dd973202be2780da7",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics",
+          "c-string-literals"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a",
+          "candidate_sha256": "f80686017c634981d218e76d1f5c038cdd0c65ffae51c3e3feef15ea31b1b981",
+          "candidate_sources_sha256": "ef1b7fbd0656e5acde885e4527097ef64d225d83d775335e561f027d12a23ad5",
+          "compiler_selected_sources": 192,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "b6def5e6a86efc3bc82d66f15829b5fd0c3e19a46dfc6d0dd973202be2780da7",
+          "foreign_declarations": {
+            "archive": "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a",
+            "candidate_sha256": "b6def5e6a86efc3bc82d66f15829b5fd0c3e19a46dfc6d0dd973202be2780da7",
+            "candidate_sources_sha256": "c85c3f0e582a3641c22988dba3a8a8a86d4b5927688910ea5120e80efca50dce",
+            "compiler_selected_sources": 192,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "b6def5e6a86efc3bc82d66f15829b5fd0c3e19a46dfc6d0dd973202be2780da7",
+            "declarations_removed": 305,
+            "parent_sources_sha256": "6428d2440f51e318eeb29e25fa2f7eb63267c128657f5db92e8e70239acb6125",
+            "ranges": {
+              "src/argmatch.rs": [
+                [
+                  472,
+                  652
+                ],
+                [
+                  747,
+                  794
+                ],
+                [
+                  799,
+                  872
+                ]
+              ],
+              "src/argv_iter.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  654,
+                  701
+                ],
+                [
+                  706,
+                  779
+                ]
+              ],
+              "src/asnprintf.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/btoc32.rs": [
+                [
+                  211,
+                  332
+                ],
+                [
+                  337,
+                  389
+                ],
+                [
+                  394,
+                  446
+                ],
+                [
+                  630,
+                  810
+                ],
+                [
+                  815,
+                  862
+                ],
+                [
+                  867,
+                  940
+                ]
+              ],
+              "src/btowc.rs": [
+                [
+                  211,
+                  332
+                ],
+                [
+                  337,
+                  389
+                ],
+                [
+                  394,
+                  446
+                ],
+                [
+                  784,
+                  964
+                ],
+                [
+                  969,
+                  1016
+                ],
+                [
+                  1021,
+                  1094
+                ]
+              ],
+              "src/bugreports.rs": [
+                [
+                  362,
+                  542
+                ],
+                [
+                  547,
+                  594
+                ],
+                [
+                  599,
+                  672
+                ]
+              ],
+              "src/buildcmd.rs": [
+                [
+                  1267,
+                  1388
+                ],
+                [
+                  1393,
+                  1445
+                ],
+                [
+                  1450,
+                  1502
+                ],
+                [
+                  2133,
+                  2313
+                ],
+                [
+                  2318,
+                  2365
+                ],
+                [
+                  2370,
+                  2443
+                ]
+              ],
+              "src/c32_apply_type_test.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32_get_type_test.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isalnum.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isalpha.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isblank.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32iscntrl.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isdigit.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isgraph.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32islower.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isprint.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32ispunct.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isspace.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isupper.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32isxdigit.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32tolower.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/c32width.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/canonicalize.rs": [
+                [
+                  2288,
+                  2468
+                ],
+                [
+                  2473,
+                  2520
+                ],
+                [
+                  2525,
+                  2598
+                ]
+              ],
+              "src/chdir_long.rs": [
+                [
+                  1383,
+                  1563
+                ],
+                [
+                  1568,
+                  1615
+                ],
+                [
+                  1620,
+                  1693
+                ]
+              ],
+              "src/close_stream.rs": [
+                [
+                  288,
+                  468
+                ],
+                [
+                  531,
+                  578
+                ],
+                [
+                  583,
+                  656
+                ]
+              ],
+              "src/closein.rs": [
+                [
+                  312,
+                  492
+                ],
+                [
+                  497,
+                  544
+                ],
+                [
+                  549,
+                  622
+                ]
+              ],
+              "src/closeout.rs": [
+                [
+                  347,
+                  527
+                ],
+                [
+                  532,
+                  579
+                ],
+                [
+                  584,
+                  657
+                ]
+              ],
+              "src/cycle_check.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  627,
+                  674
+                ],
+                [
+                  679,
+                  752
+                ]
+              ],
+              "src/dynarray_at_failure.rs": [
+                [
+                  277,
+                  457
+                ],
+                [
+                  462,
+                  509
+                ],
+                [
+                  514,
+                  587
+                ]
+              ],
+              "src/exec.rs": [
+                [
+                  3147,
+                  3327
+                ],
+                [
+                  3332,
+                  3379
+                ],
+                [
+                  3384,
+                  3457
+                ]
+              ],
+              "src/fdleak.rs": [
+                [
+                  817,
+                  997
+                ],
+                [
+                  1002,
+                  1049
+                ],
+                [
+                  1054,
+                  1127
+                ]
+              ],
+              "src/fflush.rs": [
+                [
+                  288,
+                  468
+                ],
+                [
+                  473,
+                  520
+                ],
+                [
+                  525,
+                  598
+                ]
+              ],
+              "src/file_set.rs": [
+                [
+                  290,
+                  470
+                ],
+                [
+                  475,
+                  522
+                ],
+                [
+                  527,
+                  600
+                ]
+              ],
+              "src/finddata.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/findutils_version.rs": [
+                [
+                  293,
+                  473
+                ],
+                [
+                  478,
+                  525
+                ],
+                [
+                  530,
+                  603
+                ]
+              ],
+              "src/fopen.rs": [
+                [
+                  471,
+                  651
+                ],
+                [
+                  656,
+                  703
+                ],
+                [
+                  708,
+                  781
+                ]
+              ],
+              "src/fopen_safer.rs": [
+                [
+                  402,
+                  582
+                ],
+                [
+                  645,
+                  692
+                ],
+                [
+                  697,
+                  770
+                ]
+              ],
+              "src/fpurge.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/frcode.rs": [
+                [
+                  1233,
+                  1413
+                ],
+                [
+                  1849,
+                  1896
+                ],
+                [
+                  1901,
+                  1974
+                ]
+              ],
+              "src/freadahead.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/freading.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/fseek.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/fseeko.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  619,
+                  666
+                ],
+                [
+                  671,
+                  744
+                ]
+              ],
+              "src/fstype.rs": [
+                [
+                  308,
+                  488
+                ],
+                [
+                  493,
+                  540
+                ],
+                [
+                  545,
+                  618
+                ]
+              ],
+              "src/fts.rs": [
+                [
+                  3218,
+                  3398
+                ],
+                [
+                  3403,
+                  3450
+                ],
+                [
+                  3455,
+                  3528
+                ]
+              ],
+              "src/ftsfind.rs": [
+                [
+                  1507,
+                  1687
+                ],
+                [
+                  1808,
+                  1855
+                ],
+                [
+                  1860,
+                  1933
+                ]
+              ],
+              "src/hash.rs": [
+                [
+                  362,
+                  542
+                ],
+                [
+                  547,
+                  594
+                ],
+                [
+                  599,
+                  672
+                ]
+              ],
+              "src/human.rs": [
+                [
+                  688,
+                  868
+                ],
+                [
+                  873,
+                  920
+                ],
+                [
+                  925,
+                  998
+                ]
+              ],
+              "src/idcache.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/listfile.rs": [
+                [
+                  492,
+                  672
+                ],
+                [
+                  767,
+                  814
+                ],
+                [
+                  819,
+                  892
+                ]
+              ],
+              "src/localcharset.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/locate.rs": [
+                [
+                  1930,
+                  1974
+                ],
+                [
+                  2904,
+                  3084
+                ],
+                [
+                  3663,
+                  3710
+                ],
+                [
+                  3715,
+                  3788
+                ]
+              ],
+              "src/mbchar.rs": [
+                [
+                  36,
+                  157
+                ],
+                [
+                  162,
+                  214
+                ],
+                [
+                  219,
+                  271
+                ]
+              ],
+              "src/mbrtoc32.rs": [
+                [
+                  183,
+                  304
+                ],
+                [
+                  309,
+                  361
+                ],
+                [
+                  366,
+                  418
+                ]
+              ],
+              "src/mbrtowc.rs": [
+                [
+                  170,
+                  291
+                ],
+                [
+                  296,
+                  348
+                ],
+                [
+                  353,
+                  405
+                ]
+              ],
+              "src/mbscasestr.rs": [
+                [
+                  1293,
+                  1414
+                ],
+                [
+                  1419,
+                  1471
+                ],
+                [
+                  1476,
+                  1528
+                ]
+              ],
+              "src/mbslen.rs": [
+                [
+                  571,
+                  692
+                ],
+                [
+                  697,
+                  749
+                ],
+                [
+                  754,
+                  806
+                ]
+              ],
+              "src/mbsrtoc32s.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/mbsrtoc32s_state.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/mbsrtowcs.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/mbsrtowcs_state.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/mbsstr.rs": [
+                [
+                  1139,
+                  1260
+                ],
+                [
+                  1265,
+                  1317
+                ],
+                [
+                  1322,
+                  1374
+                ]
+              ],
+              "src/mbswidth.rs": [
+                [
+                  530,
+                  651
+                ],
+                [
+                  656,
+                  708
+                ],
+                [
+                  713,
+                  765
+                ]
+              ],
+              "src/mbszero.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/mbuiter.rs": [
+                [
+                  684,
+                  805
+                ],
+                [
+                  810,
+                  862
+                ],
+                [
+                  867,
+                  919
+                ]
+              ],
+              "src/mbuiterf.rs": [
+                [
+                  528,
+                  649
+                ],
+                [
+                  654,
+                  706
+                ],
+                [
+                  711,
+                  763
+                ]
+              ],
+              "src/mountlist.rs": [
+                [
+                  640,
+                  687
+                ],
+                [
+                  692,
+                  765
+                ]
+              ],
+              "src/openat_die.rs": [
+                [
+                  432,
+                  612
+                ],
+                [
+                  617,
+                  664
+                ],
+                [
+                  669,
+                  742
+                ]
+              ],
+              "src/openat_proc.rs": [
+                [
+                  592,
+                  772
+                ],
+                [
+                  777,
+                  824
+                ],
+                [
+                  829,
+                  902
+                ]
+              ],
+              "src/parse_datetime.rs": [
+                [
+                  1628,
+                  1808
+                ],
+                [
+                  1903,
+                  1950
+                ],
+                [
+                  1955,
+                  2028
+                ]
+              ],
+              "src/parser.rs": [
+                [
+                  3291,
+                  3471
+                ],
+                [
+                  3534,
+                  3581
+                ],
+                [
+                  3586,
+                  3659
+                ]
+              ],
+              "src/pred.rs": [
+                [
+                  3007,
+                  3187
+                ],
+                [
+                  3282,
+                  3329
+                ],
+                [
+                  3334,
+                  3407
+                ]
+              ],
+              "src/print.rs": [
+                [
+                  3257,
+                  3437
+                ],
+                [
+                  3600,
+                  3647
+                ],
+                [
+                  3652,
+                  3725
+                ]
+              ],
+              "src/printquoted.rs": [
+                [
+                  427,
+                  607
+                ],
+                [
+                  612,
+                  659
+                ],
+                [
+                  664,
+                  737
+                ]
+              ],
+              "src/progname.rs": [
+                [
+                  402,
+                  582
+                ],
+                [
+                  677,
+                  724
+                ],
+                [
+                  729,
+                  802
+                ]
+              ],
+              "src/qmark.rs": [
+                [
+                  656,
+                  777
+                ],
+                [
+                  782,
+                  834
+                ],
+                [
+                  839,
+                  891
+                ],
+                [
+                  1127,
+                  1307
+                ],
+                [
+                  1312,
+                  1359
+                ],
+                [
+                  1364,
+                  1437
+                ]
+              ],
+              "src/quotearg.rs": [
+                [
+                  1285,
+                  1406
+                ],
+                [
+                  1411,
+                  1463
+                ],
+                [
+                  1468,
+                  1520
+                ]
+              ],
+              "src/regextype.rs": [
+                [
+                  372,
+                  552
+                ],
+                [
+                  557,
+                  604
+                ],
+                [
+                  609,
+                  682
+                ]
+              ],
+              "src/safe_atoi.rs": [
+                [
+                  788,
+                  968
+                ],
+                [
+                  973,
+                  1020
+                ],
+                [
+                  1025,
+                  1098
+                ]
+              ],
+              "src/save_cwd.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/sharefile.rs": [
+                [
+                  1046,
+                  1226
+                ],
+                [
+                  1289,
+                  1336
+                ],
+                [
+                  1341,
+                  1414
+                ]
+              ],
+              "src/strerror_r.rs": [
+                [
+                  827,
+                  1007
+                ],
+                [
+                  1012,
+                  1059
+                ],
+                [
+                  1064,
+                  1137
+                ]
+              ],
+              "src/tree.rs": [
+                [
+                  1291,
+                  1471
+                ],
+                [
+                  1476,
+                  1523
+                ],
+                [
+                  1528,
+                  1601
+                ]
+              ],
+              "src/util.rs": [
+                [
+                  2975,
+                  3155
+                ],
+                [
+                  3250,
+                  3297
+                ],
+                [
+                  3302,
+                  3375
+                ]
+              ],
+              "src/version_etc.rs": [
+                [
+                  471,
+                  651
+                ],
+                [
+                  746,
+                  793
+                ],
+                [
+                  798,
+                  871
+                ]
+              ],
+              "src/version_etc_fsf.rs": [
+                [
+                  230,
+                  410
+                ],
+                [
+                  415,
+                  462
+                ],
+                [
+                  467,
+                  540
+                ]
+              ],
+              "src/wctype_h.rs": [
+                [
+                  27,
+                  148
+                ],
+                [
+                  153,
+                  205
+                ],
+                [
+                  210,
+                  262
+                ]
+              ],
+              "src/word_io.rs": [
+                [
+                  284,
+                  464
+                ],
+                [
+                  723,
+                  770
+                ],
+                [
+                  775,
+                  848
+                ]
+              ],
+              "src/xalloc_die.rs": [
+                [
+                  441,
+                  621
+                ],
+                [
+                  626,
+                  673
+                ],
+                [
+                  678,
+                  751
+                ]
+              ],
+              "src/xargs.rs": [
+                [
+                  2731,
+                  2911
+                ],
+                [
+                  3006,
+                  3053
+                ],
+                [
+                  3058,
+                  3131
+                ],
+                [
+                  4424,
+                  4545
+                ],
+                [
+                  4550,
+                  4602
+                ],
+                [
+                  4607,
+                  4659
+                ]
+              ],
+              "src/xstrtod.rs": [
+                [
+                  284,
+                  464
+                ],
+                [
+                  469,
+                  516
+                ],
+                [
+                  521,
+                  594
+                ]
+              ],
+              "src/xstrtol.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  627,
+                  674
+                ],
+                [
+                  679,
+                  752
+                ]
+              ],
+              "src/xstrtol_error.rs": [
+                [
+                  432,
+                  612
+                ],
+                [
+                  617,
+                  664
+                ],
+                [
+                  669,
+                  742
+                ]
+              ],
+              "src/xstrtoul.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  627,
+                  674
+                ],
+                [
+                  679,
+                  752
+                ]
+              ],
+              "src/xstrtoumax.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  627,
+                  674
+                ],
+                [
+                  679,
+                  752
+                ]
+              ],
+              "src/yesno.rs": [
+                [
+                  593,
+                  640
+                ],
+                [
+                  645,
+                  718
+                ]
+              ]
+            },
+            "raw_pointer_types_removed": 456,
+            "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+            "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+          },
+          "parent_sources_sha256": "6428d2440f51e318eeb29e25fa2f7eb63267c128657f5db92e8e70239acb6125",
+          "raw_pointer_types_removed": 1358,
+          "unused_after_foreign": {
+            "changed_modules": 116,
+            "raw_pointer_types_removed": 902,
+            "removed_declarations": {
+              "struct": 99,
+              "type": 149
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          }
+        },
+        "ffi_passes": {
+          "c-string-literals": {
+            "after": "8f058e5106d7884f3abd766e3828ea6e2ae6827bbe5fff162c93036b8f5af118",
+            "before": "c7d080d9d5a78818042c55af45301b10eafffa4967bfd1583bf5be5302f86f07",
+            "facts": {
+              "c_string_literals": 1705,
+              "modules": {
+                "src/argmatch.rs": 5,
+                "src/bugreports.rs": 1,
+                "src/buildcmd.rs": 34,
+                "src/canonicalize.rs": 1,
+                "src/chdir_long.rs": 21,
+                "src/closein.rs": 5,
+                "src/closeout.rs": 5,
+                "src/cycle_check.rs": 2,
+                "src/exec.rs": 40,
+                "src/extendbuf.rs": 4,
+                "src/fdleak.rs": 9,
+                "src/findutils_version.rs": 3,
+                "src/frcode.rs": 27,
+                "src/fstype.rs": 4,
+                "src/fts.rs": 11,
+                "src/ftsfind.rs": 80,
+                "src/hard_locale.rs": 2,
+                "src/hash.rs": 4,
+                "src/human.rs": 10,
+                "src/idcache.rs": 2,
+                "src/listfile.rs": 31,
+                "src/localcharset.rs": 2,
+                "src/locate.rs": 132,
+                "src/mbrtoc32.rs": 1,
+                "src/mbscasestr.rs": 6,
+                "src/mbslen.rs": 6,
+                "src/mbsstr.rs": 6,
+                "src/mbuiter.rs": 6,
+                "src/mbuiterf.rs": 6,
+                "src/mountlist.rs": 60,
+                "src/nstrftime.rs": 5,
+                "src/openat_die.rs": 4,
+                "src/openat_proc.rs": 2,
+                "src/parse_datetime.rs": 141,
+                "src/parser.rs": 286,
+                "src/pred.rs": 95,
+                "src/print.rs": 111,
+                "src/progname.rs": 3,
+                "src/quotearg.rs": 12,
+                "src/regextype.rs": 4,
+                "src/safe_atoi.rs": 10,
+                "src/save_cwd.rs": 1,
+                "src/sharefile.rs": 2,
+                "src/strerror_r.rs": 1,
+                "src/time_rz.rs": 4,
+                "src/tree.rs": 181,
+                "src/util.rs": 94,
+                "src/version_etc.rs": 22,
+                "src/width.rs": 8,
+                "src/word_io.rs": 6,
+                "src/xalloc_die.rs": 4,
+                "src/xargs.rs": 173,
+                "src/xstrtol.rs": 2,
+                "src/xstrtol_error.rs": 4,
+                "src/xstrtoul.rs": 2,
+                "src/xstrtoumax.rs": 2
+              },
+              "raw_ffi_pointer_extractions": 1705,
+              "raw_pointer_types_removed": 3410,
+              "syntax_source_sha256": "f5c3fa0e04d87e60eabe9d81a02f05ff41e8d208eda718cf6670c6a3b4a39ead"
+            }
+          },
+          "foreign-pointer-statics": {
+            "after": "c7d080d9d5a78818042c55af45301b10eafffa4967bfd1583bf5be5302f86f07",
+            "before": "50ad5e78d5960c0dd2860e71b75ef74374d4da16f08ca0dc284e1edb8271b239",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 6,
+              "scalar_ffi": {
+                "optarg": {
+                  "copies": 3,
+                  "provider": "src/frcode.rs",
+                  "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 2,
+                  "provider": "src/getprogname.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                },
+                "program_name": {
+                  "copies": 4,
+                  "provider": "src/frcode.rs",
+                  "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "50ad5e78d5960c0dd2860e71b75ef74374d4da16f08ca0dc284e1edb8271b239",
+            "before": "ef1b7fbd0656e5acde885e4527097ef64d225d83d775335e561f027d12a23ad5",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 3,
+              "scalar_ffi": {
+                "ctime": {
+                  "copies": 2,
+                  "provider": "src/ftsfind.rs",
+                  "signature": "fn ctime(a0: *const ::core::ffi::c_long) -> *mut ::core::ffi::c_char;"
+                },
+                "time": {
+                  "copies": 2,
+                  "provider": "src/locate.rs",
+                  "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "6428d2440f51e318eeb29e25fa2f7eb63267c128657f5db92e8e70239acb6125",
+        "raw_pointer_types_removed": 4777
+      }
+    }
+  },
+  "selection_sha256": "dd24d2948755eb4d45e792e9a85891625dd8abc2b18bbd929e966ab63e0a1e17"
+}
