@@ -86,6 +86,9 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     owned = engines(selected)
     def run(name, volumes, args):
         mounts = [flag for volume, mount in volumes for flag in ("-v", f"{volume}:{mount}:ro")]
+        if name == "link" and "iproute2-7.3.0" in packages:
+            from grouped_engine_control import recovered_mounts
+            mounts.extend(recovered_mounts(control, coreutils_volume))
         if name == "commands" and owned:
             mounts.extend(["--tmpfs", "/etc/iproute2", "--tmpfs", "/usr/share/iproute2"])
         with (output / (name + ".log")).open("w") as log:
@@ -125,6 +128,9 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         run("commands", [*volumes, *inetutils, *gzip], ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
                                   "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json", "--changed-only"])
     checked = read(commands)
+    from check_unused_type_commands import private_filesystem_group, verify_private_filesystem
+    if "e2fsprogs-1.47.4" in packages and private_filesystem_group(selected):
+        verify_private_filesystem(checked["private_e2fsprogs_filesystem"], digest(elf))
     if owned:
         filters = checked.get("owned_route_tables", {})
         public_reference = read(PUBLIC)

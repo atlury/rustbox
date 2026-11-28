@@ -244,6 +244,28 @@ def check_bounded_parsers(selected, elf, root):
     return results
 
 
+def private_filesystem_group(selection):
+    from test_e2fs_private_export_commands import CASES
+    engines = set()
+    for item in selection["archives"].values():
+        row = item["pilot"]
+        while row:
+            if "private_engine_exports" in row:
+                engines.add(row["private_engine_exports"]["engine"])
+                break
+            row = row.get("ffi_parent") or row.get("closed_inline_parent")
+    return CASES.keys() <= engines
+
+
+def verify_private_filesystem(result, elf_hash):
+    baseline = json.loads((ROOT/"evidence/e2fsprogs-private-exports-filesystem-control.json").read_bytes())
+    statuses = lambda receipt: {name:case["status"] for name,case in receipt["cases"].items()}
+    if (result.get("binary_sha256") != elf_hash or result["driver_sha256"] != digest(ROOT/"scripts/test_e2fs_private_export_commands.py")
+            or any(result[k] != baseline[k] for k in ("driver_sha256","comparisons","canonical_sha256"))
+            or statuses(result) != statuses(baseline) or len(result["cases"]) != result["comparisons"]):
+        raise ValueError("E2fsprogs filesystem comparisons differ from the verified control coverage")
+
+
 def check(elf, selection, comparison, *, side="candidate", changed_only=False):
     report = json.loads(comparison.read_bytes())
     checksum = report[side]["sha256"]
@@ -277,11 +299,18 @@ def check(elf, selection, comparison, *, side="candidate", changed_only=False):
             jobs = [workers.submit(run_suite, package, cc, local, root / (package + "-" + cc))
                     for package in sorted(groups - small) for cc in ("gcc", "clang")]
             results.update(job.result() for job in jobs)
+        filesystem = None
+        if "e2fsprogs-1.47.4" in groups and private_filesystem_group(selected):
+            from test_e2fs_private_export_commands import compare as filesystem_commands
+            filesystem = filesystem_commands(local)
+            verify_private_filesystem(filesystem, checksum)
         parsers = check_bounded_parsers(selected, local, root)
         from grouped_owned_routes import engines, public_checks
         owned = public_checks(selected, local, root / "owned-routes") if engines(selected) else None
     result = dict(binary_sha256=checksum, side=side, selection_sha256=digest(selection), suites=results,
                   comparisons=sum(r["passed"] for r in results.values()))
+    if filesystem:
+        result["private_e2fsprogs_filesystem"] = filesystem
     if parsers:
         result["bounded_parsers"] = parsers
     if owned:
