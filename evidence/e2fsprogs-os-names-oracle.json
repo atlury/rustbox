@@ -1,0 +1,22 @@
+{
+  "canonical_sha256": "5e12bfc0294cb2e03e3abff9b1bcbfedd8b94fa08b2c859c63e5b70f8bfa5974",
+  "comparisons": 35024,
+  "compilers": {
+    "clang-18": {
+      "cases": {
+        "C": 8756,
+        "C.UTF-8": 8756
+      },
+      "memcheck_cases": 8756
+    },
+    "gcc": {
+      "cases": {
+        "C": 8756,
+        "C.UTF-8": 8756
+      },
+      "memcheck_cases": 8756
+    }
+  },
+  "driver_sha256": "f8a0eaf4e7b0304344f5d6194fb77f594a5edfb13eeb2abb851aa924bd0c00f3",
+  "helper_sha256": "ccd3774141ea1b12fdb094de2b143d9cbf70b3771883859334ad6e15a319e675"
+}
