@@ -2597,6 +2597,8 @@ Removing unused foreign declarations can leave generated C layout types without 
 
 The attr cold build independently reproduced 60 removed foreign pointer declarations and 140 further layout pointer occurrences. Its archive changed. The baseline passed 22 attr/getfattr/setfattr comparisons per compiler. [Archive and command baseline](evidence/attr-cascaded-declarations-archive.json)
 
+The direct-rustc mke2fs build removed **678 pointer type occurrences**, including 172 in newly unused layouts. The baseline image test compares the complete 16 MiB image, stdout, stderr and status for ext2, ext3 and ext4 across GCC, Clang and both Rustbox entry points. [Cold archive and twelve baseline image runs](evidence/mke2fs-cascaded-archive-and-image-baseline.json).
+
 To cold-build positive candidates in descending order and resume after an interruption, run `python3 -B scripts/build_cascaded_declarations.py --link CONTROL --foreign FOREIGN_SELECTION --sweep RANKING.json --jobs 2 --output BUILD_DIRECTORY`. The sweep verifies each cached archive and writes successful and failed builds to `sweep.json`. To qualify changed package archives together, run `python3 -B scripts/qualify_package_rebuilds.py CONTROL PREVIOUS_PACKAGE_SELECTION LINK_LOG OUTPUT --replace ARCHIVE_DIRECTORY`. Add a `--replace` for each changed package. The runner verifies the complete physical link and every selected package's GCC and Clang command suite.
 
 Run `python3 -B scripts/build_cascaded_declarations.py --link CONTROL --foreign FOREIGN_SELECTION --rank --jobs 2 --output RANKING.json` to rank every archive. Replace the ranking arguments with `--archive ARCHIVE --output NEW_DIRECTORY` for an isolated Linux cold build and independent source replay.

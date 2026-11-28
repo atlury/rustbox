@@ -1,0 +1,32 @@
+{
+  "additional_layouts": 172,
+  "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a",
+  "baseline_binary_sha256": "69344f0e3652d22a489f75df73c910f2701c0e8d386f9fcfc48fbdc3ca2258b3",
+  "baseline_filesystems": {
+    "ext2": {
+      "comparisons": 4,
+      "image_sha256": "b232b05c3ccc7483ee64a331993f68b6e86df4cf0dadc30aa3c0d59a7418fa99",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "ext3": {
+      "comparisons": 4,
+      "image_sha256": "0b7459e2c73c04c3e2e467dc1b3b6431be851544586f7869501c503247696b92",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "ext4": {
+      "comparisons": 4,
+      "image_sha256": "8287d7a80b331374761995b3038bc7487ba4c207e7fd8b5f2183d4abd2ec0ea6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "candidate_sha256": "5036ec6c9483c3b225eca065601b695febba86308b080c884907dccaac1a182e",
+  "candidate_sources_sha256": "a492efbdc6bdbd0857ff0b06045f7b4ba1822962d9f051c91ecd023688be240a",
+  "control_sha256": "3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294",
+  "foreign": 506,
+  "parent_sources_sha256": "b7445dcaf1b58abbd89df3d60481fe86824cd6d7c3ca960c6d0abf955dc02d16",
+  "pilot_sha256": "9b0e795060e4016a2bada2c26c0f5686151393198d78cf7b0141fa42409566a3",
+  "total": 678
+}
