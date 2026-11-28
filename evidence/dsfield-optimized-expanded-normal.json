@@ -1,0 +1,57 @@
+{
+  "binary": {
+    "bytes": 42477032,
+    "dynamic_needed": [
+      "ld-linux-x86-64.so.2",
+      "libattr.so.1",
+      "libbpf.so.1",
+      "libbz2.so.1.0",
+      "libc.so.6",
+      "libcap-ng.so.0",
+      "libcap.so.2",
+      "libcrypt.so.1",
+      "libcrypto.so.3",
+      "libdb-5.3.so",
+      "libeconf.so.0",
+      "libelf.so.1",
+      "libfuse3.so.3",
+      "libgcc_s.so.1",
+      "libgmp.so.10",
+      "liblz.so.1",
+      "liblzma.so.5",
+      "libm.so.6",
+      "libmagic.so.1",
+      "libmnl.so.0",
+      "libmpfr.so.6",
+      "libncurses.so.6",
+      "libncursesw.so.6",
+      "libpam.so.0",
+      "libpam_misc.so.0",
+      "libpcre2-8.so.0",
+      "libreadline.so.8",
+      "libseccomp.so.2",
+      "libsqlite3.so.0",
+      "libtinfo.so.6",
+      "libtirpc.so.3",
+      "libxtables.so.12",
+      "libz.so.1",
+      "libzstd.so.1"
+    ],
+    "link_map_sha256": "ac9c4624c95b40c725394493c8d437830d568cefdfb30ab9dba999f48a592465",
+    "sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695"
+  },
+  "counts": {
+    "all": {
+      "after": 708717,
+      "before": 742521
+    },
+    "counting_identical_files_once": {
+      "after": 551280,
+      "before": 528384
+    }
+  },
+  "normal_parent_report_sha256": "76a47a58619a3eaf8d0e46797f5a3bffedaf2ecfddc6051156e5b4b8a7d69c0c",
+  "normal_report_sha256": "82922a6fd5c1147ecff046466040b3b618f27326f1669062bf80170ebaf6ec2a",
+  "public_comparisons_sha256": "6599c4ec031ad9207a57a8b15c86be77b07e206ece2f3ce0597fa84c72d57fe5",
+  "selection_sha256": "2811f0d7edcb5b0e32f10ff7f8de358db13ac33b1f4ee8872424c25a95f65bef"
+}
