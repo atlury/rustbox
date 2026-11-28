@@ -1,0 +1,36 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 653596,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 585866,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "844d4cf9e8e4456f9c59656c493664f582a5adbeb44bcb07f1e8860187ff12dd",
+  "replacements": {
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a": {
+      "candidate_sha256": "792453617849142c1381c1809cfa11216f0e7ab5dcf0c788da7b56f708c6b2b6",
+      "gain": 1062,
+      "pilot_sha256": "4f0e22db7cfb053e75a8a4046daae0a1cad807e2defc2e6b2c61643764bb3648",
+      "previous_modules_preserved": 70
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "candidate_sha256": "23bc52b7bc9656866e48ed3fa239c9d0cabe0b8b37f215bdae1a89ff02dfb55b",
+      "gain": 414,
+      "pilot_sha256": "ddd420ef0518b9ca2ab6d6a19c1adc2d91da693819049824e15173d1ae2e0666",
+      "previous_modules_preserved": 96
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_sha256": "d33543e34f88302a18ad798ad57321b83a917526b6b87a77396d7eba90eb9ded",
+      "gain": 649,
+      "pilot_sha256": "ccab6333bf0944577bef6bc003fd0672487e68f985c4bd5f6544217b23805bc5",
+      "previous_modules_preserved": 132
+    }
+  },
+  "selection_delta_sha256": "3d1f4359484f09d45bd1667adcd961be0ce5832d21807dafed45eff62f3c0e44",
+  "selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48"
+}

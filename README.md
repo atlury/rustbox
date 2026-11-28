@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped compiler sources contain **653,596 raw-pointer type occurrences** after a further reduction of **2,125** across ACL (1,062), GNU tar (649) and GNU grep (414). Replaying both selections confirmed that each previously removed source byte stays removed. All three changed archives are queued for a combined Linux link and canonical command checks. [Compiler and archive evidence](evidence/cascaded-source-653596.json) · [Reproducible selection changes](batches/cascaded-source-653596.delta.json).
+
 The grouped sources now contain **655,721 raw-pointer type occurrences**. Gawk removed another 45 and Zstd removed 253 with byte-identical archives. [Compiler census and archive hashes](evidence/cascaded-source-655721.json).
 
 A source replay on 37 overlapping archive selections found a further **1,160 possible removals** on their improved parents. The build queue can now apply all remaining eligible passes to that parent in one cold build. Run the cohort builder with `--rebase-on SELECTION --cohort NUMBER` to fill outstanding slots. Both workers share the cohort ledger, and linking rechecks the pinned parent manifest. The 1,160 enter the count as their builds qualify. [Per-archive source replay](evidence/ffi-rebased-source-ranking.json).
