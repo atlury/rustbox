@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The multicall executable with 664,406 raw-pointer type occurrences in its compiler inputs passed **884 dispatcher checks and all 14,022 public differential cases**. The replay verified 36 previously passing batches by executable and harness hashes. It reran 530 Coreutils cases and 39 util-linux cases. The operand-free `ls` comparisons now run in a private directory with fixed timestamps. [Public suite results](evidence/cascaded-public-677273.json) · [Compiler census](evidence/ffi-tested-664406.json).
+
 The four Coreutils and util-linux sample batches passed **2,140 canonical comparisons** on the same tested ELF, 1,070 each against GCC and Clang. The checks cover ten Coreutils commands, GNU install, and two util-linux batches including cfdisk diagnostics and disk-image contents. [Per-batch command and compiler hashes](evidence/small-batch-grouped-canonical.json).
 
 Twelve more cold-built archives bring the grouped compiler census to **659,846 raw-pointer type occurrences**, a further reduction of 1,345. They cover seven Inetutils engines plus fuse2fs, File, Flex, M4 and Coreutils batch 23. The cohort linker will include these archives with the next group and check the affected commands on the resulting executable. [Compiler census](evidence/cascaded-source-659846.json) · [Reproducible source selection](batches/cascaded-source-659846.delta.json).

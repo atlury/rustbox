@@ -108,16 +108,20 @@ def plain(arguments: list[bytes], input_bytes: bytes = b"") -> Setup:
     return lambda _directory: (arguments, input_bytes)
 
 
+def populate_tree(directory: Path) -> None:
+    (directory / "tree" / "sub").mkdir(parents=True)
+    (directory / "tree" / "alpha").write_bytes(b"alpha\n")
+    (directory / "tree" / "sub" / "beta").write_bytes(b"beta\n")
+    (directory / "tree" / ".hidden").write_bytes(b"hidden\n")
+    (directory / "tree" / "link").symlink_to("alpha")
+    for path in (directory / "tree", directory / "tree" / "sub", directory / "tree" / "alpha", directory / "tree" / "sub" / "beta", directory / "tree" / ".hidden"):
+        os.utime(path, (946684800, 946684800))
+    os.utime(directory / "tree" / "link", (946684800, 946684800), follow_symlinks=False)
+
+
 def tree(arguments: list[bytes]) -> Setup:
     def setup(directory: Path) -> tuple[list[bytes], bytes]:
-        (directory / "tree" / "sub").mkdir(parents=True)
-        (directory / "tree" / "alpha").write_bytes(b"alpha\n")
-        (directory / "tree" / "sub" / "beta").write_bytes(b"beta\n")
-        (directory / "tree" / ".hidden").write_bytes(b"hidden\n")
-        (directory / "tree" / "link").symlink_to("alpha")
-        for path in (directory / "tree", directory / "tree" / "sub", directory / "tree" / "alpha", directory / "tree" / "sub" / "beta", directory / "tree" / ".hidden"):
-            os.utime(path, (946684800, 946684800))
-        os.utime(directory / "tree" / "link", (946684800, 946684800), follow_symlinks=False)
+        populate_tree(directory)
         return arguments, b""
     return setup
 
@@ -173,16 +177,19 @@ def main() -> int:
         root = Path(temporary)
         links = root / "invoke"
         links.mkdir()
+        populate_tree(root)
+        listing = root / "tree"
 
         def link(applet: bytes) -> Path:
             return links / os.fsdecode(applet)
 
         for applet, cases in STATELESS.items():
+            cwd = listing if applet == b"ls" else None
             for locale in LOCALES:
                 for mode in ("explicit", "argv0"):
                     for arguments, input_bytes in [*cases, *[(option, b"") for option in OPTIONS]]:
-                        expected = run(canonical, link(applet), applet, arguments, input_bytes, mode, locale)
-                        actual = run(hybrid, link(applet), applet, arguments, input_bytes, mode, locale)
+                        expected = run(canonical, link(applet), applet, arguments, input_bytes, mode, locale, cwd)
+                        actual = run(hybrid, link(applet), applet, arguments, input_bytes, mode, locale, cwd)
                         if actual != expected:
                             raise AssertionError((applet, locale, mode, arguments, expected, actual))
                         checked += 1
