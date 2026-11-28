@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The current control executable matched GNU Coreutils in all 128 exact help-output comparisons for `factor`, `od`, `seq` and `sort`. The comparisons cover both dispatch forms, GCC and Clang oracles, two locales and four terminal settings. Both programs receive the same applet name in `argv[0]`. [Control ELF and help-output hashes](evidence/coreutils-option-markup-baseline.json).
+
 Two unreferenced private Less conversion wrappers accounted for **10** raw-pointer types. Their removal produced a different stripped executable of the same size and passed **88 canonical command comparisons** across both invocation forms, plus 16 help-output checks. The combined compiler-source count is **600,242**. [Less executable comparison](evidence/less-discarded-wrapper-multicall.json) · [Source recount](evidence/cascaded-source-600242.json).
 
 GNU Coreutils option highlighting now has a bounded Rust byte-slice implementation. It matched the four canonical offsets in **723,040 comparisons** across GCC, Clang, two Rust toolchains and two locales. Four Memcheck runs repeated the C-locale cases. On the 600,571-occurrence sources, 96 generated formatters across 24 archives qualify for **392** fewer raw-pointer types from the traversal itself. Combining it with compatible outstanding passes projects **1,127** removals in total. The projection overlaps earlier batches. Reproduce it with `scripts/rank_coreutils_help_nodes.py CONTROL SELECTION OUTPUT --option-bounds`. [Canonical reference and test hashes](evidence/coreutils-option-bounds-oracle.json) · [Per-archive, per-pass counts](evidence/coreutils-option-bounds-ranked-600571.json).

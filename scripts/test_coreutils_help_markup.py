@@ -42,6 +42,8 @@ def compare(elf, applets):
     comparisons, outputs, oracles = 0, {}, {}
     with TemporaryDirectory() as temp:
         root = Path(temp)
+        multicall = root / "rustbox"
+        multicall.symlink_to(elf)
         for applet, name in sorted(applets.items()):
             path = root / applet
             path.symlink_to(elf)
@@ -56,19 +58,27 @@ def compare(elf, applets):
                         env = dict(PATH="/usr/bin:/bin", LC_ALL=locale, HOME=temp)
                         if term is not None:
                             env["TERM"] = term
-                        def invoke(argv):
-                            return subprocess.run([*argv, "--help"], env=env, stdin=subprocess.DEVNULL,
-                                                  capture_output=True, timeout=60)
-                        base = invoke([upstream, "--coreutils-prog="+applet])
+                        def invoke(argv, executable=None):
+                            return subprocess.run([*argv, "--help"], executable=executable, env=env,
+                                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
                         colored = term == "xterm-256color"
-                        if base.returncode != 0 or base.stderr or (ESCAPE in base.stdout) != colored:
-                            raise ValueError(f"unexpected canonical help/markup for {applet}, {locale}, {term!r}")
-                        for cmd in ([elf, applet], [path]):
-                            result = invoke(cmd)
+                        # Both symlink commands receive the same argv[0] that PATH execution supplies.
+                        # Coreutils includes argv[0] in its help even when it contains a directory.
+                        for mode, ref, argv, target in (
+                            ("subcommand", [upstream, "--coreutils-prog="+applet], [multicall, applet], None),
+                            ("applet", [applet], [applet], path),
+                        ):
+                            base = invoke(ref, upstream if mode == "applet" else None)
+                            if base.returncode or base.stderr or (ESCAPE in base.stdout) != colored:
+                                raise ValueError(f"unexpected canonical help/markup for {applet}, {locale}, {term!r}")
+                            result = invoke(argv, target)
                             if (result.returncode, result.stdout, result.stderr) != (0, base.stdout, b""):
-                                raise ValueError(f"help differs for {applet}, {cc}, {locale}, {term!r}, {cmd[0].name}")
+                                raise ValueError(f"help differs for {applet}, {cc}, {locale}, {term!r}, {mode}: "
+                                                 f"exit {result.returncode}, stderr {result.stderr[:160]!r}, "
+                                                 f"stdout {result.stdout[:160]!r}, canonical {base.stdout[:160]!r}")
                             comparisons += 1
-                        outputs.setdefault(applet, {})[locale + ("/markup" if colored else "/plain")] = sha256(base.stdout).hexdigest()
+                            tag = f"{mode}/{locale}/" + ("markup" if colored else "plain")
+                            outputs.setdefault(applet, {})[tag] = sha256(base.stdout).hexdigest()
     if set(oracles) != {"gcc","clang"} or comparisons != 32 * len(applets):
         raise ValueError("incomplete Coreutils option markup comparison")
     return dict(comparisons=comparisons, canonical_sha256=oracles, help_sha256=outputs)
