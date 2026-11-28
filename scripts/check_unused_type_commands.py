@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from check_cargo_private_inlines import ROOT, digest
 from qualify_iproute2_combined_names import write_result
 import unused_type_package_oracles as installed
+from grouped_small_batches import PACKAGES as SMALL_PACKAGES, batch_name, run_batches
 
 
 def prepare_programs(name, cc, elf, stage, baseline, directory):
@@ -123,8 +124,10 @@ def inetutils_suite(cc, elf, stage, baseline):
                                     driver_sha256=digest(driver), report_sha256=digest(report))
 
 
-def run_suite(package, cc, elf, stage):
+def run_suite(package, cc, elf, stage, batches=()):
     stage.mkdir()
+    if package in SMALL_PACKAGES:
+        return run_batches(package, cc, elf, stage, batches)
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
@@ -225,10 +228,24 @@ def check(elf, selection, comparison, *, side="candidate", changed_only=False):
         shutil.copy2(elf, local)
         if digest(local) != checksum:
             raise ValueError("staged ELF changed")
+        results = {}
+        small = groups & SMALL_PACKAGES.keys()
+        if small:
+            # Some canonical harnesses switch to nobody before invoking the ELF.
+            root.chmod(0o755)
+        for package in sorted(small):
+            batches = {batch_name(key) for key, item in selected["archives"].items()
+                       if Path(key).parts[2] == package and (not changed_only or item["pilot"]["control_sha256"] != item["pilot"]["candidate_sha256"])}
+            if None in batches:
+                raise ValueError("unrecognized small archive in grouped link")
+            # lsns enumerates this container's other processes during comparisons.
+            for cc in ("gcc", "clang"):
+                key, data = run_suite(package, cc, local, root / (package + "-" + cc), batches)
+                results[key] = data
         with ThreadPoolExecutor(max_workers=2) as workers:
             jobs = [workers.submit(run_suite, package, cc, local, root / (package + "-" + cc))
-                    for package in sorted(groups) for cc in ("gcc", "clang")]
-            results = dict(job.result() for job in jobs)
+                    for package in sorted(groups - small) for cc in ("gcc", "clang")]
+            results.update(job.result() for job in jobs)
         parsers = check_bounded_parsers(selected, local, root)
     result = dict(binary_sha256=checksum, side=side, selection_sha256=digest(selection), suites=results,
                   comparisons=sum(r["passed"] for r in results.values()))

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 from check_unused_type_commands import changed_packages
+from grouped_small_batches import PACKAGES as SMALL_PACKAGES, batch_name
 from qualify_unused_type_batch import PACKAGES, e2fs_engine, plan, routing_engine
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
@@ -32,7 +33,7 @@ def stronger_archives(previous, roots, explicit):
             if (row["control_sha256"] != parent["control_sha256"]
                     or row["parent_sources_sha256"] != parent["parent_sources_sha256"]
                     or row["control_sha256"] == row["candidate_sha256"]
-                    or not (Path(key).parts[2] in PACKAGES or e2fs_engine(key, row) or routing_engine(key, row))):
+                    or not (Path(key).parts[2] in PACKAGES or e2fs_engine(key, row) or routing_engine(key, row) or batch_name(key))):
                 continue
             previous_count = best[key][0] if key in best else parent["raw_pointer_types_removed"]
             if row["raw_pointer_types_removed"] > previous_count:
@@ -104,6 +105,9 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     if not commands.exists():
         volumes = [("rustbox-" + pkg, "/rustbox-" + name) for pkg,name in (
             ("gawk-5.4.0","gawk"), ("findutils-4.10.0","findutils"), ("kmod-34.3","kmod"), ("shadow-4.20.4","shadow"))]
+        for pkg, name in SMALL_PACKAGES.items():
+            if pkg in packages:
+                volumes.append(("rustbox-" + pkg, "/rustbox-" + name))
         if "iproute2-7.3.0" in packages:
             volumes.append(("rustbox-iproute2-7.3.0", "/rustbox-iproute2"))
         if "e2fsprogs-1.47.4" in packages:
@@ -111,7 +115,7 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         run("commands", [*volumes, *inetutils, *gzip], ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
                                   "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json", "--changed-only"])
     checked = read(commands)
-    suites = {package.split("-")[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
+    suites = {package.rsplit("-", 1)[0] + "-" + cc for package in packages for cc in ("gcc","clang")}
     bounded = {Path(key).parts[2] for key, item in selected["archives"].items() if "bounded_parser" in item["pilot"]}
     for key, item in selected["archives"].items():
         if "bounded_cmp" in item["pilot"]:

@@ -2595,6 +2595,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+All 25 Coreutils and util-linux archives in the pointer-removal queue reproduced their production linker inputs byte for byte. Fourteen archives link directly and eleven use private symbol names. Coreutils batch 01 occupies two positions in the link and supplies 328 runtime objects shared with gzip. [Archive hashes and all 26 linker positions](evidence/small-batch-production-link-slots.json).
+
 The grouped linker can replace any of the 26 GNU Inetutils archives individually. Regenerating all 26 reproduced the installed archives byte for byte, including all 4,625 private symbol mappings. Telnet’s separate printf object also matched its production linker input. The existing multicall passed 133 command cases against each of the GCC and Clang builds. To repeat the archive comparison on Linux, run `python3 tests/grouped-inetutils.py CONTROL LINK_LOG OUTPUT` with the pinned Coreutils and Inetutils build volumes mounted. [Archive and command results](evidence/inetutils-grouped-link-and-commands.json).
 
 The same grouped build now accepts GNU bc’s single archive for both `bc` and `dc`. After removing one unused private helper, its 248 private symbols mapped to a byte-identical production input. The tested multicall matched GNU bc and dc on 46 command cases per compiler. [GNU bc and dc results](evidence/gnu-bc-cohort-commands.json).

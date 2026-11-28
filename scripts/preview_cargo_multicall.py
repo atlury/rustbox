@@ -58,6 +58,7 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
     if output.exists():
         raise ValueError("expected a new multicall comparison directory")
     arguments = linker_arguments(log)
+    occurrences = direct_archives if isinstance(direct_archives, dict) else dict.fromkeys(direct_archives, 1)
     build = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
     if digest(build / "src/rustbox") != release["binary"]["sha256"]:
         raise ValueError("installed ELF differs from the specified parent")
@@ -74,9 +75,9 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
             for obj in objects:
                 relative = obj.relative_to(stage)
                 old = (ROOT if relative in direct_archives else build) / relative
-                if cmd.count(str(old)) != 1 or ((name == "parent" or obj not in changed) and digest(obj) != digest(old)):
+                if cmd.count(str(old)) != occurrences.get(relative, 1) or ((name == "parent" or obj not in changed) and digest(obj) != digest(old)):
                     raise ValueError(f"unexpected previous linker input {obj.name}")
-                cmd[cmd.index(str(old))] = str(obj)
+                cmd = [str(obj) if arg == str(old) else arg for arg in cmd]
             elf = stage / "rustbox"
             cmd[cmd.index("-o") + 1] = str(elf)
             cmd[cmd.index("-Wl,-Map=src/rustbox.map")] = "-Wl,-Map=" + str(stage / "link.map")

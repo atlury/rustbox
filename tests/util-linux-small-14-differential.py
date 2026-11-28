@@ -65,7 +65,11 @@ def invoke(command: list[str], case: Case, root: Path, *, executable: Optional[P
         preexec_fn=drop_privileges if case.unprivileged and os.geteuid() == 0 else None,
     )
     stderr = process.stderr
-    stderr = stderr.replace(b"/rustbox-util-linux/canonical-clang-compdb/.libs/", b"")
+    if executable is not None:
+        # Libtool supplies an absolute argv[0] to its uninstalled executable.
+        prefix = os.fsencode(executable.parent / ".libs") + b"/"
+        if stderr.startswith(prefix + os.fsencode(executable.name) + b":"):
+            stderr = stderr[len(prefix):]
     return {"status": process.returncode, "stdout": process.stdout, "stderr": stderr, "tree": tree(root)}
 
 

@@ -1,0 +1,206 @@
+{
+  "archives": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": {
+      "archive_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+      "batch": "coreutils-small-01",
+      "direct": true,
+      "linker_input_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+      "linker_path": "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+      "occurrences": 2
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": {
+      "archive_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+      "batch": "coreutils-small-02",
+      "direct": true,
+      "linker_input_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+      "linker_path": "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": {
+      "archive_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+      "batch": "coreutils-small-04",
+      "direct": true,
+      "linker_input_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+      "linker_path": "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "archive_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "batch": "coreutils-small-05",
+      "direct": true,
+      "linker_input_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "linker_path": "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "archive_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+      "batch": "coreutils-small-06",
+      "direct": false,
+      "linker_input_sha256": "d8d331abdbe504aaaa3400dfe876b4bd38497fb4e19b5f5e19d20ee8293583d1",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-06-libcoreutils_small_06_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": {
+      "archive_sha256": "b81b515af6ee346c97af6ee8f62aa75fa46704d4186c1ce4008c3a7ab2f1f744",
+      "batch": "coreutils-small-07",
+      "direct": false,
+      "linker_input_sha256": "71a9c9b4afe73194ff40c7c4fe163cf69b2f00b0da77989a997c22f2481119ad",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-07-libcoreutils_small_07_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": {
+      "archive_sha256": "558128ac26fc4a13efb58cb498a20da95f9719d5312aa7332d761c6300ac5111",
+      "batch": "coreutils-small-08",
+      "direct": false,
+      "linker_input_sha256": "dcd457089b2e45f7fbb5f1be8f43c2447e20751fcf49586982e6e7bf39726c45",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-08-libcoreutils_small_08_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": {
+      "archive_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+      "batch": "coreutils-small-09",
+      "direct": false,
+      "linker_input_sha256": "8d37b01b7ec241cce17cceb34a12c21b000334b39d4d08be8214eea4831458e6",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-09-libcoreutils_small_09_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": {
+      "archive_sha256": "1f34344280edac03d781ebc7c4a5fde0874e989cf313dce98b8e631385cde697",
+      "batch": "coreutils-small-11",
+      "direct": false,
+      "linker_input_sha256": "c55d445533756e6d74b64b9caad0e16d828efe57433af707fa6bdc7dc0342e37",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-11-libcoreutils_small_11_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": {
+      "archive_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "batch": "coreutils-small-14",
+      "direct": false,
+      "linker_input_sha256": "7f0f79bd172235b1ad33222fec0fb5563d56a63fd9723a669ed801c5cec0a7d5",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-14-libcoreutils_small_14_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-15-stable/target/release/libcoreutils_small_15_normalized_reachable.a": {
+      "archive_sha256": "a4e9e38619f3b1cec431a014a7b354c5e167d9e13e7edeaaa962c2e2f521a713",
+      "batch": "coreutils-small-15",
+      "direct": false,
+      "linker_input_sha256": "23702779e7f44d9c032faac6e269883d5df5d29666ccc90479a8d9bf5cf575f3",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-15-libcoreutils_small_15_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a": {
+      "archive_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "batch": "coreutils-small-16",
+      "direct": false,
+      "linker_input_sha256": "cf3d6ed9a302bd836b072c68b3dd1fd0a140f29e64772bd125c2d6eb6219581d",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-16-libcoreutils_small_16_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a": {
+      "archive_sha256": "f523bf614d565fa4233a02bb4e1db702d807dce56fa3329fc5f1979ed1d79544",
+      "batch": "util-linux-small-01",
+      "direct": true,
+      "linker_input_sha256": "f523bf614d565fa4233a02bb4e1db702d807dce56fa3329fc5f1979ed1d79544",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "archive_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "batch": "util-linux-small-02",
+      "direct": true,
+      "linker_input_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "archive_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+      "batch": "util-linux-small-03",
+      "direct": true,
+      "linker_input_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+      "archive_sha256": "e92f47064a28ad625ed422e6fee68730c8b0ea88e280b7bfdda4e332ef726b97",
+      "batch": "util-linux-small-04",
+      "direct": true,
+      "linker_input_sha256": "e92f47064a28ad625ed422e6fee68730c8b0ea88e280b7bfdda4e332ef726b97",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+      "archive_sha256": "dca7842726bd5ebde6bb92f702ed0e32ee4d092d741c355afe56638fbd9fc547",
+      "batch": "util-linux-small-05",
+      "direct": true,
+      "linker_input_sha256": "dca7842726bd5ebde6bb92f702ed0e32ee4d092d741c355afe56638fbd9fc547",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "archive_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "batch": "util-linux-small-06",
+      "direct": true,
+      "linker_input_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "archive_sha256": "9ea1f7468488ebee2b091a0c0de1d2b5e26830042fcd64e8c9ba788cb3fefda5",
+      "batch": "util-linux-small-07",
+      "direct": true,
+      "linker_input_sha256": "9ea1f7468488ebee2b091a0c0de1d2b5e26830042fcd64e8c9ba788cb3fefda5",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "archive_sha256": "5d0fb5c2338227784632eaf8a4bf99abf23575a3aeb493bb8c33f632282884c3",
+      "batch": "util-linux-small-09",
+      "direct": true,
+      "linker_input_sha256": "5d0fb5c2338227784632eaf8a4bf99abf23575a3aeb493bb8c33f632282884c3",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "archive_sha256": "ff39a7930076f74ecec7737c46565a4c2816deedd65c07689a3fc334706c4608",
+      "batch": "util-linux-small-10",
+      "direct": true,
+      "linker_input_sha256": "ff39a7930076f74ecec7737c46565a4c2816deedd65c07689a3fc334706c4608",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "archive_sha256": "1b854a7f59b79fb8007d7623d6e9cad19ee3e66c457f25348458e8f32c99b007",
+      "batch": "util-linux-small-11",
+      "direct": true,
+      "linker_input_sha256": "1b854a7f59b79fb8007d7623d6e9cad19ee3e66c457f25348458e8f32c99b007",
+      "linker_path": "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "archive_sha256": "42e96d62388f3e16ed87b95b92f4f9b34eff8eeae5737efbdea60cb2df533c64",
+      "batch": "util-linux-small-12",
+      "direct": false,
+      "linker_input_sha256": "71d9ccd7f53d00e757bcf6a09526bac2ad373e75efd2b3aa27a31034b1181200",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-35-libutil_linux_small_12_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "archive_sha256": "655b8e12e5048dcd5c1511de0877ad4b38a338358f00f19fdef5594d7fbaa099",
+      "batch": "util-linux-small-13",
+      "direct": false,
+      "linker_input_sha256": "957c354ce01d468b5631bd3fe9c7e58fb1c8286b1bbbf9057e96cf76165e5cd2",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-36-libutil_linux_small_13_normalized_reachable.a",
+      "occurrences": 1
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "archive_sha256": "5c6587cf76610e5bd220c38c10896e1eb6d021ed6e85e4cebe75057d48e4aab3",
+      "batch": "util-linux-small-14",
+      "direct": false,
+      "linker_input_sha256": "78dacc88ddd75718a101746615c482aa04aa03552974c741b4d30797e973b36b",
+      "linker_path": "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-37-libutil_linux_small_14_normalized_reachable.a",
+      "occurrences": 1
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "schedule_sha256": "aeeb466b8d28628b056ba59b7062e6c7691b39b43ede73ff3432498a60017165"
+}

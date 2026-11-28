@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 import shutil
 import subprocess
@@ -30,6 +31,23 @@ def batch_name(key):
     return None
 
 
+def check_runtime_members(archive, candidate, members):
+    # GNU gzip obtains these common object files from Coreutils small batch 01.
+    with TemporaryDirectory() as tmp:
+        expected = None
+        for archive_file, name in ((archive, "control"), (candidate, "candidate")):
+            folder = Path(tmp) / name
+            folder.mkdir()
+            names = subprocess.check_output(["ar", "t", archive_file], text=True).splitlines()
+            if len(names) != len(set(names)) or not set(members) <= set(names):
+                raise ValueError("runtime provider has missing or ambiguous members")
+            subprocess.run(["ar", "x", archive_file, *members], cwd=folder, check=True)
+            hashes = {member:digest(folder / member) for member in members}
+            if expected is not None and hashes != expected:
+                raise ValueError("shared runtime object bytes changed")
+            expected = hashes
+
+
 def link_input(key, row, directory, release, argv):
     original = ROOT / key
     candidate = directory / original.name
@@ -48,6 +66,11 @@ def link_input(key, row, directory, release, argv):
         if len(indices) != 1 or str(original) in argv:
             raise ValueError(f"ambiguous namespaced linker slot for {key}")
         index = indices[0]
+    elif batch_name(key) == "coreutils-small-01":
+        if argv.count(str(original)) != 2:
+            raise ValueError("both Coreutils runtime provider positions must be present")
+        if not same_file:
+            check_runtime_members(original, candidate, release["gzip_coalesced_runtime_members"])
     elif argv.count(str(original)) != 1:
         raise ValueError(f"missing direct linker slot for {key}")
 
@@ -93,7 +116,12 @@ def run_batches(package, cc, elf, stage, names):
             invocation.symlink_to(elf)
             args = ["--canonical-directory", upstream, "--hybrid", invocation]
         output = stage / (name + ".json")
-        subprocess.run([sys.executable, driver, *args, "--output", output], check=True)
+        process = subprocess.run([sys.executable, driver, *args, "--output", output])
+        if process.returncode and output.exists():
+            details = read(output).get("failures")
+            if details:
+                print(json.dumps(details), file=sys.stderr, flush=True)
+        process.check_returncode()
         result = read(output)
         if not expected[name] or not result["cases"] == result["passed"] == expected[name]:
             raise ValueError(f"incomplete {name} {cc} differential")

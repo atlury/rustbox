@@ -20,6 +20,7 @@ from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coale
                                    namespace_kmod_library, namespace_ncurses_library, namespace_patch_library, namespace_sed_library, namespace_shadow_library,
                                    namespace_tar_inputs)
 from preview_cargo_multicall import preview_link, qualified_inputs
+from grouped_small_batches import batch_name, link_input as small_batch_input
 from preview_curl_month_array import namespace as curl_inputs
 from preview_diffutils_help_catalogs import namespace as diffutils_inputs
 from preview_gawk_ctype import namespace as gawk_inputs
@@ -185,7 +186,7 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=()):
         row = json.loads((directory / "pilot.json").read_bytes())
         key = row["archive"]
         if (key in rows or (not foreign and Path(key).parts[2] not in PACKAGES and not e2fs_engine(key, row)
-                                and not routing_engine(key, row))
+                                and not routing_engine(key, row) and not batch_name(key))
                 or release["source_library_sha256"].get(key) != row["control_sha256"]
                 or digest(directory / Path(key).name) != row["candidate_sha256"]
                 or (row["candidate_sha256"] == row["control_sha256"]) != foreign
@@ -313,6 +314,8 @@ def relink(link, log, selection, output):
         raise ValueError("compiler selection belongs to a different control")
     stages, identical = {}, {}
     direct, directories, routing = {}, {}, {}
+    batch_paths = {}
+    argv = None
     for key, item in report["archives"].items():
         directory = ROOT / item["directory"]
         row = item["pilot"]
@@ -324,6 +327,14 @@ def relink(link, log, selection, output):
                     or digest(directory / Path(key).name) != sha):
                 raise ValueError(f"byte-identical archive changed for {key}")
             identical[key] = sha
+            continue
+        if batch_name(key):
+            if argv is None:
+                from preview_cargo_multicall import linker_arguments
+                argv = linker_arguments(log)
+            stages[key], direct_path = small_batch_input(key, row, directory, release, argv)
+            if direct_path is not None:
+                batch_paths[direct_path] = argv.count(str(ROOT / direct_path))
             continue
         engine = e2fs_engine(key, row)
         if engine:
@@ -366,7 +377,8 @@ def relink(link, log, selection, output):
             hashes[key] = meta["archive_sha256"]
         return objects, changed, dict(archive_sha256=hashes)
 
-    preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()))
+    preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()),
+                 **({"direct_archives": batch_paths} if batch_paths else {}))
 
 
 if __name__ == "__main__":

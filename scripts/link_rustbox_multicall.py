@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from small_batch_namespace import batch_c_symbols, namespace_batch_archive
 import curl_manual_archive
 from tar_timespec_archive import selection as tar_timestamps
 from bison_length_archive import selection as bison_lengths
@@ -185,28 +186,10 @@ def namespace_duplicate_c_symbols(
     Rust-mangled/runtime/compiler-builtins symbols retain their normal COMDAT
     handling.  Public applet entrypoints remain unchanged.
     """
-    strong_types = {"B", "C", "D", "G", "R", "S", "T"}
     by_symbol: dict[str, set[int]] = {}
 
-    def scan(library: Path) -> set[str]:
-        output = subprocess.run(
-            ["nm", "-g", "--defined-only", str(library)],
-            check=True,
-            text=True,
-            stdout=subprocess.PIPE,
-        ).stdout
-        symbols: set[str] = set()
-        for line in output.splitlines():
-            fields = line.split()
-            if len(fields) < 3 or fields[-2] not in strong_types:
-                continue
-            symbol = fields[-1]
-            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", symbol):
-                symbols.add(symbol)
-        return symbols
-
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        library_symbols = list(executor.map(scan, libraries))
+        library_symbols = list(executor.map(batch_c_symbols, libraries))
     for index, symbols in enumerate(library_symbols):
         for symbol in symbols:
             by_symbol.setdefault(symbol, set()).add(index)
@@ -230,18 +213,7 @@ def namespace_duplicate_c_symbols(
             for symbol in library_symbols[index] & duplicates
             if symbol in reserved_symbols or index != owners[symbol][0]
         )
-        if not selected:
-            return index, library, selected
-        prefix = f"rustbox_batch_{index:02d}_"
-        output = build / "src" / f".rustbox-namespaced-{index:02d}-{library.name}"
-        mapping = build / "src" / f".rustbox-namespaced-{index:02d}.map"
-        shutil.copy2(library, output)
-        mapping.write_text(
-            "".join(f"{symbol} {prefix}{symbol}\n" for symbol in selected),
-            encoding="utf-8",
-        )
-        subprocess.run(["objcopy", "--redefine-syms", str(mapping), str(output)], check=True)
-        return index, output, selected
+        return index, namespace_batch_archive(index, library, selected, build), selected
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(rewrite, enumerate(libraries)))

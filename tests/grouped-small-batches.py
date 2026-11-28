@@ -31,11 +31,13 @@ def verify(control, schedule, link_log, jobs, output):
             (local,), changed, meta = prepare("parent", stage)
             slot = (ROOT if direct else BUILD) / local.relative_to(stage)
             mapped = digest(local)
-            if (argv.count(str(slot)) != 1 or mapped != digest(slot) or changed != {local}
+            occurrences = argv.count(str(slot))
+            if (occurrences != (2 if batch_name(key) == "coreutils-small-01" else 1) or mapped != digest(slot) or changed != {local}
                     or meta["archive_sha256"] != sha):
                 raise ValueError(f"batch did not reproduce its actual link input for {key}")
+        print(f"{batch_name(key)} reproduced {occurrences} linker position(s)", flush=True)
         return key, dict(batch=batch_name(key), archive_sha256=sha, linker_path=str(slot),
-                         linker_input_sha256=mapped, direct=bool(direct))
+                         linker_input_sha256=mapped, occurrences=occurrences, direct=bool(direct))
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:
         results = dict(workers.map(check, keys))
