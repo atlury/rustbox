@@ -1,0 +1,187 @@
+{
+  "binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "canonical_sha256": {
+    "clang-18": {
+      "debugfs": "c0d1b2a4a75280412ae8dff2f68218d689bf85a65061bd2e61874ccd740316c1",
+      "e2fsck": "2558e65b1a43f0df57856fd558cbb1490f802541b4426f5d9b42f694f9d8b705",
+      "mke2fs": "e837fe462ded530f05e0d1240425e9cdcdcc2933c070de31093173835dc51a85"
+    },
+    "gcc": {
+      "debugfs": "6135f81e87a235067c557a80c12c6e7e022e4947754283b6460f7af26b995003",
+      "e2fsck": "2ad6f57511d242cb2684dee50db81e2d95f19ff7bdea2a78603a76eec995df31",
+      "mke2fs": "184af51b5c6c54ce150f131f8de61f427d0e08fb3bcda8726bc17afbaff9fbfd"
+    }
+  },
+  "comparisons": 32,
+  "driver_sha256": "a2cdf25520f9bf772d087d90775b9cdf2be5d5370e116f65ddbb1445c97d1d92",
+  "profiles": {
+    "1024/clang-18/applet": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "ea8f5d1b4cfcd710648d59aceb7cf915489a3ba2acbbbe3b849c31c28ca051b5"
+        }
+      ],
+      "image_sha256": "ce3ed6075f9b538198b62e9ed44fc0ca49bf75992e465813554ac19bb62a1c84"
+    },
+    "1024/clang-18/subcommand": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "ea8f5d1b4cfcd710648d59aceb7cf915489a3ba2acbbbe3b849c31c28ca051b5"
+        }
+      ],
+      "image_sha256": "ce3ed6075f9b538198b62e9ed44fc0ca49bf75992e465813554ac19bb62a1c84"
+    },
+    "1024/gcc/applet": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "ea8f5d1b4cfcd710648d59aceb7cf915489a3ba2acbbbe3b849c31c28ca051b5"
+        }
+      ],
+      "image_sha256": "ce3ed6075f9b538198b62e9ed44fc0ca49bf75992e465813554ac19bb62a1c84"
+    },
+    "1024/gcc/subcommand": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "ea8f5d1b4cfcd710648d59aceb7cf915489a3ba2acbbbe3b849c31c28ca051b5"
+        }
+      ],
+      "image_sha256": "ce3ed6075f9b538198b62e9ed44fc0ca49bf75992e465813554ac19bb62a1c84"
+    },
+    "4096/clang-18/applet": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "5e4604514cbf3a10662da7ed05edd388f9ab12d9c1d85cb7ade1335e97be0aee"
+        }
+      ],
+      "image_sha256": "216e8bfbe7cdc91eca09c58e9dac7d342020fcc4eac78a3b4d0800d4a9087b67"
+    },
+    "4096/clang-18/subcommand": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "5e4604514cbf3a10662da7ed05edd388f9ab12d9c1d85cb7ade1335e97be0aee"
+        }
+      ],
+      "image_sha256": "216e8bfbe7cdc91eca09c58e9dac7d342020fcc4eac78a3b4d0800d4a9087b67"
+    },
+    "4096/gcc/applet": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "5e4604514cbf3a10662da7ed05edd388f9ab12d9c1d85cb7ade1335e97be0aee"
+        }
+      ],
+      "image_sha256": "216e8bfbe7cdc91eca09c58e9dac7d342020fcc4eac78a3b4d0800d4a9087b67"
+    },
+    "4096/gcc/subcommand": {
+      "commands": [
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "a1d8cd1331f2b053a6c59012f56a290dd4af6c0fb0c947ecf1c914def2cec8b2"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "0b9db9e6f1afd038d16382c988d182acd711a438c12cdc417497210f0cb3479d"
+        },
+        {
+          "stderr": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+          "stdout": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
+        },
+        {
+          "stderr": "0d30ef8b61adccd6edcab489d389083f63e22e590d9dbe95de3d301009896a01",
+          "stdout": "5e4604514cbf3a10662da7ed05edd388f9ab12d9c1d85cb7ade1335e97be0aee"
+        }
+      ],
+      "image_sha256": "216e8bfbe7cdc91eca09c58e9dac7d342020fcc4eac78a3b4d0800d4a9087b67"
+    }
+  }
+}

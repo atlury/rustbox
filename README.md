@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The directory-walker baseline compares `debugfs` and `e2fsck` on 1 KiB and 4 KiB ext4 blocks with metadata checksums. It creates 151 files, deletes one, lists the directory, reads a non-UTF-8 filename and checks the filesystem. Both dispatch modes matched both canonical compilers in **32 comparisons**, including the resulting image bytes. [Baseline command and image hashes](evidence/e2fsprogs-dirent-tail-images-control.json).
+
 Compiler-checked C strings and their selected declaration passes removed **2,790 further raw-pointer type occurrences** across ncurses-6.6. The grouped source census is **584,097**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-584097.json).
 
 Shared glibc FILE definitions and their selected declaration passes removed **681 further raw-pointer type occurrences** across acl-2.4.0, coreutils-9.12, inetutils-2.8, m4-1.4.21. The grouped source census is **586,887**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-586887.json).
