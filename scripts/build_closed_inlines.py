@@ -66,7 +66,7 @@ def record_site(sites, sources, msg, crate):
                 raise ValueError("ambiguous dead function diagnostic in " + module)
 
 
-def direct_substitution(crate, sources, rustc, scratch, modules=None):
+def direct_sites(crate, sources, rustc, scratch):
     diagnostics = scratch / "closed-inline-diagnostics.jsonl"
     sites = {}
     with probe_source(crate, sources, sites):
@@ -76,6 +76,11 @@ def direct_substitution(crate, sources, rustc, scratch, modules=None):
         with diagnostics.open() as stream:
             for line in stream:
                 record_site(sites, sources, json.loads(line), crate)
+    return sites
+
+
+def direct_substitution(crate, sources, rustc, scratch, modules=None):
+    sites = direct_sites(crate, sources, rustc, scratch)
     return substitution(crate, sources, sites, ROOT/"work/analysis/private-inlines-linux/release"/SCANNER, modules)
 
 

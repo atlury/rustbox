@@ -17,6 +17,13 @@ from check_cargo_private_inlines import ROOT, digest
 EMPTY_DIAGNOSTIC = b"ValueError: these compiler-dead groups contain no raw pointer types"
 
 def ranked_inputs(inventory, scalar_ffi):
+    if scalar_ffi == "private-c":
+        from build_private_c_helpers import SOURCE as helpers
+        if inventory.get("private_c_helper_scanner_sha256") != digest(helpers):
+            raise ValueError("ranking differs from the private C helper scanner")
+        return inventory["archives"], SOURCE, "build_private_c_helpers.py", EMPTY_DIAGNOSTIC
+    if "private_c_helper_scanner_sha256" in inventory:
+        raise ValueError("a private C helper ranking requires --private-c")
     if scalar_ffi == "unused-types":
         from build_unused_c_types import SELECTOR
         ranked = sorted(inventory["archives"].items(), key=lambda item: (-item[1]["raw_pointer_types_removed"], item[0]))
@@ -112,9 +119,11 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
                             return "empty", {"log": log.name, "log_sha256": digest(log)}
                     proc.check_returncode()
             with log.open("ab") as stream:
-                replay = [*build, "--replay"] if scalar_ffi in ("variadic", "unused-types") else [*driver, "--replay", folder]
+                replay = [*build, "--replay"] if scalar_ffi in ("variadic", "unused-types", "private-c") else [*driver, "--replay", folder]
                 subprocess.run(replay, check=True, stdout=stream, stderr=subprocess.STDOUT)
             row = json.loads((folder / "pilot.json").read_bytes())
+            if scalar_ffi == "private-c" and row.get("private_c_helper_scanner_sha256") != inventory["private_c_helper_scanner_sha256"]:
+                raise ValueError("archive used a different private C helper scanner")
             if scalar_ffi == "variadic" and row.get("variadic_scanner_sha256") != inventory["variadic_scanner_sha256"]:
                 raise ValueError("archive used a different variadic declaration scanner")
             if (bool(row.get("all_scalar_interfaces")) != (scalar_ffi == "all") or row["archive"] != key or row["control_binary_sha256"] != inventory["binary_sha256"]
@@ -137,7 +146,7 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
         snapshot = output / "results.json"
         previous = json.loads(snapshot.read_bytes()) if snapshot.is_file() else {}
         scope = "all-scalar" if scalar_ffi == "all" else "libc" if scalar_ffi else "private-inlines"
-        if scalar_ffi in ("variadic", "unused-types"):
+        if scalar_ffi in ("variadic", "unused-types", "private-c"):
             scope = scalar_ffi
         result["scope"] = scope
         if previous and (previous["link_sha256"] != signature or previous["ranking_sha256"] != result["ranking_sha256"]
@@ -171,6 +180,8 @@ if __name__ == "__main__":
     parser.add_argument("--package", action="append", default=[])
     parser.add_argument("--exclude-package", action="append", default=[])
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--private-c", action="store_const", const="private-c", dest="scalar_ffi",
+                       help="check unannotated private C functions with rustc")
     scope.add_argument("--unused-c-types", action="store_const", const="unused-types", dest="scalar_ffi")
     scope.add_argument("--variadic-ffi", action="store_const", const="variadic", dest="scalar_ffi")
     scope.add_argument("--all-scalar-ffi", action="store_const", const="all", dest="scalar_ffi")

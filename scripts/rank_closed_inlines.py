@@ -14,9 +14,10 @@ from check_cargo_private_inlines import ROOT
 from prune_private_inlines import POINTER
 
 
-def rank(link):
+def rank(link, *, private_c=False):
     raw = link.read_bytes()
-    scanner = "closed-inlines"
+    scanner = "private-c-helpers" if private_c else "closed-inlines"
+    needle = b'extern "C" fn' if private_c else b"#[inline]"
     target = ROOT / "work/analysis/syntax-tools-native"
     subprocess.run(["cargo","build","--locked","--offline","--release","--manifest-path",ROOT/"tools/private-inlines/Cargo.toml",
                     "--target-dir",target,"--bin",scanner],check=True)
@@ -25,7 +26,7 @@ def rank(link):
     with TemporaryDirectory() as tmp:
         path = Path(tmp)
         def inspect(archive, module, checksum, data):
-            if b"#[inline]" not in data:
+            if needle not in data:
                 return
             name = checksum.hex() + ".rs"
             if name not in copies:
@@ -48,14 +49,19 @@ def rank(link):
                     by_archive[archive].update({k:v*count for k,v in totals.items()})
     if link.read_bytes() != raw:
         raise ValueError("release changed during candidate ranking")
-    return dict(link_sha256=sha256(raw).hexdigest(), binary_sha256=json.loads(raw)["binary"]["sha256"],
+    result = dict(link_sha256=sha256(raw).hexdigest(), binary_sha256=json.loads(raw)["binary"]["sha256"],
                 unique_candidates=dict(unique), compiler_input_candidates=dict(sum(by_archive.values(),Counter())),
                 archives=dict(sorted(by_archive.items(),key=lambda pair:(-pair[1]["pointer_types"],pair[0]))),
                 scanner_source_sha256=sha256((ROOT / "tools/private-inlines/src/bin/closed-inlines.rs").read_bytes()).hexdigest())
+
+    if private_c:
+        result["private_c_helper_scanner_sha256"] = sha256((ROOT / "tools/private-inlines/src/bin/private-c-helpers.rs").read_bytes()).hexdigest()
+    return result
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("link",type=Path)
+    p.add_argument("--private-c", action="store_true", help="rank unannotated private C functions")
     args = p.parse_args()
-    print(json.dumps(rank(args.link),indent=2))
+    print(json.dumps(rank(args.link, private_c=args.private_c),indent=2))
