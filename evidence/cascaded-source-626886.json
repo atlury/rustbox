@@ -1,0 +1,25 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 626886,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 559161,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "5bd661d4559dc7015a2274fe2d13baed30b83c7b86dbfe4c73dd10ffa828b7b6",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "candidate_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+      "gain": 204,
+      "pilot_sha256": "0b71043e622e361684cd72cc30fe088939298f1a38ca271c3aacae979995032c",
+      "private_helpers_removed": 98
+    }
+  },
+  "selection_delta_sha256": "289dd173450a4f1ef18703e4ec3e3f55491a8e7f70d6658f65963bbf956efb69",
+  "selection_sha256": "d32c174eb16db9cfedbee6224456b46414dd595976d83845a37ecd449a7d9638"
+}

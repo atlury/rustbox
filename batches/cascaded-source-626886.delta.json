@@ -1,0 +1,963 @@
+{
+  "counts": {
+    "all": {
+      "after": 626886,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 559161,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "5bd661d4559dc7015a2274fe2d13baed30b83c7b86dbfe4c73dd10ffa828b7b6",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/closed-hidden/e2fs/libe4defrag_audit-274712438f5b",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a",
+        "candidate_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+        "candidate_sources_sha256": "2dbc108ffcbe4429e6de9f65c3945282f204f8963fff9ad365434cc0866affa2",
+        "closed_inline_parent": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a",
+          "candidate_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+          "candidate_sources_sha256": "a27fedb702d0ac5324caa65f6aff57368a1fe33660984f4061e900cf7550f4a9",
+          "compiler_selected_sources": 58,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+          "declarations_removed": 152,
+          "parent_sources_sha256": "12c36886bb256dd5d580fa9e089182baf56ccd6b3837b711529a62f848b74c34",
+          "ranges": {
+            "src/lib/et/com_err.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                775,
+                822
+              ],
+              [
+                827,
+                900
+              ]
+            ],
+            "src/lib/et/error_message.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                685,
+                732
+              ],
+              [
+                737,
+                810
+              ]
+            ],
+            "src/lib/ext2fs/alloc.rs": [
+              [
+                417,
+                597
+              ],
+              [
+                602,
+                649
+              ],
+              [
+                654,
+                727
+              ]
+            ],
+            "src/lib/ext2fs/alloc_sb.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/alloc_stats.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/badblocks.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/bitmaps.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/bitops.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/blkmap64_ba.rs": [
+              [
+                386,
+                566
+              ],
+              [
+                571,
+                618
+              ],
+              [
+                623,
+                696
+              ]
+            ],
+            "src/lib/ext2fs/blkmap64_rb.rs": [
+              [
+                386,
+                566
+              ],
+              [
+                571,
+                618
+              ],
+              [
+                623,
+                696
+              ]
+            ],
+            "src/lib/ext2fs/blknum.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/block.rs": [
+              [
+                417,
+                597
+              ],
+              [
+                602,
+                649
+              ],
+              [
+                654,
+                727
+              ]
+            ],
+            "src/lib/ext2fs/bmap.rs": [
+              [
+                253,
+                433
+              ],
+              [
+                438,
+                485
+              ],
+              [
+                490,
+                563
+              ]
+            ],
+            "src/lib/ext2fs/closefs.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/csum.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/dir_iterate.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/dirblock.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/dirhash.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/expanddir.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/ext_attr.rs": [
+              [
+                244,
+                424
+              ],
+              [
+                429,
+                476
+              ],
+              [
+                481,
+                554
+              ]
+            ],
+            "src/lib/ext2fs/extent.rs": [
+              [
+                191,
+                371
+              ],
+              [
+                376,
+                423
+              ],
+              [
+                428,
+                501
+              ]
+            ],
+            "src/lib/ext2fs/fallocate.rs": [
+              [
+                417,
+                597
+              ],
+              [
+                602,
+                649
+              ],
+              [
+                654,
+                727
+              ]
+            ],
+            "src/lib/ext2fs/fileio.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/freefs.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/gen_bitmap.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/gen_bitmap64.rs": [
+              [
+                386,
+                566
+              ],
+              [
+                630,
+                677
+              ],
+              [
+                682,
+                755
+              ]
+            ],
+            "src/lib/ext2fs/get_num_dirs.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/getenv.rs": [
+              [
+                861,
+                1041
+              ],
+              [
+                1046,
+                1093
+              ],
+              [
+                1098,
+                1171
+              ]
+            ],
+            "src/lib/ext2fs/getsectsize.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/i_block.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/ind_block.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/inline.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/inline_data.rs": [
+              [
+                309,
+                489
+              ],
+              [
+                494,
+                541
+              ],
+              [
+                546,
+                619
+              ]
+            ],
+            "src/lib/ext2fs/inode.rs": [
+              [
+                191,
+                371
+              ],
+              [
+                376,
+                423
+              ],
+              [
+                428,
+                501
+              ]
+            ],
+            "src/lib/ext2fs/io_manager.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/ismounted.rs": [
+              [
+                555,
+                735
+              ],
+              [
+                740,
+                787
+              ],
+              [
+                792,
+                865
+              ]
+            ],
+            "src/lib/ext2fs/link.rs": [
+              [
+                220,
+                400
+              ],
+              [
+                405,
+                452
+              ],
+              [
+                457,
+                530
+              ]
+            ],
+            "src/lib/ext2fs/lookup.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/mkjournal.rs": [
+              [
+                321,
+                501
+              ],
+              [
+                506,
+                553
+              ],
+              [
+                558,
+                631
+              ]
+            ],
+            "src/lib/ext2fs/mmp.rs": [
+              [
+                1159,
+                1339
+              ],
+              [
+                1344,
+                1391
+              ],
+              [
+                1396,
+                1469
+              ]
+            ],
+            "src/lib/ext2fs/newdir.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/openfs.rs": [
+              [
+                355,
+                535
+              ],
+              [
+                540,
+                587
+              ],
+              [
+                592,
+                665
+              ]
+            ],
+            "src/lib/ext2fs/punch.rs": [
+              [
+                253,
+                433
+              ],
+              [
+                438,
+                485
+              ],
+              [
+                490,
+                563
+              ]
+            ],
+            "src/lib/ext2fs/read_bb.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/rw_bitmaps.rs": [
+              [
+                355,
+                535
+              ],
+              [
+                540,
+                587
+              ],
+              [
+                592,
+                665
+              ]
+            ],
+            "src/lib/ext2fs/sha512.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/symlink.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/lib/ext2fs/unix_io.rs": [
+              [
+                244,
+                424
+              ],
+              [
+                429,
+                476
+              ],
+              [
+                481,
+                554
+              ]
+            ],
+            "src/lib/ext2fs/valid_blk.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/misc/e4defrag.rs": [
+              [
+                355,
+                405
+              ],
+              [
+                410,
+                460
+              ],
+              [
+                2652,
+                2832
+              ],
+              [
+                2885,
+                2932
+              ],
+              [
+                2937,
+                3010
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 304,
+          "rustc_archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/e4defrag/libe4defrag_audit.a",
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        },
+        "compiler_selected_sources": 58,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+        "diagnostic_sources_sha256": "a27fedb702d0ac5324caa65f6aff57368a1fe33660984f4061e900cf7550f4a9",
+        "hidden_inline_diagnostics": {
+          "candidate_identifiers": 98,
+          "rename_map_sha256": "d8ad83fd1036144420610953a0418eccc7a67bd70bdb90a22b63c6c27f22562c",
+          "source_sha256": "fb75fc883be06933793e1399bd5dbdf2d50e4e409660dd439cf0a4a7a571e399"
+        },
+        "parent_sources_sha256": "12c36886bb256dd5d580fa9e089182baf56ccd6b3837b711529a62f848b74c34",
+        "raw_pointer_types_removed": 508,
+        "rustc_archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/e4defrag/libe4defrag_audit.a",
+        "selected_closed_inlines": {
+          "dead_sites": {
+            "src/lib/ext2fs/alloc.rs": {
+              "__sb_get_tstamp": 36144,
+              "__sb_set_tstamp": 35857
+            },
+            "src/lib/ext2fs/alloc_sb.rs": {
+              "__sb_get_tstamp": 31586,
+              "__sb_set_tstamp": 31299
+            },
+            "src/lib/ext2fs/alloc_stats.rs": {
+              "__sb_get_tstamp": 32969,
+              "__sb_set_tstamp": 32682
+            },
+            "src/lib/ext2fs/badblocks.rs": {
+              "__sb_get_tstamp": 33901,
+              "__sb_set_tstamp": 33614
+            },
+            "src/lib/ext2fs/bitmaps.rs": {
+              "__sb_get_tstamp": 40444,
+              "__sb_set_tstamp": 40157
+            },
+            "src/lib/ext2fs/bitops.rs": {
+              "__sb_get_tstamp": 30371,
+              "__sb_set_tstamp": 30084
+            },
+            "src/lib/ext2fs/blkmap64_ba.rs": {
+              "__sb_get_tstamp": 38253,
+              "__sb_set_tstamp": 37966
+            },
+            "src/lib/ext2fs/blkmap64_rb.rs": {
+              "__sb_get_tstamp": 38770,
+              "__sb_set_tstamp": 38483
+            },
+            "src/lib/ext2fs/blknum.rs": {
+              "__sb_get_tstamp": 33994,
+              "__sb_set_tstamp": 33707
+            },
+            "src/lib/ext2fs/block.rs": {
+              "__sb_get_tstamp": 36122,
+              "__sb_set_tstamp": 35835
+            },
+            "src/lib/ext2fs/bmap.rs": {
+              "__sb_get_tstamp": 36587,
+              "__sb_set_tstamp": 36300
+            },
+            "src/lib/ext2fs/closefs.rs": {
+              "__sb_get_tstamp": 36534
+            },
+            "src/lib/ext2fs/csum.rs": {
+              "__sb_get_tstamp": 37282,
+              "__sb_set_tstamp": 36995
+            },
+            "src/lib/ext2fs/dir_iterate.rs": {
+              "__sb_get_tstamp": 36866,
+              "__sb_set_tstamp": 36579
+            },
+            "src/lib/ext2fs/dirblock.rs": {
+              "__sb_get_tstamp": 31081,
+              "__sb_set_tstamp": 30794
+            },
+            "src/lib/ext2fs/dirhash.rs": {
+              "__sb_get_tstamp": 33637,
+              "__sb_set_tstamp": 33350
+            },
+            "src/lib/ext2fs/expanddir.rs": {
+              "__sb_get_tstamp": 36330,
+              "__sb_set_tstamp": 36043
+            },
+            "src/lib/ext2fs/ext_attr.rs": {
+              "__sb_get_tstamp": 44080,
+              "__sb_set_tstamp": 43793
+            },
+            "src/lib/ext2fs/extent.rs": {
+              "__sb_get_tstamp": 42414,
+              "__sb_set_tstamp": 42127
+            },
+            "src/lib/ext2fs/fallocate.rs": {
+              "__sb_get_tstamp": 34755,
+              "__sb_set_tstamp": 34468
+            },
+            "src/lib/ext2fs/fileio.rs": {
+              "__sb_get_tstamp": 37950,
+              "__sb_set_tstamp": 37663
+            },
+            "src/lib/ext2fs/freefs.rs": {
+              "__sb_get_tstamp": 33978,
+              "__sb_set_tstamp": 33691
+            },
+            "src/lib/ext2fs/gen_bitmap.rs": {
+              "__sb_get_tstamp": 38241,
+              "__sb_set_tstamp": 37954
+            },
+            "src/lib/ext2fs/gen_bitmap64.rs": {
+              "__sb_get_tstamp": 43637,
+              "__sb_set_tstamp": 43350
+            },
+            "src/lib/ext2fs/get_num_dirs.rs": {
+              "__sb_get_tstamp": 33182,
+              "__sb_set_tstamp": 32895
+            },
+            "src/lib/ext2fs/getenv.rs": {
+              "__sb_get_tstamp": 30677,
+              "__sb_set_tstamp": 30390
+            },
+            "src/lib/ext2fs/getsectsize.rs": {
+              "__sb_get_tstamp": 42681,
+              "__sb_set_tstamp": 42394
+            },
+            "src/lib/ext2fs/i_block.rs": {
+              "__sb_get_tstamp": 30592,
+              "__sb_set_tstamp": 30305
+            },
+            "src/lib/ext2fs/ind_block.rs": {
+              "__sb_get_tstamp": 30281,
+              "__sb_set_tstamp": 29994
+            },
+            "src/lib/ext2fs/inline.rs": {
+              "__sb_get_tstamp": 46342,
+              "__sb_set_tstamp": 46055
+            },
+            "src/lib/ext2fs/inline_data.rs": {
+              "__sb_get_tstamp": 40337,
+              "__sb_set_tstamp": 40050
+            },
+            "src/lib/ext2fs/inode.rs": {
+              "__sb_get_tstamp": 40145,
+              "__sb_set_tstamp": 39858
+            },
+            "src/lib/ext2fs/io_manager.rs": {
+              "__sb_get_tstamp": 31268,
+              "__sb_set_tstamp": 30981
+            },
+            "src/lib/ext2fs/ismounted.rs": {
+              "__sb_get_tstamp": 39001,
+              "__sb_set_tstamp": 38714
+            },
+            "src/lib/ext2fs/link.rs": {
+              "__sb_get_tstamp": 40988,
+              "__sb_set_tstamp": 40701
+            },
+            "src/lib/ext2fs/lookup.rs": {
+              "__sb_get_tstamp": 31285,
+              "__sb_set_tstamp": 30998
+            },
+            "src/lib/ext2fs/mkjournal.rs": {
+              "__cmsg_nxthdr": 33253,
+              "__list_add": 51502,
+              "__list_del": 51744,
+              "__sb_get_tstamp": 47918,
+              "__sb_set_tstamp": 47631
+            },
+            "src/lib/ext2fs/mmp.rs": {
+              "__sb_get_tstamp": 36639,
+              "__sb_set_tstamp": 36352
+            },
+            "src/lib/ext2fs/newdir.rs": {
+              "__sb_get_tstamp": 32056,
+              "__sb_set_tstamp": 31769
+            },
+            "src/lib/ext2fs/openfs.rs": {
+              "__sb_get_tstamp": 39931,
+              "__sb_set_tstamp": 39644
+            },
+            "src/lib/ext2fs/punch.rs": {
+              "__sb_get_tstamp": 36946,
+              "__sb_set_tstamp": 36659
+            },
+            "src/lib/ext2fs/read_bb.rs": {
+              "__sb_get_tstamp": 31868,
+              "__sb_set_tstamp": 31581
+            },
+            "src/lib/ext2fs/rw_bitmaps.rs": {
+              "__sb_get_tstamp": 51172,
+              "__sb_set_tstamp": 50885
+            },
+            "src/lib/ext2fs/sha512.rs": {
+              "__sb_get_tstamp": 30480,
+              "__sb_set_tstamp": 30193
+            },
+            "src/lib/ext2fs/symlink.rs": {
+              "__sb_get_tstamp": 34639,
+              "__sb_set_tstamp": 34352
+            },
+            "src/lib/ext2fs/unix_io.rs": {
+              "__sb_get_tstamp": 46957,
+              "__sb_set_tstamp": 46670
+            },
+            "src/lib/ext2fs/valid_blk.rs": {
+              "__sb_get_tstamp": 31169,
+              "__sb_set_tstamp": 30882
+            },
+            "src/misc/e4defrag.rs": {
+              "__sb_get_tstamp": 54987,
+              "__sb_set_tstamp": 54700
+            }
+          },
+          "private_helpers_removed": 98,
+          "raw_pointer_types_removed": 204,
+          "referenced_helpers_removed": 0,
+          "referenced_pointer_types_removed": 0,
+          "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+        }
+      }
+    }
+  },
+  "selection_sha256": "d32c174eb16db9cfedbee6224456b46414dd595976d83845a37ecd449a7d9638"
+}
