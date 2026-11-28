@@ -2581,6 +2581,8 @@ Zstd's whole-archive cleanup changed the archive bytes. Rebuilding smaller group
 
 On the LZ4 candidate the combined compiler-input recount fell from 747,291 to 732,086 (15,205 fewer). The selection includes 2 variadic-layout archives, 25 private-helper archives and 1 scalar ABI archive(s). The recount includes only matching parent receipts at each step. [Joint inventory](evidence/lz4-variadic-closed-scalar-composition.json)
 
+Replaying the expanded scalar ABI selection on the same variadic and private-helper sources qualified 111 archives and reduced the combined candidate count from 747,291 to 696,173. [Expanded joint recount](evidence/lz4-expanded-scalar-joint-recount.json)
+
 On the tested DS field executable, the initial selection chose compatible compiler receipts for 57 archives. Its source count fell from 742,521 to 726,729, with 536,011 when identical files are counted once. [Verified initial selection](evidence/dsfield-optimized-initial.json)
 
 On the tested DS field executable, the expanded selection chose compatible compiler receipts for 92 archives. Its source count fell from 742,521 to 708,717, with 551,280 when identical files are counted once. [Verified expanded selection](evidence/dsfield-optimized-expanded.json)
