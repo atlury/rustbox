@@ -21,7 +21,8 @@ def ranked_inputs(inventory, scalar_ffi):
         from build_private_c_helpers import SOURCE as helpers
         if inventory.get("private_c_helper_scanner_sha256") != digest(helpers):
             raise ValueError("ranking differs from the private C helper scanner")
-        return inventory["archives"], SOURCE, "build_private_c_helpers.py", EMPTY_DIAGNOSTIC
+        ranked = sorted(inventory["archives"].items(), key=lambda item: (-item[1]["pointer_types"], item[0]))
+        return dict(ranked), SOURCE, "build_private_c_helpers.py", EMPTY_DIAGNOSTIC
     if "private_c_helper_scanner_sha256" in inventory:
         raise ValueError("a private C helper ranking requires --private-c")
     if scalar_ffi == "unused-types":
@@ -100,7 +101,8 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
         build = [*driver, "--archive", key, "--output", folder]
         with folder.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if not folder.exists():
+            existing = folder.exists()
+            if not existing:
                 cached = previous.get("empty", {}).get(key)
                 old_failure = previous.get("errors", {}).get(key)
                 if log.is_file() and (cached or old_failure == str(subprocess.CalledProcessError(1, build))):
@@ -118,10 +120,16 @@ def run(link, ranking, output, packages, jobs, exclude=(), scalar_ffi=False, *, 
                         if any(line.rstrip() == empty_diagnostic for line in stream):
                             return "empty", {"log": log.name, "log_sha256": digest(log)}
                     proc.check_returncode()
-            with log.open("ab") as stream:
-                replay = [*build, "--replay"] if scalar_ffi in ("variadic", "unused-types", "private-c") else [*driver, "--replay", folder]
-                subprocess.run(replay, check=True, stdout=stream, stderr=subprocess.STDOUT)
+            # These two drivers independently replay both Cargo and direct-rustc builds
+            # before returning. An archive reused from a previous run needs a fresh replay.
+            if existing or scalar_ffi not in ("unused-types", "private-c"):
+                with log.open("ab") as stream:
+                    replay = [*build, "--replay"] if scalar_ffi in ("variadic", "unused-types", "private-c") else [*driver, "--replay", folder]
+                    subprocess.run(replay, check=True, stdout=stream, stderr=subprocess.STDOUT)
             row = json.loads((folder / "pilot.json").read_bytes())
+            if (row["control_sha256"] != parent["source_library_sha256"][key]
+                    or row["candidate_sha256"] != digest(folder / Path(key).name)):
+                raise ValueError("archive bytes or compiler control differ from the receipt")
             if scalar_ffi == "private-c" and row.get("private_c_helper_scanner_sha256") != inventory["private_c_helper_scanner_sha256"]:
                 raise ValueError("archive used a different private C helper scanner")
             if scalar_ffi == "variadic" and row.get("variadic_scanner_sha256") != inventory["variadic_scanner_sha256"]:
