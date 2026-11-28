@@ -12,6 +12,7 @@ from check_cargo_private_inlines import ROOT, digest
 from small_batch_namespace import batch_c_symbols, namespace_batch_archive
 
 PACKAGES = {"coreutils-9.12":"coreutils", "util-linux-2.42.4":"util-linux"}
+TRUE_FALSE = "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/true-false-stable/target/release/libtrue_false_reachable.a"
 BUILD = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
 
 
@@ -20,6 +21,8 @@ def read(path):
 
 
 def batch_name(key):
+    if str(key) == TRUE_FALSE:
+        return "true-false"
     package = PACKAGES.get(Path(key).parts[2])
     if not package:
         return None
@@ -96,17 +99,20 @@ def run_batches(package, cc, elf, stage, names):
     expected = {row["batch"]:row["result"]["cases"] for row in baseline["records"]}
     results = {}
     for name in sorted(names, key=lambda n: (n != "util-linux-small-13", n)):
-        manifest = ROOT / "batches" / (name + ".json")
+        # The standalone true/false crate predates the numbered manifests. Both
+        # use the same pinned full Coreutils program in the canonical build.
+        pin_name = "coreutils-small-01" if name == "true-false" else name
+        manifest = ROOT / "batches" / (pin_name + ".json")
         spec = read(manifest)
-        inventory = pins[name]
+        inventory = pins[pin_name]
         source = inventory["compilers"][cc]
         upstream = Path("/rustbox-" + group) / source["build"]
         binaries = {tool:digest(upstream / tool) for tool in source["binaries"]}
-        if (inventory["manifest_sha256"] != digest(manifest) or spec["name"] != name or binaries != source["binaries"]
+        if (inventory["manifest_sha256"] != digest(manifest) or spec["name"] != pin_name or binaries != source["binaries"]
                 or digest(upstream / "compile_commands.json") != source["database_sha256"]):
             raise ValueError(f"canonical {name} {cc} inputs changed")
         if group == "coreutils":
-            driver = ROOT / "tests" / spec["differential_harness"]
+            driver = ROOT / "tests" / ("coreutils_true_false_differential.py" if name == "true-false" else spec["differential_harness"])
             args = ["--canonical", upstream / "src/coreutils", "--hybrid", elf]
             if name == "coreutils-small-04":
                 args.extend(["--exclude", "runcon", "--relocate-stdbuf"])

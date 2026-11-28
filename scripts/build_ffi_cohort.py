@@ -28,6 +28,9 @@ STDIO_LAYOUT = "shared-stdio-layout"
 LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
 BOUNDED_CMSG = "bounded-cmsg-next"
+SOCKET_LAYOUTS = "shared-socket-layouts"
+HELP_NODES = "coreutils-help-nodes"
+UNUSED_LAYOUTS = "post-unused-c-types"
 RECIPE = ".rustbox-ffi-pass-selection.json"
 MARKER = ".rustbox-ffi-cohort"
 
@@ -53,6 +56,15 @@ def literal_pass(release, key):
 
 
 def run_pass(view, hashes, name):
+    if name == UNUSED_LAYOUTS:
+        from build_unused_c_types import substitute
+        return substitute(view, hashes)
+    if name == HELP_NODES:
+        from coreutils_help_node import substitute
+        return substitute(view, hashes)
+    if name == SOCKET_LAYOUTS:
+        from share_socket_message_layouts import substitute
+        return substitute(view, hashes)
     if name == BOUNDED_CMSG:
         from bounded_cmsg_next import substitute
         return substitute(view, hashes)
@@ -94,9 +106,13 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
+    if SOCKET_LAYOUTS in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("owned IPRoute2 inputs need per-engine route qualification")
+    if UNUSED_LAYOUTS in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("unused layouts on owned IPRoute2 inputs need per-engine route qualification")
     if STDIO_LAYOUT in order and parent and "group_helper_sha256" in parent:
         raise ValueError("shared stdio on owned IPRoute2 inputs needs per-engine route qualification")
     if LEAF_LAYOUTS in order and parent and "group_helper_sha256" in parent:
@@ -166,6 +182,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
+    if HELP_NODES in order and Path(key).parts[2] != "coreutils-9.12":
+        raise ValueError("GNU Info node replacement requires a Coreutils archive")
     if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
         raise ValueError("FFI parent belongs to another archive")
     direct = direct_crate(cargo_origin(release, key)) is not None
@@ -233,6 +251,9 @@ if __name__ == "__main__":
     parser.add_argument("--ranking", type=Path, action="append", default=[])
     parser.add_argument("--archive")
     parser.add_argument("--c-string-literals", action="store_true", help="also convert remaining byte-string casts on the selected compiler sources")
+    parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
+    parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
+    parser.add_argument("--shared-socket-layouts", action="store_true", help="share matching Linux socket message and vector layouts")
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
     parser.add_argument("--e2fs-os-names", action="store_true", help="use the bounded E2fsprogs OS-name catalogue")
@@ -253,7 +274,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -266,6 +287,12 @@ if __name__ == "__main__":
             passes.append(E2FS_OS_NAMES)
         if args.bounded_cmsg:
             passes.append(BOUNDED_CMSG)
+        if args.shared_socket_layouts:
+            passes.append(SOCKET_LAYOUTS)
+        if args.coreutils_help_nodes:
+            passes.append(HELP_NODES)
+        if args.post_unused_c_types:
+            passes.append(UNUSED_LAYOUTS)
         if not passes:
             parser.error("select declaration rankings, checked C strings or shared stdio layouts")
         print(json.dumps(build(args.link, args.archive, parent, passes, args.output, reuse=args.reuse),
