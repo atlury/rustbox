@@ -12,6 +12,7 @@ import sys
 import time
 
 from build_ffi_cohort import NoReduction, build, ranked_inputs, read
+from build_scalar_alias_chains import receipt_scanner
 from check_cargo_private_inlines import ROOT, digest
 from qualify_package_rebuilds import qualify
 from grouped_small_batches import batch_name
@@ -23,7 +24,16 @@ def namespace_available(key, row):
     return Path(key).parts[2] in PACKAGES or batch_name(key) or e2fs_engine(key, row) or routing_engine(key, row)
 
 
-def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry):
+def remaining_passes(parent, ranked):
+    applied = set()
+    while parent:
+        applied.update(parent.get("ffi_order", []))
+        applied.add(receipt_scanner(parent))
+        parent = parent.get("ffi_parent")
+    return [name for name in ranked if name not in applied]
+
+
+def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry, *, rebase=None, cohorts=()):
     if jobs < 1 or size < 1:
         raise ValueError("jobs and batch size must be positive")
     base = read(previous)
@@ -52,12 +62,30 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
             raise ValueError("saved batch has different inputs or batch size")
     else:
         write_result(schedule_path, schedule)
-    stores = output / "archives"
+    if any(n < 1 or n > len(groups) for n in cohorts):
+        raise ValueError("unknown archive cohort")
+    selection = base
+    proof = {}
+    store_root = output
+    if rebase:
+        # Pin one fully replayed parent manifest for every receipt in this run.
+        selection = compatible_selection(control, previous, rebase, allow_changed=True)
+        from archive_selection_delta import encoded
+        fingerprint = sha256(encoded(selection)).hexdigest()
+        store_root = output / "rebased" / fingerprint
+        store_root.mkdir(parents=True, exist_ok=True)
+        pinned = store_root / "parent.json"
+        if not pinned.exists():
+            write_result(pinned, selection)
+        if digest(pinned) != fingerprint:
+            raise ValueError("saved rebase parent differs from its compiler source selection")
+        proof = dict(build_parent_sha256=fingerprint)
+    stores = store_root / "archives"
     stores.mkdir(exist_ok=True)
 
     def one(key):
-        parent = base["archives"].get(key, {}).get("pilot")
-        order = list(ranked[key])
+        parent = selection["archives"].get(key, {}).get("pilot")
+        order = remaining_passes(parent, ranked[key]) if rebase else list(ranked[key])
         name = Path(key).stem + "-" + sha256(key.encode()).hexdigest()[:12]
         dest = stores / name
         with (stores / (name + ".lock")).open("a") as lock:
@@ -79,9 +107,18 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
             if gain != sum(totals.values()) or gain <= 0:
                 raise ValueError("combined archive gain differs from the pass receipts")
             return "verified", dict(directory=dest.resolve().relative_to(ROOT).as_posix(), gain=gain, passes=totals,
-                                    candidate_sha256=row["candidate_sha256"], pilot_sha256=digest(dest / "pilot.json"))
+                                    candidate_sha256=row["candidate_sha256"], pilot_sha256=digest(dest / "pilot.json"), **proof)
 
-    for number, group in enumerate(groups, start=1):
+    for number in dict.fromkeys(cohorts or range(1, len(groups) + 1)):
+        group = groups[number - 1]
+        if rebase:
+            # Owned route tables have a separate archive and Memcheck qualification.
+            group = [key for key in group
+                     if selection["archives"].get(key) != base["archives"].get(key)
+                     and "group_helper_sha256" not in selection["archives"][key]["pilot"]
+                     and remaining_passes(selection["archives"][key]["pilot"], ranked[key])]
+            if not group:
+                continue
         receipt = output / f"cohort-{number}.json"
         with receipt.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -93,16 +130,28 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry)
                 if digest(folder / "pilot.json") != item["pilot_sha256"] or digest(folder / Path(key).name) != item["candidate_sha256"]:
                     raise ValueError(f"previously verified archive changed for {key}")
             pending = [k for k in group if k not in rows["verified"] and k not in rows["unchanged"] and (retry or k not in rows["failures"])]
+            attempts = store_root / f"attempts-{number}.json"
+            attempts_done = read(attempts) if rebase and attempts.exists() else {}
+            if rebase:
+                pending = [key for key in pending if key not in attempts_done or (retry and "error" in attempts_done[key])]
             with ThreadPoolExecutor(max_workers=jobs) as workers:
                 tasks = {workers.submit(one,k):k for k in pending}
                 for task in as_completed(tasks):
                     key = tasks[task]
                     try:
                         category, item = task.result()
-                        rows[category][key] = item
-                        rows["failures"].pop(key, None)
+                        if not rebase or category == "verified":
+                            rows[category][key] = item
+                            rows["failures"].pop(key, None)
+                        if rebase:
+                            attempts_done[key] = {category: item}
                     except (ValueError, OSError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
-                        rows["failures"][key] = str(error)
+                        if rebase:
+                            attempts_done[key] = {"error": str(error)}
+                        else:
+                            rows["failures"][key] = str(error)
+                    if rebase:
+                        write_result(attempts, attempts_done)
                     write_result(receipt, rows)
             write_result(receipt, rows)
 
@@ -146,6 +195,7 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
             or not 1 <= through <= len(schedule["cohorts"])):
         raise ValueError("unexpected schedule or cohort number")
     identical, changed, deferred = [], [], {}
+    parents = {}
     for n, keys in enumerate(schedule["cohorts"][:through],start=1):
         batch = read(directory / f"cohort-{n}.json")
         reported = [key for state in ("verified", "failures", "unchanged") for key in batch[state]]
@@ -156,7 +206,18 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
         for key, item in batch["verified"].items():
             folder = ROOT / item["directory"]
             row = read(folder / "pilot.json")
-            if digest(folder / "pilot.json") != item["pilot_sha256"] or row.get("ffi_parent") != base["archives"].get(key,{}).get("pilot"):
+            parent = base
+            if "build_parent_sha256" in item:
+                fingerprint = item["build_parent_sha256"]
+                if len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
+                    raise ValueError("invalid compiler selection checksum")
+                if fingerprint not in parents:
+                    path = directory / "rebased" / fingerprint / "parent.json"
+                    if digest(path) != fingerprint:
+                        raise ValueError("rebase parent checksum differs")
+                    parents[fingerprint] = compatible_selection(control, original, path, allow_changed=True)
+                parent = parents[fingerprint]
+            if digest(folder / "pilot.json") != item["pilot_sha256"] or row.get("ffi_parent") != parent["archives"].get(key,{}).get("pilot"):
                 raise ValueError(f"unexpected compiler receipt for {key}")
             previous_row = effective["archives"].get(key, {}).get("pilot", {})
             if row["raw_pointer_types_removed"] <= previous_row.get("raw_pointer_types_removed", 0):
@@ -298,6 +359,8 @@ if __name__ == "__main__":
     b.add_argument("--jobs", type=int, default=2)
     b.add_argument("--size", type=int, default=12)
     b.add_argument("--retry-failed",action="store_true")
+    b.add_argument("--rebase-on", type=Path, help="build outstanding slots whose selected parent has improved")
+    b.add_argument("--cohort", type=int, action="append", default=[], help="process this numbered group, in the specified order")
     for p in (f,l):
         p.add_argument("link_log",type=Path)
         if p is l:
@@ -310,7 +373,7 @@ if __name__ == "__main__":
     f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":
-        build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed)
+        build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed,rebase=a.rebase_on,cohorts=a.cohort)
     elif a.mode == "follow":
         follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval, a.candidate_selection or a.unchanged_selection,
                allow_changed=a.candidate_selection is not None)

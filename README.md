@@ -2597,6 +2597,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped sources now contain **655,721 raw-pointer type occurrences**. Gawk removed another 45 and Zstd removed 253 with byte-identical archives. [Compiler census and archive hashes](evidence/cascaded-source-655721.json).
+
+A source replay on 37 overlapping archive selections found a further **1,160 possible removals** on their improved parents. The build queue can now apply all remaining eligible passes to that parent in one cold build. Run the cohort builder with `--rebase-on SELECTION --cohort NUMBER` to fill outstanding slots. Both workers share the cohort ledger, and linking rechecks the pinned parent manifest. The 1,160 enter the count as their builds qualify. [Per-archive source replay](evidence/ffi-rebased-source-ranking.json).
+
 The compiler inputs for the tested multicall now contain **664,042 raw-pointer type occurrences** across 499 applet names. Removing 124 unused Zstd declarations eliminated 253 occurrences. Gawk added 45 removals to its previous 208, with 30 in foreign static declarations and 15 in scalar aliases. Both archives matched the bytes linked into the executable that passed 884 dispatcher checks and 14,022 public cases. To recount specific archives together, pass their cold-build directories directly to `scripts/recount_identical_ffi.py`. [Compiler census and archive hashes](evidence/ffi-tested-664042.json) · [Selection delta from 664,340](batches/ffi-tested-664042.delta.json) · [Public command results](evidence/cascaded-public-677273.json).
 
 Grouped links now reuse each unchanged IPRoute2 or E2fsprogs archive from the control link after checking its input and output hashes. GNU binutils reproduced the installed inputs for arpd, dcb, lsattr and chattr. A mixed-archive fixture also checked that a changed engine gets a fresh symbol rewrite. [Linux archive comparisons](evidence/paired-engine-namespace-reuse.json).

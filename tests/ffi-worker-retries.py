@@ -59,6 +59,60 @@ class RetryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cohort.compatible_selection(control, parent, peer, allow_changed=True)
 
+    def test_rebase_fills_an_existing_schedule_slot_once(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            control, previous, peer = (root / n for n in ("control", "base", "peer"))
+            store = root / "cohorts"
+            archive = root / "original.a"
+            archive.write_bytes(b"original")
+            checksum = cohort.digest(archive)
+            keys = ["work/analysis/sed-4.10/a.a", "work/analysis/grep-3.12/b.a"]
+            order = "foreign-pointer-statics"
+            rank = {k: {order: 1} for k in keys}
+            control.write_text(json.dumps(dict(source_library_sha256=dict.fromkeys(keys, checksum))))
+            base = dict(parent_link_sha256=cohort.digest(control), parent_binary_sha256="elf",
+                        counts={"all": {"after": 100}}, archives={})
+            previous.write_text(json.dumps(base))
+            parent = dict(parent_sources_sha256="src", candidate_sha256=checksum,
+                          control_sha256=checksum, raw_pointer_types_removed=2)
+            peer.write_text(json.dumps(dict(base, counts={"all": {"after": 96}},
+                                            archives={k: {"pilot": dict(parent, archive=k)} for k in keys})))
+            calls = []
+            def compile(control, key, original, passes, dest, *, reuse):
+                calls.append(key)
+                if key == keys[1]:
+                    raise cohort.NoReduction("already present")
+                dest.mkdir()
+                (dest / Path(key).name).write_bytes(archive.read_bytes())
+                row = dict(parent, archive=key, ffi_parent=original, ffi_order=passes,
+                           ffi_passes={order: {"facts": {"raw_pointer_types_removed": 1}}},
+                           raw_pointer_types_removed=3)
+                cohort.write_result(dest / "pilot.json", row)
+
+            args = control, previous, [], store, [], 1, 2, False
+            with patch.object(cohort, "ROOT", root), patch.object(cohort, "ranked_inputs", return_value=rank), patch.object(cohort, "build", side_effect=compile):
+                cohort.build_cohorts(*args, rebase=peer)
+                cohort.build_cohorts(*args, rebase=peer)
+                self.assertCountEqual(calls, keys)
+                partial = cohort.read(store / "cohort-1.json")
+                self.assertEqual(set(partial["verified"]), {keys[0]}, [cohort.read(p) for p in (store / "rebased").glob("*/attempts-1.json")])
+                self.assertEqual(partial["unchanged"], {})
+                # The original worker can finish the other slot and uses the stronger receipt.
+                cohort.build_cohorts(*args)
+                self.assertCountEqual(calls, [*keys, keys[1]])
+                self.assertEqual(cohort.finished(store, [keys]), 1)
+                out = root / "linked"
+                out.mkdir()
+                (out / "verified.json").write_text("{}")
+                with patch.object(cohort, "qualify") as qualify:
+                    cohort.link_cohort(control, previous, root / "log", store, 1, out, "volume", peer)
+                    self.assertEqual(len(qualify.call_args.kwargs["extra_identical"]), 1)
+                pinned, = (store / "rebased").glob("*/parent.json")
+                pinned.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    cohort.link_cohort(control, previous, root / "log", store, 1, out, "volume", peer)
+
     def test_snapshot_survives_checkout_edits(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
