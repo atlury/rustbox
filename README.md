@@ -2630,6 +2630,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **3,934 further raw-pointer type occurrences** across e2fsprogs-1.47.4. The grouped source census is **592,634**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-592634.json).
+
 Replaying the unused-layout scan after earlier source changes removed **203** additional raw-pointer occurrences in 10 cold archives. The selected source count is **596,568** across 499 names. [Verified compiler sources and archive bytes](evidence/cascaded-source-596568.json).
 
 Across nine IPRoute2 engines, source replay removed 4,493 raw-pointer occurrences from discarded private functions after applying the routing-table, attribute-reader, socket-layout and compatible cleanup passes. The `rt_names` entrypoints remain available to the canonical archive tests. The cold builds recheck the removable set after compiler diagnostics and link each engine under its own namespace. [Per-engine source counts and hashes](evidence/iproute2-private-export-source-replay.json).
