@@ -15,6 +15,7 @@ from build_ffi_cohort import NoReduction, build, ranked_inputs, read
 from build_scalar_alias_chains import receipt_scanner
 from check_cargo_private_inlines import ROOT, digest
 from qualify_package_rebuilds import qualify
+from grouped_inetutils_control import CONTROL_VOLUME
 from grouped_small_batches import batch_name
 from qualify_unused_type_batch import PACKAGES, e2fs_engine, routing_engine
 from qualify_iproute2_combined_names import write_result
@@ -369,7 +370,7 @@ if __name__ == "__main__":
         peer = p.add_mutually_exclusive_group()
         peer.add_argument("--unchanged-selection", type=Path, help="include stronger sources with exactly the scheduled archive bytes")
         peer.add_argument("--candidate-selection", type=Path, help="include stronger changed archives in this physical link and its canonical suites")
-        p.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
+        p.add_argument("--coreutils-volume", default=CONTROL_VOLUME)
     f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":

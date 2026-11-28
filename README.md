@@ -2629,6 +2629,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped link uses the local Docker volume `rustbox-optimized-dsfield-97ea665cc595e04d`. All 27 production linker inputs for the 26 GNU Inetutils programs match their independently regenerated checksums on that volume. An older volume contained the same control executable and a different telnetd archive. The linker now checks the installed parent slots before preparing large groups, reuses the verified parent bytes and regenerates the private symbol names of every changed archive. [Control, linker slots and source checksums](evidence/inetutils-optimized-control-slots.json).
+
 Shared glibc FILE definitions and their selected declaration passes removed **976 further raw-pointer type occurrences** across flex-2.6.4, inetutils-2.8, util-linux-2.42.4. The grouped source census is **614,993**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-614993.json).
 
 An additional **904 raw-pointer type occurrences** were removed from source while reproducing the archives used in the tested executable. The full compiler recount is **651,932** across 499 applet names. The executable passed 2,850 affected-package comparisons. [Exact archive bytes, executable and source selection](evidence/ffi-validated-651932.json).

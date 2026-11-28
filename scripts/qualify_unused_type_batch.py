@@ -420,7 +420,12 @@ def relink(link, log, selection, output):
             repeated[Path("src/.rustbox-procps") / Path(key).name] = 2
         if Path(key).parts[2] == "pkgconf-3.0.11":
             batch_paths[Path(key)] = 1
-        stages[key] = qualified_inputs(release, directory, row, PACKAGES[Path(key).parts[2]])
+        package = Path(key).parts[2]
+        namespace = PACKAGES[package]
+        if package == "inetutils-2.8":
+            from grouped_inetutils_control import adapter
+            namespace = adapter(ROOT / key, release, report["parent_link_sha256"], namespace)
+        stages[key] = qualified_inputs(release, directory, row, namespace)
 
     e2fs = e2fs_inputs(release, direct, directories) if direct else None
 

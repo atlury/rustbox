@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 from check_unused_type_commands import changed_packages
+from grouped_inetutils_control import CONTROL_VOLUME
 from grouped_small_batches import PACKAGES as SMALL_PACKAGES, batch_name
 from qualify_unused_type_batch import PACKAGES, e2fs_engine, plan, routing_engine
 from verify_unused_type_rebase import ROOT, digest, read, write_result
@@ -162,7 +163,7 @@ if __name__ == "__main__":
                         help="select higher verified reductions on matching compiler inputs from this directory")
     parser.add_argument("--selected-only", action="store_true", help="qualify the complete supplied compiler selection directly")
     parser.add_argument("--public", action="store_true", help="run dispatch and batch comparisons on the qualified ELF")
-    parser.add_argument("--coreutils-volume", default="rustbox-dsfield-c0e71f2883d5f8a4")
+    parser.add_argument("--coreutils-volume", default=CONTROL_VOLUME)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.with_name(args.output.name + ".lock").open("a") as lock:
