@@ -362,6 +362,8 @@ signatures retained their previous counts. The lexical audit found
 755,004 occurrences, including 96 outside parsed types.
 [Expanded release by source context](evidence/rustbox-pointer-contexts-native-expanded.json)
 
+The grouped selection with 653,404 textual occurrences contains **653,308 parsed raw-pointer types** across 4,908 compiler inputs. Cast destinations account for 222,844, data fields for 152,741, defined function signatures for 106,900 and foreign declarations for 80,583. The same sources contain 96 textual matches outside parsed types. E2fsprogs accounts for 163,504 parsed occurrences and IPRoute2 for 99,714. Run `python3 scripts/count_pointer_contexts.py CONTROL --selection SELECTION` to repeat the classification. [All categories and package totals](evidence/ffi-pointer-contexts-653404.json)
+
 The IPRoute2 `ss` pilot replaces the netlink protocol name table and removes
 315 raw-pointer type occurrences from its compiler-selected Rust module.
 The parent archive rebuilt byte-for-byte. Under empty, vendor, local and

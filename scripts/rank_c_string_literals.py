@@ -31,24 +31,13 @@ def rank(link, tool, *, lengths=False, selection=None):
             inventory = measure(json.loads(raw), inspect_module=collect)
             metadata = dict(binary_sha256=inventory["binary_sha256"])
         else:
-            from qualify_unused_type_batch import plan
-            manifest = selection.read_bytes()
-            selected = json.loads(manifest)
-            if selected["parent_link_sha256"] != sha256(raw).hexdigest():
-                raise ValueError("literal scan needs a selection from the requested compiler control")
-            changed, identical = [], []
-            for item in selected["archives"].values():
-                row = item["pilot"]
-                destination = identical if row["candidate_sha256"] == row["control_sha256"] else changed
-                destination.append(ROOT / item["directory"])
+            from qualify_unused_type_batch import inspect_selection
             def archive_module(archive, module, checksum, data):
                 if Path(archive).suffix == ".a":
                     collect(archive, module, checksum, data)
-            rebuilt = plan(link, changed, extra_foreign=identical, inspect_candidate=archive_module)
-            if rebuilt != selected or selection.read_bytes() != manifest:
-                raise ValueError("replayed compiler sources differ from the selected census")
+            rebuilt, selection_hash = inspect_selection(link, selection, archive_module)
             metadata = dict(parent_binary_sha256=rebuilt["parent_binary_sha256"],
-                            compiler_selection_sha256=sha256(manifest).hexdigest(),
+                            compiler_selection_sha256=selection_hash,
                             selected_raw_pointer_types=rebuilt["counts"]["all"]["after"])
         parsed = subprocess.check_output([tool, scratch], input=json.dumps(sorted(uses)).encode())
     counts = Counter()

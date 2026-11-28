@@ -278,6 +278,23 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=(), inspect_can
                 counts={k: dict(before=before[k], after=after[k]) for k in before}, archives=rows)
 
 
+def inspect_selection(link, manifest, inspect_module):
+    """Visit each selected compiler input, including standalone modules, after replaying the archive edits."""
+    pinned = manifest.read_bytes()
+    selected = json.loads(pinned)
+    if selected["parent_link_sha256"] != digest(link):
+        raise ValueError("selection belongs to another compiler control")
+    changed, identical = [], []
+    for item in selected["archives"].values():
+        row = item["pilot"]
+        slots = identical if row["candidate_sha256"] == row["control_sha256"] else changed
+        slots.append(ROOT / item["directory"])
+    replayed = plan(link, changed, extra_foreign=identical, inspect_candidate=inspect_module)
+    if replayed != selected or manifest.read_bytes() != pinned:
+        raise ValueError("replayed compiler sources differ from the selected census")
+    return replayed, sha256(pinned).hexdigest()
+
+
 def materialize(link, manifest):
     """Rebuild missing pinned archives in private staging and replay the full source census."""
     selection = json.loads(manifest.read_bytes())
