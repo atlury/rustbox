@@ -31,7 +31,7 @@ def prepare_programs(name, cc, elf, stage, baseline, directory):
         key = baseline.get("binaries", {})
         if name in ("acl", "attr"):
             pin = key[tool][cc]["sha256"]
-        elif name == "diffutils":
+        elif name in ("bc", "diffutils"):
             pin = key[cc][tool]["sha256"]
         else:
             pin = key[cc]["sha256"]
@@ -60,9 +60,10 @@ def prepare_programs(name, cc, elf, stage, baseline, directory):
             canonical(tool)
             (stage / (tool + "-" + cc)).symlink_to(elf)
         args = ["--gcc-directory", oracle, "--gcc-suffix", cc, "--clang-directory", stage, "--clang-suffix", cc]
-    elif name == "diffutils":
+    elif name in ("bc", "diffutils"):
         args = []
-        for tool in ("cmp", "diff", "diff3", "sdiff"):
+        tools = ("bc", "dc") if name == "bc" else ("cmp", "diff", "diff3", "sdiff")
+        for tool in tools:
             args.extend(["--gcc-" + tool, canonical(tool), "--clang-" + tool, elf])
     elif name in ("grep", "curl", "sed", "patch"):
         candidate = elf
@@ -101,11 +102,34 @@ def e2fs_suite(cc, elf, stage, baseline, oracle):
                                     driver_sha256=digest(driver), report_sha256=digest(out))
 
 
+def inetutils_suite(cc, elf, stage, baseline):
+    import runpy
+    source = Path("/rustbox-inetutils") / ("oracle-" + cc)
+    tools = runpy.run_path(str(ROOT / "tests/inetutils-oracle-differential.py"))["EXECUTABLES"]
+    expected = baseline["binaries"][cc]
+    pins = {name: digest(source / relative) for name, relative in tools.items()}
+    if pins != {name: row["sha256"] for name, row in expected.items()}:
+        raise ValueError(f"Inetutils {cc} canonical programs differ")
+    driver = ROOT / "tests/inetutils-multicall-differential.py"
+    report = stage / "commands.json"
+    subprocess.run([sys.executable, "-B", driver, "--canonical-root", source,
+                    "--rustbox", elf, "--output", report], check=True)
+    actual = json.loads(report.read_bytes())
+    previous = json.loads((ROOT / "evidence/inetutils-2.8-multicall.json").read_bytes())["differential"]
+    if (any(actual[k] != previous[k] for k in ("cases", "passed", "applets", "dispatch_aliases"))
+            or actual["cases"] != actual["passed"] or actual["applets"] != len(pins)):
+        raise ValueError(f"incomplete Inetutils {cc} command comparison")
+    return "inetutils-" + cc, dict(passed=actual["passed"], canonical_sha256=pins,
+                                    driver_sha256=digest(driver), report_sha256=digest(report))
+
+
 def run_suite(package, cc, elf, stage):
     stage.mkdir()
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
+    if name == "inetutils":
+        return inetutils_suite(cc, elf, stage, baseline)
     if name == "gzip":
         from preview_gnu_errno import commands
         results = commands(name, elf, stage, compilers=(cc,))["commands"]

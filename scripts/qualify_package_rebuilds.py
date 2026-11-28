@@ -85,9 +85,10 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
         with (output / (name + ".log")).open("w") as log:
             subprocess.run([*docker, *mounts, *python, *args], check=True, stdout=log, stderr=subprocess.STDOUT)
     comparison, elf = (output / "linked" / name for name in ("comparison.json", "rustbox"))
+    inetutils = [("rustbox-inetutils-2.8", "/rustbox-inetutils")] if "inetutils-2.8" in packages else []
     gzip = [("rustbox-gzip-1.14", "/rustbox-gzip")] if "gzip-1.14" in packages else []
     if not comparison.exists():
-        run("link", [(coreutils_volume, "/rustbox-coreutils"), ("rustbox-util-linux-2.42.4", "/rustbox-util-linux"), *gzip],
+        run("link", [(coreutils_volume, "/rustbox-coreutils"), ("rustbox-util-linux-2.42.4", "/rustbox-util-linux"), *inetutils, *gzip],
             ["scripts/qualify_unused_type_batch.py", "link", mounted(control), mounted(link_log),
              "/results/selection.json", "/results/linked"])
     linked = read(comparison)
@@ -107,7 +108,7 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
             volumes.append(("rustbox-iproute2-7.3.0", "/rustbox-iproute2"))
         if "e2fsprogs-1.47.4" in packages:
             volumes.append(("rustbox-e2fsprogs-1.47.4", "/rustbox-e2fsprogs"))
-        run("commands", [*volumes, *gzip], ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
+        run("commands", [*volumes, *inetutils, *gzip], ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
                                   "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json", "--changed-only"])
     checked = read(commands)
     suites = {package.split("-")[0] + "-" + cc for package in packages for cc in ("gcc","clang")}

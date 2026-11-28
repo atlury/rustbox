@@ -393,58 +393,69 @@ def namespace_curl_inputs(
     return mapped[0], mapped[1:], sorted(symbols)
 
 
+def namespace_inetutils_program(
+    name: str, library: Path, telnet_boundary: Path | None, build: Path
+) -> tuple[str, Path, Path | None, list[str]]:
+    """Isolate one translated Inetutils program using its production symbol map."""
+    if name not in INETUTILS_PROGRAMS:
+        raise ValueError(f"unknown Inetutils program {name}")
+    strong_types = {"B", "C", "D", "G", "R", "S", "T"}
+    destination = build / "src/.rustbox-inetutils"
+
+    entrypoint = f"rustbox_inetutils_{name}_main"
+    inputs = [library]
+    if name == "telnet":
+        if telnet_boundary is None:
+            raise ValueError("Inetutils telnet requires its printf boundary")
+        inputs.append(telnet_boundary)
+    symbols: set[str] = set()
+    for path in inputs:
+        output = subprocess.run(
+            ["nm", "-g", "--defined-only", str(path)], check=True,
+            text=True, stdout=subprocess.PIPE,
+        ).stdout
+        symbols.update(
+            fields[-1]
+            for line in output.splitlines()
+            if len(fields := line.split()) >= 3
+            and fields[-2] in strong_types
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", fields[-1])
+            and fields[-1] != entrypoint
+            and not fields[-1].startswith(("_R", "rust_", "__rust", "__llvm"))
+        )
+    if entrypoint not in set(defined_symbols(library)):
+        raise RuntimeError(f"Inetutils {name} archive exports no entrypoint")
+    program_directory = destination / name
+    program_directory.mkdir(parents=True, exist_ok=True)
+    mapping = program_directory / "symbols.map"
+    mapping.write_text(
+        "".join(
+            f"{symbol} rustbox_inetutils_{name}_private_{symbol}\n"
+            for symbol in sorted(symbols)
+        ),
+        encoding="utf-8",
+    )
+    mapped = []
+    for path in inputs:
+        output = program_directory / path.name
+        shutil.copy2(path, output)
+        subprocess.run(
+            ["objcopy", "--redefine-syms", str(mapping), str(output)], check=True
+        )
+        mapped.append(output)
+    definitions = set().union(*(set(defined_symbols(path)) for path in mapped))
+    if entrypoint not in definitions or any(symbol in definitions for symbol in symbols):
+        raise RuntimeError(f"Inetutils {name} isolation is incomplete")
+    boundary = mapped[1] if name == "telnet" else None
+    return name, mapped[0], boundary, sorted(symbols)
+
+
 def namespace_inetutils_programs(
     libraries: dict[str, Path], telnet_boundary: Path, build: Path
 ) -> tuple[dict[str, Path], Path, dict[str, list[str]]]:
     """Keep each formerly separate Inetutils program namespace private."""
-    strong_types = {"B", "C", "D", "G", "R", "S", "T"}
-    destination = build / "src/.rustbox-inetutils"
-
     def isolate(name: str) -> tuple[str, Path, Path | None, list[str]]:
-        entrypoint = f"rustbox_inetutils_{name}_main"
-        inputs = [libraries[name]]
-        if name == "telnet":
-            inputs.append(telnet_boundary)
-        symbols: set[str] = set()
-        for path in inputs:
-            output = subprocess.run(
-                ["nm", "-g", "--defined-only", str(path)], check=True,
-                text=True, stdout=subprocess.PIPE,
-            ).stdout
-            symbols.update(
-                fields[-1]
-                for line in output.splitlines()
-                if len(fields := line.split()) >= 3
-                and fields[-2] in strong_types
-                and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", fields[-1])
-                and fields[-1] != entrypoint
-                and not fields[-1].startswith(("_R", "rust_", "__rust", "__llvm"))
-            )
-        if entrypoint not in set(defined_symbols(libraries[name])):
-            raise RuntimeError(f"Inetutils {name} archive exports no entrypoint")
-        program_directory = destination / name
-        program_directory.mkdir(parents=True, exist_ok=True)
-        mapping = program_directory / "symbols.map"
-        mapping.write_text(
-            "".join(
-                f"{symbol} rustbox_inetutils_{name}_private_{symbol}\n"
-                for symbol in sorted(symbols)
-            ),
-            encoding="utf-8",
-        )
-        mapped = []
-        for path in inputs:
-            output = program_directory / path.name
-            shutil.copy2(path, output)
-            subprocess.run(
-                ["objcopy", "--redefine-syms", str(mapping), str(output)], check=True
-            )
-            mapped.append(output)
-        definitions = set().union(*(set(defined_symbols(path)) for path in mapped))
-        if entrypoint not in definitions or any(symbol in definitions for symbol in symbols):
-            raise RuntimeError(f"Inetutils {name} isolation is incomplete")
-        boundary = mapped[1] if name == "telnet" else None
-        return name, mapped[0], boundary, sorted(symbols)
+        return namespace_inetutils_program(name, libraries[name], telnet_boundary, build)
 
     mapped_libraries: dict[str, Path] = {}
     report: dict[str, list[str]] = {}

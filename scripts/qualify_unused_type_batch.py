@@ -16,7 +16,7 @@ from audit_linked_pointers import measure
 from build_scalar_alias_chains import receipt_scanner
 from build_unused_c_types import replay_layer
 from check_cargo_private_inlines import ROOT, digest
-from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_findutils_inputs, namespace_grep_library,
+from link_rustbox_multicall import (E2FSPROGS_PROGRAMS, IPROUTE2_PROGRAMS, coalesce_identical_archive_members, namespace_acl_library, namespace_attr_library, namespace_bc_library, namespace_findutils_inputs, namespace_grep_library,
                                    namespace_kmod_library, namespace_ncurses_library, namespace_patch_library, namespace_sed_library, namespace_shadow_library,
                                    namespace_tar_inputs)
 from preview_cargo_multicall import preview_link, qualified_inputs
@@ -40,6 +40,24 @@ def simple_namespace(package, mapper):
             raise ValueError(f"{package} C linkage differs from the control")
         return archive, []
     return namespace
+
+
+def inetutils_inputs(path, residues, release, stage):
+    from link_rustbox_multicall import INETUTILS_PROGRAMS, namespace_inetutils_program
+
+    programs = {f"lib{name}_audit.a": name for name in INETUTILS_PROGRAMS}
+    if path.name not in programs or residues:
+        raise ValueError(f"unexpected Inetutils link inputs for {path.name}: {residues}")
+    engine = programs[path.name]
+    boundary = None
+    if engine == "telnet":
+        boundary = Path("/rustbox-inetutils/normalized-clang/lib/libgnu_a-printf-args.o")
+        if digest(boundary) != release["source_library_sha256"][str(boundary)]:
+            raise ValueError("Inetutils telnet C boundary differs from the link control")
+    _, archive, object_file, symbols = namespace_inetutils_program(engine, path, boundary, stage)
+    if symbols != release["inetutils_namespaced_symbols"][engine]:
+        raise ValueError(f"Inetutils {engine} C linkage differs from the control")
+    return archive, [object_file] if object_file is not None else []
 
 
 def findutils_inputs(path, residues, release, stage):
@@ -74,12 +92,14 @@ def tar_inputs(path, residues, release, stage):
 PACKAGES = {
     "attr-2.6.0": simple_namespace("attr", namespace_attr_library),
     "acl-2.4.0": simple_namespace("acl", namespace_acl_library),
+    "bc-1.08.2": simple_namespace("bc", namespace_bc_library),
     "curl-8.23.0": curl_inputs,
     "diffutils-3.12": diffutils_inputs,
     "findutils-4.10.0": findutils_inputs,
     "gawk-5.4.0": gawk_inputs,
     "gzip-1.14": partial(gnu_inputs, "gzip"),
     "grep-3.12": simple_namespace("grep", namespace_grep_library),
+    "inetutils-2.8": inetutils_inputs,
     "kmod-34.3": simple_namespace("kmod", namespace_kmod_library),
     "lz4-1.11.1": lz4_inputs,
     "ncurses-6.6": simple_namespace("ncurses", namespace_ncurses_library),
