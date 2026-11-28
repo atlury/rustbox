@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relink changed Cargo packages together and run every selected package's canonical GCC and Clang suites."""
+"""Relink changed package archives together and run every selected package's canonical GCC and Clang suites."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import fcntl
@@ -61,6 +61,8 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume)
     if not commands.exists():
         volumes = [("rustbox-" + pkg, "/rustbox-" + name) for pkg,name in (
             ("gawk-5.4.0","gawk"), ("findutils-4.10.0","findutils"), ("kmod-34.3","kmod"), ("shadow-4.20.4","shadow"))]
+        if any(Path(key).parts[2] == "e2fsprogs-1.47.4" for key in archives):
+            volumes.append(("rustbox-e2fsprogs-1.47.4", "/rustbox-e2fsprogs"))
         run("commands", volumes, ["scripts/check_unused_type_commands.py", "/results/linked/rustbox",
                                   "/results/selection.json", "/results/linked/comparison.json", "/results/commands.json"])
     checked = read(commands)

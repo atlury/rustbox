@@ -76,11 +76,38 @@ def prepare_programs(name, cc, elf, stage, baseline, directory):
     return args, pins, expected
 
 
+def e2fs_suite(cc, elf, stage, baseline, oracle):
+    compiler = "clang-18" if cc == "clang" else cc
+    metadata = oracle / (compiler + "-installed-metadata.json")
+    if digest(metadata) != baseline["installed"][compiler]["metadata_sha256"]:
+        raise ValueError("E2fsprogs installed binary inventory differs")
+    root = Path("/rustbox-e2fsprogs") / ("stage-" + compiler)
+    pins = {}
+    for row in json.loads(metadata.read_bytes())["records"]:
+        if row["kind"] == "elf":
+            path = row["path"]
+            if digest(root / path) != row["sha256"]:
+                raise ValueError(f"unexpected canonical E2fsprogs executable {path}")
+            pins[path] = row["sha256"]
+    driver = ROOT / "tests/e2fsprogs-multicall-differential.py"
+    out = stage / "commands.json"
+    subprocess.run([sys.executable, "-B", driver, "--canonical-root", root, "--rustbox", elf, "--output", out], check=True)
+    result = json.loads(out.read_bytes())
+    expected = json.loads((ROOT / "evidence/e2fsprogs-1.47.4-multicall.json").read_bytes())["differential"]
+    if (len(pins) != result["native_names"] or result["cases"] != result["passed"]
+            or any(result[k] != expected[k] for k in ("native_names", "native_engines", "cases", "passed"))):
+        raise ValueError("incomplete canonical E2fsprogs command suite")
+    return "e2fsprogs-" + cc, dict(passed=result["passed"], canonical_sha256=pins,
+                                    driver_sha256=digest(driver), report_sha256=digest(out))
+
+
 def run_suite(package, cc, elf, stage):
     stage.mkdir()
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
+    if name == "e2fsprogs":
+        return e2fs_suite(cc, elf, stage, baseline, directory)
     prepare = installed.prepare if name in installed.PACKAGES else prepare_programs
     args, pins, expected = prepare(name, cc, elf, stage, baseline, directory)
     driver = ROOT / "tests" / (name + "-oracle-differential.py")
