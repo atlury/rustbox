@@ -1,0 +1,49 @@
+{
+  "counts": {
+    "all": {
+      "after": 626874,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 559149,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "c9d026e02ce7668224700c885aa919b67b6e537cf428a71662ae0d15680da278",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/filefrag/release/libfilefrag_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/closed-hidden/e2fs/libfilefrag_audit-74fbe514603b",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/filefrag/release/libfilefrag_audit.a",
+        "candidate_sha256": "0f21cbb3421fddd12423d97aa2f4c84590051cec3cd85106c9d149b5361163f8",
+        "candidate_sources_sha256": "5d744e1c1f8f3b5d2c06a5c7cb2e2761f25651de0374dbb47ff3f10fd90fe149",
+        "closed_inline_parent": null,
+        "compiler_selected_sources": 3,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "0f21cbb3421fddd12423d97aa2f4c84590051cec3cd85106c9d149b5361163f8",
+        "diagnostic_sources_sha256": "1f597c1cd025bb42019c5e4976b91ff5b8b5ceef9eccbc32a225866f78463920",
+        "hidden_inline_diagnostics": {
+          "candidate_identifiers": 2,
+          "rename_map_sha256": "b3b5e41b1926b733266b0fe6fde840ca86df16b33e77c27a6afd94e0997d4ba6",
+          "source_sha256": "bb6c1b6ecb81309a114e9bcebc7383e6c80a97664b967633ae01ba0393d5edc0"
+        },
+        "parent_sources_sha256": "1f597c1cd025bb42019c5e4976b91ff5b8b5ceef9eccbc32a225866f78463920",
+        "raw_pointer_types_removed": 4,
+        "selected_closed_inlines": {
+          "dead_sites": {
+            "src/filefrag.rs": {
+              "__sb_get_tstamp": 34141,
+              "__sb_set_tstamp": 33854
+            }
+          },
+          "private_helpers_removed": 2,
+          "raw_pointer_types_removed": 4,
+          "referenced_helpers_removed": 0,
+          "referenced_pointer_types_removed": 0,
+          "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+        }
+      }
+    }
+  },
+  "selection_sha256": "87e524e91001019242a3ab74211dc049c99a117f8cb5937891b9d150442b5e23"
+}
