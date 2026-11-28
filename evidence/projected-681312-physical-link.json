@@ -1,0 +1,22 @@
+{
+  "archives": 17,
+  "binary_bytes": 42476776,
+  "candidate_binary_sha256": "69344f0e3652d22a489f75df73c910f2701c0e8d386f9fcfc48fbdc3ca2258b3",
+  "canonical_comparisons": 678,
+  "counts": {
+    "all": {
+      "after": 681312,
+      "before": 689045
+    },
+    "counting_identical_files_once": {
+      "after": 605936,
+      "before": 607432
+    }
+  },
+  "link_comparison_sha256": "88c400dfc51c58ea4c96aa4787af4e92eff239cfc14cdc28bf0ee30fb9fc563e",
+  "projected_control_sha256": "de7944a046ddf4beb96e03c9cc852127cc19edc53f50000b71bab3d41fa18942",
+  "projected_evidence_sha256": "ad144bb7149f45973533eea9f90ea045ae24761935c0445843fe6f3a21cd2195",
+  "selection_sha256": "bc1d7e8843ddb79cdc06cb5ee84d568271ad5f22571b036e18add8e08473d95e",
+  "stripped_bytes": 24983648,
+  "stripped_sha256": "e862291d867432bdfaf69cf196b2ab0bf84797bb4efdf400eb319d5cdd059c5b"
+}
