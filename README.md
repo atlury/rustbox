@@ -2636,7 +2636,9 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
-Nine pending or previously failed archive slots in the 106-archive FFI schedule reused cold builds from the selected compiler sources. Each retained archive matched its original or rebased parent, its source receipt and the required FFI passes. The reused curl archive matches the input tested in 182 curl and Shadow comparisons. This avoids duplicate rebuilds and leaves the pointer census unchanged. [Per-archive reuse receipts](evidence/reused-ffi-cohort-archives.json).
+For `uuidgen`, `rename`, `col` and `column`, the original multicall matched canonical util-linux on **224 comparisons** of conflicting and repeated options. The test checks exit status and exact stdout and stderr bytes in two locales through both dispatch paths. Copying the same ELF into the Linux VM produced identical results for all 224 cases. [Per-case output hashes](evidence/util-linux-exclusive-option-commands-control.json).
+
+Nine pending or previously failed archive slots in the 106-archive FFI schedule reused cold builds from the selected compiler sources. Each retained archive matched its original or rebased parent, its source receipt and the required FFI passes. The reused curl archive matches the input tested in 182 curl and Shadow comparisons. The compiler census already includes these archive receipts. [Per-archive reuse receipts](evidence/reused-ffi-cohort-archives.json).
 
 The current compiler sources for ip passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 3,728 further raw-pointer type occurrences and the grouped source census is **580,369**. [Compiler and archive test receipts](evidence/cascaded-source-580369.json).
 
