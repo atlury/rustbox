@@ -2623,6 +2623,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Shared C leaf structs and their selected declaration passes removed **251 further raw-pointer type occurrences** across bc-1.08.2, coreutils-9.12. The grouped source census is **652,264**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-652264.json).
+
 Shared C leaf structs and their selected declaration passes removed **128 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **652,515**. The ELF command checks run separately. [Archive, source and layout counts](evidence/cascaded-source-652515.json).
 
 The current compiler sources for ip passed both owned IPRoute2 lookup suites after a fresh build. This batch removes 538 further raw-pointer type occurrences and the grouped source census is **652,643**. [Compiler and archive test receipts](evidence/cascaded-source-652643.json).
