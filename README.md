@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 1,934 unused private inline helpers in zstd-1.5.7. Removing them reduced the selected source count by **2,477** to **587,568** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-587568.json).
+
 Compiler-checked C strings and their selected declaration passes removed **2,366 further raw-pointer type occurrences** across kmod-34.3. The grouped source census is **590,045**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-590045.json).
 
 Cold Linux builds confirmed **223** fewer raw-pointer types in constant-false GNU Coreutils macro expansions. The full compiler-source count is **592,411** across 499 names. [Source and archive checksums](evidence/cascaded-source-592411.json).
