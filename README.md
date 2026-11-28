@@ -2601,6 +2601,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The grouped ELF passed 1,238 canonical comparisons. Every archive input matches the **661,191-occurrence** compiler census. [Physical link and test attestation](evidence/ffi-grouped-tested-661191.json).
+
 The glibc `FILE` layout still repeats **21,222 raw-pointer fields in 51 archives** in the 653,404-occurrence selection. Sharing retains one complete definition per archive. The first wave covers 18 archives and 4,014 repeated fields. The other archives overlap active C-string or IPRoute2 work. Replaying the source edits for Gawk, Flex and GNU Inetutils `talkd` removed 1,335 occurrences in total, including 57 from earlier declaration passes. These trials enter the grouped count after cold compilation and source verification. [Full layout ranking](evidence/ffi-stdio-layouts-ranked-653404.json) · [First wave and source hashes](evidence/ffi-stdio-layout-wave.json).
 
 Use `scripts/rank_stdio_layouts.py CONTROL --selection SELECTION` to reproduce the ranking. Pass its JSON to `scripts/build_ffi_literal_batch.py CONTROL SELECTION RANKING OUTPUT --shared-stdio-layouts`. The first wave uses `--defer-literals` with the current literal ranking, `--exclude-package iproute2-7.3.0` and the three declaration rankings. `scripts/select_ffi_literal_batch.py` replays the final archive receipts before enrolling them.
