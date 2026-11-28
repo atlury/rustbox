@@ -1,0 +1,14 @@
+{
+  "binary_sha256": "a4d6111ad6dc39442da264dfd2cff3f4a4bdbf1dc28e73968f489f631dac5686",
+  "comparison_sha256": "8fde4df8af97bc80d3b627ccdeba55fc943f3f94822885bc2df0537efa8270c1",
+  "comparisons": {
+    "batch": {
+      "cases": 14022,
+      "report_sha256": "9f8b3c19954409fedb47e7f8cc563bff52149031bf58a25c74c67150ada65764"
+    },
+    "dispatch": {
+      "cases": 884,
+      "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+    }
+  }
+}
