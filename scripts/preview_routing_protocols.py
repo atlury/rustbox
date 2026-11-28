@@ -12,7 +12,7 @@ import sys
 from build_routing_protocol_batch import expected_profiles
 from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import IPROUTE2_PROGRAMS, namespace_iproute2_programs
-from preview_cargo_multicall import preview_link
+from preview_cargo_multicall import engine_mapper, preview_link
 
 
 def commands(elf, stage, *, compilers=("gcc", "clang-18")):
@@ -127,6 +127,8 @@ def qualified_engines(release, selected, wanted_names, resolve):
     if set(selected) != {inputs[f"lib{name}_audit.a"][0] for name in wanted_names}:
         raise ValueError("incomplete selection of verified engines")
 
+    map_engines = engine_mapper(namespace_iproute2_programs)
+
     def prepare(which, stage):
         archives, hashes = {}, {}
         for name in IPROUTE2_PROGRAMS:
@@ -139,7 +141,7 @@ def qualified_engines(release, selected, wanted_names, resolve):
             if digest(archive) != expected:
                 raise ValueError(f"wrong {name} {which} archive")
             archives[name], hashes[name] = archive, expected
-        mapped, symbols = namespace_iproute2_programs(archives, stage)
+        mapped, symbols = map_engines(which, archives, stage)
         if symbols != release["iproute2_namespaced_symbols"]:
             raise ValueError("IPRoute2 public symbol isolation differs from the selected release")
         changed = {mapped[name] for name, archive in archives.items() if inputs[archive.name][0] in selected}

@@ -9,7 +9,7 @@ import sys
 
 from check_cargo_private_inlines import ROOT, digest
 from link_rustbox_multicall import E2FSPROGS_PROGRAMS, coalesce_identical_archive_members, namespace_e2fsprogs_programs
-from preview_cargo_multicall import preview_link
+from preview_cargo_multicall import engine_mapper, preview_link
 
 PACKAGE = ROOT / "tests/e2fsprogs-error-names"
 BUILD = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
@@ -20,6 +20,8 @@ def engine_inputs(release, selected, directories):
     runtime, = [ROOT / key for key in inputs if Path(key).name == "libprocps_ng_4_0_7_normalized_audit.a"]
     if digest(runtime) != inputs[str(runtime.relative_to(ROOT))]:
         raise ValueError("unexpected shared Rust runtime archive")
+
+    map_engines = engine_mapper(namespace_e2fsprogs_programs)
 
     def prepare(which, stage):
         libraries = {}
@@ -43,7 +45,7 @@ def engine_inputs(release, selected, directories):
             if members != release["e2fsprogs_coalesced_runtime_members"][engine]:
                 raise ValueError("different Rust runtime selection for " + engine)
             libraries[engine] = built
-        mapped, symbols = namespace_e2fsprogs_programs(libraries, stage)
+        mapped, symbols = map_engines(which, libraries, stage)
         if symbols != release["e2fsprogs_namespaced_symbols"]:
             raise ValueError("E2fsprogs C symbol isolation differs")
         return list(mapped.values()), {mapped[engine] for engine in selected}, dict(engine_sha256=hashes)

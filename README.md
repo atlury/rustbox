@@ -2597,6 +2597,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Grouped links now reuse each unchanged IPRoute2 or E2fsprogs archive from the control link after checking its input and output hashes. GNU binutils reproduced the installed inputs for arpd, dcb, lsattr and chattr. A mixed-archive fixture also checked that a changed engine gets a fresh symbol rewrite. [Linux archive comparisons](evidence/paired-engine-namespace-reuse.json).
+
 Bison and Less bring the grouped compiler census to **656,019 raw-pointer type occurrences**. Bison’s two unused private helpers remove 15 more on top of its 422 deleted foreign-declaration occurrences. Less removes 46 across shared function and static declarations. Both rebuilt archives reproduce their original bytes. [Compiler census](evidence/cascaded-source-656019.json) · [Per-archive source changes](batches/cascaded-source-656019.delta.json).
 
 The compiler inputs for the tested multicall contain **664,340 raw-pointer type occurrences** across 499 names. File’s combined build retained the earlier 19 removals and added 5. Less removed 27 occurrences in scalar aliases and 19 in foreign static declarations. Bison retained its earlier 422 removals and added another 15 from private helpers. All three archives reproduced the bytes in the executable that passed 884 dispatcher checks and 14,022 public cases. The rebuilt archives also passed 348 File and 44 Less comparisons against canonical GCC and Clang builds. [Compiler census and archive tests](evidence/ffi-tested-664340.json) · [Compiler selection delta](batches/ffi-tested-664340.delta.json) · [Public command results](evidence/cascaded-public-677273.json).

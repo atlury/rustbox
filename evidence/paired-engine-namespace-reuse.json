@@ -1,0 +1,29 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "engines": {
+    "e2fsprogs": {
+      "chattr": {
+        "input_sha256": "eca018eb281c4f1abaa3dc923b807fee1c4dc44bea77dfcfa9328ac9eefc75e3",
+        "linked_archive_sha256": "6e2d870cf7d5b531040e73f88d7c0ed2b5863ac84537fabd5017d8ed3b6028f2",
+        "symbols": 22
+      },
+      "lsattr": {
+        "input_sha256": "879c5039a5d9901e89072dd42caa9cfc743004571db1a559c43d45d86e16fa9b",
+        "linked_archive_sha256": "b951da6e310762a0b130e96bcb0b5fd61eb849a697d7e4ba32550af37cd1ea0e",
+        "symbols": 21
+      }
+    },
+    "iproute2": {
+      "arpd": {
+        "input_sha256": "f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6",
+        "linked_archive_sha256": "405fc4d9123af0813b4f8d7aaf65ad5cf0a986adc57262a9eda067d35e13c63b",
+        "symbols": 432
+      },
+      "dcb": {
+        "input_sha256": "e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609",
+        "linked_archive_sha256": "93bf874dbfa535476d3dc5bb74091d43540d3d1461e3ef25446b0c0cfa8d65af",
+        "symbols": 477
+      }
+    }
+  }
+}

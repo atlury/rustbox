@@ -52,6 +52,36 @@ def linker_arguments(log):
     return raw[0]
 
 
+def engine_mapper(namespace):
+    """Reuse namespace outputs only within one control/candidate link pair."""
+    control = {}
+
+    def prepare(which, libraries, stage):
+        if which == "parent":
+            control.clear()
+        checksums = {name: digest(path) for name, path in libraries.items()}
+        rebuild = [name for name, sha in checksums.items()
+                   if name not in control or control[name][0] != (sha, libraries[name].name)]
+        outputs, symbols = namespace(libraries, stage, programs=rebuild)
+        for name, source in libraries.items():
+            if name in outputs:
+                if which == "parent":
+                    mapped = outputs[name]
+                    control[name] = ((checksums[name], source.name), mapped, mapped.relative_to(stage),
+                                     digest(mapped), symbols[name])
+                continue
+            _, mapped, relative, checksum, names = control[name]
+            if digest(mapped) != checksum:
+                raise ValueError(f"verified namespace archive changed for {name}")
+            target = stage / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.hardlink_to(mapped)
+            outputs[name], symbols[name] = target, names
+        return {name: outputs[name] for name in libraries}, symbols
+
+    return prepare
+
+
 def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=(), repeated_build_inputs=None):
     """Replay the full linker command with explicitly selected inputs and compare the complete control ELF."""
     release = json.loads(parent_bytes)

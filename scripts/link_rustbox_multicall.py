@@ -445,7 +445,7 @@ def namespace_inetutils_programs(
 
 
 def namespace_iproute2_programs(
-    libraries: dict[str, Path], build: Path
+    libraries: dict[str, Path], build: Path, *, programs=IPROUTE2_PROGRAMS
 ) -> tuple[dict[str, Path], dict[str, list[str]]]:
     """Keep every separately translated IPRoute2 engine namespace private."""
     strong_types = {"B", "C", "D", "G", "R", "S", "T"}
@@ -471,7 +471,7 @@ def namespace_iproute2_programs(
             and not fields[-1].startswith(("_R", "rust_", "__rust", "__llvm"))
             and not compiler_math.fullmatch(fields[-1])
         })
-        if entrypoint not in set(defined_symbols(library)):
+        if not any(line.split()[-1:] == [entrypoint] for line in output.splitlines()):
             raise RuntimeError(f"IPRoute2 {name} archive exports no entrypoint")
         program_directory = destination / name
         program_directory.mkdir(parents=True, exist_ok=True)
@@ -497,7 +497,7 @@ def namespace_iproute2_programs(
     mapped_libraries: dict[str, Path] = {}
     report: dict[str, list[str]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        results = list(executor.map(isolate, IPROUTE2_PROGRAMS))
+        results = list(executor.map(isolate, programs))
     for name, mapped, symbols in results:
         mapped_libraries[name] = mapped
         report[name] = symbols
@@ -505,7 +505,7 @@ def namespace_iproute2_programs(
 
 
 def namespace_e2fsprogs_programs(
-    libraries: dict[str, Path], build: Path
+    libraries: dict[str, Path], build: Path, *, programs=E2FSPROGS_PROGRAMS
 ) -> tuple[dict[str, Path], dict[str, list[str]]]:
     """Keep every separately translated E2fsprogs engine namespace private."""
     strong_types = {"B", "C", "D", "G", "R", "S", "T"}
@@ -531,7 +531,7 @@ def namespace_e2fsprogs_programs(
             and not fields[-1].startswith(("_R", "rust_", "__rust", "__llvm"))
             and not compiler_math.fullmatch(fields[-1])
         })
-        if entrypoint not in set(defined_symbols(library)):
+        if not any(line.split()[-1:] == [entrypoint] for line in output.splitlines()):
             raise RuntimeError(f"E2fsprogs {name} archive exports no entrypoint")
         program_directory = destination / name
         program_directory.mkdir(parents=True, exist_ok=True)
@@ -557,7 +557,7 @@ def namespace_e2fsprogs_programs(
     mapped_libraries: dict[str, Path] = {}
     report: dict[str, list[str]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        results = list(executor.map(isolate, E2FSPROGS_PROGRAMS))
+        results = list(executor.map(isolate, programs))
     for name, mapped, symbols in results:
         mapped_libraries[name] = mapped
         report[name] = symbols
