@@ -4,8 +4,11 @@
 import argparse
 import fcntl
 from pathlib import Path
+import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
+from cargo_archive_pilot import snapshot_driver_mount
 from check_unused_type_commands import changed_packages
 from grouped_inetutils_control import CONTROL_VOLUME
 from grouped_small_batches import PACKAGES as SMALL_PACKAGES, batch_name
@@ -91,7 +94,14 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
             mounts.extend(recovered_mounts(control, coreutils_volume))
         if name == "commands" and owned:
             mounts.extend(["--tmpfs", "/etc/iproute2", "--tmpfs", "/usr/share/iproute2"])
-        with (output / (name + ".log")).open("w") as log:
+        # Imports can occur after hours of canonical comparisons. Keep all
+        # drivers in this invocation on the same snapshot as its first import.
+        with TemporaryDirectory(dir=output) as temp, (output / (name + ".log")).open("w") as log:
+            mounts.extend(snapshot_driver_mount(temp))
+            if name == "commands":
+                tests = Path(temp) / "tests"
+                shutil.copytree(ROOT / "tests", tests, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                mounts.extend(["-v", f"{tests.resolve()}:/work/tests:ro"])
             subprocess.run([*docker, *mounts, *python, *args], check=True, stdout=log, stderr=subprocess.STDOUT)
     comparison, elf = (output / "linked" / name for name in ("comparison.json", "rustbox"))
     inetutils = [("rustbox-inetutils-2.8", "/rustbox-inetutils")] if "inetutils-2.8" in packages else []
