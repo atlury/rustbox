@@ -239,7 +239,7 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
-All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,425 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650425.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
+All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,419 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650419.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
 Subsequent archive builds brought the combined compiler-source count to **590,045**. A physical link is checking an 82-archive selection at **592,411**. [Compiled source and archive hashes](evidence/cascaded-source-590045.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
@@ -2635,6 +2635,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+Two util-linux archives reproduced their exact linked bytes after removing six more raw-pointer type occurrences. This brings the tested 499-name executable to **650,419**. Its 2,850 canonical comparisons, 884 dispatch checks and 14,022 public comparisons all bind to the same executable hash. [Compiler, archive and executable evidence](evidence/grouped-public-650419.json).
 
 Fresh compiler diagnostics confirmed 1,934 unused private inline helpers in zstd-1.5.7. Removing them reduced the selected source count by **2,477** to **587,568** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-587568.json).
 
