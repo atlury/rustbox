@@ -13,8 +13,8 @@
     }
   },
   "five_package_evidence_sha256": "67c8df4e7cdc2ddb5ff1e51173108aa8afd6353e5a0014eb041b2cc7ca524b15",
-  "foreign_evidence_sha256": "326482a5919e18a220e67bce0f7e82ec4b52b424e3be1db66a1824298b7ab98a",
-  "foreign_selection_sha256": "97538314c6e4a4dae1fff1d0b1873f8b3e0d34509156ce60da61fd6dadab4a11",
+  "foreign_evidence_sha256": "4064e69893667b4f2c93815651dcf6a9d2dbe4e1d49ebdf02caa3737e94cbd71",
+  "foreign_selection_sha256": "a44de0d457909c7c9a3cdc1a6e4b0a7d7c30d12d13493dc8d7538e4328c3e083",
   "included_foreign_archives": [
     "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a",
     "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a",
@@ -39,6 +39,7 @@
   "linked_evidence_sha256": "9172515952a94e1368021e8dfe005dc2f7dcd361604fa6a602306d7da113f3d3",
   "original_link_sha256": "e6f03684a387dde03151e53f651acdab2465e76aec831790d9b80e90bffdd9cf",
   "overlapping_archives": [
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a",
     "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a"
   ],
   "selection_sha256": "da9de66b0a70cff749f863348695c4b405ce119213a90848a00f3340d2230877",
