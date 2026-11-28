@@ -68,10 +68,13 @@ def mounted_pair(link, output, key, substitute, *, allow_identical, use_compiler
         (output / "pilot.json").write_text(json.dumps(row, indent=2, sort_keys=True) + "\n")
 
 
-def build_pair(link, output, key, driver, arguments, transform, *, replay_from_receipt=None, prepare_stage=None):
+def build_pair(link, output, key, driver, arguments, transform, *, replay_from_receipt=None, prepare_stage=None, host_receipt=None):
     archive = Path(key).name
     output = output.resolve()
     raw = link.read_bytes()
+    if host_receipt is not None and (replay_from_receipt is not None or host_receipt["archive"] != key
+                                     or host_receipt["control_sha256"] != json.loads(raw)["source_library_sha256"][key]):
+        raise ValueError("precomputed host receipt differs from the requested compiler control")
     if output.exists():
         raise FileExistsError(output)
     with TemporaryDirectory(dir=output.parent) as tmp:
@@ -87,7 +90,9 @@ def build_pair(link, output, key, driver, arguments, transform, *, replay_from_r
         cold = json.loads((result / "pilot.json").read_bytes())
         if replay_from_receipt is not None:
             transform = replay_from_receipt(cold)
-        row = direct_receipt(link, key, transform)
+        # A caller that already replayed these inputs can pass that independent
+        # result. The cold Linux compiler must still reproduce the complete row.
+        row = direct_receipt(link, key, transform) if host_receipt is None else host_receipt.copy()
         row["candidate_sha256"] = digest(result / archive)
         if raw != link.read_bytes() or row != cold:
             raise ValueError("direct archive or independent source replay differs")

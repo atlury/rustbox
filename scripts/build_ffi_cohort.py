@@ -133,7 +133,7 @@ def build(link, key, parent, order, output=None, *, reuse=()):
                 break
         else:
             if direct:
-                build_pair(link, stage, key, Path(__file__).name, ["--direct", key], apply, prepare_stage=prepare)
+                build_pair(link, stage, key, Path(__file__).name, ["--direct", key], apply, prepare_stage=prepare, host_receipt=row)
             else:
                 stage_selected_archive(link, stage, key, MARKER, Path(__file__).name, prepare_crate=prepare, linux_scratch=True)
         result = read(stage / "pilot.json")
