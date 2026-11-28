@@ -380,6 +380,8 @@ Run `python3 scripts/test_e2fsprogs_os_names.py` for the standalone check. Run `
 
 The pre-change debugfs archive passed the same 35,024 comparisons and both Memcheck runs with the checksum objects from its production link. [Compiled debugfs baseline](evidence/e2fsprogs-os-names-debugfs-baseline.json)
 
+On the 652,515-occurrence selection, **662 repeated C function bodies contain 56,523 raw-pointer type occurrences** across their compiled copies. This ranking covers top-level C ABI functions that contain both an explicit dereference and an `offset` or `wrapping_offset` method call. It groups exact function bytes within each package. The most repeated is glibc’s ancillary-message iterator `__cmsg_nxthdr`, including 434 copies in IPRoute2 and 238 in curl. The ranking measures where a shared algorithm can be audited once and tested across its callers. Run `python3 scripts/rank_pointer_functions.py CONTROL SELECTION` to regenerate it. [Counts and compiler source locations](evidence/ffi-repeated-pointer-functions.json)
+
 The grouped selection with 653,404 textual occurrences contains **653,308 parsed raw-pointer types** across 4,908 compiler inputs. Cast destinations account for 222,844, data fields for 152,741, defined function signatures for 106,900 and foreign declarations for 80,583. The same sources contain 96 textual matches outside parsed types. E2fsprogs accounts for 163,504 parsed occurrences and IPRoute2 for 99,714. Run `python3 scripts/count_pointer_contexts.py CONTROL --selection SELECTION` to repeat the classification. [All categories and package totals](evidence/ffi-pointer-contexts-653404.json)
 
 The IPRoute2 `ss` pilot replaces the netlink protocol name table and removes
