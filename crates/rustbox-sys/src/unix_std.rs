@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::io::{IsTerminal, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -174,5 +175,23 @@ impl Sys for UnixStdSys {
 
     fn process_exists(&self, pid: i32) -> bool {
         pid > 0
+    }
+
+    fn get_umask(&mut self) -> u32 {
+        0o022
+    }
+
+    fn mkfifo(&mut self, _path: &[u8], _mode: u32) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn mknod(&mut self, _path: &[u8], _kind_and_mode: u32, _dev: u64) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        let perms = std::fs::Permissions::from_mode(mode & 0o7777);
+        std::fs::set_permissions(p, perms).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
 }

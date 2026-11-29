@@ -24,13 +24,16 @@ const SYS_UNLINK: usize = 87;
 const SYS_GETEUID: usize = 107;
 const SYS_GETPRIORITY: usize = 140;
 const SYS_SETPRIORITY: usize = 141;
+const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
 const SYS_SETHOSTNAME: usize = 170;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_OPENAT: usize = 257;
+const SYS_MKNODAT: usize = 259;
 const SYS_NEWFSTATAT: usize = 262;
 const SYS_READLINKAT: usize = 267;
+const SYS_FCHMODAT: usize = 268;
 const SYS_SYNCFS: usize = 306;
 
 const AT_FDCWD: isize = -100;
@@ -43,12 +46,14 @@ const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
 const TCGETS: usize = 0x5401;
 const SIGPIPE: usize = 13;
+const S_IFIFO: u32 = 0o010000;
 const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
 const EINTR: i32 = 4;
 const ENOEXEC: i32 = 8;
 const EACCES: i32 = 13;
 const ENOTTY: i32 = 25;
+const EOPNOTSUPP: i32 = 95;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -665,5 +670,45 @@ impl Sys for LinuxX86_64Sys {
             Ok(_) => true,
             Err(e) => e == EPERM,
         }
+    }
+
+    fn get_umask(&mut self) -> u32 {
+        let mask = unsafe { syscall1(SYS_UMASK, 0) } as u32;
+        let _ = unsafe { syscall1(SYS_UMASK, mask as usize) };
+        mask
+    }
+
+    fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        self.mknod(path, S_IFIFO | (mode & 0o7777), 0)
+    }
+
+    fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall4(
+                SYS_MKNODAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                kind_and_mode as usize,
+                dev as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        if matches!(self.lstat_kind(path)?, FileKind::Symlink) {
+            return Err(EOPNOTSUPP);
+        }
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_FCHMODAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(())
     }
 }

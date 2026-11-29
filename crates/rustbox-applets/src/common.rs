@@ -2,7 +2,9 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::format_error;
+use rustbox_core::getopt::{OptArgKind, OptSpec};
 use rustbox_core::locale::{LocaleKind, detect_locale};
+use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style};
 use rustbox_sys::Sys;
 
@@ -78,4 +80,80 @@ pub fn emit_stderr(sys: &mut dyn Sys, bytes: &[u8]) {
 pub fn append_line(buf: &mut Vec<u8>, bytes: &[u8]) {
     buf.extend_from_slice(bytes);
     buf.push(b'\n');
+}
+
+pub const MODE_AND_CONTEXT_SPECS: [OptSpec<'static>; 3] = [
+    OptSpec {
+        long: "mode",
+        short: Some(b'm'),
+        arg_kind: OptArgKind::Required,
+        val: b'm' as i32,
+    },
+    OptSpec {
+        long: "context",
+        short: None,
+        arg_kind: OptArgKind::Optional,
+        val: b'Z' as i32,
+    },
+    OptSpec {
+        long: "",
+        short: Some(b'Z'),
+        arg_kind: OptArgKind::None,
+        val: b'Z' as i32,
+    },
+];
+
+pub const MODE_AND_CONTEXT_HELP: &[u8] = concat!(
+    "Mandatory arguments to long options are mandatory for short options too.\n",
+    "  -m, --mode=MODE\n",
+    "         set file permission bits to MODE, not a=rw - umask\n",
+    "  -Z\n",
+    "         set the SELinux security context to default type\n",
+    "      --context[=CTX]\n",
+    "         like -Z, or if CTX is specified then set the\n",
+    "         SELinux or SMACK security context to CTX\n",
+)
+.as_bytes();
+
+/// No-SELinux builds warn when an explicit `--context=CTX` value is given.
+pub fn warn_ignoring_context(program_name: &[u8], arg: Option<&[u8]>, sys: &mut dyn Sys) {
+    if arg.is_some() {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"warning: ignoring --context; it requires an SELinux/SMACK-enabled kernel",
+            ),
+        );
+    }
+}
+
+/// Compile and resolve `-m MODE` against `MODE_RW_UGO` and the process umask.
+pub fn resolve_creation_mode(
+    program_name: &[u8],
+    specified_mode: Option<&[u8]>,
+    sys: &mut dyn Sys,
+) -> Result<u32, i32> {
+    let Some(mode_str) = specified_mode else {
+        return Ok(MODE_RW_UGO);
+    };
+    let Some(changes) = mode_compile(mode_str) else {
+        emit_stderr(sys, &format_error(program_name, None, b"invalid mode"));
+        return Err(1);
+    };
+    let umask_val = sys.get_umask();
+    let newmode = mode_adjust(MODE_RW_UGO, false, umask_val, &changes);
+    if (newmode & !S_IRWXUGO) != 0 {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"mode must specify only file permission bits",
+            ),
+        );
+        return Err(1);
+    }
+    Ok(newmode)
 }

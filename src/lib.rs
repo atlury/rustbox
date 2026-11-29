@@ -42,6 +42,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("hostname"),
     native_applet!("link"),
     native_applet!("logname"),
+    native_applet!("mkfifo"),
+    native_applet!("mknod"),
     native_applet!("nice"),
     native_applet!("nproc"),
     native_applet!("printenv"),
@@ -142,7 +144,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 23);
+        assert_eq!(APPLETS.len(), 25);
         for name in [
             b"arch".as_slice(),
             b"basename",
@@ -153,6 +155,8 @@ mod tests {
             b"hostname",
             b"link",
             b"logname",
+            b"mkfifo",
+            b"mknod",
             b"nice",
             b"nproc",
             b"printenv",

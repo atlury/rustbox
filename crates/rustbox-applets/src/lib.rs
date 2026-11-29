@@ -12,6 +12,8 @@ pub mod hostid;
 pub mod hostname;
 pub mod link;
 pub mod logname;
+pub mod mkfifo;
+pub mod mknod;
 pub mod nice;
 pub mod nproc;
 pub mod printenv;
@@ -46,6 +48,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "hostname", run: hostname::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "logname", run: logname::run },
+    NativeApplet { name: "mkfifo", run: mkfifo::run },
+    NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "printenv", run: printenv::run },
@@ -89,7 +93,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 23);
+        assert_eq!(NATIVE_APPLETS.len(), 25);
     }
 
     #[test]
@@ -149,5 +153,14 @@ mod tests {
         sys.env = vec![(b"K".to_vec(), b"v".to_vec())];
         assert_eq!(dispatch(b"printenv", b"printenv", &[b"K"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"v\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"mkfifo", b"mkfifo", &[b"-m", b"734", b"fifo"], &mut sys), Some(0));
+        assert_eq!(sys.created_nodes, vec![(b"fifo".to_vec(), 0o010734, 0)]);
+        assert_eq!(sys.chmod_calls, vec![(b"fifo".to_vec(), 0o734)]);
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"mknod", b"mknod", &[b"node", b"c", b"1", b"3"], &mut sys), Some(0));
+        assert_eq!(sys.created_nodes, vec![(b"node".to_vec(), 0o020666, 259)]);
     }
 }

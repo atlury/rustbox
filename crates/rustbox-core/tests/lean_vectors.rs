@@ -25,6 +25,7 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Yes.lean"),
         proofs_dir.join("RustboxCore/Echo.lean"),
         proofs_dir.join("RustboxCore/Sleep.lean"),
+        proofs_dir.join("RustboxCore/Mode.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -141,6 +142,29 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
             Some(n) => n.to_string(),
         };
         expected.push(format!("sleepsfx:{s_str}:{m_str}"));
+    }
+    for &(maj, min) in &[
+        (1u32, 3u32),
+        (7, 0),
+        (0x1234_5678, 0x9abc_def0),
+        (u32::MAX, u32::MAX),
+    ] {
+        let d = rustbox_core::mode::linux_makedev(maj, min);
+        expected.push(format!(
+            "dev:{maj}:{min}:{d}:{}:{}",
+            rustbox_core::mode::linux_major(d),
+            rustbox_core::mode::linux_minor(d)
+        ));
+    }
+    for (spec, oldm, dir, um) in [
+        (&b"734"[..], rustbox_core::mode::MODE_RW_UGO, false, 0o022u32),
+        (b"ug+rw,o+r", rustbox_core::mode::MODE_RW_UGO, false, 0o022u32),
+        (b"a=rx,u+w", 0, false, 0o022u32),
+        (b"u=g+x", 0o040, false, 0o022u32),
+    ] {
+        let ch = rustbox_core::mode::mode_compile(spec).unwrap();
+        let res = rustbox_core::mode::mode_adjust(oldm, dir, um, &ch);
+        expected.push(format!("mode:{oldm}:{dir}:{um}:{res}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

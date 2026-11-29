@@ -67,6 +67,10 @@ pub trait Sys {
     fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)>;
     fn clock_realtime_sec(&self) -> Result<i64, i32>;
     fn process_exists(&self, pid: i32) -> bool;
+    fn get_umask(&mut self) -> u32;
+    fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
+    fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32>;
+    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

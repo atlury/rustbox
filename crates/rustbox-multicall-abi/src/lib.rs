@@ -62,3 +62,7 @@ export_coreutils_main!(single_binary_main_sleep, b"sleep");
 export_coreutils_main!(single_binary_main_sync, b"sync");
 export_coreutils_main!(single_binary_main_uptime, b"uptime");
 export_coreutils_main!(single_binary_main_users, b"users");
+
+// coreutils-small-12 & coreutils-small-13 (mkfifo, mknod)
+export_coreutils_main!(single_binary_main_mkfifo, b"mkfifo");
+export_coreutils_main!(single_binary_main_mknod, b"mknod");

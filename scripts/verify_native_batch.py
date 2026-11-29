@@ -129,7 +129,7 @@ ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
 
-for batch in 01 02; do
+for batch in 01 02 12 13; do
   python3 /work/tests/coreutils_small_${{batch}}_differential.py \
     --canonical {CLANG_ORACLE} \
     --hybrid /tmp/rustbox-native-bin/rustbox \
@@ -139,6 +139,14 @@ for batch in 01 02; do
     --hybrid /tmp/rustbox-native-bin/rustbox \
     --output /work/{rel_out}/diff-${{batch}}-gcc.json
 done
+python3 /work/tests/coreutils_true_false_differential.py \
+  --canonical {CLANG_ORACLE} \
+  --hybrid /tmp/rustbox-native-bin/rustbox \
+  --output /work/{rel_out}/diff-tf-clang.json
+python3 /work/tests/coreutils_true_false_differential.py \
+  --canonical {GCC_ORACLE} \
+  --hybrid /tmp/rustbox-native-bin/rustbox \
+  --output /work/{rel_out}/diff-tf-gcc.json
 
 python3 - <<'PY'
 import json, os, subprocess, tempfile
@@ -148,7 +156,7 @@ binary = "/tmp/rustbox-native-bin/rustbox"
 passed = 0
 with tempfile.TemporaryDirectory() as td:
     td_path = Path(td)
-    for batch in ("01", "02"):
+    for batch in ("01", "02", "12", "13"):
         manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
         for case in manifest["valgrind_cases"]:
             case_dir = td_path / f"case-{{passed}}"
@@ -189,13 +197,21 @@ PY
 
     summary = {
         "audit": audit,
+        "true_false_clang": json.loads((out_dir / "diff-tf-clang.json").read_text()),
+        "true_false_gcc": json.loads((out_dir / "diff-tf-gcc.json").read_text()),
         "batch_01_clang": json.loads((out_dir / "diff-01-clang.json").read_text()),
         "batch_01_gcc": json.loads((out_dir / "diff-01-gcc.json").read_text()),
         "batch_02_clang": json.loads((out_dir / "diff-02-clang.json").read_text()),
         "batch_02_gcc": json.loads((out_dir / "diff-02-gcc.json").read_text()),
+        "batch_12_clang": json.loads((out_dir / "diff-12-clang.json").read_text()),
+        "batch_12_gcc": json.loads((out_dir / "diff-12-gcc.json").read_text()),
+        "batch_13_clang": json.loads((out_dir / "diff-13-clang.json").read_text()),
+        "batch_13_gcc": json.loads((out_dir / "diff-13-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
+    receipt_path = ROOT / "evidence" / "native-coreutils-batches-01-02-12-13.json"
+    receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

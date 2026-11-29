@@ -9,6 +9,7 @@ pub mod echo;
 pub mod getopt;
 pub mod hostid;
 pub mod locale;
+pub mod mode;
 pub mod passwd;
 pub mod path;
 pub mod quote;

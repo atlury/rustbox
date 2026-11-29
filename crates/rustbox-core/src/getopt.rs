@@ -9,6 +9,7 @@ use crate::locale::LocaleKind;
 pub enum OptArgKind {
     None,
     Required,
+    Optional,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +95,9 @@ pub fn parse_getopt_long<'a>(
     let mut all_specs: Vec<(&[u8], OptArgKind, i32)> = Vec::with_capacity(specs.len() + 2);
     let mut i = 0;
     while i < specs.len() {
-        all_specs.push((specs[i].long.as_bytes(), specs[i].arg_kind, specs[i].val));
+        if !specs[i].long.is_empty() {
+            all_specs.push((specs[i].long.as_bytes(), specs[i].arg_kind, specs[i].val));
+        }
         i += 1;
     }
     all_specs.push((b"help", OptArgKind::None, HELP_VAL));
@@ -208,6 +211,12 @@ pub fn parse_getopt_long<'a>(
                         arg: Some(optarg),
                     });
                 }
+                OptArgKind::Optional => {
+                    events.push(OptEvent::Option {
+                        val,
+                        arg: inline_val,
+                    });
+                }
             }
             idx += 1;
             continue;
@@ -257,6 +266,21 @@ pub fn parse_getopt_long<'a>(
                         arg: Some(optarg),
                     });
                     break;
+                }
+                OptArgKind::Optional => {
+                    let optarg = if pos + 1 < arg.len() {
+                        Some(&arg[pos + 1..])
+                    } else {
+                        None
+                    };
+                    events.push(OptEvent::Option {
+                        val: spec.val,
+                        arg: optarg,
+                    });
+                    if optarg.is_some() {
+                        break;
+                    }
+                    pos += 1;
                 }
             }
         }

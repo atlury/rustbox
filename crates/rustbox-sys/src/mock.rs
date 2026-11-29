@@ -30,6 +30,12 @@ pub struct MockSys {
     pub synced_all: bool,
     pub synced_files: Vec<(Vec<u8>, SyncMode)>,
     pub now_sec: i64,
+    pub umask: u32,
+    pub created_nodes: Vec<(Vec<u8>, u32, u64)>,
+    pub chmod_calls: Vec<(Vec<u8>, u32)>,
+    pub mkfifo_err: Option<i32>,
+    pub mknod_err: Option<i32>,
+    pub lchmod_err: Option<i32>,
 }
 
 impl Sys for MockSys {
@@ -195,5 +201,35 @@ impl Sys for MockSys {
 
     fn process_exists(&self, pid: i32) -> bool {
         pid > 0
+    }
+
+    fn get_umask(&mut self) -> u32 {
+        self.umask
+    }
+
+    fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        if let Some(err) = self.mkfifo_err {
+            return Err(err);
+        }
+        self.created_nodes
+            .push((path.to_vec(), 0o010000 | (mode & 0o7777), 0));
+        Ok(())
+    }
+
+    fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
+        if let Some(err) = self.mknod_err {
+            return Err(err);
+        }
+        self.created_nodes
+            .push((path.to_vec(), kind_and_mode, dev));
+        Ok(())
+    }
+
+    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        if let Some(err) = self.lchmod_err {
+            return Err(err);
+        }
+        self.chmod_calls.push((path.to_vec(), mode & 0o7777));
+        Ok(())
     }
 }
