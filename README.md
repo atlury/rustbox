@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,979** across 499 names, down **59**. [Per-archive reductions and the tested executable](evidence/grouped-public-645979.json).
+
 The read-only control volume’s GNU awk archive contained one altered object. A fresh namespace build from the pinned compiler archive reproduced all 697 private symbols and restored the entire reference executable, SHA-256 `97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695`. Grouped static and dynamic links bind the verified archive to its original path. To reproduce it, run `scripts/reproduce_gawk_link_input.py CONTROL OUTPUT` in the pinned Linux link environment. [Input, object and complete ELF hashes](evidence/reproduced-gawk-link-input.json)
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,038** across 499 names, down **58**. [Per-archive reductions and the tested executable](evidence/grouped-public-646038.json).
