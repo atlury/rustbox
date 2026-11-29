@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The multicall executable with bounded help formatting passed **1,680** canonical Coreutils comparisons plus **128** exact help-output comparisons covering terminal markup, plain output and both entry paths. [Executable, command and output hashes](evidence/coreutils-option-bounds-multicall.json).
+
 On the same 26 Inetutils compiler inputs, applying the scheduled passes in build order gives **4,305** projected removals. The traversal contributes **1,482** after the earlier passes absorb two occurrences. Two independent source replays produced identical manifests, and the first two cold archives match their projected source hashes. [Per-engine sources, pass order and counts](evidence/inetutils-argp-usage-composed.json).
 
 The linked Coreutils candidate for `factor`, `od`, `seq` and `sort` passed 1,680 package comparisons and all 128 exact help-output comparisons. The help driver stages and hashes the executable on the local Linux filesystem. It verified both canonical compiler builds and reproduced the control’s output hashes. [Help-output evidence](evidence/coreutils-option-markup-linux-local.json).
