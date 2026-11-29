@@ -1,0 +1,86 @@
+{
+  "counts": {
+    "all": {
+      "after": 524548,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 485178,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/fsck/release/libfsck_audit.a": {
+      "directory": "work/analysis/foreign-declarations-691644/libfsck_audit-025d963ca343",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/fsck/release/libfsck_audit.a",
+        "candidate_sha256": "28d4986cd680b55854ebcc54b209c55fb8bd59ea2ae922dd357c4de81d2984ed",
+        "candidate_sources_sha256": "3d892c5838bf851758a0ffef7cfd993f8f558b1abad0dd88b93451d51574525d",
+        "compiler_selected_sources": 6,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "28d4986cd680b55854ebcc54b209c55fb8bd59ea2ae922dd357c4de81d2984ed",
+        "declarations_removed": 11,
+        "parent_sources_sha256": "ae66aab50f35a77fb18fe2aaef89176f2bd0714c1420e573cbf124f026730651",
+        "ranges": {
+          "src/lib/support/devname.rs": [
+            [
+              674,
+              721
+            ],
+            [
+              726,
+              799
+            ]
+          ],
+          "src/misc/base_device.rs": [
+            [
+              125,
+              305
+            ],
+            [
+              310,
+              357
+            ],
+            [
+              362,
+              435
+            ]
+          ],
+          "src/misc/fsck.rs": [
+            [
+              2012,
+              2192
+            ],
+            [
+              2391,
+              2438
+            ],
+            [
+              2443,
+              2516
+            ]
+          ],
+          "src/misc/ismounted.rs": [
+            [
+              275,
+              455
+            ],
+            [
+              460,
+              507
+            ],
+            [
+              512,
+              585
+            ]
+          ]
+        },
+        "raw_pointer_types_removed": 20,
+        "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+        "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+      }
+    }
+  },
+  "selection_sha256": "8a06c06125e60967ffded28ea0e346914144ceda30678fea3d0060c412bccaba"
+}
