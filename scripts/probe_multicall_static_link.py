@@ -13,7 +13,31 @@ from preview_cargo_multicall import linker_arguments
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
-def probe(control, linker_log, directory, output, group, prepared=False):
+GSS_LIBRARIES = ("gssapi_krb5", "krb5", "k5crypto", "krb5support", "keyutils")
+
+
+def gss_inputs(directory, receipt, system_dir=Path("/usr/lib/x86_64-linux-gnu")):
+    oracle = read(ROOT / "evidence/static-gss-client-oracle.json")
+    abi = read(receipt)
+    names = {f"lib{name}.a" for name in GSS_LIBRARIES}
+    if {p.name for p in directory.iterdir()} != names:
+        raise ValueError("unexpected GSS provider directory contents")
+    providers = {name: digest(directory / name) for name in sorted(names)}
+    if (abi["compared_static"] is not True or abi["provider_sha256"] != providers
+            or any(abi[key] != oracle[key] for key in ("cases", "shared_sha256", "c_source_sha256", "output_sha256"))):
+        raise ValueError("GSS archives or comparisons differ from the qualified client")
+    system = {}
+    for line in (ROOT / "batches/static-gss-system-archives.sha256").read_text().splitlines():
+        expected, name = line.split()
+        system[name] = digest(system_dir / name)
+        if system[name] != expected:
+            raise ValueError(f"GSS system archive differs: {name}")
+    return dict(kerberos_inputs=providers, gss_system_inputs=system, gss_comparisons_sha256=digest(receipt))
+
+
+def probe(control, linker_log, directory, output, group, prepared=False, gss_directory=None, gss_receipt=None):
+    if bool(gss_directory) != bool(gss_receipt) or (gss_directory and not prepared):
+        raise ValueError("GSS requires prepared bindings and both the provider directory and ABI receipt")
     pin = read(ROOT / "evidence/multicall-static-archive-inputs.json")["static_archive_inputs"]
     release = read(control)
     if digest(BUILD / "src/rustbox") != release["binary"]["sha256"]:
@@ -46,8 +70,15 @@ def probe(control, linker_log, directory, output, group, prepared=False):
     name = "grouped-system-libraries" if group else "original-library-order"
     if prepared:
         name = "static-namespaced-acl-pre-gss"
+    gss = {}
+    search = ["-L" + str(directory.resolve())]
+    if gss_directory:
+        gss = gss_inputs(gss_directory, gss_receipt)
+        search.append("-L" + str(gss_directory.resolve()))
+        extra.extend("-l" + lib for lib in (*GSS_LIBRARIES, "com_err", "resolv"))
+        name = "static-namespaced-complete"
     args = linker_arguments(linker_log)
-    cmd = [args[0], "-static", "-L" + str(directory.resolve()), *args[1:]]
+    cmd = [args[0], "-static", *search, *args[1:]]
     if group:
         libraries = dict.fromkeys(x for x in args if x.startswith("-l"))
         cmd += ["-Wl,--start-group", *libraries, *extra, "-Wl,--end-group"]
@@ -68,6 +99,10 @@ def probe(control, linker_log, directory, output, group, prepared=False):
                       duplicate_definitions=names("multiple definition of"))
         if prepared:
             result.update(prepared_provider_sha256=expected, extra_libraries=extra)
+        if gss:
+            if gss_inputs(gss_directory, gss_receipt) != gss:
+                raise ValueError("GSS inputs changed during the multicall link")
+            result.update(gss)
         if rc == 0:
             result.update(sha256=digest(elf), bytes=elf.stat().st_size, **inspect(elf))
             if result["interpreter"] or result["direct_needed"]:
@@ -84,5 +119,8 @@ if __name__ == "__main__":
         cli.add_argument(key, type=Path)
     cli.add_argument("--group-system-libraries", action="store_true")
     cli.add_argument("--prepared-bindings", action="store_true", help="use the audited private provider namespaces and transitive ACL/audit libraries")
+    cli.add_argument("--gss-provider-dir", type=Path, help="directory containing the five static GSS client archives")
+    cli.add_argument("--gss-test-receipt", type=Path, help="static comparison output from tests/static-link-bindings/gss.py")
     a = cli.parse_args()
-    raise SystemExit(probe(a.control, a.linker_log, a.archive_directory, a.output, a.group_system_libraries, a.prepared_bindings))
+    raise SystemExit(probe(a.control, a.linker_log, a.archive_directory, a.output, a.group_system_libraries,
+                           a.prepared_bindings, a.gss_provider_dir, a.gss_test_receipt))
