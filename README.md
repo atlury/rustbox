@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The Linux link cache audit found one incorrect object among 207. The mismatched util-linux archive caused the 549,566-source link to fail qualification. Rustbox restored its 23,661,504 bytes from the pinned host archive and rechecked all 184 cache inputs needed by that link. Both the host and Linux volume mounts now reproduce the selected compiler hash. [Cache audit, rejected link and restored reads](evidence/grouped-archive-cache-recovery.json).
+
 The 499-name compiler selection now contains **535,008 raw-pointer occurrences**. Another 2 cold archives account for 173 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-535008.json).
 
 The File, GNU Findutils, Gawk and sed source replays together remove **576** pointer occurrences relative to their selected parents. Of those, 24 come from bounding socket-message traversal. Existing Procps-ng cleanup had already removed its matching helper. The four cold archive builds and their grouped executable checks are pending. [Per-package source hashes, pass counts and glibc oracle](evidence/socket-helpers-four-package-replay.json).
