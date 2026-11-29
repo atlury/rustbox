@@ -1,0 +1,385 @@
+{
+  "counts": {
+    "all": {
+      "after": 648398,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586188,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "5414c488e29009489fbaad0767d8c6c8ccf007a8743998c5f95e39a0e1f6c8d6",
+  "replacements": {
+    "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libpkgconf_3_0_11_normalized_audit-fc977ac41d443d687f474821",
+      "pilot": {
+        "archive": "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a",
+        "candidate_sha256": "d3e6b0b4d941a034d0b40511835bf1177dc62bfa38bf05287fad2775a9f2da26",
+        "candidate_sources_sha256": "adddbe375c560dfc9889691a3b88d597f75790f830f8aec41765d271ff3fb02d",
+        "compiler_selected_sources": 37,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "d3e6b0b4d941a034d0b40511835bf1177dc62bfa38bf05287fad2775a9f2da26",
+        "diagnostic_sources_sha256": "14fdb2af1f4bac2c6c5804349af04b1be55439a52864685b2c38c3b08dc5c92b",
+        "foreign_declaration_parent": null,
+        "parent_sources_sha256": "14fdb2af1f4bac2c6c5804349af04b1be55439a52864685b2c38c3b08dc5c92b",
+        "raw_pointer_types_removed": 69,
+        "selected_foreign_declarations": {
+          "declarations_removed": 69,
+          "ranges": {
+            "src/cli/bomtool/main.rs": [
+              [
+                1197,
+                1244
+              ],
+              [
+                1249,
+                1322
+              ]
+            ],
+            "src/cli/core.rs": [
+              [
+                803,
+                850
+              ],
+              [
+                855,
+                928
+              ]
+            ],
+            "src/cli/getopt_long.rs": [
+              [
+                381,
+                428
+              ],
+              [
+                433,
+                506
+              ]
+            ],
+            "src/cli/main.rs": [
+              [
+                566,
+                613
+              ],
+              [
+                618,
+                691
+              ]
+            ],
+            "src/cli/pccritic/critic.rs": [
+              [
+                1116,
+                1163
+              ],
+              [
+                1168,
+                1241
+              ]
+            ],
+            "src/cli/pccritic/main.rs": [
+              [
+                711,
+                758
+              ],
+              [
+                763,
+                836
+              ]
+            ],
+            "src/cli/renderer_msvc.rs": [
+              [
+                374,
+                421
+              ],
+              [
+                426,
+                499
+              ]
+            ],
+            "src/cli/spdxtool/core.rs": [
+              [
+                576,
+                623
+              ],
+              [
+                628,
+                701
+              ]
+            ],
+            "src/cli/spdxtool/generate.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/cli/spdxtool/main.rs": [
+              [
+                595,
+                642
+              ],
+              [
+                647,
+                720
+              ]
+            ],
+            "src/cli/spdxtool/serialize.rs": [
+              [
+                448,
+                495
+              ],
+              [
+                500,
+                573
+              ]
+            ],
+            "src/cli/spdxtool/simplelicensing.rs": [
+              [
+                448,
+                495
+              ],
+              [
+                500,
+                573
+              ]
+            ],
+            "src/cli/spdxtool/software.rs": [
+              [
+                448,
+                495
+              ],
+              [
+                500,
+                573
+              ]
+            ],
+            "src/cli/spdxtool/util.rs": [
+              [
+                215,
+                262
+              ],
+              [
+                267,
+                340
+              ]
+            ],
+            "src/libpkgconf/argvsplit.rs": [
+              [
+                386,
+                433
+              ],
+              [
+                438,
+                511
+              ]
+            ],
+            "src/libpkgconf/audit.rs": [
+              [
+                215,
+                262
+              ],
+              [
+                267,
+                340
+              ]
+            ],
+            "src/libpkgconf/bsdstubs.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/buffer.rs": [
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/libpkgconf/bufferset.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/bytecode.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/cache.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/client.rs": [
+              [
+                688,
+                735
+              ],
+              [
+                740,
+                813
+              ]
+            ],
+            "src/libpkgconf/dependency.rs": [
+              [
+                386,
+                433
+              ],
+              [
+                438,
+                511
+              ]
+            ],
+            "src/libpkgconf/fileio.rs": [
+              [
+                518,
+                591
+              ]
+            ],
+            "src/libpkgconf/fragment.rs": [
+              [
+                388,
+                435
+              ],
+              [
+                440,
+                513
+              ]
+            ],
+            "src/libpkgconf/license.rs": [
+              [
+                386,
+                433
+              ],
+              [
+                438,
+                511
+              ]
+            ],
+            "src/libpkgconf/output.rs": [
+              [
+                747,
+                794
+              ],
+              [
+                799,
+                872
+              ]
+            ],
+            "src/libpkgconf/parser.rs": [
+              [
+                555,
+                602
+              ],
+              [
+                607,
+                680
+              ]
+            ],
+            "src/libpkgconf/path.rs": [
+              [
+                386,
+                433
+              ],
+              [
+                438,
+                511
+              ]
+            ],
+            "src/libpkgconf/personality.rs": [
+              [
+                547,
+                594
+              ],
+              [
+                599,
+                672
+              ]
+            ],
+            "src/libpkgconf/pkg.rs": [
+              [
+                826,
+                873
+              ],
+              [
+                878,
+                951
+              ]
+            ],
+            "src/libpkgconf/queue.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/tuple.rs": [
+              [
+                325,
+                372
+              ],
+              [
+                377,
+                450
+              ]
+            ],
+            "src/libpkgconf/variable.rs": [
+              [
+                215,
+                262
+              ],
+              [
+                267,
+                340
+              ]
+            ],
+            "src/libpkgconf/version.rs": [
+              [
+                386,
+                433
+              ],
+              [
+                438,
+                511
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 69,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    }
+  },
+  "selection_sha256": "8af9710cbc564ce1eb3c5466edd8d1c7c40beb97a3c9cc24ce4e161242ff72be"
+}
