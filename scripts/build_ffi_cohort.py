@@ -28,6 +28,7 @@ STDIO_LAYOUT = "shared-stdio-layout"
 LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
 E2FS_DIRENT_TAIL = "e2fs-dirent-tail"
+INETUTILS_USAGE = "inetutils-argp-usage"
 BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
 HELP_NODES = "coreutils-help-nodes"
@@ -81,6 +82,9 @@ def run_pass(view, hashes, name):
     if name == BOUNDED_CMSG:
         from bounded_cmsg_next import substitute
         return substitute(view, hashes)
+    if name == INETUTILS_USAGE:
+        from inetutils_argp_usage import substitute
+        return substitute(view, hashes)
     if name == E2FS_DIRENT_TAIL:
         from e2fsprogs_dirent_tail import substitute
         return substitute(view, hashes)
@@ -122,7 +126,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -200,6 +204,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
+    if INETUTILS_USAGE in order and Path(key).parts[2] != "inetutils-2.8":
+        raise ValueError("GNU argp usage traversal requires an Inetutils archive")
     if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
         raise ValueError("bounded directory walks require an E2fsprogs archive")
     if EXCLUSIVE_OPTIONS in order and Path(key).parts[2] != "util-linux-2.42.4":
