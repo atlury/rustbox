@@ -446,14 +446,14 @@ def relink(link, log, selection, output):
             batch_paths[Path(key)] = 1
         package = Path(key).parts[2]
         namespace = PACKAGES[package]
-        from package_private_exports import qualified_namespace as package_namespace
-        namespace = package_namespace(release, key, row, namespace)
         if package == "less-710":
             from qualify_less_unused_wrappers import qualified_namespace
             namespace = qualified_namespace(row)
         if package == "inetutils-2.8":
             from grouped_inetutils_control import adapter
             namespace = adapter(ROOT / key, release, report["parent_link_sha256"], namespace)
+        from package_private_exports import qualified_namespace as package_namespace
+        namespace = package_namespace(release, key, row, namespace)
         stages[key] = qualified_inputs(release, directory, row, namespace)
 
     engine_records = {}

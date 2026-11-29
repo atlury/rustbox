@@ -12,9 +12,27 @@ FAMILIES = {"iproute2-7.3.0":"iproute2", "e2fsprogs-1.47.4":"e2fsprogs", "inetut
 
 # Each package's production linker renames exports in this single translated archive.
 PACKAGE_ARCHIVES = {
+    "acl-2.4.0": ("acl", "libacl_2_4_0_normalized_audit.a"),
+    "attr-2.6.0": ("attr", "libattr_2_6_0_normalized_audit.a"),
+    "bc-1.08.2": ("bc", "libbc_1_08_2_normalized_audit.a"),
+    "curl-8.23.0": ("curl", "libcurl_8_23_0_normalized_audit.a"),
+    "diffutils-3.12": ("diffutils", "libdiffutils_3_12_normalized_audit.a"),
+    "file-5.48": ("file", "libfile_5_48_normalized_audit.a"),
+    "findutils-4.10.0": ("findutils", "libfindutils_4_10_0_combined.a"),
+    "flex-2.6.4": ("flex", "libflex_2_6_4_normalized_audit.a"),
+    "gawk-5.4.0": ("gawk", "libgawk_5_4_0_core.a"),
+    "grep-3.12": ("grep", "libgrep_3_12_normalized_audit.a"),
+    "gzip-1.14": ("gzip", "libgzip_1_14_reachable_audit.a"),
+    "kmod-34.3": ("kmod", "libkmod_34_3_normalized_audit.a"),
+    "less-710": ("less", "libless_710_normalized_audit.a"),
     "lz4-1.11.1": ("lz4", "liblz4_1_11_1_normalized_audit.a"),
     "ncurses-6.6": ("ncurses", "libncurses_6_6_normalized_audit.a"),
+    "patch-2.8": ("patch", "libpatch_2_8_normalized_audit.a"),
+    "procps-ng-4.0.7": ("procps", "libprocps_ng_4_0_7_normalized_audit.a"),
+    "sed-4.10": ("sed", "libsed_4_10_normalized_audit.a"),
     "shadow-4.20.4": ("shadow", "libshadow_4_20_4_normalized_audit.a"),
+    "tar-1.35": ("tar", "libtar_1_35_normalized_audit.a"),
+    "xz-5.8.4": ("xz", "libxz_5_8_4_normalized_audit.a"),
     "zstd-1.5.7": ("zstd", "libzstd_1_5_7_normalized_audit.a"),
 }
 
@@ -72,6 +90,8 @@ class PrivateGroups:
                 continue
             family, engine, prefix, exports = namespace
             parent = selected["archives"].get(key, {}).get("pilot", {})
+            if packages and not parent:
+                continue
             archive = parent.get("candidate_sha256", release["source_library_sha256"][key])
             if archive != physical[key]:
                 continue

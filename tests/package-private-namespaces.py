@@ -8,7 +8,7 @@ from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from private_export_groups import PrivateGroups, private_namespace
+from private_export_groups import PACKAGE_ARCHIVES, PrivateGroups, private_namespace
 from rank_discarded_c_exports import private_engine_exports
 
 
@@ -26,6 +26,21 @@ class QualifiedNamespace(unittest.TestCase):
         self.assertIsNone(private_namespace(self.release, self.key.replace("_audit.a", ".o"), names))
         ns = private_namespace(self.release, self.key, names)
         self.assertEqual(ns, ("zstd", "zstd", "rustbox_zstd_private_", {"internal"}))
+
+    def test_package_archive_scope_and_required_parent(self):
+        production = (Path(__file__).resolve().parents[1] / "scripts/link_rustbox_multicall.py").read_text()
+        for package, (family, archive) in PACKAGE_ARCHIVES.items():
+            with self.subTest(package=package):
+                key = f"work/analysis/{package}/target/{archive}"
+                release = {family + "_namespaced_symbols": ["helper"], "source_library_sha256": {key: "control"}}
+                ns = private_namespace(release, key, [package])
+                self.assertIn(ns[2] + "{symbol}", production)
+                self.assertIsNone(private_namespace(release, key + ".old", [package]))
+                selected, inputs = {"archives": {}}, {key: "control"}
+                groups = PrivateGroups(release, inputs, selected, set(), {key: {b"helper"}}, [package])
+                self.assertFalse(groups.private)
+                self.assertFalse(private_engine_exports({key: {"helper": self.candidate}}, selected,
+                                                        release, inputs, set(), [package]))
 
     def test_live_and_mismatched_archives(self):
         for sha, live, expected in (("original", set(), False), ("candidate", {b"internal"}, False),

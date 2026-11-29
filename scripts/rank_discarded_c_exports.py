@@ -87,6 +87,8 @@ def private_engine_exports(isolated, selected, release, physical, symbols, packa
             continue
         family, engine, prefix, exports = namespace
         row = selected["archives"].get(key, {}).get("pilot", {})
+        if packages and not row:
+            continue
         sha = row.get("candidate_sha256", release["source_library_sha256"][key])
         if not exports or physical[key] != sha:
             continue
