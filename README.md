@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,549** across 499 names, down **6**. [Per-archive reductions and the tested executable](evidence/grouped-public-645549.json).
+
 After enrolling the compatible bounded IPRoute2 prefix matches, the compiler-source census is **522,170**. [Archive gains and sources](evidence/cascaded-source-522170.json).
 
 The bounded prefix match in arpd, dcb, devlink, dpll, genl, ifstat, ip, lnstat, netshaper, nstat, rtacct, rtmon, ss, tc, vdpa passed **288** canonical multicall comparisons. [Engine archives and executable](evidence/iproute2-prefix-match-arpd-dcb-devlink-dpll-genl-ifstat-ip-lnstat-netshaper-nstat-rtacct-rtmon-ss-tc-vdpa.json).

@@ -1,0 +1,48 @@
+{
+  "counts": {
+    "all": {
+      "after": 645549,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583509,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "2f4367cdd20739999577eaabc6b47974ec491ce870a756b196753be896dfc908",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/mklost_found/release/libmklost_found_audit.a": {
+      "directory": "work/analysis/foreign-declarations-691644/libmklost_found_audit-0ed79b8e66eb",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/mklost_found/release/libmklost_found_audit.a",
+        "candidate_sha256": "7f6f69f0aef9f1709f9c86623464e3507afc037918aaca047740a1b5015e6ae5",
+        "candidate_sources_sha256": "df99818b9f8660085682c415999d27d73d0c521bb0c97142285d570f45ae7186",
+        "compiler_selected_sources": 3,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "7f6f69f0aef9f1709f9c86623464e3507afc037918aaca047740a1b5015e6ae5",
+        "declarations_removed": 3,
+        "parent_sources_sha256": "b768d9d85363ff22987f6121c9b7d5cbabef737ca0dd5924331cc3fa9c4670a2",
+        "ranges": {
+          "src/mklost_found.rs": [
+            [
+              521,
+              701
+            ],
+            [
+              754,
+              801
+            ],
+            [
+              806,
+              879
+            ]
+          ]
+        },
+        "raw_pointer_types_removed": 6,
+        "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+        "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+      }
+    }
+  },
+  "selection_sha256": "af49308a2fdad4cf0082c90a6b8fba7a6bd92263f09e2eea6c74b480a37c036b"
+}

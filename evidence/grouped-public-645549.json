@@ -1,0 +1,41 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 645549,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583509,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/mklost_found/release/libmklost_found_audit.a": {
+      "archive_sha256": "7f6f69f0aef9f1709f9c86623464e3507afc037918aaca047740a1b5015e6ae5",
+      "gain": 6,
+      "pilot_sha256": "597d302dd0e9ace38d2420c17c36d80af74d5cdd4ab3c27ff1a6e433cef0a4eb"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "5319843a0553288ac7de591c3aa0d20c6a8e8ca214f2c596be5e3947da31d1bb",
+  "previous_selection_sha256": "2f4367cdd20739999577eaabc6b47974ec491ce870a756b196753be896dfc908",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "634f8a3e018372bbd33e50d65fa5c63edad874da9b7bbdf8f0539dddd3802677",
+  "selection_sha256": "af49308a2fdad4cf0082c90a6b8fba7a6bd92263f09e2eea6c74b480a37c036b",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}
