@@ -126,21 +126,21 @@ def tested_map(control, group, archive, elf, destination):
     return physical, commands["binary_sha256"], proof_hash, proof["selection_sha256"]
 
 
-def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None, private_engines=None, private_groups=None, packages=()):
+def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None, private_engines=None, private_groups=None, packages=(), compiler_inputs=inspect_selection):
     release = read(control)
     if tested_group is not None:
         with TemporaryDirectory() as tmp:
             raw = Path(tmp) / "link.map"
             keys, elf_sha, proof, selection_sha = tested_map(control, tested_group, map_file, elf, raw)
-            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages)
+            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages, compiler_inputs)
             result["tested_group_evidence_sha256"] = proof
             result["physical_selection_sha256"] = selection_sha
             return result
     return rank_map(control, selection, map_file, elf, nm, details,
-                    release["source_library_sha256"], release["binary"]["sha256"], private_engines, private_groups, packages)
+                    release["source_library_sha256"], release["binary"]["sha256"], private_engines, private_groups, packages, compiler_inputs)
 
 
-def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages=()):
+def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages=(), compiler_inputs=inspect_selection):
     original = read(control)["source_library_sha256"]
     if digest(elf) != elf_sha:
         raise ValueError("supply the physical executable for this map")
@@ -167,7 +167,7 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, priv
                 if h not in uses:
                     (root / h).write_bytes(data)
                 uses[h].append((key,str(module)))
-        selected, pinned = inspect_selection(control, selection, collect)
+        selected, pinned = compiler_inputs(control, selection, collect)
         groups = None
         if private_groups:
             from private_export_groups import PrivateGroups

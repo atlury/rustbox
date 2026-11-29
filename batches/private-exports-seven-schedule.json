@@ -1,0 +1,23 @@
+{
+  "group_sha256": {
+    "work/analysis/combined-ffi-progress/closed-selected/cohort-87d9a7652f0b4442-qualified": "bba894030f21db103b25aad24981d8210e0942fd266e7d3f7f4fb920ab3bf3c5",
+    "work/analysis/combined-ffi-progress/closed-selected/cohort-ddb4a7610a0a90a8-qualified": "6de1b8760222416ae41166b7a3e477766277a84f3dff3cc9ece84909eb6f7cac",
+    "work/analysis/foreign-declarations-selected/first-linked": "c5b0520b6215ce1a26ce2bacf657b5a47c4683fc40784b462f0e737a0fbe3661"
+  },
+  "groups": {
+    "work/analysis/combined-ffi-progress/closed-selected/cohort-87d9a7652f0b4442-qualified": [
+      "flex-2.6.4"
+    ],
+    "work/analysis/combined-ffi-progress/closed-selected/cohort-ddb4a7610a0a90a8-qualified": [
+      "procps-ng-4.0.7"
+    ],
+    "work/analysis/foreign-declarations-selected/first-linked": [
+      "bc-1.08.2",
+      "file-5.48",
+      "gzip-1.14",
+      "kmod-34.3",
+      "xz-5.8.4"
+    ]
+  },
+  "parent": "01a88e857f5108bde399d93c95e7b19f4b2cbd4e29539305605e8a015d0f4ae0"
+}
