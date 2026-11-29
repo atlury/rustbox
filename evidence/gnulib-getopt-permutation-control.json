@@ -1,0 +1,575 @@
+{
+  "binary_sha256": "035e70952fe26b3e7b4ac87a242a86a8f30d5bb3f1451dabac170fdf1ec1381f",
+  "canonical_sha256": {
+    "clang/dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+    "clang/gawk": "bb87b5c385f8f1713efb2cfdf01d328b69a1116d6af7068fb0765dda3f4efd60",
+    "clang/tar": "288fa31c75cdb951ab661c23c2c7ce8cc5e9b85bd38350b44d54520b182aef80",
+    "gcc/dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+    "gcc/gawk": "3104bf3571f6148f15bc8fae53029c94a50e7b7854d734fca71816725de0f564",
+    "gcc/tar": "be8909b9d9c1d05ad408d56bd92c9bb21f53843bd3a433431a030e28433f80c7"
+  },
+  "cases": {
+    "clang/dnsdomainname/0/0/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/dnsdomainname/0/0/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/dnsdomainname/0/1/subcommand": [
+      0,
+      "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/dnsdomainname/0/1/symlink": [
+      0,
+      "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/dnsdomainname/0/2/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/0/2/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/0/3/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/0/3/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/0/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+    ],
+    "clang/dnsdomainname/0/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+    ],
+    "clang/dnsdomainname/1/0/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/0/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/1/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/1/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/2/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/2/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/3/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/3/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/dnsdomainname/1/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "clang/gawk/0/0/subcommand": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/0/symlink": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/1/subcommand": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/1/symlink": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/2/subcommand": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/2/symlink": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/3/subcommand": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/0/3/symlink": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/0/subcommand": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/0/symlink": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/1/subcommand": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/1/symlink": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/2/subcommand": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/2/symlink": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/3/subcommand": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/gawk/1/3/symlink": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/0/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/0/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/1/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/1/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/2/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/2/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/3/subcommand": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/3/symlink": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/0/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "clang/tar/0/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "clang/tar/1/0/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/0/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/1/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/1/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/2/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/2/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/3/subcommand": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/3/symlink": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "clang/tar/1/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "clang/tar/1/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "gcc/dnsdomainname/0/0/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/dnsdomainname/0/0/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/dnsdomainname/0/1/subcommand": [
+      0,
+      "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/dnsdomainname/0/1/symlink": [
+      0,
+      "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/dnsdomainname/0/2/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/0/2/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/0/3/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/0/3/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/0/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+    ],
+    "gcc/dnsdomainname/0/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+    ],
+    "gcc/dnsdomainname/1/0/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/0/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/1/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/1/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/2/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/2/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/3/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/3/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/dnsdomainname/1/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+    ],
+    "gcc/gawk/0/0/subcommand": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/0/symlink": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/1/subcommand": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/1/symlink": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/2/subcommand": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/2/symlink": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/3/subcommand": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/0/3/symlink": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/0/subcommand": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/0/symlink": [
+      0,
+      "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/1/subcommand": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/1/symlink": [
+      0,
+      "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/2/subcommand": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/2/symlink": [
+      0,
+      "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/3/subcommand": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/gawk/1/3/symlink": [
+      0,
+      "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/0/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/0/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/1/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/1/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/2/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/2/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/3/subcommand": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/3/symlink": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/0/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "gcc/tar/0/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "gcc/tar/1/0/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/0/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/1/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/1/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/2/subcommand": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/2/symlink": [
+      0,
+      "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/3/subcommand": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/3/symlink": [
+      0,
+      "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "gcc/tar/1/4/subcommand": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ],
+    "gcc/tar/1/4/symlink": [
+      64,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+    ]
+  },
+  "comparisons": 112,
+  "driver_sha256": "27f6905e15cb2d2bba19413c5863e27a13ea350a19eec3a562232f665c2f8ff0"
+}
