@@ -1,0 +1,1186 @@
+{
+  "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a": {
+    "parent_receipts": {
+      "native_c_strings": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a",
+        "c_string_literals": 423,
+        "candidate_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "candidate_sources_sha256": "f5d533322827de607ad730adb3b52387addcc1de112ba3055eb297b47cb4f636",
+        "compiler_selected_sources": 5,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "modules": {
+          "src/cksum.rs": 419,
+          "src/sum.rs": 4
+        },
+        "parent_sources_sha256": "dcb1b6cab5c90efb1da2c79ee7909776a491bca28f3d04a977627faf60040e32",
+        "raw_ffi_pointer_extractions": 423,
+        "raw_pointer_types_removed": 846,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a",
+        "candidate_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "candidate_sources_sha256": "9a47bde93eff60794f578fb5cd01fe9b65528942fb933abf63f0529874a3c26c",
+        "compiler_selected_sources": 5,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "parent_sources_sha256": "f5d533322827de607ad730adb3b52387addcc1de112ba3055eb297b47cb4f636",
+        "raw_pointer_types_removed": 2,
+        "scalar_ffi": {
+          "__errno_location": {
+            "copies": 2,
+            "provider": "src/cksum.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "free": {
+            "copies": 2,
+            "provider": "src/cksum.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      },
+      "shared_stdio_layouts": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a",
+        "candidate_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "candidate_sources_sha256": "dcb1b6cab5c90efb1da2c79ee7909776a491bca28f3d04a977627faf60040e32",
+        "compiler_selected_sources": 5,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+        "parent_sources_sha256": "8505fd5c776113484b34f096df5a8394eb32a34d0e07f3b1dc22ed55e9e92997",
+        "provider": "src/cksum.rs",
+        "raw_pointer_types_removed": 18,
+        "reexporting_modules": [
+          "src/sum.rs"
+        ]
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a",
+      "candidate_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+      "candidate_sources_sha256": "713d0e0941c081f6502cce4178a7864a0f45a1405bb7736ec29433ef40a87951",
+      "compiler_selected_sources": 5,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+      "parent_sources_sha256": "9a47bde93eff60794f578fb5cd01fe9b65528942fb933abf63f0529874a3c26c",
+      "raw_pointer_types_removed": 1,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "printf": {
+          "copies": 2,
+          "provider": "src/cksum.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": {
+    "parent_receipts": {
+      "native_c_strings": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a",
+        "c_string_literals": 411,
+        "candidate_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "candidate_sources_sha256": "8c32af230d06b13f6e30e8a219d6b7eb296f29b09b2fd0790711c263ac70032e",
+        "compiler_selected_sources": 8,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "modules": {
+          "src/copy.rs": 174,
+          "src/copy_file_data.rs": 22,
+          "src/cp.rs": 215
+        },
+        "parent_sources_sha256": "d4f4dbe507f8406df646c26050e9002d4d690846181eacb894716fd4e13f42dc",
+        "raw_ffi_pointer_extractions": 411,
+        "raw_pointer_types_removed": 822,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a",
+        "candidate_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "candidate_sources_sha256": "9e839c4de8c300dd9beeb7c1ad818cc85ace4d085508210ece3ed99b503e9b9c",
+        "compiler_selected_sources": 8,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "parent_sources_sha256": "8c32af230d06b13f6e30e8a219d6b7eb296f29b09b2fd0790711c263ac70032e",
+        "raw_pointer_types_removed": 59,
+        "scalar_ffi": {
+          "__errno_location": {
+            "copies": 4,
+            "provider": "src/copy.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "dcgettext": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn dcgettext(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "fchmodat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn fchmodat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_uint, a3: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "fchownat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn fchownat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_uint, a3: ::core::ffi::c_uint, a4: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "file_name_concat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn file_name_concat(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: *mut *mut ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "free": {
+            "copies": 5,
+            "provider": "src/copy.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "last_component": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn last_component(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "memcmp": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn memcmp(a0: *const ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "memcpy": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "mempcpy": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn mempcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "mkdirat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn mkdirat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+          },
+          "quote": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn quote(a0: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;"
+          },
+          "quotearg_n_style": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_n_style(a0: ::core::ffi::c_int, a1: ::core::ffi::c_uint, a2: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "quotearg_n_style_colon": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_n_style_colon(a0: ::core::ffi::c_int, a1: ::core::ffi::c_uint, a2: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "quotearg_style": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_style(a0: ::core::ffi::c_uint, a1: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "renameat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn renameat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int, a3: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strcmp": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strlen": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn strlen(a0: *const ::core::ffi::c_char) -> usize;"
+          },
+          "strncmp": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "unlinkat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn unlinkat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "xmalloc": {
+            "copies": 2,
+            "provider": "src/cp.rs",
+            "signature": "fn xmalloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "xstrdup": {
+            "copies": 2,
+            "provider": "src/cp.rs",
+            "signature": "fn xstrdup(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      },
+      "shared_stdio_layouts": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a",
+        "candidate_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "candidate_sources_sha256": "d4f4dbe507f8406df646c26050e9002d4d690846181eacb894716fd4e13f42dc",
+        "compiler_selected_sources": 8,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+        "parent_sources_sha256": "a2763e1ced4646fb55c7dc80d86c9cd75e0fd54d0b0d0c4239db941d7168006e",
+        "provider": "src/copy.rs",
+        "raw_pointer_types_removed": 18,
+        "reexporting_modules": [
+          "src/cp.rs"
+        ]
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a",
+      "candidate_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "candidate_sources_sha256": "c207d8b07a7b50d6a42f333a31b58af475af775e8449c2c8daad4e5e69008350",
+      "compiler_selected_sources": 8,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "parent_sources_sha256": "9e839c4de8c300dd9beeb7c1ad818cc85ace4d085508210ece3ed99b503e9b9c",
+      "raw_pointer_types_removed": 3,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "error": {
+          "copies": 3,
+          "provider": "src/copy.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 2,
+          "provider": "src/copy.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a": {
+    "parent_receipts": {
+      "native_c_strings": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a",
+        "c_string_literals": 382,
+        "candidate_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "candidate_sources_sha256": "8fccbc876b93d3186f8e1438dffb1f02c8ea8f88730f4baf3c7b4793e11de43b",
+        "compiler_selected_sources": 9,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "modules": {
+          "src/copy.rs": 174,
+          "src/copy_file_data.rs": 22,
+          "src/mv.rs": 131,
+          "src/remove.rs": 55
+        },
+        "parent_sources_sha256": "6c39f81a3b7603a5de550d2813729450120b58e81c8be68882493f5ec76a938d",
+        "raw_ffi_pointer_extractions": 382,
+        "raw_pointer_types_removed": 764,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a",
+        "candidate_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "candidate_sources_sha256": "29e5575e3017c1bf0ee733bafad1079dd378a2f6b8556c3019097f28aacfaa41",
+        "compiler_selected_sources": 9,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "parent_sources_sha256": "8fccbc876b93d3186f8e1438dffb1f02c8ea8f88730f4baf3c7b4793e11de43b",
+        "raw_pointer_types_removed": 71,
+        "scalar_ffi": {
+          "__errno_location": {
+            "copies": 5,
+            "provider": "src/copy.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "dcgettext": {
+            "copies": 4,
+            "provider": "src/copy.rs",
+            "signature": "fn dcgettext(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "faccessat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn faccessat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int, a3: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          },
+          "file_name_concat": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn file_name_concat(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: *mut *mut ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "free": {
+            "copies": 6,
+            "provider": "src/copy.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "last_component": {
+            "copies": 4,
+            "provider": "src/copy.rs",
+            "signature": "fn last_component(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "memcmp": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn memcmp(a0: *const ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "memcpy": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "mempcpy": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn mempcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "quotearg_n_style": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_n_style(a0: ::core::ffi::c_int, a1: ::core::ffi::c_uint, a2: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "quotearg_n_style_colon": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_n_style_colon(a0: ::core::ffi::c_int, a1: ::core::ffi::c_uint, a2: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "quotearg_style": {
+            "copies": 4,
+            "provider": "src/copy.rs",
+            "signature": "fn quotearg_style(a0: ::core::ffi::c_uint, a1: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "renameat": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn renameat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int, a3: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "renameatu": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn renameatu(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int, a3: *const ::core::ffi::c_char, a4: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+          },
+          "strcmp": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strncmp": {
+            "copies": 2,
+            "provider": "src/copy.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "unlinkat": {
+            "copies": 3,
+            "provider": "src/copy.rs",
+            "signature": "fn unlinkat(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      },
+      "shared_stdio_layouts": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a",
+        "candidate_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "candidate_sources_sha256": "6c39f81a3b7603a5de550d2813729450120b58e81c8be68882493f5ec76a938d",
+        "compiler_selected_sources": 9,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+        "parent_sources_sha256": "8bcdd3ad06b732e0b61e03bd8ebb28d04a299dace4beae9ed00fefb391101d29",
+        "provider": "src/copy.rs",
+        "raw_pointer_types_removed": 36,
+        "reexporting_modules": [
+          "src/mv.rs",
+          "src/remove.rs"
+        ]
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a",
+      "candidate_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "candidate_sources_sha256": "5f26557318ddff85a2a74745e9ac867c969d4c720233fd7a6dc830e42c038f2c",
+      "compiler_selected_sources": 9,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "parent_sources_sha256": "29e5575e3017c1bf0ee733bafad1079dd378a2f6b8556c3019097f28aacfaa41",
+      "raw_pointer_types_removed": 5,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "error": {
+          "copies": 4,
+          "provider": "src/copy.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 3,
+          "provider": "src/copy.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+    "parent_receipts": {
+      "linked_foreign_declaration_proofs": {
+        "file": "libping6_audit.foreign-ad6696caa357cb391c74ca297377d2365ddbec813218a15ed24bd6ea3d4f2d5e.json",
+        "sha256": "ad6696caa357cb391c74ca297377d2365ddbec813218a15ed24bd6ea3d4f2d5e"
+      },
+      "linked_private_inline_proofs": {
+        "file": "libping6_audit.inlines-cce5f58bea264f0f532ae0e754f451a6192fb7d8eb6797e2db2bd731958b55de.json",
+        "sha256": "d2c07d84568eda2fc0ed64e9ff0d09b5ad464d2ae4cea9838787c7a39a586fc8"
+      },
+      "linked_second_inline_proofs": {
+        "file": "libping6_audit.layer2-264d683268d30a19a5c5ce75c300d5c537b012bff990dac1fe33fc1e412c864f.json",
+        "sha256": "264d683268d30a19a5c5ce75c300d5c537b012bff990dac1fe33fc1e412c864f"
+      },
+      "native_c_strings": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+        "c_string_literals": 250,
+        "candidate_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "candidate_sources_sha256": "0c74a84dea9b145965de5a943021ee2996d57d0a18090c7e3d65b881f7a41412",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "e83290b5d352a57ec7590a3c69e685ae7d7ca3f7ef364615ba1b818546886341",
+        "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "modules": {
+          "src/lib/argp_help.rs": 48,
+          "src/lib/argp_parse.rs": 22,
+          "src/lib/getopt.rs": 15,
+          "src/lib/progname.rs": 2,
+          "src/lib/version_etc.rs": 22,
+          "src/lib/xalloc_die.rs": 4,
+          "src/ping/ping6.rs": 121,
+          "src/ping/ping_common.rs": 16
+        },
+        "parent_sources_sha256": "3bae38a9be382bd2dc813c9f76e89b579c18092d09fa03a9bad61b3a1e0c02ba",
+        "raw_ffi_pointer_extractions": 250,
+        "raw_pointer_types_removed": 500,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+        "candidate_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "candidate_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+        "parent_sources_sha256": "0c74a84dea9b145965de5a943021ee2996d57d0a18090c7e3d65b881f7a41412",
+        "raw_pointer_types_removed": 113,
+        "scalar_ffi": {
+          "__ctype_b_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_b_loc() -> *mut *const ::core::ffi::c_ushort;"
+          },
+          "__ctype_tolower_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_tolower_loc() -> *mut *const i32;"
+          },
+          "__ctype_toupper_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_toupper_loc() -> *mut *const i32;"
+          },
+          "__errno_location": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "free": {
+            "copies": 6,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "gai_strerror": {
+            "copies": 2,
+            "provider": "src/ping/ping6.rs",
+            "signature": "fn gai_strerror(a0: ::core::ffi::c_int) -> *const ::core::ffi::c_char;"
+          },
+          "getenv": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn getenv(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "malloc": {
+            "copies": 7,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn malloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memcpy": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 6,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "realloc": {
+            "copies": 3,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn realloc(a0: *mut ::core::ffi::c_void, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "strchr": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strchr(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strcmp": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strerror": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strerror(a0: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strlen": {
+            "copies": 5,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strlen(a0: *const ::core::ffi::c_char) -> usize;"
+          },
+          "strncmp": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "strtol": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strtol(a0: *const ::core::ffi::c_char, a1: *mut *mut ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_long;"
+          },
+          "strtoul": {
+            "copies": 2,
+            "provider": "src/ping/ping6.rs",
+            "signature": "fn strtoul(a0: *const ::core::ffi::c_char, a1: *mut *mut ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_ulong;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+      "candidate_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+      "candidate_sources_sha256": "cc2ce83b8407ddf4c60dea747c7d554fb41fe3d3ab055a6c8f022ad821ce808a",
+      "compiler_selected_sources": 25,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+      "parent_sources_sha256": "038ba0c7dfe9c09f5a9e5b42f7ccbe04f14a5d9be82c69d633bd195d235f2f73",
+      "raw_pointer_types_removed": 3,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "error": {
+          "copies": 3,
+          "provider": "src/lib/xalloc_die.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 2,
+          "provider": "src/lib/version_etc.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+    "parent_receipts": {
+      "linked_foreign_declaration_proofs": {
+        "file": "libtraceroute_audit.foreign-19c90b0abcb1bbe94d27bbcdcb7898df62d0fcdc942213cf3d915a741adf0031.json",
+        "sha256": "19c90b0abcb1bbe94d27bbcdcb7898df62d0fcdc942213cf3d915a741adf0031"
+      },
+      "linked_private_inline_proofs": {
+        "file": "libtraceroute_audit.inlines-2b3c6249af7aafb48d2e39afedf935e253a5fde5afc41b6726a20a2110cc55ef.json",
+        "sha256": "4f19099ffe7e92b70993c873ef79f674b83f5f9d265b62f922db82c8ad909529"
+      },
+      "linked_second_inline_proofs": {
+        "file": "libtraceroute_audit.layer2-2b4f47cfb2c7b6844e806e4ebb2e989abbd1b80ee406c92799bf5ef8a5089bf8.json",
+        "sha256": "2b4f47cfb2c7b6844e806e4ebb2e989abbd1b80ee406c92799bf5ef8a5089bf8"
+      },
+      "native_c_strings": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a",
+        "c_string_literals": 222,
+        "candidate_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "candidate_sources_sha256": "0bc115a74b249b520f3388dc7a45caba8ce159a64d11757bfa73965bdf747368",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "e83290b5d352a57ec7590a3c69e685ae7d7ca3f7ef364615ba1b818546886341",
+        "control_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "modules": {
+          "src/lib/argp_help.rs": 48,
+          "src/lib/argp_parse.rs": 22,
+          "src/lib/getopt.rs": 15,
+          "src/lib/progname.rs": 2,
+          "src/lib/version_etc.rs": 22,
+          "src/lib/xalloc_die.rs": 4,
+          "src/src/traceroute.rs": 109
+        },
+        "parent_sources_sha256": "8009a373440b0c88fd89c6066b89f313633b036472fe4d29a4422bfb11dacba8",
+        "raw_ffi_pointer_extractions": 222,
+        "raw_pointer_types_removed": 444,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a",
+        "candidate_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "candidate_sources_sha256": "37a735cfe9011eb6acea95b8e7219d53ebe648cd64d4af87811a0baa7188a3b2",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "parent_sources_sha256": "0bc115a74b249b520f3388dc7a45caba8ce159a64d11757bfa73965bdf747368",
+        "raw_pointer_types_removed": 103,
+        "scalar_ffi": {
+          "__ctype_b_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_b_loc() -> *mut *const ::core::ffi::c_ushort;"
+          },
+          "__ctype_tolower_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_tolower_loc() -> *mut *const i32;"
+          },
+          "__ctype_toupper_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_toupper_loc() -> *mut *const i32;"
+          },
+          "__errno_location": {
+            "copies": 4,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "free": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "getenv": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn getenv(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "malloc": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn malloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memcpy": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "realloc": {
+            "copies": 3,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn realloc(a0: *mut ::core::ffi::c_void, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "strchr": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strchr(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strcmp": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strlen": {
+            "copies": 5,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strlen(a0: *const ::core::ffi::c_char) -> usize;"
+          },
+          "strncmp": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "strtol": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strtol(a0: *const ::core::ffi::c_char, a1: *mut *mut ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_long;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      },
+      "shared_stdio_layouts": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a",
+        "candidate_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "candidate_sources_sha256": "8009a373440b0c88fd89c6066b89f313633b036472fe4d29a4422bfb11dacba8",
+        "compiler_selected_sources": 25,
+        "control_binary_sha256": "4ff7b5562aad4d2aea7dfdb615576bbfd50088adf9b5e2b38b8dcdd6e2cc046a",
+        "control_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+        "parent_sources_sha256": "ed5b5b7d6f8df6fe525ae0a04288cc819c2e6cfb65cebb3137a8216fcdc632f8",
+        "provider": "src/lib/argp_ba.rs",
+        "raw_pointer_types_removed": 216,
+        "reexporting_modules": [
+          "src/lib/argp_eexst.rs",
+          "src/lib/argp_fmtstream.rs",
+          "src/lib/argp_help.rs",
+          "src/lib/argp_parse.rs",
+          "src/lib/argp_pv.rs",
+          "src/lib/argp_pvh.rs",
+          "src/lib/argp_version_etc.rs",
+          "src/lib/getopt.rs",
+          "src/lib/version_etc.rs",
+          "src/lib/version_etc_fsf.rs",
+          "src/lib/xalloc_die.rs",
+          "src/src/traceroute.rs"
+        ]
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a",
+      "candidate_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+      "candidate_sources_sha256": "1ef47561bdf6fa8a277ee573c0a4c6477f46bd67edb1df800e41d3897e727cee",
+      "compiler_selected_sources": 25,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+      "parent_sources_sha256": "37a735cfe9011eb6acea95b8e7219d53ebe648cd64d4af87811a0baa7188a3b2",
+      "raw_pointer_types_removed": 2,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "error": {
+          "copies": 2,
+          "provider": "src/lib/xalloc_die.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 2,
+          "provider": "src/lib/version_etc.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+    "parent_receipts": {
+      "linked_foreign_declaration_proofs": {
+        "file": "libwhois_audit.foreign-17e33265abba9530b7ceaa87f13bff13772ca3d48fcb371613bafaaec5fbddb5.json",
+        "sha256": "17e33265abba9530b7ceaa87f13bff13772ca3d48fcb371613bafaaec5fbddb5"
+      },
+      "linked_private_inline_proofs": {
+        "file": "libwhois_audit.inlines-de10c34d9f81132cdfbaa46e5aff418d2297839f18dc28d1a466a3746d04422a.json",
+        "sha256": "e901ee912fa575ba2b1f568708d2ca3edcc5ade35a3b7f2dce5676ee11807eef"
+      },
+      "linked_second_inline_proofs": {
+        "file": "libwhois_audit.layer2-6d92812950a75b39c7cac7ba0d44d2dfb6c606281dbeefbfdc42522ddb98c767.json",
+        "sha256": "6d92812950a75b39c7cac7ba0d44d2dfb6c606281dbeefbfdc42522ddb98c767"
+      },
+      "native_c_strings": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a",
+        "c_string_literals": 1728,
+        "candidate_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+        "candidate_sources_sha256": "b4d59240ef685b8c22e24eed973ae5e7e226251e55d7051c9849e80fe942802d",
+        "compiler_selected_sources": 22,
+        "control_binary_sha256": "e83290b5d352a57ec7590a3c69e685ae7d7ca3f7ef364615ba1b818546886341",
+        "control_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+        "modules": {
+          "src/lib/argp_help.rs": 48,
+          "src/lib/argp_parse.rs": 22,
+          "src/lib/getopt.rs": 15,
+          "src/lib/obstack.rs": 2,
+          "src/lib/progname.rs": 2,
+          "src/lib/version_etc.rs": 22,
+          "src/lib/xalloc_die.rs": 4,
+          "src/whois/whois.rs": 1613
+        },
+        "parent_sources_sha256": "78320c2532e81678fc2b2e2710913226cd7dcbacdba7ec2d3aa0f67fbf32f1cc",
+        "raw_ffi_pointer_extractions": 1728,
+        "raw_pointer_types_removed": 3456,
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a",
+        "candidate_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+        "candidate_sources_sha256": "2aa25699f52280c8835945d3b9ddc3aef09f47411ca40b517cdffaa25004fd1f",
+        "compiler_selected_sources": 22,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+        "parent_sources_sha256": "b4d59240ef685b8c22e24eed973ae5e7e226251e55d7051c9849e80fe942802d",
+        "raw_pointer_types_removed": 114,
+        "scalar_ffi": {
+          "__ctype_b_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_b_loc() -> *mut *const ::core::ffi::c_ushort;"
+          },
+          "__ctype_tolower_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_tolower_loc() -> *mut *const i32;"
+          },
+          "__ctype_toupper_loc": {
+            "copies": 9,
+            "provider": "src/lib/argp_ba.rs",
+            "signature": "fn __ctype_toupper_loc() -> *mut *const i32;"
+          },
+          "__errno_location": {
+            "copies": 4,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "free": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "getenv": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn getenv(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "malloc": {
+            "copies": 6,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn malloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memcpy": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 5,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "realloc": {
+            "copies": 3,
+            "provider": "src/lib/argp_fmtstream.rs",
+            "signature": "fn realloc(a0: *mut ::core::ffi::c_void, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "strchr": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strchr(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strcmp": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strerror": {
+            "copies": 2,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strerror(a0: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strlen": {
+            "copies": 5,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strlen(a0: *const ::core::ffi::c_char) -> usize;"
+          },
+          "strncmp": {
+            "copies": 4,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "strtol": {
+            "copies": 3,
+            "provider": "src/lib/argp_help.rs",
+            "signature": "fn strtol(a0: *const ::core::ffi::c_char, a1: *mut *mut ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_long;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a",
+      "candidate_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+      "candidate_sources_sha256": "456a2036271ff68438e82397a9f50c3554222e50d4299c90e0624fce194e916c",
+      "compiler_selected_sources": 22,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+      "parent_sources_sha256": "2aa25699f52280c8835945d3b9ddc3aef09f47411ca40b517cdffaa25004fd1f",
+      "raw_pointer_types_removed": 2,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "error": {
+          "copies": 2,
+          "provider": "src/lib/xalloc_die.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 2,
+          "provider": "src/lib/version_etc.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  },
+  "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+    "parent_receipts": {
+      "linked_foreign_declaration_proofs": {
+        "file": "libsed_4_10_normalized_audit.foreign-51b376cd1143e586022ebc065633ffb90624f907fc8a60355bde2b824b58284b.json",
+        "sha256": "51b376cd1143e586022ebc065633ffb90624f907fc8a60355bde2b824b58284b"
+      },
+      "linked_private_inline_proofs": {
+        "file": "libsed_4_10_normalized_audit.inlines-b0884dee609484dc2332e80e3e4d0aeca3f846643ecedbc7b887c6f5707a07e0.json",
+        "sha256": "ee06bca983619e23475b77bc02abf3343943917a3d8bc4cae8a768de4d4abaef"
+      },
+      "linked_second_inline_proofs": {
+        "file": "libsed_4_10_normalized_audit.layer2-5785f337b47d4828bd72a802c9825641eb5372e901be636864f124a07294af24.json",
+        "sha256": "5785f337b47d4828bd72a802c9825641eb5372e901be636864f124a07294af24"
+      },
+      "native_c_strings": {
+        "archive": "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
+        "c_string_literals": 10,
+        "candidate_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+        "candidate_sources_sha256": "7508c62406839b8c6816b9e854a9bf78fba1bfead46d0bee2d2b18b411a970b6",
+        "compiler_selected_sources": 87,
+        "control_binary_sha256": "e83290b5d352a57ec7590a3c69e685ae7d7ca3f7ef364615ba1b818546886341",
+        "control_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+        "modules": {
+          "src/normalized_source/lib/quotearg.rs": 10
+        },
+        "parent_sources_sha256": "140027d2659e5a028d9849819bb0f7e35736464971bfbebdd586639c2e4f2dd8",
+        "raw_ffi_pointer_extractions": 10,
+        "raw_pointer_types_removed": 20,
+        "static_array_selector_sha256": "e302fbc41e14a55f5de131773a4116f35ba4bc4d9a6f694ca86ad13d5601f321",
+        "syntax_tool_sha256": "301662f89d6706c70948dfc97bdea363a00ec13eeb918a1a0f1b45a0f1ba9df5"
+      },
+      "shared_scalar_ffi": {
+        "all_scalar_interfaces": true,
+        "archive": "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
+        "candidate_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+        "candidate_sources_sha256": "9b35790de7c371a414c83de7f0f433a1cdbc64dc7911859bce3e0e58ec970dc8",
+        "compiler_selected_sources": 87,
+        "control_binary_sha256": "45fdb23273066ea950a469b17b7ccdb2b719031c1b761f3fcec600f15d48091a",
+        "control_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+        "parent_sources_sha256": "7508c62406839b8c6816b9e854a9bf78fba1bfead46d0bee2d2b18b411a970b6",
+        "raw_pointer_types_removed": 338,
+        "scalar_ffi": {
+          "__ctype_b_loc": {
+            "copies": 6,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn __ctype_b_loc() -> *mut *const ::core::ffi::c_ushort;"
+          },
+          "__ctype_tolower_loc": {
+            "copies": 7,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn __ctype_tolower_loc() -> *mut *const i32;"
+          },
+          "__ctype_toupper_loc": {
+            "copies": 7,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn __ctype_toupper_loc() -> *mut *const i32;"
+          },
+          "__errno_location": {
+            "copies": 25,
+            "provider": "src/normalized_source/lib/copy_acl.rs",
+            "signature": "fn __errno_location() -> *mut ::core::ffi::c_int;"
+          },
+          "acl_free": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/acl_internal.rs",
+            "signature": "fn acl_free(a0: *mut ::core::ffi::c_void) -> ::core::ffi::c_int;"
+          },
+          "calloc": {
+            "copies": 3,
+            "provider": "src/normalized_source/lib/ialloc.rs",
+            "signature": "fn calloc(a0: usize, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "dcgettext": {
+            "copies": 13,
+            "provider": "src/normalized_source/lib/copy_acl.rs",
+            "signature": "fn dcgettext(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "free": {
+            "copies": 13,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn free(a0: *mut ::core::ffi::c_void);"
+          },
+          "getenv": {
+            "copies": 2,
+            "provider": "src/normalized_source/sed/regexp.rs",
+            "signature": "fn getenv(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "last_component": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/dirname_lgpl.rs",
+            "signature": "fn last_component(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "malloc": {
+            "copies": 13,
+            "provider": "src/normalized_source/lib/dirname_lgpl.rs",
+            "signature": "fn malloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memchr": {
+            "copies": 2,
+            "provider": "src/normalized_source/sed/execute.rs",
+            "signature": "fn memchr(a0: *const ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memcmp": {
+            "copies": 5,
+            "provider": "src/normalized_source/lib/file_has_acl.rs",
+            "signature": "fn memcmp(a0: *const ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "memcpy": {
+            "copies": 14,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn memcpy(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memmove": {
+            "copies": 4,
+            "provider": "src/normalized_source/lib/regex.rs",
+            "signature": "fn memmove(a0: *mut ::core::ffi::c_void, a1: *const ::core::ffi::c_void, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "memset": {
+            "copies": 14,
+            "provider": "src/normalized_source/lib/btowc.rs",
+            "signature": "fn memset(a0: *mut ::core::ffi::c_void, a1: ::core::ffi::c_int, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "puts": {
+            "copies": 3,
+            "provider": "src/normalized_source/sed/debug.rs",
+            "signature": "fn puts(a0: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "quote": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/copy_acl.rs",
+            "signature": "fn quote(a0: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;"
+          },
+          "realloc": {
+            "copies": 8,
+            "provider": "src/normalized_source/lib/ialloc.rs",
+            "signature": "fn realloc(a0: *mut ::core::ffi::c_void, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "rpl_nl_langinfo": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/localcharset.rs",
+            "signature": "fn rpl_nl_langinfo(a0: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "rpl_reallocarray": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/ialloc.rs",
+            "signature": "fn rpl_reallocarray(a0: *mut ::core::ffi::c_void, a1: usize, a2: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "setlocale": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/setlocale_null_unlocked.rs",
+            "signature": "fn setlocale(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "strchr": {
+            "copies": 3,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn strchr(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strcmp": {
+            "copies": 10,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn strcmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_int;"
+          },
+          "strcpy": {
+            "copies": 3,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn strcpy(a0: *mut ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "strerror": {
+            "copies": 2,
+            "provider": "src/normalized_source/sed/execute.rs",
+            "signature": "fn strerror(a0: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "strlen": {
+            "copies": 50,
+            "provider": "src/normalized_source/lib/basename_lgpl.rs",
+            "signature": "fn strlen(a0: *const ::core::ffi::c_char) -> usize;"
+          },
+          "strncmp": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/progname.rs",
+            "signature": "fn strncmp(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char, a2: usize) -> ::core::ffi::c_int;"
+          },
+          "strrchr": {
+            "copies": 3,
+            "provider": "src/normalized_source/lib/progname.rs",
+            "signature": "fn strrchr(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;"
+          },
+          "xmalloc": {
+            "copies": 6,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn xmalloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "xmemdup": {
+            "copies": 2,
+            "provider": "src/normalized_source/lib/quotearg.rs",
+            "signature": "fn xmemdup(a0: *const ::core::ffi::c_void, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "xnmalloc": {
+            "copies": 6,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn xnmalloc(a0: usize, a1: usize) -> *mut ::core::ffi::c_void;"
+          },
+          "xstrdup": {
+            "copies": 5,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn xstrdup(a0: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;"
+          },
+          "xzalloc": {
+            "copies": 3,
+            "provider": "src/normalized_source/lib/dfa.rs",
+            "signature": "fn xzalloc(a0: usize) -> *mut ::core::ffi::c_void;"
+          }
+        },
+        "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+      }
+    },
+    "pilot": {
+      "archive": "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
+      "candidate_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+      "candidate_sources_sha256": "8f8105548f817daa7676f2072a6e217a2b1689657991710c482145440dcf3a30",
+      "compiler_selected_sources": 87,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+      "parent_sources_sha256": "9b35790de7c371a414c83de7f0f433a1cdbc64dc7911859bce3e0e58ec970dc8",
+      "raw_pointer_types_removed": 8,
+      "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+      "variadic_ffi": {
+        "bad_prog": {
+          "copies": 2,
+          "provider": "src/normalized_source/sed/execute.rs",
+          "signature": "fn bad_prog(a0: *const ::core::ffi::c_char, ...);"
+        },
+        "error": {
+          "copies": 3,
+          "provider": "src/normalized_source/lib/copy_acl.rs",
+          "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+        },
+        "panic": {
+          "copies": 4,
+          "provider": "src/normalized_source/sed/compile.rs",
+          "signature": "fn panic(a0: *const ::core::ffi::c_char, ...);"
+        },
+        "printf": {
+          "copies": 3,
+          "provider": "src/normalized_source/lib/version_etc.rs",
+          "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+        }
+      },
+      "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+    }
+  }
+}
