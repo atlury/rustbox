@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+E2fsprogs ACL conversion now has a safe Rust byte-slice implementation for both the compact disk format and POSIX xattrs. Across four compiler combinations it matched **65,440** canonical C encode/decode cases and rejected **116** truncated inputs in separate Rust checks. All four profiles also passed Memcheck. Replaying the two wrappers on 13 engine sources removes 26 raw-pointer occurrences per engine, **338** in total. These removals await archive and multicall qualification. [Codec, C oracles and source counts](evidence/e2fsprogs-acl-codec.json).
+
 Compiler-checked C strings and their selected declaration passes removed **2,485 further raw-pointer type occurrences** across diffutils-3.12, e2fsprogs-1.47.4. The grouped source census is **560,089**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-560089.json).
 
 Removing compiler-confirmed unused foreign declarations reduced the complete 499-name compiler-source selection by **379** to **562,574**. [Exact inputs and per-archive reductions](evidence/cascaded-source-562574.json).
