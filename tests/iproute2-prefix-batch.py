@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from advance_iproute2_prefix_inputs import advance
+from iproute2_prefix_match import ORIGINAL
 from check_iproute2_prefix_inputs import check_qualification, compare_inputs
 from qualify_iproute2_prefix_batch import digest, link_inputs
 
@@ -83,3 +85,24 @@ with TemporaryDirectory() as temp:
     assert larger["rebuild"]["dcb"]["previous"] is None
     assert compare_inputs(old, dict(new, archives={}))["absent_from_current_rank"] == ["ip", "ss"]
     rejected(lambda: compare_inputs(old, dict(new, control_sha256="other")), "same control")
+
+    key = "work/analysis/iproute2-7.3.0/libip.a"
+    control.write_text(json.dumps({"source_library_sha256": {key: "archive"}}))
+    counts = {"all": {"after": 60}}
+    previous.write_text(json.dumps({"archives": {}, "counts": counts, "parent_link_sha256": digest(control)}))
+    census, ranking, inputs = (root / (n + ".json") for n in ("census", "ranking", "inputs"))
+    census.write_text(json.dumps({"selection_sha256": digest(previous), "compiler_control_sha256": digest(control),
+                                  "counts": counts}))
+    ranking.write_text(json.dumps({"selection_sha256": digest(previous), "original_sha256": ORIGINAL,
+                                   "archives": {key: {}}, "parent_occurrences": 60}))
+    inputs.write_text(json.dumps({"control_sha256": digest(control), "selection_sha256": digest(previous),
+                                 "ranking_sha256": digest(ranking), "archives": {key: {}}}))
+    args = (control, previous, previous, census, ranking, inputs, root / "projected")
+    with patch("advance_iproute2_prefix_inputs.census_scanners"), patch("advance_iproute2_prefix_inputs.project") as project:
+        advance(*args)
+        advance(*args)
+        project.assert_not_called()
+        saved = args[-1] / "inputs.json"
+        saved.write_text("occupied")
+        rejected(lambda: advance(*args), "different routing projection")
+        assert saved.read_text() == "occupied"
