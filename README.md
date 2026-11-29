@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded directory walkers in debugfs, e2fsck passed **168** canonical comparisons and 32 filesystem comparisons on checksummed ext4 directories. [Compiler inputs, executable and results](evidence/e2fsprogs-dirent-tail-multicall-d2b18ecd0ff46ec7.json).
+
 Compiler-checked C strings and their selected declaration passes removed **2,044 further raw-pointer type occurrences** across grep-3.12, sed-4.10. The grouped source census is **550,166**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-550166.json).
 
 The bounded GNU Inetutils option walks in ftp, ftpd, ifconfig, inetd, logger, ping6 passed **266** canonical comparisons and **48** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-f336600237ae9a9d.json).
