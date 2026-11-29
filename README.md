@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Borrowed Inetutils option walks and compatible compiler passes removed **92** more pointer occurrences from the 499-name source selection, bringing it to **520,181**. [Compiler inputs and per-archive gains](evidence/cascaded-source-520181.json).
+
 The bounded GNU Inetutils option walks in whois passed **266** canonical comparisons and **8** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-cf1285f86675a2f8.json).
 
 The multicall ELF with **548,233** raw-pointer occurrences in its compiler sources passed **884 dispatch checks, 14,022 public comparisons and 18,944 canonical comparisons**. The new selection reproduced the same physical archive bytes. [Executable, archive gains and complete public results](evidence/compatible-physical-public-548233-8724a649051d.json).
