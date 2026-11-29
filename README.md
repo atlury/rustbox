@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The **566,892** compiler-source selection passed all **884 dispatch checks** and **14,022 public comparisons** on the same Linux executable. [Public suite and executable checksums](evidence/ffi-physical-public-566892-6365e3945367be68.json).
+
 The multicall executable with **566,892 selected raw-pointer occurrences** passed **18,614** canonical comparisons across 25 packages. [All selected archive inputs, executable and command receipts](evidence/ffi-physical-566892-6365e3945367be68.json).
 
 The multicall ELF with **564,710** raw-pointer occurrences in its compiler sources passed **884 dispatch checks, 14,022 public comparisons and 18,614 canonical comparisons**. The new selection reproduced the same physical archive bytes. [Executable, archive gains and complete public results](evidence/compatible-physical-public-564710-6365e3945367.json).
