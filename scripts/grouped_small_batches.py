@@ -1,6 +1,7 @@
 """Link Coreutils and util-linux compiler archives into their exact production slots."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
@@ -106,7 +107,7 @@ def link_input(key, row, directory, release, argv, *, control_hash=None):
     return prepare, (None if symbols else Path(key))
 
 
-def run_batches(package, cc, elf, stage, names):
+def run_batches(package, cc, elf, stage, names, *, verified=None):
     group = PACKAGES[package]
     if not names:
         raise ValueError(f"no changed {group} batches selected")
@@ -114,6 +115,12 @@ def run_batches(package, cc, elf, stage, names):
     baseline = read(ROOT / "evidence/rustbox-multicall.json")["batch_differential"]
     expected = {row["batch"]:row["result"]["cases"] for row in baseline["records"]}
     results = {}
+    previous = {}
+    if verified is not None:
+        if verified["binary_sha256"] != digest(elf) or verified["side"] != "candidate":
+            raise ValueError("batch comparisons belong to another executable")
+        previous = verified["suites"].get(group + "-" + cc, {}).get("batches", {})
+    reused = []
     for name in sorted(names, key=lambda n: (n != "util-linux-small-13", n)):
         # The standalone true/false crate predates the numbered manifests. Both
         # use the same pinned full Coreutils program in the canonical build.
@@ -123,8 +130,11 @@ def run_batches(package, cc, elf, stage, names):
         inventory = pins[pin_name]
         source = inventory["compilers"][cc]
         upstream = Path("/rustbox-" + group) / source["build"]
-        binaries = {tool:digest(upstream / tool) for tool in source["binaries"]}
-        if (inventory["manifest_sha256"] != digest(manifest) or spec["name"] != pin_name or binaries != source["binaries"]
+        expected_programs = dict(source["binaries"])
+        if name == "coreutils-small-04":
+            expected_programs["src/libstdbuf.so"] = read(ROOT / "batches/coreutils-stdbuf-helpers.json")[cc]
+        binaries = {tool: digest(upstream / tool) for tool in expected_programs}
+        if (inventory["manifest_sha256"] != digest(manifest) or spec["name"] != pin_name or binaries != expected_programs
                 or digest(upstream / "compile_commands.json") != source["database_sha256"]):
             raise ValueError(f"canonical {name} {cc} inputs changed")
         if group == "coreutils":
@@ -137,6 +147,21 @@ def run_batches(package, cc, elf, stage, names):
             invocation = stage / ("rustbox-" + name)
             invocation.symlink_to(elf)
             args = ["--canonical-directory", upstream, "--hybrid", invocation]
+        # Ignore only the staging directory. Preserve invocation basename,
+        # argument order, oracle inputs and flags such as --exclude runcon.
+        normalized = [str(arg) for arg in args]
+        normalized[3] = "<candidate>/" + Path(args[3]).name
+        signature = dict(package=package, compiler=cc, batch=name, argv=normalized,
+                         manifest=inventory["manifest_sha256"], database=source["database_sha256"],
+                         canonical=binaries, driver=digest(driver))
+        token = sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+        saved = previous.get(name, {})
+        if (saved.get("invocation_sha256") == token and saved.get("passed") == expected[name]
+                and saved.get("canonical_sha256") == binaries and saved.get("driver_sha256") == signature["driver"]
+                and re.fullmatch("[0-9a-f]{64}", saved.get("report_sha256", ""))):
+            results[name] = saved
+            reused.append(name)
+            continue
         output = stage / (name + ".json")
         process = subprocess.run([sys.executable, driver, *args, "--output", output])
         if process.returncode and output.exists():
@@ -147,9 +172,14 @@ def run_batches(package, cc, elf, stage, names):
         result = read(output)
         if not expected[name] or not result["cases"] == result["passed"] == expected[name]:
             raise ValueError(f"incomplete {name} {cc} differential")
-        results[name] = dict(passed=result["passed"], canonical_sha256=binaries,
-                             report_sha256=digest(output), driver_sha256=digest(driver))
-    return group + "-" + cc, dict(passed=sum(row["passed"] for row in results.values()), batches=results)
+        if digest(driver) != signature["driver"]:
+            raise ValueError(f"{name} differential driver changed during execution")
+        results[name] = dict(passed=result["passed"], canonical_sha256=binaries, invocation_sha256=token,
+                             report_sha256=digest(output), driver_sha256=signature["driver"])
+    summary = dict(passed=sum(row["passed"] for row in results.values()), batches=results)
+    if verified is not None:
+        summary["reused_batches"] = reused
+    return group + "-" + cc, summary
 
 
 def canonical_inventory():
