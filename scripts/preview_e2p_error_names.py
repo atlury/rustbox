@@ -8,11 +8,27 @@ import subprocess
 import sys
 
 from check_cargo_private_inlines import ROOT, digest
-from link_rustbox_multicall import E2FSPROGS_PROGRAMS, coalesce_identical_archive_members, namespace_e2fsprogs_programs
+from link_rustbox_multicall import E2FSPROGS_PROGRAMS, coalesce_identical_archive_members, namespace_e2fsprogs_programs, undefined_symbols
 from preview_cargo_multicall import engine_mapper, preview_link
 
 PACKAGE = ROOT / "tests/e2fsprogs-error-names"
 BUILD = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
+
+
+def check_engine_symbols(expected, observed, debugfs=None, archive=None):
+    """A private Rust trie call may compile entirely inside its caller."""
+    if expected == observed:
+        return {}
+    if debugfs is not None and archive is not None:
+        original = json.loads((ROOT / "batches/e2fsprogs-unicode-symbols.json").read_bytes())["trie"]["debugfs"]
+        symbol, = original["added"]
+        if (debugfs["control_sha256"] == original["after"] and not original["removed"]
+                and symbol in expected["debugfs"] and symbol not in observed.get("debugfs", ())
+                and observed == dict(expected, debugfs=[s for s in expected["debugfs"] if s != symbol])
+                and symbol not in undefined_symbols(archive)):
+            return {"debugfs_absent_private_trie_symbol": symbol}
+    raise ValueError("E2fsprogs namespace differs for " + ", ".join(
+        name for name in sorted(expected.keys() | observed.keys()) if expected.get(name) != observed.get(name)))
 
 
 def engine_inputs(release, selected, directories, *, control_hash=None, capture=None):
@@ -50,9 +66,9 @@ def engine_inputs(release, selected, directories, *, control_hash=None, capture=
         mapped, symbols = map_engines(which, libraries, stage)
         from build_e2fsprogs_private_exports import candidate_symbols
         expected = candidate_symbols(release, selected) if which == "candidate" else release["e2fsprogs_namespaced_symbols"]
-        if symbols != expected:
-            raise ValueError("E2fsprogs C symbol isolation differs")
-        return list(mapped.values()), {mapped[engine] for engine in selected}, dict(engine_sha256=hashes)
+        row = selected.get("debugfs") if which == "candidate" else None
+        details = check_engine_symbols(expected, symbols, row, libraries.get("debugfs"))
+        return list(mapped.values()), {mapped[engine] for engine in selected}, dict(engine_sha256=hashes, **details)
 
     return prepare
 

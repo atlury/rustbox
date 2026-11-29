@@ -30,7 +30,17 @@ SELECT
 else
     pilot=/work/$mode
     archive=$pilot/libdebugfs_audit.a
-    expected=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["candidate_sha256"])' "$pilot/result.json")
+    receipt=$pilot/result.json
+    if [ ! -f "$receipt" ]; then receipt=$pilot/pilot.json; fi
+    expected=$(python3 - "$receipt" <<'SELECT'
+import json, sys
+from pathlib import Path
+row = json.loads(Path(sys.argv[1]).read_bytes())
+if Path(row["archive"]).name != "libdebugfs_audit.a":
+    raise ValueError("the Unicode checks require the debugfs archive")
+print(row["candidate_sha256"])
+SELECT
+)
     echo "$expected  $archive" | sha256sum -c
 fi
 echo "041aa8fcf429be699e79e25086bd32c42b0e80ee3a3bf7392fee1dfdca274936  $src/ext2fs/nls_utf8.c" | sha256sum -c
