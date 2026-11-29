@@ -2,12 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::{FileKind, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
 
 #[derive(Default)]
 pub struct MockSys {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    pub stdin: Vec<u8>,
+    pub stdin_pos: usize,
     pub stdout_is_tty: bool,
     pub stdin_is_tty: bool,
     pub tty_name_result: Option<Result<Vec<u8>, i32>>,
@@ -36,6 +38,12 @@ pub struct MockSys {
     pub mkfifo_err: Option<i32>,
     pub mknod_err: Option<i32>,
     pub lchmod_err: Option<i32>,
+    pub uid: u32,
+    pub gid: u32,
+    pub egid: u32,
+    pub groups: Vec<u32>,
+    pub stats: BTreeMap<Vec<u8>, FileStat>,
+    pub next_rng: u8,
 }
 
 impl Sys for MockSys {
@@ -231,5 +239,122 @@ impl Sys for MockSys {
         }
         self.chmod_calls.push((path.to_vec(), mode & 0o7777));
         Ok(())
+    }
+
+    fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        if self.stdin_pos >= self.stdin.len() {
+            return Ok(0);
+        }
+        let n = buf.len().min(self.stdin.len() - self.stdin_pos);
+        buf[..n].copy_from_slice(&self.stdin[self.stdin_pos..self.stdin_pos + n]);
+        self.stdin_pos += n;
+        Ok(n)
+    }
+
+    fn stat(&self, path: &[u8], _follow_symlinks: bool) -> Result<FileStat, i32> {
+        if let Some(st) = self.stats.get(path) {
+            return Ok(*st);
+        }
+        if let Some(data) = self.files.get(path) {
+            return Ok(FileStat {
+                dev: 1,
+                ino: 2,
+                mode: 0o100644,
+                size: data.len() as i64,
+                blksize: 4096,
+            });
+        }
+        if self.dirs.iter().any(|d| d.as_slice() == path) {
+            return Ok(FileStat {
+                dev: 1,
+                ino: 1,
+                mode: 0o040755,
+                size: 0,
+                blksize: 4096,
+            });
+        }
+        Err(2)
+    }
+
+    fn statfs_namelen(&self, _path: &[u8]) -> Result<usize, i32> {
+        Ok(255)
+    }
+
+    fn getuid(&self) -> u32 {
+        self.uid
+    }
+
+    fn getgid(&self) -> u32 {
+        self.gid
+    }
+
+    fn getegid(&self) -> u32 {
+        self.egid
+    }
+
+    fn getgroups(&self) -> Result<Vec<u32>, i32> {
+        Ok(self.groups.clone())
+    }
+
+    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
+        for slot in buf.iter_mut() {
+            *slot = self.next_rng;
+            self.next_rng = self.next_rng.wrapping_add(17);
+        }
+        Ok(())
+    }
+
+    fn create_file_excl(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
+        if self.files.contains_key(path) || self.dirs.iter().any(|d| d.as_slice() == path) {
+            return Err(17);
+        }
+        self.files.insert(path.to_vec(), Vec::new());
+        Ok(())
+    }
+
+    fn mkdir(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
+        if self.files.contains_key(path) || self.dirs.iter().any(|d| d.as_slice() == path) {
+            return Err(17);
+        }
+        self.dirs.push(path.to_vec());
+        Ok(())
+    }
+
+    fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
+        if let Some(pos) = self.dirs.iter().position(|d| d.as_slice() == path) {
+            self.dirs.remove(pos);
+            Ok(())
+        } else {
+            Err(2)
+        }
+    }
+
+    fn open_truncate_target(&mut self, _path: &[u8], _no_create: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn fstat_fd(&self, _fd: i32) -> Result<FileStat, i32> {
+        Err(9)
+    }
+
+    fn lseek_end(&self, _fd: i32) -> Result<i64, i32> {
+        Err(9)
+    }
+
+    fn ftruncate_fd(&mut self, _fd: i32, _size: i64) -> Result<(), i32> {
+        Err(9)
+    }
+
+    fn close_fd(&mut self, _fd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn execvp_with_env(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_overrides: &[(&[u8], &[u8])],
+    ) -> i32 {
+        2
     }
 }

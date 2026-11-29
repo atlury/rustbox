@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::ffi::OsStr;
-use std::io::{IsTerminal, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::{FileKind, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
 
 pub struct UnixStdSys;
 
@@ -193,5 +193,119 @@ impl Sys for UnixStdSys {
         let p = Path::new(OsStr::from_bytes(path));
         let perms = std::fs::Permissions::from_mode(mode & 0o7777);
         std::fs::set_permissions(p, perms).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        std::io::stdin()
+            .read(buf)
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        use std::os::unix::fs::MetadataExt;
+        let p = Path::new(OsStr::from_bytes(path));
+        let meta = if follow_symlinks {
+            std::fs::metadata(p)
+        } else {
+            std::fs::symlink_metadata(p)
+        }
+        .map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        Ok(FileStat {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            mode: meta.mode(),
+            size: meta.size() as i64,
+            blksize: meta.blksize() as i64,
+        })
+    }
+
+    fn statfs_namelen(&self, _path: &[u8]) -> Result<usize, i32> {
+        Ok(255)
+    }
+
+    fn getuid(&self) -> u32 {
+        0
+    }
+
+    fn getgid(&self) -> u32 {
+        0
+    }
+
+    fn getegid(&self) -> u32 {
+        0
+    }
+
+    fn getgroups(&self) -> Result<Vec<u32>, i32> {
+        Ok(Vec::new())
+    }
+
+    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        for (i, slot) in buf.iter_mut().enumerate() {
+            *slot = ((nanos >> ((i % 16) * 8)) as u8).wrapping_add(i as u8);
+        }
+        Ok(())
+    }
+
+    fn create_file_excl(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)
+            .map(|_| ())
+            .map_err(|e| e.raw_os_error().unwrap_or(17))
+    }
+
+    fn mkdir(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        std::fs::create_dir(p).map_err(|e| e.raw_os_error().unwrap_or(17))
+    }
+
+    fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        std::fs::remove_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))
+    }
+
+    fn open_truncate_target(&mut self, _path: &[u8], _no_create: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn fstat_fd(&self, _fd: i32) -> Result<FileStat, i32> {
+        Err(9)
+    }
+
+    fn lseek_end(&self, _fd: i32) -> Result<i64, i32> {
+        Err(9)
+    }
+
+    fn ftruncate_fd(&mut self, _fd: i32, _size: i64) -> Result<(), i32> {
+        Err(9)
+    }
+
+    fn close_fd(&mut self, _fd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn execvp_with_env(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+    ) -> i32 {
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        for (k, v) in env_overrides {
+            cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+        }
+        match cmd.status() {
+            Ok(st) => std::process::exit(st.code().unwrap_or(1)),
+            Err(e) => e.raw_os_error().unwrap_or(2),
+        }
     }
 }

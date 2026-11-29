@@ -1,5 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasswdRecord<'a> {
+    pub name: &'a [u8],
+    pub uid: u32,
+    pub gid: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupRecord<'a> {
+    pub name: &'a [u8],
+    pub gid: u32,
+    pub members: Vec<&'a [u8]>,
+}
+
+fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut val: u32 = 0;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(val)
+}
+
 /// Parse `/proc/self/loginuid`; returns `None` when unset (`4294967295`) or malformed.
 pub fn parse_loginuid(bytes: &[u8]) -> Option<u32> {
     let mut trimmed = bytes;
@@ -10,19 +42,7 @@ pub fn parse_loginuid(bytes: &[u8]) -> Option<u32> {
             break;
         }
     }
-    if trimmed.is_empty() {
-        return None;
-    }
-    let mut val: u32 = 0;
-    let mut i = 0;
-    while i < trimmed.len() {
-        let b = trimmed[i];
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        val = val.checked_mul(10)?.checked_add((b - b'0') as u32)?;
-        i += 1;
-    }
+    let val = parse_u32_ascii(trimmed)?;
     if val == u32::MAX {
         None
     } else {
@@ -30,28 +50,7 @@ pub fn parse_loginuid(bytes: &[u8]) -> Option<u32> {
     }
 }
 
-/// Look up `uid` in `/etc/passwd` bytes and return the corresponding username slice.
-pub fn lookup_uid_in_passwd(passwd: &[u8], uid: u32) -> Option<&[u8]> {
-    let mut start = 0;
-    while start < passwd.len() {
-        let mut end = start;
-        while end < passwd.len() && passwd[end] != b'\n' {
-            end += 1;
-        }
-        let line = &passwd[start..end];
-        if !line.is_empty() && line[0] != b'#' {
-            if let Some((name, line_uid)) = parse_passwd_line(line) {
-                if line_uid == uid {
-                    return Some(name);
-                }
-            }
-        }
-        start = end + 1;
-    }
-    None
-}
-
-fn parse_passwd_line(line: &[u8]) -> Option<(&[u8], u32)> {
+fn parse_passwd_record(line: &[u8]) -> Option<PasswdRecord<'_>> {
     // Format: name:password:uid:gid:...
     let c1 = line.iter().position(|&b| b == b':')?;
     let name = &line[..c1];
@@ -59,21 +58,105 @@ fn parse_passwd_line(line: &[u8]) -> Option<(&[u8], u32)> {
     let c2 = rest1.iter().position(|&b| b == b':')?;
     let rest2 = &rest1[c2 + 1..];
     let c3 = rest2.iter().position(|&b| b == b':')?;
-    let uid_bytes = &rest2[..c3];
-    if uid_bytes.is_empty() {
-        return None;
-    }
-    let mut uid: u32 = 0;
-    let mut i = 0;
-    while i < uid_bytes.len() {
-        let b = uid_bytes[i];
-        if !b.is_ascii_digit() {
-            return None;
+    let uid = parse_u32_ascii(&rest2[..c3])?;
+    let rest3 = &rest2[c3 + 1..];
+    let c4 = rest3.iter().position(|&b| b == b':').unwrap_or(rest3.len());
+    let gid = parse_u32_ascii(&rest3[..c4])?;
+    Some(PasswdRecord { name, uid, gid })
+}
+
+/// Look up `uid` in `/etc/passwd` bytes and return the full record.
+pub fn lookup_passwd_by_uid(passwd: &[u8], uid: u32) -> Option<PasswdRecord<'_>> {
+    for line in passwd.split(|&b| b == b'\n') {
+        if !line.is_empty() && line[0] != b'#' {
+            if let Some(rec) = parse_passwd_record(line) {
+                if rec.uid == uid {
+                    return Some(rec);
+                }
+            }
         }
-        uid = uid.checked_mul(10)?.checked_add((b - b'0') as u32)?;
-        i += 1;
     }
-    Some((name, uid))
+    None
+}
+
+/// Look up `username` in `/etc/passwd` bytes and return the full record.
+pub fn lookup_passwd_by_name<'a>(passwd: &'a [u8], username: &[u8]) -> Option<PasswdRecord<'a>> {
+    for line in passwd.split(|&b| b == b'\n') {
+        if !line.is_empty() && line[0] != b'#' {
+            if let Some(rec) = parse_passwd_record(line) {
+                if rec.name == username {
+                    return Some(rec);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Look up `uid` in `/etc/passwd` bytes and return the corresponding username slice.
+pub fn lookup_uid_in_passwd(passwd: &[u8], uid: u32) -> Option<&[u8]> {
+    lookup_passwd_by_uid(passwd, uid).map(|rec| rec.name)
+}
+
+fn parse_group_record(line: &[u8]) -> Option<GroupRecord<'_>> {
+    // Format: name:password:gid:member1,member2,...
+    let c1 = line.iter().position(|&b| b == b':')?;
+    let name = &line[..c1];
+    let rest1 = &line[c1 + 1..];
+    let c2 = rest1.iter().position(|&b| b == b':')?;
+    let rest2 = &rest1[c2 + 1..];
+    let c3 = rest2.iter().position(|&b| b == b':').unwrap_or(rest2.len());
+    let gid = parse_u32_ascii(&rest2[..c3])?;
+    let members_slice = if c3 < rest2.len() {
+        &rest2[c3 + 1..]
+    } else {
+        b""
+    };
+    let members: Vec<&[u8]> = if members_slice.is_empty() {
+        Vec::new()
+    } else {
+        members_slice
+            .split(|&b| b == b',')
+            .filter(|m| !m.is_empty())
+            .collect()
+    };
+    Some(GroupRecord { name, gid, members })
+}
+
+/// Look up `gid` in `/etc/group` bytes and return the corresponding group name slice.
+pub fn lookup_group_by_gid(group_bytes: &[u8], gid: u32) -> Option<&[u8]> {
+    for line in group_bytes.split(|&b| b == b'\n') {
+        if !line.is_empty() && line[0] != b'#' {
+            if let Some(rec) = parse_group_record(line) {
+                if rec.gid == gid {
+                    return Some(rec.name);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Collect supplemental group GIDs from `/etc/group` for `username` (including `primary_gid` first).
+pub fn user_groups_from_etc_group(
+    group_bytes: &[u8],
+    username: &[u8],
+    primary_gid: u32,
+) -> Vec<u32> {
+    let mut gids = alloc::vec![primary_gid];
+    for line in group_bytes.split(|&b| b == b'\n') {
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        if let Some(rec) = parse_group_record(line) {
+            if rec.gid != primary_gid && rec.members.iter().any(|&m| m == username) {
+                if !gids.contains(&rec.gid) {
+                    gids.push(rec.gid);
+                }
+            }
+        }
+    }
+    gids
 }
 
 #[cfg(test)]

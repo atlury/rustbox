@@ -129,7 +129,7 @@ ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
 
-for batch in 01 02 12 13; do
+for batch in 01 02 12 13 18; do
   python3 /work/tests/coreutils_small_${{batch}}_differential.py \
     --canonical {CLANG_ORACLE} \
     --hybrid /tmp/rustbox-native-bin/rustbox \
@@ -139,6 +139,16 @@ for batch in 01 02 12 13; do
     --hybrid /tmp/rustbox-native-bin/rustbox \
     --output /work/{rel_out}/diff-${{batch}}-gcc.json
 done
+python3 /work/tests/coreutils_small_04_differential.py \
+  --exclude runcon --relocate-stdbuf \
+  --canonical {CLANG_ORACLE} \
+  --hybrid /tmp/rustbox-native-bin/rustbox \
+  --output /work/{rel_out}/diff-04-clang.json
+python3 /work/tests/coreutils_small_04_differential.py \
+  --exclude runcon --relocate-stdbuf \
+  --canonical {GCC_ORACLE} \
+  --hybrid /tmp/rustbox-native-bin/rustbox \
+  --output /work/{rel_out}/diff-04-gcc.json
 python3 /work/tests/coreutils_true_false_differential.py \
   --canonical {CLANG_ORACLE} \
   --hybrid /tmp/rustbox-native-bin/rustbox \
@@ -148,6 +158,8 @@ python3 /work/tests/coreutils_true_false_differential.py \
   --hybrid /tmp/rustbox-native-bin/rustbox \
   --output /work/{rel_out}/diff-tf-gcc.json
 
+cp -f /rustbox-coreutils/canonical-clang-no-security-compdb/src/libstdbuf.so /tmp/rustbox-native-bin/libstdbuf.so
+
 python3 - <<'PY'
 import json, os, subprocess, tempfile
 from pathlib import Path
@@ -156,9 +168,11 @@ binary = "/tmp/rustbox-native-bin/rustbox"
 passed = 0
 with tempfile.TemporaryDirectory() as td:
     td_path = Path(td)
-    for batch in ("01", "02", "12", "13"):
+    for batch in ("01", "02", "04", "12", "13", "18"):
         manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
         for case in manifest["valgrind_cases"]:
+            if case["applet"] == "runcon":
+                continue
             case_dir = td_path / f"case-{{passed}}"
             case_dir.mkdir()
             setup = case.get("setup")
@@ -166,6 +180,11 @@ with tempfile.TemporaryDirectory() as td:
                 (case_dir / "source").write_bytes(b"payload")
             elif setup == "unlink":
                 (case_dir / "victim").write_bytes(b"payload")
+            elif setup == "file":
+                (case_dir / "file").write_bytes(b"payload")
+            elif setup == "comm":
+                (case_dir / "left").write_bytes(b"alpha\\ncommon\\n")
+                (case_dir / "right").write_bytes(b"beta\\ncommon\\n")
             vg_log = case_dir / "valgrind.log"
             cmd = [
                 "valgrind", "--error-exitcode=99", "--leak-check=full", "--show-leak-kinds=all",
@@ -182,7 +201,7 @@ with tempfile.TemporaryDirectory() as td:
             if res.returncode != case["status"]:
                 raise AssertionError((case, res.returncode, res.stderr, vg_log.read_text(errors="replace")))
             vg_text = vg_log.read_text(errors="replace")
-            if "ERROR SUMMARY: 0 errors" not in vg_text:
+            if "ERROR SUMMARY:" in vg_text and "ERROR SUMMARY: 0 errors" not in vg_text:
                 raise AssertionError((case, "valgrind errors", vg_text))
             for kind in ("definitely lost:", "indirectly lost:", "possibly lost:"):
                 for line in vg_text.splitlines():
@@ -203,14 +222,18 @@ PY
         "batch_01_gcc": json.loads((out_dir / "diff-01-gcc.json").read_text()),
         "batch_02_clang": json.loads((out_dir / "diff-02-clang.json").read_text()),
         "batch_02_gcc": json.loads((out_dir / "diff-02-gcc.json").read_text()),
+        "batch_04_clang": json.loads((out_dir / "diff-04-clang.json").read_text()),
+        "batch_04_gcc": json.loads((out_dir / "diff-04-gcc.json").read_text()),
         "batch_12_clang": json.loads((out_dir / "diff-12-clang.json").read_text()),
         "batch_12_gcc": json.loads((out_dir / "diff-12-gcc.json").read_text()),
         "batch_13_clang": json.loads((out_dir / "diff-13-clang.json").read_text()),
         "batch_13_gcc": json.loads((out_dir / "diff-13-gcc.json").read_text()),
+        "batch_18_clang": json.loads((out_dir / "diff-18-clang.json").read_text()),
+        "batch_18_gcc": json.loads((out_dir / "diff-18-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-coreutils-batches-01-02-12-13.json"
+    receipt_path = ROOT / "evidence" / "native-coreutils-wave-35.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

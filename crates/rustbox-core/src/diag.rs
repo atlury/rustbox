@@ -73,6 +73,64 @@ pub fn format_quoteaf(arg: &[u8], locale: LocaleKind) -> Vec<u8> {
     quote_shell_escape_always(arg, locale)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Author {
+    pub ascii: &'static str,
+    pub utf8: &'static str,
+}
+
+fn append_authors(out: &mut Vec<u8>, names: &[&[u8]]) {
+    match names.len() {
+        0 => {}
+        1 => {
+            out.extend_from_slice(names[0]);
+            out.extend_from_slice(b".\n");
+        }
+        2 => {
+            out.extend_from_slice(names[0]);
+            out.extend_from_slice(b" and ");
+            out.extend_from_slice(names[1]);
+            out.extend_from_slice(b".\n");
+        }
+        _ => {
+            let last = names.len() - 1;
+            let mut i = 0;
+            while i < last {
+                out.extend_from_slice(names[i]);
+                out.extend_from_slice(b", ");
+                i += 1;
+            }
+            out.extend_from_slice(b"and ");
+            out.extend_from_slice(names[last]);
+            out.extend_from_slice(b".\n");
+        }
+    }
+}
+
+pub fn format_version_authors(program: &str, authors: &[Author], locale: LocaleKind) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(program.as_bytes());
+    out.extend_from_slice(
+        b" (GNU coreutils) 9.12\n\
+Copyright (C) 2026 Free Software Foundation, Inc.\n\
+License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.\n\
+This is free software: you are free to change and redistribute it.\n\
+There is NO WARRANTY, to the extent permitted by law.\n\n\
+Written by ",
+    );
+    let mut names = Vec::with_capacity(authors.len());
+    for a in authors {
+        let s = if locale == LocaleKind::Utf8 {
+            a.utf8
+        } else {
+            a.ascii
+        };
+        names.push(s.as_bytes());
+    }
+    append_authors(&mut out, &names);
+    out
+}
+
 pub fn format_version(program: &str, authors: &[&str]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(program.as_bytes());
@@ -84,31 +142,8 @@ This is free software: you are free to change and redistribute it.\n\
 There is NO WARRANTY, to the extent permitted by law.\n\n\
 Written by ",
     );
-    match authors.len() {
-        0 => {}
-        1 => {
-            out.extend_from_slice(authors[0].as_bytes());
-            out.extend_from_slice(b".\n");
-        }
-        2 => {
-            out.extend_from_slice(authors[0].as_bytes());
-            out.extend_from_slice(b" and ");
-            out.extend_from_slice(authors[1].as_bytes());
-            out.extend_from_slice(b".\n");
-        }
-        _ => {
-            let last = authors.len() - 1;
-            let mut i = 0;
-            while i < last {
-                out.extend_from_slice(authors[i].as_bytes());
-                out.extend_from_slice(b", ");
-                i += 1;
-            }
-            out.extend_from_slice(b"and ");
-            out.extend_from_slice(authors[last].as_bytes());
-            out.extend_from_slice(b".\n");
-        }
-    }
+    let names: Vec<&[u8]> = authors.iter().map(|s| s.as_bytes()).collect();
+    append_authors(&mut out, &names);
     out
 }
 
@@ -133,6 +168,20 @@ pub fn append_usage_builtin_warning(out: &mut Vec<u8>, program: &str) {
         b", which usually supersedes\n\
 the version described here.  Please refer to your shell's documentation\n\
 for details about the options it supports.\n",
+    );
+}
+
+pub fn append_exec_status(out: &mut Vec<u8>, program: &str) {
+    out.extend_from_slice(b"\nExit status:\n  125  if the ");
+    out.extend_from_slice(program.as_bytes());
+    out.extend_from_slice(
+        concat!(
+            " command itself fails\n",
+            "  126  if COMMAND is found but cannot be invoked\n",
+            "  127  if COMMAND cannot be found\n",
+            "  -    the exit status of COMMAND otherwise\n",
+        )
+        .as_bytes(),
     );
 }
 

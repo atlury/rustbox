@@ -26,6 +26,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Echo.lean"),
         proofs_dir.join("RustboxCore/Sleep.lean"),
         proofs_dir.join("RustboxCore/Mode.lean"),
+        proofs_dir.join("RustboxCore/Base64.lean"),
+        proofs_dir.join("RustboxCore/Factor.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -165,6 +167,32 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let ch = rustbox_core::mode::mode_compile(spec).unwrap();
         let res = rustbox_core::mode::mode_adjust(oldm, dir, um, &ch);
         expected.push(format!("mode:{oldm}:{dir}:{um}:{res}"));
+    }
+    for (b0, b1, b2) in [(0x61u8, 0x62u8, 0x63u8), (0x00, 0xff, 0x80), (0x66, 0x6f, 0x6f)] {
+        let enc_bytes = rustbox_core::base64::encode_block3(b0, b1, b2);
+        let enc = u32::from_le_bytes(enc_bytes);
+        let dec_bytes = rustbox_core::base64::decode_block4(
+            enc_bytes[0],
+            enc_bytes[1],
+            enc_bytes[2],
+            enc_bytes[3],
+        )
+        .unwrap();
+        let dec = u32::from_le_bytes([dec_bytes[0], dec_bytes[1], dec_bytes[2], 0]);
+        expected.push(format!("b64:{b0}:{b1}:{b2}:{enc}:{dec}"));
+    }
+    for n_val in [0u128, 1, 2, 12, 97, 120, 65535] {
+        let n = rustbox_core::factor::BigUint::from_u128(n_val);
+        let factors = rustbox_core::factor::factorize(&n);
+        let fs: Vec<String> = factors
+            .iter()
+            .map(|p| {
+                let mut buf = Vec::new();
+                p.append_decimal(&mut buf);
+                String::from_utf8(buf).unwrap()
+            })
+            .collect();
+        expected.push(format!("factor:{n_val}:{}", fs.join(",")));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

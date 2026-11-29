@@ -66,3 +66,15 @@ export_coreutils_main!(single_binary_main_users, b"users");
 // coreutils-small-12 & coreutils-small-13 (mkfifo, mknod)
 export_coreutils_main!(single_binary_main_mkfifo, b"mkfifo");
 export_coreutils_main!(single_binary_main_mknod, b"mknod");
+
+// coreutils-small-18 (factor) + coreutils-small-04 (9 no-SELinux applets; runcon excluded)
+export_coreutils_main!(single_binary_main_factor, b"factor");
+export_coreutils_main!(single_binary_main_base64, b"base64");
+export_coreutils_main!(single_binary_main_comm, b"comm");
+export_coreutils_main!(single_binary_main_groups, b"groups");
+export_coreutils_main!(single_binary_main_mktemp, b"mktemp");
+export_coreutils_main!(single_binary_main_pathchk, b"pathchk");
+export_coreutils_main!(single_binary_main_pwd, b"pwd");
+export_coreutils_main!(single_binary_main_stdbuf, b"stdbuf");
+export_coreutils_main!(single_binary_main_truncate, b"truncate");
+export_coreutils_main!(single_binary_main_tsort, b"tsort");

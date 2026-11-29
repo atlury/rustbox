@@ -157,3 +157,26 @@ pub fn resolve_creation_mode(
     }
     Ok(newmode)
 }
+
+/// Read all bytes from standard input until EOF.
+pub fn read_all_stdin(sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 32768];
+    loop {
+        let n = sys.read_stdin(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    Ok(out)
+}
+
+/// Read all bytes from `path`, or from standard input when `path == b"-"`.
+pub fn read_input_or_stdin(path: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
+    if path == b"-" {
+        read_all_stdin(sys)
+    } else {
+        sys.read_file(path)
+    }
+}

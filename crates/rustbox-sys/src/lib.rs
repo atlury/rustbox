@@ -39,6 +39,15 @@ pub enum SyncStep {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileStat {
+    pub dev: u64,
+    pub ino: u64,
+    pub mode: u32,
+    pub size: i64,
+    pub blksize: i64,
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -71,6 +80,29 @@ pub trait Sys {
     fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
     fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32>;
     fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
+
+    fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32>;
+    fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32>;
+    fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32>;
+    fn getuid(&self) -> u32;
+    fn getgid(&self) -> u32;
+    fn getegid(&self) -> u32;
+    fn getgroups(&self) -> Result<Vec<u32>, i32>;
+    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32>;
+    fn create_file_excl(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
+    fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
+    fn rmdir(&mut self, path: &[u8]) -> Result<(), i32>;
+    fn open_truncate_target(&mut self, path: &[u8], no_create: bool) -> Result<i32, i32>;
+    fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32>;
+    fn lseek_end(&self, fd: i32) -> Result<i64, i32>;
+    fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32>;
+    fn close_fd(&mut self, fd: i32) -> Result<(), i32>;
+    fn execvp_with_env(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+    ) -> i32;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -4,11 +4,13 @@ use core::arch::asm;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use crate::{FileKind, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
 
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
 const SYS_CLOSE: usize = 3;
+const SYS_FSTAT: usize = 5;
+const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
 const SYS_IOCTL: usize = 16;
 const SYS_NANOSLEEP: usize = 35;
@@ -18,10 +20,16 @@ const SYS_UNAME: usize = 63;
 const SYS_FCNTL: usize = 72;
 const SYS_FSYNC: usize = 74;
 const SYS_FDATASYNC: usize = 75;
+const SYS_FTRUNCATE: usize = 77;
 const SYS_GETCWD: usize = 79;
 const SYS_LINK: usize = 86;
 const SYS_UNLINK: usize = 87;
 const SYS_GETEUID: usize = 107;
+const SYS_GETUID: usize = 102;
+const SYS_GETGID: usize = 104;
+const SYS_GETEGID: usize = 108;
+const SYS_GETGROUPS: usize = 115;
+const SYS_STATFS: usize = 137;
 const SYS_GETPRIORITY: usize = 140;
 const SYS_SETPRIORITY: usize = 141;
 const SYS_UMASK: usize = 95;
@@ -30,18 +38,26 @@ const SYS_SETHOSTNAME: usize = 170;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_OPENAT: usize = 257;
+const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
 const SYS_NEWFSTATAT: usize = 262;
+const SYS_UNLINKAT: usize = 263;
 const SYS_READLINKAT: usize = 267;
 const SYS_FCHMODAT: usize = 268;
 const SYS_SYNCFS: usize = 306;
+const SYS_GETRANDOM: usize = 318;
 
 const AT_FDCWD: isize = -100;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+const AT_REMOVEDIR: usize = 0x200;
 const O_RDONLY: usize = 0;
 const O_WRONLY: usize = 1;
+const O_RDWR: usize = 2;
+const O_CREAT: usize = 0o100;
+const O_EXCL: usize = 0o200;
 const O_NONBLOCK: usize = 0o4000;
 const O_CLOEXEC: usize = 0o2000000;
+const SEEK_END: usize = 2;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
 const TCGETS: usize = 0x5401;
@@ -175,6 +191,16 @@ fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
         }
     }
     Ok(())
+}
+
+fn decode_file_stat(st: &[u8; 144]) -> FileStat {
+    FileStat {
+        dev: u64::from_le_bytes(st[0..8].try_into().unwrap()),
+        ino: u64::from_le_bytes(st[8..16].try_into().unwrap()),
+        mode: u32::from_le_bytes(st[24..28].try_into().unwrap()),
+        size: i64::from_le_bytes(st[48..56].try_into().unwrap()),
+        blksize: i64::from_le_bytes(st[56..64].try_into().unwrap()),
+    }
 }
 
 pub fn reset_sigpipe() {
@@ -405,20 +431,47 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
+        self.execvp_with_env(file, argv, &[])
+    }
+
+    fn execvp_with_env(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+    ) -> i32 {
         if file.is_empty() || file.contains(&0) {
             return ENOENT;
         }
-        let mut env_cstrs: Vec<Vec<u8>> = Vec::new();
+        let mut env_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         for (k, v) in std::env::vars_os() {
             let kb = k.as_bytes();
             let vb = v.as_bytes();
             if kb.contains(&0) || vb.contains(&0) {
                 continue;
             }
+            if let Some((_, new_v)) = env_overrides.iter().rfind(|(ok, _)| *ok == kb) {
+                if !new_v.contains(&0) {
+                    env_pairs.push((kb.to_vec(), new_v.to_vec()));
+                }
+            } else {
+                env_pairs.push((kb.to_vec(), vb.to_vec()));
+            }
+        }
+        for (ok, ov) in env_overrides {
+            if ok.contains(&0) || ov.contains(&0) {
+                continue;
+            }
+            if !env_pairs.iter().any(|(k, _)| k.as_slice() == *ok) {
+                env_pairs.push((ok.to_vec(), ov.to_vec()));
+            }
+        }
+        let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_pairs.len());
+        for (kb, vb) in env_pairs {
             let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
-            item.extend_from_slice(kb);
+            item.extend_from_slice(&kb);
             item.push(b'=');
-            item.extend_from_slice(vb);
+            item.extend_from_slice(&vb);
             item.push(0);
             env_cstrs.push(item);
         }
@@ -709,6 +762,172 @@ impl Sys for LinuxX86_64Sys {
                 (mode & 0o7777) as usize,
             )
         })?;
+        Ok(())
+    }
+
+    fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        loop {
+            match cvt(unsafe {
+                syscall3(SYS_READ, 0, buf.as_mut_ptr() as usize, buf.len())
+            }) {
+                Ok(n) => return Ok(n),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        let c_path = to_c_path(path)?;
+        let mut st = [0u8; 144];
+        let flags = if follow_symlinks {
+            0
+        } else {
+            AT_SYMLINK_NOFOLLOW
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_NEWFSTATAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                st.as_mut_ptr() as usize,
+                flags,
+            )
+        })?;
+        Ok(decode_file_stat(&st))
+    }
+
+    fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32> {
+        let c_path = to_c_path(path)?;
+        let mut sfs = [0u8; 120];
+        cvt(unsafe {
+            syscall2(SYS_STATFS, c_path.as_ptr() as usize, sfs.as_mut_ptr() as usize)
+        })?;
+        let namelen = i64::from_le_bytes(sfs[64..72].try_into().unwrap());
+        if namelen <= 0 {
+            Ok(255)
+        } else {
+            Ok(namelen as usize)
+        }
+    }
+
+    fn getuid(&self) -> u32 {
+        unsafe { syscall1(SYS_GETUID, 0) as u32 }
+    }
+
+    fn getgid(&self) -> u32 {
+        unsafe { syscall1(SYS_GETGID, 0) as u32 }
+    }
+
+    fn getegid(&self) -> u32 {
+        unsafe { syscall1(SYS_GETEGID, 0) as u32 }
+    }
+
+    fn getgroups(&self) -> Result<Vec<u32>, i32> {
+        let n = cvt(unsafe { syscall2(SYS_GETGROUPS, 0, 0) })?;
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let mut buf = vec![0u32; n];
+        let actual = cvt(unsafe { syscall2(SYS_GETGROUPS, n, buf.as_mut_ptr() as usize) })?;
+        buf.truncate(actual);
+        Ok(buf)
+    }
+
+    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
+        let mut off = 0usize;
+        while off < buf.len() {
+            match cvt(unsafe {
+                syscall3(
+                    SYS_GETRANDOM,
+                    buf[off..].as_mut_ptr() as usize,
+                    buf.len() - off,
+                    0,
+                )
+            }) {
+                Ok(0) => return Err(5),
+                Ok(n) => off += n,
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn create_file_excl(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+                (mode & 0o7777) as usize,
+            )
+        })? as usize;
+        let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+        Ok(())
+    }
+
+    fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_MKDIRAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_UNLINKAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                AT_REMOVEDIR,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_truncate_target(&mut self, path: &[u8], no_create: bool) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let flags = O_WRONLY | O_NONBLOCK | O_CLOEXEC | if no_create { 0 } else { O_CREAT };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                0o666,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
+        let mut st = [0u8; 144];
+        cvt(unsafe { syscall2(SYS_FSTAT, fd as isize as usize, st.as_mut_ptr() as usize) })?;
+        Ok(decode_file_stat(&st))
+    }
+
+    fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
+        let pos = cvt(unsafe { syscall3(SYS_LSEEK, fd as isize as usize, 0, SEEK_END) })?;
+        Ok(pos as i64)
+    }
+
+    fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_FTRUNCATE, fd as isize as usize, size as isize as usize) })?;
+        Ok(())
+    }
+
+    fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall1(SYS_CLOSE, fd as isize as usize) })?;
         Ok(())
     }
 }
