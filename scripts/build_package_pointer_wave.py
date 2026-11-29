@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Cold-build the outstanding bounded command-line implementations in one complete applet wave."""
+# SPDX-License-Identifier: GPL-3.0-or-later
+import argparse
+import fcntl
+from pathlib import Path
+
+from build_ffi_cohort import EXCLUSIVE_OPTIONS, OPTION_BOUNDS
+from package_pointer_batches import compiler_keys, package_groups
+from qualify_ffi_cohort import remaining_passes
+from recount_identical_ffi import traversal_facts
+from verify_unused_type_rebase import ROOT, digest, read, write_result
+
+CORE_RANK = ROOT / "evidence/coreutils-option-bounds-ranked-600571.json"
+UTIL_RANK = ROOT / "evidence/util-linux-exclusive-options-ranked.json"
+
+
+def wave_plan(control, source, queue, index):
+    groups = read(queue)
+    if groups != package_groups() or not 1 <= index <= len(groups):
+        raise ValueError("unknown package wave or stale public manifest")
+    selected, release = read(source), read(control)
+    if (selected["parent_link_sha256"] != digest(control)
+            or selected["parent_binary_sha256"] != release["binary"]["sha256"]):
+        raise ValueError("package inputs belong to a different compiler release")
+    group = groups[index - 1]
+    coreutils = group["package"] == "coreutils-9.12"
+    if not coreutils and group["package"] != "util-linux-2.42.4":
+        raise ValueError("no verified bounded option implementation for package")
+    ranking = CORE_RANK if coreutils else UTIL_RANK
+    target = OPTION_BOUNDS if coreutils else EXCLUSIVE_OPTIONS
+    ranked = read(ranking)["archives"]
+    states = {}
+    for key in compiler_keys(control, group):
+        parent = selected["archives"].get(key, {}).get("pilot")
+        if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
+            raise ValueError(f"wave archive belongs to a different compiler release: {key}")
+        if key not in ranked:
+            states[key] = "outside-ranking"
+        elif remaining_passes(parent, [target]):
+            states[key] = "pending"
+        elif traversal_facts(parent).get(target, {}).get("raw_pointer_types_removed", 0) > 0:
+            states[key] = "applied"
+        else:
+            raise ValueError(f"ranked archive recorded an empty bounded implementation: {key}")
+    return dict(wave=index, package=group["package"], public_names=group["public_names"],
+                control_sha256=digest(control), source_sha256=digest(source), queue_sha256=digest(queue),
+                ranking_sha256=digest(ranking), target=target, archives=states)
+
+
+def build_wave(control, source, queue, index, output):
+    from qualify_coreutils_help_nodes import batch as coreutils_batch, select as coreutils_select
+    from qualify_util_linux_exclusive import batch as util_linux_batch, select as util_linux_select
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / "build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        plan = wave_plan(control, source, queue, index)
+        plan_path = output / "plan.json"
+        if plan_path.exists() and read(plan_path) != plan:
+            raise ValueError("build directory belongs to another wave or compiler selection")
+        write_result(plan_path, plan)
+        keys = [key for key, status in plan["archives"].items() if status == "pending"]
+        if not keys:
+            return source
+        work = ROOT / "work/analysis"
+        ledger = output / "archives.json"
+        if plan["target"] == OPTION_BOUNDS:
+            ok = coreutils_batch(control, source, keys, work / "coreutils-option-bounds/cold", ledger, option_bounds=True)
+            select = coreutils_select
+        else:
+            ok = util_linux_batch(control, source, work / "util-linux-exclusive/cold", ledger, keys)
+            select = util_linux_select
+        builds = read(ledger)
+        if not ok or builds["failures"] or set(builds["verified"]) != set(keys):
+            raise ValueError(f"incomplete package builds in {ledger}")
+        if digest(source) != plan["source_sha256"]:
+            raise ValueError("package source selection changed during the build")
+        out = output / "selected"
+        if not out.exists():
+            select(control, source, ledger, out)
+        selection, receipt = out / "selection.json", read(out / "source.json")
+        if (set(receipt["replacements"]) != set(keys) or receipt["previous_selection_sha256"] != digest(source)
+                or receipt["selection_sha256"] != digest(selection)):
+            raise ValueError("package selection does not account for every pending archive")
+        for key, result in builds["verified"].items():
+            if receipt["replacements"][key]["pilot_sha256"] != result["pilot_sha256"]:
+                raise ValueError(f"package archive changed after selection: {key}")
+        return selection
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for arg in ("control", "source", "queue", "output"):
+        cli.add_argument(arg, type=Path)
+    cli.add_argument("--wave", type=int, required=True)
+    args = cli.parse_args()
+    print(build_wave(args.control, args.source, args.queue, args.wave, args.output))
