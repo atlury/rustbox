@@ -151,12 +151,12 @@ def inetutils_suite(cc, elf, stage, baseline):
                                     driver_sha256=digest(driver), report_sha256=digest(report))
 
 
-def run_suite(package, cc, elf, stage, batches=()):
+def run_suite(package, cc, elf, stage, batches=(), checkpoints=None):
     stage.mkdir()
     if package in grouped_package_commands.PACKAGES:
         return grouped_package_commands.run(package, cc, elf, stage)
     if package in SMALL_PACKAGES:
-        return run_batches(package, cc, elf, stage, batches)
+        return run_batches(package, cc, elf, stage, batches, checkpoints=checkpoints)
     name = package.split("-")[0]
     baseline = json.loads((ROOT / "evidence" / (package + "-oracle.json")).read_bytes())
     directory = ROOT / "work/analysis" / package / "oracle"
@@ -266,7 +266,7 @@ def verify_private_filesystem(result, elf_hash):
         raise ValueError("E2fsprogs filesystem comparisons differ from the verified control coverage")
 
 
-def check(elf, selection, comparison, *, side="candidate", changed_only=False):
+def check(elf, selection, comparison, *, side="candidate", changed_only=False, checkpoints=None):
     report = json.loads(comparison.read_bytes())
     checksum = report[side]["sha256"]
     if report["selection_sha256"] != digest(selection) or checksum != digest(elf):
@@ -293,7 +293,7 @@ def check(elf, selection, comparison, *, side="candidate", changed_only=False):
                 raise ValueError("unrecognized small archive in grouped link")
             # lsns enumerates this container's other processes during comparisons.
             for cc in ("gcc", "clang"):
-                key, data = run_suite(package, cc, local, root / (package + "-" + cc), batches)
+                key, data = run_suite(package, cc, local, root / (package + "-" + cc), batches, checkpoints)
                 results[key] = data
         with ThreadPoolExecutor(max_workers=2) as workers:
             jobs = [workers.submit(run_suite, package, cc, local, root / (package + "-" + cc))
@@ -326,4 +326,5 @@ if __name__ == "__main__":
     parser.add_argument("--side", choices=["parent", "candidate"], default="candidate")
     parser.add_argument("--changed-only", action="store_true", help="exercise packages with byte-changing archives")
     a = parser.parse_args()
-    write_result(a.output, check(a.elf.resolve(), a.selection, a.comparison, side=a.side, changed_only=a.changed_only))
+    write_result(a.output, check(a.elf.resolve(), a.selection, a.comparison, side=a.side, changed_only=a.changed_only,
+                                 checkpoints=a.output.parent / "command-batches"))

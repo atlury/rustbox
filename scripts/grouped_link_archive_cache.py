@@ -47,9 +47,26 @@ def archive_paths(release, selection):
     return paths
 
 
-def available():
-    raw = subprocess.check_output([*DOCKER, "-v", VOLUME + ":/cache:ro", IMAGE, "ls", "-1", "/cache"])
-    return {name for name in raw.decode().splitlines() if SHA.fullmatch(name)}
+def verified_objects(root, names):
+    matches = set()
+    for name in set(names):
+        if not SHA.fullmatch(name):
+            raise ValueError("invalid archive cache checksum")
+        path = root / name
+        if path.is_file() and digest(path) == name:
+            matches.add(name)
+    return matches
+
+
+def available(names):
+    wanted = sorted(set(names))
+    output = subprocess.check_output([*DOCKER, "-v", VOLUME + ":/cache:ro", "-v", f"{ROOT}:/work:ro",
+                                      "-w", "/work", IMAGE, "python3", "-B",
+                                      "scripts/grouped_link_archive_cache.py", "verify", *wanted])
+    found = set(json.loads(output))
+    if not found.issubset(wanted):
+        raise ValueError("Linux returned an unexpected archive cache checksum")
+    return found
 
 
 def mounts(control, selected, *, cached=None):
@@ -57,13 +74,13 @@ def mounts(control, selected, *, cached=None):
     if selected["parent_link_sha256"] != digest(control):
         raise ValueError("archive cache selection belongs to another compiler control")
     paths = archive_paths(read(control), selected)
-    cached = available() if cached is None else cached
+    cached = available(paths.values()) if cached is None else cached
     flags = []
     for path, expected in sorted(paths.items()):
         if expected in cached:
             if digest(ROOT / path) != expected:
                 raise ValueError(f"host archive differs from the selected bytes: {path}")
-            flags.extend(["--mount", f"type=volume,src={VOLUME},dst=/work/{path},volume-subpath={expected},readonly"])
+            flags.extend(["--mount", f"type=volume,src={VOLUME},dst=/work/{path},volume-subpath={expected},volume-nocopy,readonly"])
     return flags
 
 
@@ -85,6 +102,7 @@ def install(stream, root):
                     if h.hexdigest() != member.name or incoming.stat().st_size != member.size:
                         raise ValueError("Linux archive copy differs from its declared content")
                     os.chmod(incoming, 0o444)
+                    os.fsync(temp.fileno())
                     os.replace(incoming, root / member.name)
                 finally:
                     incoming.unlink(missing_ok=True)
@@ -116,7 +134,7 @@ def seed(control, selections, *, common_only=False, cold_directories=()):
             wanted.setdefault(checksum, ROOT / path)
     if not wanted:
         raise ValueError("no compiler archive inputs to stage")
-    missing = wanted.keys() - available()
+    missing = wanted.keys() - available(wanted)
     if missing:
         cmd = [*DOCKER, "-i", "-v", VOLUME + ":/cache", "-v", f"{ROOT}:/work:ro", "-w", "/work",
                IMAGE, "python3", "-B", "scripts/grouped_link_archive_cache.py", "install"]
@@ -133,7 +151,7 @@ def seed(control, selections, *, common_only=False, cold_directories=()):
                 process.stdin.close()
             if process.wait():
                 raise ValueError("Linux rejected the streamed archive inputs")
-    if not wanted.keys() <= available():
+    if missing and available(missing) != missing:
         raise ValueError("Linux archive store is incomplete after the checked transfer")
     return dict(available=len(wanted), copied=len(missing), bytes_copied=sum(wanted[k].stat().st_size for k in missing))
 
@@ -169,6 +187,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
     modes.add_parser("install")
+    modes.add_parser("verify").add_argument("checksums", nargs="*")
     prefill = modes.add_parser("seed")
     prefill.add_argument("control", type=Path)
     prefill.add_argument("selections", nargs="*", type=Path)
@@ -181,6 +200,8 @@ if __name__ == "__main__":
     a = cli.parse_args()
     if a.mode == "install":
         install(sys.stdin.buffer, CACHE)
+    elif a.mode == "verify":
+        print(json.dumps(sorted(verified_objects(CACHE, a.checksums))))
     elif a.mode == "compare":
         from verify_unused_type_rebase import write_result
         write_result(a.output, compare_inputs(a.control, a.folder))

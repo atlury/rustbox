@@ -1,5 +1,6 @@
 """Shared C symbol scans and archive namespace rewrites for the production linker."""
 # SPDX-License-Identifier: GPL-3.0-or-later
+from hashlib import sha256
 from pathlib import Path
 import re
 import shutil
@@ -25,13 +26,15 @@ def batch_c_symbols(library: Path) -> set[str]:
     return symbols
 
 
-def namespace_batch_archive(index: int, library: Path, selected: list[str], build: Path) -> Path:
+def namespace_batch_archive(index: int, library: Path, selected: list[str], build: Path, *, expected_sha256=None) -> Path:
     if not selected:
         return library
     prefix = f"rustbox_batch_{index:02d}_"
     output = build / "src" / f".rustbox-namespaced-{index:02d}-{library.name}"
     mapping = build / "src" / f".rustbox-namespaced-{index:02d}.map"
     shutil.copy2(library, output)
+    if expected_sha256 is not None and sha256(output.read_bytes()).hexdigest() != expected_sha256:
+        raise ValueError(f"staged compiler archive differs from its receipt: {library}")
     mapping.write_text(
         "".join(f"{symbol} {prefix}{symbol}\n" for symbol in selected),
         encoding="utf-8",

@@ -38,8 +38,13 @@ class LinkInput(unittest.TestCase):
                     groups.link_input(key,row,folder,release,[str(source)]*2)
                 release["namespaced_symbols"][source.name] = ["helper"]
                 slot = str(groups.BUILD/"src"/(".rustbox-namespaced-02-"+source.name))
-                _, direct = groups.link_input(key,row,folder,release,[slot])
+                namespaced, direct = groups.link_input(key,row,folder,release,[slot])
                 self.assertIsNone(direct)
+                other.write_bytes(b"corrupt after initial validation")
+                for stage, fn in (("direct-changed", prepare), ("namespace-changed", namespaced)):
+                    with self.assertRaisesRegex(ValueError,"staged compiler archive differs"):
+                        fn("candidate", root / stage)
+                other.write_bytes(b"candidate")
                 with self.assertRaisesRegex(ValueError,"ambiguous namespaced"):
                     groups.link_input(key,row,folder,release,[slot,str(source)])
                 symbols.side_effect = [{"helper"},{"other"}]

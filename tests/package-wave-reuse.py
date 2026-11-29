@@ -24,10 +24,12 @@ def check(linked):
         elf = root / "rustbox"
         shutil.copy2(linked / "rustbox", elf)
 
-        def run(name, cc, verified=None):
+        def run(name, cc, verified=None, *, interrupted=False, checkpoints=None):
             folder = root / name
             folder.mkdir()
-            return run_batches("coreutils-9.12", cc, elf, folder, ["true-false"], verified=verified)[1]
+            batches = ["true-false", "zzz-interrupted"] if interrupted else ["true-false"]
+            return run_batches("coreutils-9.12", cc, elf, folder, batches, verified=verified,
+                               checkpoints=checkpoints)[1]
 
         for cc in ("gcc", "clang"):
             first = run(cc + "-fresh", cc)
@@ -47,7 +49,22 @@ def check(linked):
             else:
                 raise AssertionError("accepted another executable")
             row = first["batches"]["true-false"]
-            results[cc] = dict(cases=row["passed"], fresh_runs=2, reused_runs=1,
+            checkpoints = root / "checkpoints"
+            try:
+                run(cc + "-interrupted", cc, interrupted=True, checkpoints=checkpoints)
+            except FileNotFoundError as exc:
+                assert str(exc.filename).endswith("zzz-interrupted.json")
+            else:
+                raise AssertionError("second batch should have interrupted the run")
+            resumed = run(cc + "-resumed", cc, checkpoints=checkpoints)
+            assert resumed["batches"] == first["batches"] and not list((root / (cc + "-resumed")).iterdir())
+            checkpoint = checkpoints / binary / cc / "true-false" / (row["invocation_sha256"] + ".json")
+            entry = read(checkpoint)
+            write_result(checkpoint, dict(entry, report=entry["report"] + " "))
+            restored = run(cc + "-corrupt", cc, checkpoints=checkpoints)
+            assert (root / (cc + "-corrupt/true-false.json")).is_file()
+            assert restored["batches"] == first["batches"] and read(checkpoint) == entry
+            results[cc] = dict(cases=row["passed"], fresh_runs=4, reused_runs=2,
                                invocation_sha256=row["invocation_sha256"], report_sha256=row["report_sha256"])
     return dict(elf_sha256=binary, compilers=results)
 

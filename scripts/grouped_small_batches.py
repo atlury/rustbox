@@ -92,22 +92,42 @@ def link_input(key, row, directory, release, argv, *, control_hash=None):
 
     def prepare(side, stage):
         source = original if side == "parent" else candidate
+        expected = control_sha if side == "parent" else candidate_sha
         if symbols:
             (stage / "src").mkdir(parents=True, exist_ok=True)
             if side == "parent" and installed is not None:
                 local = stage / "src" / installed.name
                 local.symlink_to(installed)
+                if digest(local) != entry["linker_input_sha256"]:
+                    raise ValueError(f"installed linker input changed for {key}")
             else:
-                local = namespace_batch_archive(index, source, symbols, stage)
+                local = namespace_batch_archive(index, source, symbols, stage, expected_sha256=expected)
         else:
             local = stage / key
             local.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, local)
-        return [local], {local}, {"archive_sha256":digest(source)}
+            if digest(local) != expected:
+                raise ValueError(f"staged compiler archive differs from its receipt: {source}")
+        return [local], {local}, {"archive_sha256":expected}
     return prepare, (None if symbols else Path(key))
 
 
-def run_batches(package, cc, elf, stage, names, *, verified=None):
+def completed_report(path, binary, token, cases):
+    """Recover a successful differential only for its exact executable and invocation."""
+    try:
+        entry = read(path)
+        raw = entry["report"].encode("utf-8")
+        checksum = sha256(raw).hexdigest()
+        report = json.loads(raw)
+        if (entry["binary_sha256"] == binary and entry["invocation_sha256"] == token
+                and entry["report_sha256"] == checksum and report["passed"] == report["cases"] == cases):
+            return checksum
+    except (FileNotFoundError, ValueError, TypeError, AttributeError, KeyError):
+        pass
+    return None
+
+
+def run_batches(package, cc, elf, stage, names, *, verified=None, checkpoints=None):
     group = PACKAGES[package]
     if not names:
         raise ValueError(f"no changed {group} batches selected")
@@ -116,8 +136,9 @@ def run_batches(package, cc, elf, stage, names, *, verified=None):
     expected = {row["batch"]:row["result"]["cases"] for row in baseline["records"]}
     results = {}
     previous = {}
+    binary = digest(elf) if verified is not None or checkpoints is not None else None
     if verified is not None:
-        if verified["binary_sha256"] != digest(elf) or verified["side"] != "candidate":
+        if verified["binary_sha256"] != binary or verified["side"] != "candidate":
             raise ValueError("batch comparisons belong to another executable")
         previous = verified["suites"].get(group + "-" + cc, {}).get("batches", {})
     reused = []
@@ -163,6 +184,17 @@ def run_batches(package, cc, elf, stage, names, *, verified=None):
             reused.append(name)
             continue
         output = stage / (name + ".json")
+        checkpoint = None
+        if checkpoints is not None:
+            directory = checkpoints / binary / cc / name
+            directory.mkdir(parents=True, exist_ok=True)
+            checkpoint = directory / (token + ".json")
+            checksum = completed_report(checkpoint, binary, token, expected[name])
+            if checksum:
+                results[name] = dict(passed=expected[name], canonical_sha256=binaries, invocation_sha256=token,
+                                     report_sha256=checksum, driver_sha256=signature["driver"])
+                reused.append(name)
+                continue
         process = subprocess.run([sys.executable, driver, *args, "--output", output])
         if process.returncode and output.exists():
             details = read(output).get("failures")
@@ -176,6 +208,11 @@ def run_batches(package, cc, elf, stage, names, *, verified=None):
             raise ValueError(f"{name} differential driver changed during execution")
         results[name] = dict(passed=result["passed"], canonical_sha256=binaries, invocation_sha256=token,
                              report_sha256=digest(output), driver_sha256=signature["driver"])
+        if checkpoint:
+            from qualify_iproute2_combined_names import write_result
+            write_result(checkpoint, dict(binary_sha256=binary, invocation_sha256=token,
+                                          report_sha256=results[name]["report_sha256"],
+                                          report=output.read_bytes().decode("utf-8")))
     summary = dict(passed=sum(row["passed"] for row in results.values()), batches=results)
     if verified is not None:
         summary["reused_batches"] = reused

@@ -35,6 +35,12 @@ class Cache(unittest.TestCase):
                 cache.install(io.BytesIO(stream(key, data).read()[:4000]), root)
             self.assertEqual(list(root.iterdir()), [])
             cache.install(stream(key, data), root)
+            self.assertEqual(cache.verified_objects(root, [key]), {key})
+            (root / key).chmod(0o644)
+            (root / key).write_bytes(b"corrupted")
+            self.assertEqual(cache.verified_objects(root, [key]), set())
+            cache.install(stream(key, data), root)
+            self.assertEqual(cache.verified_objects(root, [key, "0" * 64]), {key})
             with self.assertRaises(ValueError):
                 cache.install(stream(key, b"changed"), root)
             self.assertEqual([p.name for p in root.iterdir()], [key])
@@ -57,7 +63,7 @@ class Cache(unittest.TestCase):
             self.assertEqual(cache.mounts(control, selected, cached=set()), [])
             flags = cache.mounts(control, selected, cached={expected})
             self.assertEqual(flags, ["--mount",
-                f"type=volume,src={cache.VOLUME},dst=/work/{key},volume-subpath={expected},readonly"])
+                f"type=volume,src={cache.VOLUME},dst=/work/{key},volume-subpath={expected},volume-nocopy,readonly"])
             source.write_bytes(b"modified")
             with self.assertRaisesRegex(ValueError, "host archive differs"):
                 cache.mounts(control, selected, cached={expected})

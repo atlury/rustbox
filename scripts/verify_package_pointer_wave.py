@@ -54,7 +54,8 @@ def verify(control, source, queue, index, group, output):
         for cc in ("gcc", "clang"):
             stage = root / cc
             stage.mkdir(mode=0o755)
-            _, result = run_batches(wave["package"], cc, local, stage, wave["archives"], verified=commands)
+            _, result = run_batches(wave["package"], cc, local, stage, wave["archives"], verified=commands,
+                                    checkpoints=output.parent / "command-batches")
             if result["passed"] != wave["canonical_cases_per_compiler"] or result["batches"].keys() != set(wave["archives"]):
                 raise ValueError(f"incomplete {cc} oracle coverage for the wave")
             results[cc] = result
