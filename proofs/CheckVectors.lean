@@ -7,6 +7,8 @@ open RustboxCore.Yes
 open RustboxCore.Echo
 open RustboxCore.Sleep
 open RustboxCore.Mode
+open RustboxCore.Base64
+open RustboxCore.Factor
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -100,3 +102,15 @@ def main : IO Unit := do
     ]
   for (oldm, dir, um, ch) in modeCases do
     IO.println s!"mode:{oldm.toNat}:{dir}:{um.toNat}:{(modeAdjust oldm dir um ch).toNat}"
+
+  let b64Triples : List (UInt8 × UInt8 × UInt8) :=
+    [(0x61, 0x62, 0x63), (0x00, 0xff, 0x80), (0x66, 0x6f, 0x6f)]
+  for (b0, b1, b2) in b64Triples do
+    let enc := encodeBlock3 b0 b1 b2
+    let dec := decodeBlock4 enc
+    IO.println s!"b64:{b0.toNat}:{b1.toNat}:{b2.toNat}:{enc.toNat}:{dec.toNat}"
+
+  let facNums : List Nat := [0, 1, 2, 12, 97, 120, 65535]
+  for n in facNums do
+    let fs := String.intercalate "," ((trialFactorize n).map toString)
+    IO.println s!"factor:{n}:{fs}"

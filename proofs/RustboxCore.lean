@@ -5,3 +5,5 @@ import RustboxCore.Yes
 import RustboxCore.Echo
 import RustboxCore.Sleep
 import RustboxCore.Mode
+import RustboxCore.Base64
+import RustboxCore.Factor
