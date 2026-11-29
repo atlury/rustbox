@@ -73,7 +73,7 @@ def inputs(control, selection, ranking):
     return dict(selection_sha256=pinned, control_sha256=digest(control), ranking_sha256=digest(ranking), archives=rows)
 
 
-def check_archives(report, ranking, engines):
+def check_archives(report, ranking, engines, *, built_only=False):
     plan = json.loads(ranking.read_bytes())
     if (report["ranking_sha256"] != digest(ranking) or report["selection_sha256"] != plan["selection_sha256"]
             or not plan["archives"] or report["archives"].keys() != plan["archives"].keys()):
@@ -82,27 +82,27 @@ def check_archives(report, ranking, engines):
     for key, expected in report["archives"].items():
         name = Path(key).name.removeprefix("lib").removesuffix("_audit.a")
         folder = engines / name
+        if built_only and not folder.exists():
+            continue
         pilot = json.loads((folder / "pilot.json").read_bytes())
-        qualification = json.loads((engines / (name + ".json")).read_bytes())
         if (pilot["archive"] != key or pilot["candidate_sources_sha256"] != expected["final_sources_sha256"]
                 or pilot["raw_pointer_types_removed"] != expected["expected_total"]
                 or pilot["compiler_selected_sources"] != expected["modules"]
                 or pilot["route_prefix_match"]["raw_pointer_types_removed"] != plan["archives"][key]["gain"]
-                or qualification["archive"] != pilot or qualification["link_sha256"] != report["control_sha256"]
                 or digest(folder / Path(key).name) != pilot["candidate_sha256"]):
             raise ValueError(f"{name} archive differs from its expected compiler inputs")
+        if not built_only:
+            qualification = json.loads((engines / (name + ".json")).read_bytes())
+            if qualification["archive"] != pilot or qualification["link_sha256"] != report["control_sha256"]:
+                raise ValueError(f"{name} canonical checks belong to another archive")
         archives[folder / Path(key).name] = pilot["candidate_sha256"]
     return archives
 
 
-def check_reads(archives, output):
+def verify_reads(archives, result):
     from test_iproute2_prefix_bounds import CASES, FIXTURE, HEADER, HELPER
 
     driver = Path(__file__).with_name("test_iproute2_prefix_bounds.py")
-    command = [sys.executable, "-B", driver]
-    for archive in sorted(archives):
-        command.extend(["--archive", archive])
-    result = json.loads(output.read_bytes() if output.exists() else subprocess.check_output(command))
     expected = {archive.name: checksum for archive, checksum in archives.items()}
     profiles = result["profiles"]
     if (profiles.keys() != expected.keys()
@@ -112,7 +112,37 @@ def check_reads(archives, output):
             or result["helper_sha256"] != digest(HELPER) or result["fixture_sha256"] != digest(FIXTURE)
             or result["driver_sha256"] != digest(driver)):
         raise ValueError("memory checks do not cover the exact routing archives and fixture")
-    if not output.exists():
+
+
+def check_reads(archives, output=None):
+    if output and output.exists():
+        verify_reads(archives, json.loads(output.read_bytes()))
+        return
+    if not archives:
+        return
+    profiles, pending = {}, {}
+    for archive, checksum in archives.items():
+        receipt = archive.parent / "prefix-read-bounds.json"
+        try:
+            result = json.loads(receipt.read_bytes())
+            verify_reads({archive: checksum}, result)
+        except (FileNotFoundError, KeyError, TypeError, ValueError):
+            pending[archive] = checksum
+        else:
+            profiles.update(result["profiles"])
+    if pending:
+        command = [sys.executable, "-B", Path(__file__).with_name("test_iproute2_prefix_bounds.py")]
+        for archive in sorted(pending):
+            command.extend(["--archive", archive])
+        result = json.loads(subprocess.check_output(command))
+        verify_reads(pending, result)
+        for archive in pending:
+            single = {archive.name: result["profiles"][archive.name]}
+            write_result(archive.parent / "prefix-read-bounds.json", dict(result, profiles=single))
+        profiles.update(result["profiles"])
+    if output:
+        result = dict(result, profiles=profiles)
+        verify_reads(archives, result)
         write_result(output, result)
 
 
@@ -123,15 +153,19 @@ if __name__ == "__main__":
     for field in ("control", "selection", "ranking"):
         preview.add_argument(field, type=Path)
     verify = modes.add_parser("check")
-    for field in ("report", "ranking", "engines"):
-        verify.add_argument(field, type=Path)
+    early = modes.add_parser("check-built", help="run memory checks on available cold archives while command tests continue")
+    for parser in (verify, early):
+        for field in ("report", "ranking", "engines"):
+            parser.add_argument(field, type=Path)
     verify.add_argument("--memcheck-output", type=Path, help="run or verify memory checks on the complete archive set")
     args = cli.parse_args()
     if args.mode == "preview":
         print(json.dumps(inputs(args.control, args.selection, args.ranking), indent=2, sort_keys=True))
     else:
         report = json.loads(args.report.read_bytes())
-        archives = check_archives(report, args.ranking, args.engines)
-        if args.memcheck_output:
+        archives = check_archives(report, args.ranking, args.engines, built_only=args.mode == "check-built")
+        if args.mode == "check-built":
+            check_reads(archives)
+        elif args.memcheck_output:
             check_reads(archives, args.memcheck_output)
-        print(f"Verified {len(report['archives'])} routing archives")
+        print(f"Verified {len(archives)} of {len(report['archives'])} routing archives")
