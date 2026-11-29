@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+GNU `last_component` and `base_len` now have a Linux byte-slice implementation. Two compiler-source replays identified the same **34 archives across nine releases**, including all 26 Inetutils engines. Each pair replaces eight raw dereferences and eight pointer-offset calls. The projected reduction is **102 raw-pointer type occurrences**. The C entry points still accept NUL-terminated paths and return an offset into the caller’s buffer or its effective length. [Per-archive source fingerprints](evidence/gnulib-basename-source.json).
+
 The current compiler sources for ss passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 1,716 further raw-pointer type occurrences and the grouped source census is **526,210**. [Compiler and archive test receipts](evidence/cascaded-source-526210.json).
 
 The glibc 2.44 static executable completed its public suite with **11,760 passes in 11,762 recorded comparisons**. 5 of 38 batches reported failures. The dispatcher passed 884 checks. [Complete totals, affected batches and executable identity](evidence/static-glibc-four-public.json).
