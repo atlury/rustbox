@@ -1,0 +1,550 @@
+{
+  "baseline_evidence_sha256": "77b0e09fde2e65d2d44ad8f388ae3a0a5c539cb9619bb957f46b3dcdc760961b",
+  "coverage": {
+    "archive_sha256": {
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": "42334be48312cb52e0dfbdf2f12cecdfe35d4b0363d2ec877c3597d597c31e56",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": "cf3baf7ccc6f8856d0875cafa2ec4290a29a6ca8591975645d67db5b89bd2a60",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-03-stable/target/release/libcoreutils_small_03_reachable.a": "2247f25e801f9259994595441d889d844b8b9d8dbb68c975f8745b498fa9b9df",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": "d7a7002eedcded4b73d98f069a8a2660d83c8b1e975d9bf850b32b095b781e99",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": "45f985aa31a8c4acffc6d05f4f4d957b520fd5071d021695e5309512e3d0fe4c",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": "a5cb782c4d89fb9bc48b24f35015c1b829ad40d61d69021c9453a209cec902f4",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": "3a61094f7045c5264aabd555abf97690a82457d74df7bf71e2ff6151f668c5b2",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": "3c01c7d584122126258a5d88fe4cbdc6ec0f681399df5522133e93e1fa81f8b4",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": "5a25cb242ba516eb70faf84b5232b21f67702db0f539dc73c70093f044856dcf",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": "a99d49409a516cb2d2e2ce56b0ee4ca24a832343778b8eb60f5e636e5e6091b6",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-12-stable/target/release/libcoreutils_small_12_reachable.a": "45635aab49e0ffb1a5995beb28ea045d1df8ef66fad066f26e74702b391b90c2",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-13-stable/target/release/libcoreutils_small_13_reachable.a": "2cc1b69564ebc83dfa3d6f3c40c09244a7064bcc1f47533969ab011273c24293",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-15-stable/target/release/libcoreutils_small_15_normalized_reachable.a": "a4e9e38619f3b1cec431a014a7b354c5e167d9e13e7edeaaa962c2e2f521a713",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-17-stable/target/release/libcoreutils_small_17_normalized_reachable.a": "f599b2290e5bfe94cfc91bba8bd3af587c67d28b7baa19be6bd849ad050bcbf7",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/true-false-stable/target/release/libtrue_false_reachable.a": "20805d92bd2c80a90252968e109df967b8d20a0e0a920225d739f886af7bf827"
+    },
+    "binary_sha256": "60de4c1ead3e69484ed9c7a5cf17936abe1588809ec5aa1880bb9ab0fcb7ef9e",
+    "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "compiler_selection_sha256": "fa8de6f6506115b08ad9f122d09e06a04d2f647b44a862be66e42dfe17a761e4",
+    "compilers": {
+      "clang": {
+        "batches": {
+          "coreutils-small-01": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "eaa59c29e98ba534dfe58194049df551e0df0ca2d13f2e158883518078b19dff",
+            "invocation_sha256": "8522885a2fbdaddc40591934864214cdfa897b067325175aedb4571fd9ccb9b5",
+            "passed": 990,
+            "report_sha256": "3354d394527ebcb5a49f00e910fbbe0de7196732f39b34bf1cdd37b5da6841b3"
+          },
+          "coreutils-small-02": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "ffb6e5a2a940f3498b4545fd0a51c381433d40e04b8c181caff98b2ddacde08b",
+            "invocation_sha256": "3a3673e1785c2fe1dda7a52b3e0b094dc156f6cd63aff55537e207f66d8329e3",
+            "passed": 710,
+            "report_sha256": "e97aa53df9453809742079c8a279b1c3ce364c7a5a825c48c48ce95542f54333"
+          },
+          "coreutils-small-03": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "ffb689fbad4524188429c6b86b07a3870aadae467086c6ba022fa64eb1f3d497",
+            "invocation_sha256": "efdb73c12cb03fff70b831c8a8713750c73c8c9af924b3139d17120ee8a81ca4",
+            "passed": 1150,
+            "report_sha256": "11f75ec768502ef64f96e98a15cfbd97acae88c98b7e48a0838156b87a9eec95"
+          },
+          "coreutils-small-04": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0",
+              "src/libstdbuf.so": "dbebeac33366ec4a13d5b5cd4044f5ba3d5442eea78c4b8249a4aba0fe93d986"
+            },
+            "driver_sha256": "1fb29315b47efb7d58d4560936184f5997440ef25148d318217a220659c98a6a",
+            "invocation_sha256": "314406c7d5c25b72d6f5cbb7842e5164343c3e52113a871a2673673f87fbe1d8",
+            "passed": 750,
+            "report_sha256": "22fc4e9ac149e449d414096479dd69571cf66e17befff4c9b305519802615f82"
+          },
+          "coreutils-small-05": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "6c64abad481232c42876e5b8f81b094ca5b2e87a9a5018fe23f7477f631e1820",
+            "invocation_sha256": "01755543672dd3b568f697c0388bedd532606b4b3cc1ab3c35e62b9b0f1257a5",
+            "passed": 1030,
+            "report_sha256": "5c25fd5df6fbe6b79c83cba15fbeceac4a897a040954c605e00c18ab8dc6267e"
+          },
+          "coreutils-small-06": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "0f58d20ecc5706dc84989bf140658fec26c26fb22e53330578507d2d199d1a38",
+            "invocation_sha256": "3c1fbb4062e54e2c7e20d056c8971e44409c095903d6c4cde8c9d4b17a3eab7e",
+            "passed": 1370,
+            "report_sha256": "ac5b3751d8618fd693ceb559ff7dd6b7ab24fe8c837a4ef36fe3995bb5cd1eb4"
+          },
+          "coreutils-small-07": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "454f2bd352939d34f5466d9736b1f11fa74e5b463c88850ccce490531d1abd9c",
+            "invocation_sha256": "fd6b78e1dc5171931253afacabcd130b6a0a136cceffa50c7f5fa16c6d85995f",
+            "passed": 1110,
+            "report_sha256": "195c8cc0078d3280352abcb31cea025cc3635710801770628f5521f610a0a76f"
+          },
+          "coreutils-small-08": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "13734c5eb89708f7fc6a27f10ad7b11740c0525a0fb2cd2f925c942544831ec2",
+            "invocation_sha256": "3ec4769922f60bbd814390d23b6bcbeb24b06f66caf08d08536dbd2e1aebacbc",
+            "passed": 1100,
+            "report_sha256": "018c8491c9521c0f20055238b195e8706b2cc5b1a81eca45b8bffe4ab8efea67"
+          },
+          "coreutils-small-09": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "cbe55154edc21ea235e6f12db406b6da55dd09b7f305c256c3ca19c282e8fc12",
+            "invocation_sha256": "7db0e7bbf02ffb0e00f16d99d9fcc20a386078f10f9292c13e2cb9cd4f08b94b",
+            "passed": 900,
+            "report_sha256": "ba69f1905a6466c78f4d6d41c7dddee05d6889dcc97c2962875be4ae9f29ad02"
+          },
+          "coreutils-small-10": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "9c96852dec9c6ed1b5369d92558362ed1986db39f13b9378276787bac40ced96",
+            "invocation_sha256": "0ace72e8d172b3323435cf3cf2f9986754fd917d04ba2d67196eedaaa9cf21a9",
+            "passed": 700,
+            "report_sha256": "5af0bb1bf8615a67bdd25bda37aaca8a5e9cc86529dd97b827f9bb24fe1280a1"
+          },
+          "coreutils-small-11": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "bfd45921ecc55f405c910093ea0a628bf774ce502954d6daeb0b88716a6eddad",
+            "invocation_sha256": "2b97a42732d6b0d3dbdee5c3b976af5acf61f5ea546513d68b770fc92fa971ef",
+            "passed": 530,
+            "report_sha256": "4be5b737c54d6c5088bdcafa2507a034326dbf5cbeefaf8f1b51ffb253e29911"
+          },
+          "coreutils-small-12": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "3d72e8d86327f429339682136787d6975161130da4042ae57c6835a81dccf690",
+            "invocation_sha256": "b1d72da4aa593f9949174903a7872897f7727661802b3328f23e0144b2b71990",
+            "passed": 160,
+            "report_sha256": "ea130853795897a93efe3b6a661795b5686eeef5a8cd199d33a7bf1a57840121"
+          },
+          "coreutils-small-13": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "98fc5ec6af1a556bb330fec09e16b4c1ac95014c0030a4c14cbbc13778078eda",
+            "invocation_sha256": "2986c79b5f2285720b9f1d23a320f89d15fd609db7fbdaf5d53798f4b673eea0",
+            "passed": 180,
+            "report_sha256": "0a3128fe457a81ab2976c13e7fd448346353995ddf80aa0d64815588ebb8b7fc"
+          },
+          "coreutils-small-14": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "b2116dfa7d917c47548d1740ef04800097c30ed51afb3d4ce01479cc9aff85ff",
+            "invocation_sha256": "852f288113fcfb2d9e0d9830ded4f71fe91e9e48acf9ff5d9a748db9d3afaa65",
+            "passed": 280,
+            "report_sha256": "78812bb248ef7807cfcd550aa39163d5f056d5f0b43d60e46d800530e25c3c6f"
+          },
+          "coreutils-small-15": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "263e8d933f5e58c4bc7eac64b4a20266939c644195183c8b3d78733d908b0535",
+            "invocation_sha256": "ca1fc319edcc23a93246b97f50460f59939778bbe28da62571feb7a0c8a80fdc",
+            "passed": 270,
+            "report_sha256": "dfb0f8b5ac7402b5266e4dc22652afa7bf70ee4b6edeaa7451d011a7e8b1e243"
+          },
+          "coreutils-small-16": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "541cad26269f55b5470a26d0138bf4a341a7417b7c7184c32f446270dcf544ae",
+            "invocation_sha256": "50f40b2f97bbbaf5179030ec1cbec2abb8e513f5d449e6e819e45ab17a942377",
+            "passed": 290,
+            "report_sha256": "fc4e011c8a60f2b7093153964be5280ab09d7b52f898fe5b9f30b9d6f2afca8d"
+          },
+          "coreutils-small-17": {
+            "canonical_sha256": {
+              "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+            },
+            "driver_sha256": "256800f91ced708ff23435f86f02f9cc82a68998479fd996b80882d8cf7dbaeb",
+            "invocation_sha256": "1b18e816b7571d40bcf66cd5a17fd99a74f82af33aead6398f09f5df7e1ab516",
+            "passed": 360,
+            "report_sha256": "1bbdd9b9c5b70bb170d9ea4b06ca88c41ab503e52f0b7680ad1c204ffb542307"
+          },
+          "true-false": {
+            "canonical_sha256": {
+              "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+            },
+            "driver_sha256": "0b14593e5d0198088efc63d58bee81984b8438c50aa98a0c6d929c6fc9bcc3c5",
+            "invocation_sha256": "f591c4313c6d3877bd9767ad9e3bd0652882ad671c9b5130e76cdb2782ed3dec",
+            "passed": 200,
+            "report_sha256": "51ce0715e3eb61e127bd4099ed1ea0fd6979fc7c0cc59a1ea7cb0bf0ec57fbdb"
+          }
+        },
+        "passed": 12080,
+        "reused_batches": [
+          "coreutils-small-01",
+          "coreutils-small-02",
+          "coreutils-small-04",
+          "coreutils-small-05",
+          "coreutils-small-06",
+          "coreutils-small-07",
+          "coreutils-small-08",
+          "coreutils-small-09",
+          "coreutils-small-11",
+          "true-false"
+        ]
+      },
+      "gcc": {
+        "batches": {
+          "coreutils-small-01": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "eaa59c29e98ba534dfe58194049df551e0df0ca2d13f2e158883518078b19dff",
+            "invocation_sha256": "64236b06bca345e8f1a0418c71fbcef6b7f9ea605d0d723551d92c67773523f4",
+            "passed": 990,
+            "report_sha256": "3354d394527ebcb5a49f00e910fbbe0de7196732f39b34bf1cdd37b5da6841b3"
+          },
+          "coreutils-small-02": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "ffb6e5a2a940f3498b4545fd0a51c381433d40e04b8c181caff98b2ddacde08b",
+            "invocation_sha256": "87de0498278cdc20a61c4af5ab25154427d4e9cad036b992e347966b9474ecfb",
+            "passed": 710,
+            "report_sha256": "e97aa53df9453809742079c8a279b1c3ce364c7a5a825c48c48ce95542f54333"
+          },
+          "coreutils-small-03": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "ffb689fbad4524188429c6b86b07a3870aadae467086c6ba022fa64eb1f3d497",
+            "invocation_sha256": "5bc1c8608bd6c6ebdae3cbb2c837b3c9ca1144e392661de17e411819cf0b3414",
+            "passed": 1150,
+            "report_sha256": "11f75ec768502ef64f96e98a15cfbd97acae88c98b7e48a0838156b87a9eec95"
+          },
+          "coreutils-small-04": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80",
+              "src/libstdbuf.so": "043d494d7b877fe6a912d4fe576edb159452f7c00e2ecb7677963baeb61b9ed6"
+            },
+            "driver_sha256": "1fb29315b47efb7d58d4560936184f5997440ef25148d318217a220659c98a6a",
+            "invocation_sha256": "1edd91dfd8d4747674b8f0a984d34901d76fa5363647ff1594bf37a59897b35a",
+            "passed": 750,
+            "report_sha256": "6edd0400a8b7bb7bebd6babb47205d9988f3624681792faaa72d2eb1acd654af"
+          },
+          "coreutils-small-05": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "6c64abad481232c42876e5b8f81b094ca5b2e87a9a5018fe23f7477f631e1820",
+            "invocation_sha256": "eb13ed9aa245a6351121661ac2e14ee64910181c6a534e14ccb04350ddbffd43",
+            "passed": 1030,
+            "report_sha256": "5c25fd5df6fbe6b79c83cba15fbeceac4a897a040954c605e00c18ab8dc6267e"
+          },
+          "coreutils-small-06": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "0f58d20ecc5706dc84989bf140658fec26c26fb22e53330578507d2d199d1a38",
+            "invocation_sha256": "973766189dc44334113455282772ed70a130a4edbc46cced298cb7bec2442882",
+            "passed": 1370,
+            "report_sha256": "ac5b3751d8618fd693ceb559ff7dd6b7ab24fe8c837a4ef36fe3995bb5cd1eb4"
+          },
+          "coreutils-small-07": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "454f2bd352939d34f5466d9736b1f11fa74e5b463c88850ccce490531d1abd9c",
+            "invocation_sha256": "d2c07aed41929de3d92e5fa2d552350f220f606ba38e8061f0f1d5330d1198ba",
+            "passed": 1110,
+            "report_sha256": "195c8cc0078d3280352abcb31cea025cc3635710801770628f5521f610a0a76f"
+          },
+          "coreutils-small-08": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "13734c5eb89708f7fc6a27f10ad7b11740c0525a0fb2cd2f925c942544831ec2",
+            "invocation_sha256": "3b0405ffb27ede3aea27f5920d1f15f7519634cf5f8a2398a6508790006c6781",
+            "passed": 1100,
+            "report_sha256": "018c8491c9521c0f20055238b195e8706b2cc5b1a81eca45b8bffe4ab8efea67"
+          },
+          "coreutils-small-09": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "cbe55154edc21ea235e6f12db406b6da55dd09b7f305c256c3ca19c282e8fc12",
+            "invocation_sha256": "1a7f8a72020e6836f2ed8c1bfa4aeebc545c264ab06ffac191f5b75a3ac3a828",
+            "passed": 900,
+            "report_sha256": "ba69f1905a6466c78f4d6d41c7dddee05d6889dcc97c2962875be4ae9f29ad02"
+          },
+          "coreutils-small-10": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "9c96852dec9c6ed1b5369d92558362ed1986db39f13b9378276787bac40ced96",
+            "invocation_sha256": "62ffa0a3294b7b9e97e105181ebf30a6350f3b74f24353adcd03cf6f93522100",
+            "passed": 700,
+            "report_sha256": "5af0bb1bf8615a67bdd25bda37aaca8a5e9cc86529dd97b827f9bb24fe1280a1"
+          },
+          "coreutils-small-11": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "bfd45921ecc55f405c910093ea0a628bf774ce502954d6daeb0b88716a6eddad",
+            "invocation_sha256": "d9ca57abe0c7051247c1f83ef1d5b9cc04aed92abcdc3f5612fd453336d4b343",
+            "passed": 530,
+            "report_sha256": "4be5b737c54d6c5088bdcafa2507a034326dbf5cbeefaf8f1b51ffb253e29911"
+          },
+          "coreutils-small-12": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "3d72e8d86327f429339682136787d6975161130da4042ae57c6835a81dccf690",
+            "invocation_sha256": "e90445a585593bf2a10c759150bbd6183ecdd9f0b53e2de1491c0bf21ce56367",
+            "passed": 160,
+            "report_sha256": "ea130853795897a93efe3b6a661795b5686eeef5a8cd199d33a7bf1a57840121"
+          },
+          "coreutils-small-13": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "98fc5ec6af1a556bb330fec09e16b4c1ac95014c0030a4c14cbbc13778078eda",
+            "invocation_sha256": "5d9ac175a97d3eab74afed7dada10da87b256d8833d6eddd9fe0e65f5675b3fb",
+            "passed": 180,
+            "report_sha256": "0a3128fe457a81ab2976c13e7fd448346353995ddf80aa0d64815588ebb8b7fc"
+          },
+          "coreutils-small-14": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "b2116dfa7d917c47548d1740ef04800097c30ed51afb3d4ce01479cc9aff85ff",
+            "invocation_sha256": "90329412193a99d677cc5791a65b78c7d0fabdb4fec85118e573a808e81dd8fe",
+            "passed": 280,
+            "report_sha256": "78812bb248ef7807cfcd550aa39163d5f056d5f0b43d60e46d800530e25c3c6f"
+          },
+          "coreutils-small-15": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "263e8d933f5e58c4bc7eac64b4a20266939c644195183c8b3d78733d908b0535",
+            "invocation_sha256": "086d529300a12317b16ef8962371773789afd75c624cf499725eae6556bd0667",
+            "passed": 270,
+            "report_sha256": "dfb0f8b5ac7402b5266e4dc22652afa7bf70ee4b6edeaa7451d011a7e8b1e243"
+          },
+          "coreutils-small-16": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "541cad26269f55b5470a26d0138bf4a341a7417b7c7184c32f446270dcf544ae",
+            "invocation_sha256": "2fb8fc57c347c5d66611a6854f4bc65f50484fa05f566d4babca85ebec83a701",
+            "passed": 290,
+            "report_sha256": "fc4e011c8a60f2b7093153964be5280ab09d7b52f898fe5b9f30b9d6f2afca8d"
+          },
+          "coreutils-small-17": {
+            "canonical_sha256": {
+              "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+            },
+            "driver_sha256": "256800f91ced708ff23435f86f02f9cc82a68998479fd996b80882d8cf7dbaeb",
+            "invocation_sha256": "b4f7b2242216747ec9ff40b3ffa942c05f2940d8e87acb95400b7c35e5e9ff8a",
+            "passed": 360,
+            "report_sha256": "1bbdd9b9c5b70bb170d9ea4b06ca88c41ab503e52f0b7680ad1c204ffb542307"
+          },
+          "true-false": {
+            "canonical_sha256": {
+              "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+            },
+            "driver_sha256": "0b14593e5d0198088efc63d58bee81984b8438c50aa98a0c6d929c6fc9bcc3c5",
+            "invocation_sha256": "1956ebdf57d315a559fc14bfeb47f7dc395b8112dc09251bf0356f9163514f4b",
+            "passed": 200,
+            "report_sha256": "51ce0715e3eb61e127bd4099ed1ea0fd6979fc7c0cc59a1ea7cb0bf0ec57fbdb"
+          }
+        },
+        "passed": 12080,
+        "reused_batches": [
+          "coreutils-small-01",
+          "coreutils-small-02",
+          "coreutils-small-04",
+          "coreutils-small-05",
+          "coreutils-small-06",
+          "coreutils-small-07",
+          "coreutils-small-08",
+          "coreutils-small-09",
+          "coreutils-small-11",
+          "true-false"
+        ]
+      }
+    },
+    "group": {
+      "archives": [
+        "true-false",
+        "coreutils-small-01",
+        "coreutils-small-02",
+        "coreutils-small-03",
+        "coreutils-small-04",
+        "coreutils-small-05",
+        "coreutils-small-06",
+        "coreutils-small-07",
+        "coreutils-small-08",
+        "coreutils-small-09",
+        "coreutils-small-10",
+        "coreutils-small-11",
+        "coreutils-small-12",
+        "coreutils-small-13",
+        "coreutils-small-14",
+        "coreutils-small-15",
+        "coreutils-small-16",
+        "coreutils-small-17"
+      ],
+      "canonical_cases_per_compiler": 12080,
+      "package": "coreutils-9.12",
+      "public_names": [
+        "[",
+        "arch",
+        "b2sum",
+        "base32",
+        "base64",
+        "basename",
+        "basenc",
+        "cat",
+        "chgrp",
+        "chmod",
+        "chown",
+        "chroot",
+        "cksum",
+        "comm",
+        "cp",
+        "csplit",
+        "cut",
+        "date",
+        "dd",
+        "df",
+        "dir",
+        "dircolors",
+        "dirname",
+        "du",
+        "echo",
+        "env",
+        "expand",
+        "expr",
+        "false",
+        "fmt",
+        "fold",
+        "groups",
+        "head",
+        "hostid",
+        "hostname",
+        "id",
+        "install",
+        "join",
+        "kill",
+        "link",
+        "ln",
+        "logname",
+        "ls",
+        "md5sum",
+        "mkdir",
+        "mkfifo",
+        "mknod",
+        "mktemp",
+        "mv",
+        "nice",
+        "nl",
+        "nohup",
+        "nproc",
+        "paste",
+        "pathchk",
+        "pinky",
+        "pr",
+        "printenv",
+        "ptx",
+        "pwd",
+        "readlink",
+        "realpath",
+        "rm",
+        "rmdir",
+        "sha1sum",
+        "sha224sum",
+        "sha256sum",
+        "sha384sum",
+        "sha512sum",
+        "shred",
+        "shuf",
+        "sleep",
+        "split",
+        "stat",
+        "stdbuf",
+        "stty",
+        "sum",
+        "sync",
+        "tac",
+        "tail",
+        "tee",
+        "test",
+        "timeout",
+        "touch",
+        "tr",
+        "true",
+        "truncate",
+        "tsort",
+        "tty",
+        "uname",
+        "unexpand",
+        "uniq",
+        "unlink",
+        "uptime",
+        "users",
+        "vdir",
+        "wc",
+        "who",
+        "whoami",
+        "yes"
+      ]
+    },
+    "physical_evidence_sha256": "57c2ecfec86edea26f3a12b5332d17569910744d3ef12e00c229edc5277d2c60",
+    "queue_sha256": "c97881e3b118e9934af06ec42359ac1b07e06e9ab3ee6265e4c33eda85c418a3",
+    "wave": 1
+  },
+  "executable_lookup": {
+    "archive_sha256": {
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": "42334be48312cb52e0dfbdf2f12cecdfe35d4b0363d2ec877c3597d597c31e56",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": "cf3baf7ccc6f8856d0875cafa2ec4290a29a6ca8591975645d67db5b89bd2a60",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-03-stable/target/release/libcoreutils_small_03_reachable.a": "2247f25e801f9259994595441d889d844b8b9d8dbb68c975f8745b498fa9b9df",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": "d7a7002eedcded4b73d98f069a8a2660d83c8b1e975d9bf850b32b095b781e99",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": "45f985aa31a8c4acffc6d05f4f4d957b520fd5071d021695e5309512e3d0fe4c",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": "a5cb782c4d89fb9bc48b24f35015c1b829ad40d61d69021c9453a209cec902f4",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": "3a61094f7045c5264aabd555abf97690a82457d74df7bf71e2ff6151f668c5b2",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": "3c01c7d584122126258a5d88fe4cbdc6ec0f681399df5522133e93e1fa81f8b4",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": "5a25cb242ba516eb70faf84b5232b21f67702db0f539dc73c70093f044856dcf",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": "a99d49409a516cb2d2e2ce56b0ee4ca24a832343778b8eb60f5e636e5e6091b6",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-12-stable/target/release/libcoreutils_small_12_reachable.a": "45635aab49e0ffb1a5995beb28ea045d1df8ef66fad066f26e74702b391b90c2",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-13-stable/target/release/libcoreutils_small_13_reachable.a": "2cc1b69564ebc83dfa3d6f3c40c09244a7064bcc1f47533969ab011273c24293",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-15-stable/target/release/libcoreutils_small_15_normalized_reachable.a": "a4e9e38619f3b1cec431a014a7b354c5e167d9e13e7edeaaa962c2e2f521a713",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-17-stable/target/release/libcoreutils_small_17_normalized_reachable.a": "f599b2290e5bfe94cfc91bba8bd3af587c67d28b7baa19be6bd849ad050bcbf7",
+      "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/true-false-stable/target/release/libtrue_false_reachable.a": "20805d92bd2c80a90252968e109df967b8d20a0e0a920225d739f886af7bf827"
+    },
+    "binary_sha256": "60de4c1ead3e69484ed9c7a5cf17936abe1588809ec5aa1880bb9ab0fcb7ef9e",
+    "compiler_selection_sha256": "fa8de6f6506115b08ad9f122d09e06a04d2f647b44a862be66e42dfe17a761e4",
+    "group": "work/analysis/combined-ffi-progress/qualified/through-7-a81a6e881f77",
+    "matching_manifests": 1,
+    "other_archive_differences": 21,
+    "physical_evidence_sha256": "57c2ecfec86edea26f3a12b5332d17569910744d3ef12e00c229edc5277d2c60",
+    "previously_fingerprinted_cases": 17380,
+    "public_names": 100,
+    "wave": 1
+  }
+}
