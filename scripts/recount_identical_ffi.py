@@ -52,6 +52,39 @@ def matching_link_inputs(release, selected, physical):
             raise ValueError(f"compiler-selected archive differs from the canonical-tested link for {key}")
 
 
+def supports_replay(row):
+    fields = ("ffi_passes", "selected_closed_inlines", "private_c_helper_scanner_sha256", "foreign_declarations",
+              "ranges", "removed_declarations", "variadic_scanner_sha256", "selected_foreign_declarations")
+    return receipt_scanner(row) is not None or any(field in row for field in fields)
+
+
+def retained_folders(control, previous, paths, compiler_sources):
+    """Filter by the selected compiler and archive bytes before ranking reductions."""
+    release, base = read(control), read(previous)
+    if not digest(control) == base["parent_link_sha256"] == compiler_sources["control_sha256"]:
+        raise ValueError("retained receipts and compiler source inventory require the selected control")
+    selected = {}
+    for path in sorted(set(paths)):
+        if path.name != "pilot.json" or not path.resolve().is_relative_to(ROOT / "work/analysis"):
+            raise ValueError(f"expected a local cold-build receipt: {path}")
+        row = read(path)
+        key = row.get("archive")
+        original = release["source_library_sha256"].get(key)
+        if not original or row.get("control_sha256") != original:
+            continue
+        parent = base["archives"].get(key, {}).get("pilot", {})
+        if (row.get("candidate_sha256") != parent.get("candidate_sha256", original)
+                or row.get("parent_sources_sha256") != parent.get("parent_sources_sha256", compiler_sources["archives"].get(key))
+                or not row.get("parent_sources_sha256") or not supports_replay(row)):
+            continue
+        total = row["raw_pointer_types_removed"]
+        if total <= parent.get("raw_pointer_types_removed", 0) or total <= selected.get(key, (0,))[0]:
+            continue
+        if (path.parent / Path(key).name).is_file():
+            selected[key] = total, path.parent
+    return [selected[key][1] for key in sorted(selected)]
+
+
 def archive_candidates(control, roots, alternatives):
     for root in roots:
         if not root.is_dir():
@@ -61,9 +94,7 @@ def archive_candidates(control, roots, alternatives):
         paths.extend(sorted(root.glob("*/pilot.json")))
         for path in paths:
             row = read(path)
-            known = ("ffi_passes", "selected_closed_inlines", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
-                     "removed_declarations", "variadic_scanner_sha256", "selected_foreign_declarations")
-            if receipt_scanner(row) or any(field in row for field in known):
+            if supports_replay(row):
                 yield path, row
     for manifest in alternatives:
         other = read(manifest)
@@ -174,12 +205,17 @@ if __name__ == "__main__":
         cli.add_argument(key, type=Path)
     cli.add_argument("roots", type=Path, nargs="*", help="cold archive directories or directories containing them")
     cli.add_argument("--compatible-selection", dest="alternatives", type=Path, action="append", default=[])
+    cli.add_argument("--retained", type=Path, nargs=2, metavar=("RECEIPT_LIST", "COMPILER_SOURCES"),
+                     help="screen retained pilot.json paths against a fingerprinted compiler-source inventory")
     cli.add_argument("--physical-selection", type=Path, help="exact selected archive manifest used in the physical link on this control")
     cli.add_argument("--tested", type=Path)
     cli.add_argument("--elf", type=Path)
     for field in ("projection", "tested-control", "tested-selection"):
         cli.add_argument("--" + field, type=Path)
     args = cli.parse_args()
+    if args.retained:
+        listing, inventory = args.retained
+        args.roots.extend(retained_folders(args.control, args.previous, map(Path, listing.read_text().splitlines()), read(inventory)))
     report = recount(args.control, args.previous, args.roots, args.output, args.tested, args.elf,
                      projection=args.projection, tested_control=args.tested_control, tested_selection=args.tested_selection,
                      alternatives=args.alternatives, physical_selection=args.physical_selection)

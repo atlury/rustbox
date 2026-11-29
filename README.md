@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+To check retained cold builds against a tested executable, pass `--retained RECEIPT_LIST COMPILER_SOURCES` to `scripts/recount_identical_ffi.py`. The list contains one local `pilot.json` path per line. The verifier matches both the full compiler-source fingerprint and archive SHA-256 before choosing the largest reduction per archive. It then replays the sources and checks every selected archive against the physical link. The first full scan verified 616 additional occurrences across 11 archives. [Per-archive gains and public tests](evidence/grouped-public-649399.json).
+
 The exact archive bytes in the publicly tested multicall matched 11 additional cold archive builds. The compiler-source count is **649,399** across 499 names, down **616**. [Per-archive reductions and the tested executable](evidence/grouped-public-649399.json).
 
 Removing 345 discarded, engine-private E2fsprogs functions eliminated 791 raw-pointer occurrences. With compatible compiler passes the verified source selection fell by **2,853 to 564,039** across 499 applet names. The separately linked E2fsprogs candidate passed 168 canonical command comparisons. [Archive, source and executable checks](evidence/cascaded-source-564039.json).

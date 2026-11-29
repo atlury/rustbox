@@ -13,6 +13,31 @@ from verify_unused_type_rebase import digest, read, write_result
 
 
 class Recount(unittest.TestCase):
+    def test_retained_ranking_uses_the_full_source_parent_and_available_archive(self):
+        with TemporaryDirectory() as tmp, patch.object(gate, "ROOT", Path(tmp).resolve()):
+            root = gate.ROOT / "work/analysis"
+            root.mkdir(parents=True)
+            control, previous = root / "control", root / "selection"
+            write_result(control, dict(source_library_sha256={"lib.a": "original"}))
+            inventory = dict(control_sha256=digest(control), archives={"lib.a": "source"})
+            write_result(previous, dict(parent_link_sha256=digest(control), archives={}))
+            paths = []
+            for name, source, checksum, count in (("eligible", "source", "original", 3),
+                    ("weaker", "source", "original", 1), ("stale-source", "old", "original", 10),
+                    ("other-binary", "source", "different", 12), ("missing-library", "source", "original", 14)):
+                folder = root / name
+                folder.mkdir()
+                if name != "missing-library":
+                    (folder / "lib.a").touch()
+                path = folder / "pilot.json"
+                write_result(path, dict(archive="lib.a", control_sha256="original", candidate_sha256=checksum,
+                                        parent_sources_sha256=source, raw_pointer_types_removed=count, ranges={}))
+                paths.append(path)
+            for order in (paths, list(reversed(paths))):
+                self.assertEqual(gate.retained_folders(control, previous, order, inventory), [root / "eligible"])
+            with self.assertRaisesRegex(ValueError, "compiler source inventory"):
+                gate.retained_folders(control, previous, paths, dict(inventory, control_sha256="different"))
+
     def test_rejects_different_bytes_and_changed_untouched_receipt(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
