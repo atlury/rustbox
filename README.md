@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The read-only control volume’s GNU awk archive contained one altered object. A fresh namespace build from the pinned compiler archive reproduced all 697 private symbols and restored the entire reference executable, SHA-256 `97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695`. Grouped static and dynamic links bind the verified archive to its original path. To reproduce it, run `scripts/reproduce_gawk_link_input.py CONTROL OUTPUT` in the pinned Linux link environment. [Input, object and complete ELF hashes](evidence/reproduced-gawk-link-input.json)
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,038** across 499 names, down **58**. [Per-archive reductions and the tested executable](evidence/grouped-public-646038.json).
 
 GNU Inetutils and tar use the same short-option predicate. The Rust replacement reads the option flags first and calls libc’s scalar `isprint` only for keys from 1 through 255. Four GCC/Clang and Rust compiler combinations each passed 493,120 comparisons across 20 thread locales, then repeated them under Memcheck. The cases cover every byte, negative and oversized keys, errno, and documentation options with an uninitialized key. Both canonical headers produced the same C predicate. [Headers, compiler profiles and results](evidence/gnulib-argp-short-oracle.json)

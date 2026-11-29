@@ -37,7 +37,7 @@ def installed_control(release, checksum, family, *, reference=REFERENCE, build=B
 
     return lookup
 
-def recovered_mounts(control, volume):
+def _routing_mounts(control, volume):
     """Bind independently reproduced archives over the corresponding slots in the read-only volume."""
     from grouped_inetutils_control import CONTROL_VOLUME
     if volume != CONTROL_VOLUME or not ROUTING_REPRODUCTION.is_file():
@@ -69,3 +69,9 @@ def recovered_mounts(control, volume):
                 raise ValueError(f"incorrect recovered IPRoute2 input for {name}")
             mounts += ["-v",f"{candidate}:{BUILD/slot}:ro"]
         return mounts
+
+
+def recovered_mounts(control, volume):
+    """Restore pinned inputs needed by both static and dynamic full-control links."""
+    from reproduce_gawk_link_input import control_mount
+    return [*_routing_mounts(control, volume), *control_mount(control, volume)]

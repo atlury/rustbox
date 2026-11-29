@@ -104,7 +104,8 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
                 image = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", image],
                                                 text=True).strip()
                 mounts.extend(["-v", f"{VOLUME}:{MOUNT}", "-e", f"{IMAGE_ENV}={image}"])
-        if name == "link" and "iproute2-7.3.0" in packages:
+        if name == "link":
+            # The complete control ELF consumes both slots for every package selection.
             from grouped_engine_control import recovered_mounts
             mounts.extend(recovered_mounts(control, coreutils_volume))
         if name == "commands" and owned:
