@@ -31,6 +31,39 @@
     "econf": 300204,
     "xtables": 406650
   },
+  "fixed_seed_reproduction": {
+    "abi": {
+      "case_digests": {
+        "comments": "d2e3c6c49b3dcfa01e758fac459877de0599dfb8552039ecca069da4e62beb2e",
+        "duplicate": "11b08ce8a7f62cb5a045e998e6b208c1087cf5b9911881225f8019cd4c19aa1b",
+        "empty": "b72bd426ed721c34ea24041c46adf3a98b26f4e83949919c931b37f5d4426b46",
+        "groups": "7fadc1aed26322d54d560a62a87c3bc3b760559c927503726955702090391c72",
+        "nonexistent": "75e0822ca71ea3a47ec138ef65c843468ab2d67a71254b5761df1f45d3fd4046",
+        "plain": "9479746b2411c42ddf0cbb1c721ca433efa831b6f2f64aa88e3ef65faf481d28"
+      },
+      "compiler_profiles": [
+        "gcc",
+        "clang-18"
+      ],
+      "libraries": {
+        "econf": {
+          "archive_sha256": "b85c051f90582f46b3c18c130a3d258df2fd1f840e3a528f2fa74fb33d154415",
+          "public_symbols": 55,
+          "shared_sha256": "385b43ebc41b3ff148c426b281931684975a89b9c106abd5acf3b40df273c14e"
+        },
+        "xtables": {
+          "archive_sha256": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce",
+          "public_symbols": 92,
+          "shared_sha256": "e971495b2fcde36e24ed71636f085f8e2e3f5eacdf81e76c8d1cecf496dfd60f"
+        }
+      },
+      "oracle_executions": 24,
+      "probe_sha256": "2524f1c50c5b3dc8cd1094469299e2160e2398fec4b7522afce7cce90cbc280e"
+    },
+    "independent_libeconf_builds": 2,
+    "independent_libxtables_builds": 2,
+    "repeated_oracle_executions": 48
+  },
   "independent_repeat_sha256": {
     "econf": "066f1dbdab7dfc5df1fe6367a312b76a2989f316e34909ac47433f434abbfc6b",
     "xtables": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce"
