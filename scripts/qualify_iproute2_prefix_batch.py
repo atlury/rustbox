@@ -35,9 +35,9 @@ def link_inputs(control, previous, report, archives):
     return flags, expected
 
 
-def qualify(control, previous, link_log, inputs, ranking, engines, output):
+def qualify(control, previous, link_log, inputs, ranking, engines, output, *, prepare_link=False):
     report = read(inputs)
-    archives = check_archives(report, ranking, engines)
+    archives = check_archives(report, ranking, engines, built_only=prepare_link)
     flags, expected = link_inputs(control, previous, report, archives)
     output.mkdir(parents=True, exist_ok=True)
     memory = output / "read-bounds.json"
@@ -48,6 +48,8 @@ def qualify(control, previous, link_log, inputs, ranking, engines, output):
     tested, commands = checked_executable(control, group / "selection.json", group / "verified.json", group / "linked/rustbox")
     if {key: item["pilot"] for key, item in tested.items()} != expected:
         raise ValueError("the linked executable differs from the selected archives")
+    if prepare_link:
+        return
     rows = {}
     for archive, checksum in archives.items():
         name = archive.parent.name
@@ -62,5 +64,8 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("control", "previous", "link_log", "inputs", "ranking", "engines", "output"):
         cli.add_argument(name, type=Path)
+    cli.add_argument("--prepare-link", action="store_true",
+                     help="link all compiled engines and run multicall tests while per-engine command comparisons finish")
     args = cli.parse_args()
-    qualify(args.control, args.previous, args.link_log, args.inputs, args.ranking, args.engines, args.output)
+    qualify(args.control, args.previous, args.link_log, args.inputs, args.ranking, args.engines, args.output,
+            prepare_link=args.prepare_link)

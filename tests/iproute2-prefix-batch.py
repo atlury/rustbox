@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise grouped routing archive selection with a prior independently changed engine."""
 # SPDX-License-Identifier: GPL-2.0-only
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import sys
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from advance_iproute2_prefix_inputs import advance
 from iproute2_prefix_match import ORIGINAL
 from check_iproute2_prefix_inputs import check_qualification, compare_inputs
-from qualify_iproute2_prefix_batch import digest, link_inputs
+from qualify_iproute2_prefix_batch import digest, link_inputs, qualify
 
 
 def rejected(action, reason):
@@ -51,6 +52,27 @@ with TemporaryDirectory() as temp:
     flags, selected = link_inputs(control, previous, report, archives)
     assert flags == ["--replace", root / "ip", "--identical", root / "ss"]
     assert selected == expected
+    # Compilation can overlap the last engine tests, but final evidence still requires their receipts.
+    inputs = root / "sources.json"
+    inputs.write_text(json.dumps(report))
+    rank = root / "rank.json"
+    output = root / "group"
+    with ExitStack() as stack:
+        def stub(name, **kwargs):
+            return stack.enter_context(patch("qualify_iproute2_prefix_batch." + name, **kwargs))
+        checked = stub("check_archives", return_value=archives)
+        stub("check_reads")
+        run = stub("subprocess.run")
+        stub("checked_executable", return_value=({k: {"pilot": v} for k, v in expected.items()}, {}))
+        qualify(control, previous, root / "link.log", inputs, rank, root, output, prepare_link=True)
+        checked.assert_called_once_with(report, rank, root, built_only=True)
+        run.assert_called_once()
+        assert not (output / "batch.json").exists()
+        checked.side_effect = ValueError("missing engine qualification")
+        rejected(lambda: qualify(control, previous, root / "link.log", inputs, rank, root, output),
+                 "missing engine qualification")
+        checked.assert_called_with(report, rank, root, built_only=False)
+        run.assert_called_once()
     rejected(lambda: link_inputs(control, previous, report, dict(list(archives.items())[:1])), "complete ranked")
     prior["ip"]["pilot"]["candidate_sources_sha256"] = "other"
     previous.write_text(json.dumps(base))
