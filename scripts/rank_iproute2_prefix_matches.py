@@ -2,8 +2,11 @@
 """Find the exact IPRoute2 prefix matcher on a pinned multicall compiler selection."""
 # SPDX-License-Identifier: GPL-2.0-only
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from iproute2_prefix_match import ORIGINAL, rewrite
@@ -33,7 +36,7 @@ def rank(control, selection):
                 parent_occurrences=report["counts"]["all"]["after"])
 
 
-def qualify_batch(control, selection, ranking, output):
+def qualify_batch(control, selection, ranking, output, jobs=1):
     from qualify_iproute2_group_route_tables import qualify
     from promote_owned_route_engines import extends_owned_tables
     from link_rustbox_multicall import IPROUTE2_PROGRAMS
@@ -49,16 +52,31 @@ def qualify_batch(control, selection, ranking, output):
                  unused_layouts="route_unused_layouts", socket_layouts="route_socket_layouts",
                  private_exports="route_private_exports", foreign="route_foreign_declarations")
     keys = sorted(ranking["archives"], key=lambda k: (Path(k).name != "libip_audit.a", k))
-    for key in keys:
+    def check_engine(key):
         name, = (n for n in IPROUTE2_PROGRAMS if Path(key).name == f"lib{n}_audit.a")
         prior = sources["archives"].get(key, {}).get("pilot", {})
         inherited = {flag: field in prior for flag, field in flags.items()}
-        proof = qualify(control, name, output, selection, prefix_match=True, **inherited)
+        proof = qualify(control, name, output, selection, prefix_match=True, reuse_diagnostics=True, **inherited)
         receipt = proof["archive"]
         if receipt["archive"] != key or receipt["route_prefix_match"]["raw_pointer_types_removed"] != ranking["archives"][key]["gain"]:
             raise ValueError(f"{name} archive differs from the source ranking")
         if "group_helper_sha256" in prior and not extends_owned_tables(receipt, prior):
             raise ValueError(f"{name} archive lost a prior routing change")
+
+    failures = []
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        pending = {pool.submit(check_engine, key): key for key in keys}
+        for completed in as_completed(pending):
+            name = Path(pending[completed]).name
+            try:
+                completed.result()
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+                failures.append(f"{name}: {error}")
+                print(f"failed {name}: {error}", file=sys.stderr, flush=True)
+            else:
+                print(f"qualified {name}", flush=True)
+    if failures:
+        raise RuntimeError("\n".join(failures))
 
 
 if __name__ == "__main__":
@@ -67,10 +85,13 @@ if __name__ == "__main__":
     cli.add_argument("selection", type=Path)
     cli.add_argument("--build-ranked", type=Path, help="qualify a saved ranking from this selection")
     cli.add_argument("--output", type=Path, help="resumable per-engine build and comparison directory")
+    cli.add_argument("--jobs", type=int, default=1, help="independent engine builds within the combined batch")
     args = cli.parse_args()
+    if args.jobs < 1:
+        cli.error("--jobs must be positive")
     if bool(args.build_ranked) != bool(args.output):
         cli.error("--build-ranked and --output are required together")
     if args.build_ranked:
-        qualify_batch(args.control, args.selection, json.loads(args.build_ranked.read_bytes()), args.output)
+        qualify_batch(args.control, args.selection, json.loads(args.build_ranked.read_bytes()), args.output, args.jobs)
     else:
         print(json.dumps(rank(args.control, args.selection), indent=2, sort_keys=True))

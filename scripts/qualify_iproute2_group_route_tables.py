@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False, reuse_diagnostics=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -27,6 +27,14 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     if selection is not None and selection["parent_link_sha256"] != link_hash:
         raise ValueError("the selected declarations belong to another source release")
     parent = selection["archives"].get(key, {}).get("pilot") if selection else None
+    diagnostic_parent = None
+    if reuse_diagnostics and prefix_match and parent and "group_helper_sha256" in parent and (closed or foreign):
+        previous = selection["archives"][key]
+        folder = ROOT / previous["directory"]
+        if (json.loads((folder / "pilot.json").read_bytes()) != parent
+                or digest(folder / Path(key).name) != parent["candidate_sha256"]):
+            raise ValueError("previous routing diagnostics lack their matching cold archive")
+        diagnostic_parent = parent
     if parent and "group_helper_sha256" in parent:
         parent = parent.get("route_declaration_parent")
     directory.mkdir(exist_ok=True)
@@ -34,7 +42,7 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_exports=private_exports, foreign=foreign, prefix_match=prefix_match)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_exports=private_exports, foreign=foreign, prefix_match=prefix_match, diagnostic_parent=diagnostic_parent)
         pilot = json.loads((trial / "pilot.json").read_bytes())
         if prefix_match != ("route_prefix_match" in pilot):
             raise ValueError("stored prefix matcher differs from requested mode")

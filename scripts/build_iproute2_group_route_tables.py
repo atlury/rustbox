@@ -192,7 +192,7 @@ def read_recipe(folder):
     return json.loads(recipe.read_bytes()) if recipe.exists() else None
 
 
-def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False):
+def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False, diagnostic_parent=None):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != archive or parent["control_sha256"] != release["source_library_sha256"][archive]):
         raise ValueError("declaration parent belongs to another compiler archive")
@@ -202,7 +202,12 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
         private_engine = checked_engine(link,archive,parent)
     def prepare(folder):
         if prefix_match:
-            (folder / PREFIX_MATCH).touch(exist_ok=False)
+            with (folder / PREFIX_MATCH).open("x") as stream:
+                if diagnostic_parent is not None:
+                    if (diagnostic_parent["archive"] != archive or diagnostic_parent["control_sha256"] != release["source_library_sha256"][archive]
+                            or diagnostic_parent.get("route_declaration_parent") != parent):
+                        raise ValueError("routing diagnostics belong to another archive or source parent")
+                    json.dump(diagnostic_parent, stream)
         if foreign:
             (folder / FOREIGN).touch(exist_ok=False)
         if private_engine:
@@ -241,11 +246,26 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
 
 
 def from_recipe(crate, files, recipe_dir, diagnose=None, foreign_diagnose=None):
-    return substitute(crate, files, read_recipe(recipe_dir), prefix_match=(recipe_dir / PREFIX_MATCH).is_file(), foreign_diagnose=foreign_diagnose, protodown=(recipe_dir / PROTODOWN).is_file(),
+    marker = recipe_dir / PREFIX_MATCH
+    prior = json.loads(marker.read_bytes()) if marker.is_file() and marker.stat().st_size else None
+    closed_sites = None
+    if prior is not None:
+        closed_sites = closed_sites_from(prior)
+        diagnose = None
+        foreign_diagnose = foreign_replay(prior)
+    changes, facts = substitute(crate, files, read_recipe(recipe_dir), prefix_match=marker.is_file(), closed_sites=closed_sites,
+                      foreign_diagnose=foreign_diagnose, protodown=(recipe_dir / PROTODOWN).is_file(),
                       stdio=(recipe_dir / STDIO).is_file(), cmsg=(recipe_dir / CMSG).is_file(), diagnose=diagnose,
                       attr_readers=(recipe_dir / ATTR_READERS).is_file(), unused_layouts=(recipe_dir / UNUSED_LAYOUTS).is_file(),
                       socket_layouts=(recipe_dir / SOCKET).is_file(),
                       private_engine=(recipe_dir/PRIVATE_EXPORTS).read_text() if (recipe_dir/PRIVATE_EXPORTS).is_file() else None)
+    if prior is not None:
+        for name in ("route_closed_inlines", "route_foreign_declarations"):
+            if facts.get(name) != prior.get(name):
+                raise ValueError("replayed routing diagnostics differ from their cold receipt")
+        if facts["route_prefix_match"]["parent_sources_sha256"] != prior["candidate_sources_sha256"]:
+            raise ValueError("prefix replacement would consume different compiler sources")
+    return changes, facts
 
 
 if __name__ == "__main__":
