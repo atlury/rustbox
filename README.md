@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded GNU Inetutils option walks in ftp, ftpd, ifconfig, inetd, logger, ping6 passed **266** canonical comparisons and **48** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-f336600237ae9a9d.json).
+
 The exact archive bytes in the publicly tested multicall matched 7 additional cold archive builds. The compiler-source count is **649,104** across 499 names, down **291**. [Per-archive reductions and the tested executable](evidence/grouped-public-649104.json).
 
 The current compiler sources for bridge, dcb, devlink, rdma, tipc passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 7,879 further raw-pointer type occurrences and the grouped source census is **552,210**. [Compiler and archive test receipts](evidence/cascaded-source-552210.json).
