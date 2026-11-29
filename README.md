@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The private-export and unused-layout changes for LZ4, Shadow and Zstd passed **246** canonical multicall comparisons. [Compiler and command evidence](evidence/package-private-exports-multicall.json).
+
 The 499-name compiler selection now contains **534,672 raw-pointer occurrences**. Another 1 cold archives account for 257 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-534672.json).
 
 GNU strip reduced the static control executable from **61,219,808** to **37,469,840 bytes** (35.73 MiB). All four loadable segments retained their addresses, permissions and contents apart from the ELF section-table header fields. The stripped file passed the same 34 command comparisons inside an isolated root. [ELF sizes, segment hashes and results](evidence/static-multicall-stripped-root.json)
