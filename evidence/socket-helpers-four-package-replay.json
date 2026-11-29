@@ -1,0 +1,118 @@
+{
+  "archives": {
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "candidate_sources_sha256": "e9ad2465949c64a29f0ff9bcc42d67efb6d48a6193cc7700fb17af6500f33ce1",
+      "order": [
+        "shared-leaf-layouts",
+        "bounded-cmsg-next",
+        "shared-socket-layouts",
+        "post-unused-c-types"
+      ],
+      "package": "file",
+      "parent_archive_sha256": "d21921f8e6d3d7e59107945f1cd40feaba93f33b9105adb347847962886b4adb",
+      "parent_sources_sha256": "ea6b959cad12403cf8525e38c64e9a3cbc60c7c864015fd7a4a64e9366ad8cbe",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 50,
+        "shared-socket-layouts": 0
+      }
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "candidate_sources_sha256": "19f1d3037d69c8578b9bf582cd0c2c593559388fa53a7a414d6b0bcbfff29c5f",
+      "order": [
+        "shared-leaf-layouts",
+        "bounded-cmsg-next",
+        "shared-socket-layouts",
+        "post-unused-c-types"
+      ],
+      "package": "findutils",
+      "parent_archive_sha256": "9c00cfd401ce7e8237eeeb57af498560ca186ceb380a005bb8fc7269886aada0",
+      "parent_sources_sha256": "8f058e5106d7884f3abd766e3828ea6e2ae6827bbe5fff162c93036b8f5af118",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 98,
+        "shared-socket-layouts": 0
+      }
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "candidate_sources_sha256": "bf304a2dc8dbfb64a2d7b41c69b20c5fd6b40f90587894d96e2895b365de6ab2",
+      "order": [
+        "shared-leaf-layouts",
+        "bounded-cmsg-next",
+        "shared-socket-layouts",
+        "dead-pointer-blocks",
+        "post-unused-c-types"
+      ],
+      "package": "gawk",
+      "parent_archive_sha256": "48ac29da79222a7cc7062931c821a42bacf9e327c710a74d963b37e00f87d210",
+      "parent_sources_sha256": "fe508d8d8399feee0cbadcce34ae8a4db2c1c32f73514880071fbc20398cb6b1",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "dead-pointer-blocks": 3,
+        "post-unused-c-types": 144,
+        "shared-leaf-layouts": 224,
+        "shared-socket-layouts": 0
+      }
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "candidate_sources_sha256": "4f4808348ba8766b9b52b2cdd9d4771666f6728705d951a49ef12227c3d12e5d",
+      "order": [
+        "shared-leaf-layouts",
+        "bounded-cmsg-next",
+        "shared-socket-layouts",
+        "dead-pointer-blocks",
+        "post-unused-c-types"
+      ],
+      "package": "sed",
+      "parent_archive_sha256": "ea137d2c3602fffb0894188734a3880079545ffb7a280896f104b7d11b6f209d",
+      "parent_sources_sha256": "bd652f85c54c39584bc8dac541ae9adad200b40c4177b42155d7198e66270a4d",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "dead-pointer-blocks": 12,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 21,
+        "shared-socket-layouts": 0
+      }
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "eligible": {
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "old_nomination": 6,
+      "parent_archive_sha256": "d21921f8e6d3d7e59107945f1cd40feaba93f33b9105adb347847962886b4adb",
+      "parent_sources_sha256": "ea6b959cad12403cf8525e38c64e9a3cbc60c7c864015fd7a4a64e9366ad8cbe",
+      "surviving_gain": 6
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "old_nomination": 6,
+      "parent_archive_sha256": "9c00cfd401ce7e8237eeeb57af498560ca186ceb380a005bb8fc7269886aada0",
+      "parent_sources_sha256": "8f058e5106d7884f3abd766e3828ea6e2ae6827bbe5fff162c93036b8f5af118",
+      "surviving_gain": 6
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "old_nomination": 6,
+      "parent_archive_sha256": "48ac29da79222a7cc7062931c821a42bacf9e327c710a74d963b37e00f87d210",
+      "parent_sources_sha256": "fe508d8d8399feee0cbadcce34ae8a4db2c1c32f73514880071fbc20398cb6b1",
+      "surviving_gain": 6
+    },
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "old_nomination": 6,
+      "parent_archive_sha256": "c750e28829bc77f4e2380cd18d0a3ba446162e845e1b6d6ecf0029fe743e601a",
+      "parent_sources_sha256": "bb74490b6e2e9bbef721e05101a1036537d125dcc4588cec4dfa9b95393f428d",
+      "surviving_gain": 0
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "old_nomination": 6,
+      "parent_archive_sha256": "ea137d2c3602fffb0894188734a3880079545ffb7a280896f104b7d11b6f209d",
+      "parent_sources_sha256": "bd652f85c54c39584bc8dac541ae9adad200b40c4177b42155d7198e66270a4d",
+      "surviving_gain": 6
+    }
+  },
+  "glibc_oracle": {
+    "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+    "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+  },
+  "selection_sha256": "74f2fb50aa3155358191e58cb1978d08270b7a743becea197a884ae0e69d709b"
+}

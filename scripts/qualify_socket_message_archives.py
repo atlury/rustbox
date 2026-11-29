@@ -39,11 +39,8 @@ def checked_layout(stage):
 
 
 def contains_parent(row, previous):
-    while row is not None:
-        if row == previous:
-            return True
-        row = row.get("ffi_parent") or row.get("closed_inline_parent")
-    return previous is None
+    from cargo_source_parent import compiler_layers
+    return previous is None or any(parent == previous for parent in compiler_layers(row))
 
 
 def check(directory):

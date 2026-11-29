@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The File, GNU Findutils, Gawk and sed source replays together remove **576** pointer occurrences relative to their selected parents. Of those, 24 come from bounding socket-message traversal. Existing Procps-ng cleanup had already removed its matching helper. The four cold archive builds and their grouped executable checks are pending. [Per-package source hashes, pass counts and glibc oracle](evidence/socket-helpers-four-package-replay.json).
+
 Compiler-checked C strings and their selected declaration passes removed **321 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **535,181**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-535181.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,338** across 499 names, down **28**. [Per-archive reductions and the tested executable](evidence/grouped-public-646338.json).
