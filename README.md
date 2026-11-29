@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The IPRoute2 archives for bridge, rdma, tipc removed **1,481** pointer types in private functions discarded by the linker. Their grouped executable passed **288** canonical comparisons and the routing-table checks. [Archive, executable and command hashes](evidence/iproute2-private-exports-bridge-rdma-tipc.json).
+
 Cold E2fsprogs archives with bounded directory walks and shared layouts removed **37** more pointer type occurrences. The full compiler count is **549,566** across 499 names. [Archive and compiler-source receipts](evidence/cascaded-source-549566.json).
 
 Borrowed Inetutils option walks and compatible compiler passes removed **563** more pointer occurrences from the 499-name source selection, bringing it to **549,603**. [Compiler inputs and per-archive gains](evidence/cascaded-source-549603.json).
