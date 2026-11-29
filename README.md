@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded directory walkers in badblocks, e2freefrag, e2fsck, e2image passed **168** canonical comparisons. [Compiler inputs, executable and results](evidence/e2fsprogs-dirent-tail-multicall-67f3257e1152e001.json).
+
 The first pointer-reduced static Coreutils trial reproduced the static control byte for byte, then linked four archives carrying the bounded option and help implementations. Its ELF passed **1,680** canonical GNU comparisons with **40** targeted checksum/ACL checks and **34** isolated-root checks. [Exact inputs, executables and comparisons](evidence/static-coreutils-bounded-options-four.json).
 
 The initial static trial passed 884 dispatch checks. Eight of its 38 public command batches failed. Two Coreutils batches stopped at an `uptime` diagnostic mismatch and an aborted `install` copy. The six affected util-linux batches recorded 27 failed cases. The available reports contain 13,015 passes from 13,042 recorded cases. This result belongs to the initial static ELF with the original GNU support library. The corrected four-archive static executable has a separate public run. [Affected applets, reports and ELF identity](evidence/static-initial-public-regressions.json).
