@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 13 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **21** to **533,894** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-533894.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,252** across 499 names, down **17**. [Per-archive reductions and the tested executable](evidence/grouped-public-646252.json).
 
 The static production control matched GCC- and Clang-built GNU Coreutils on **40 checksum and ACL-preserving copy comparisons**. Both dispatch modes produced the same CRC and CRC32B bytes and preserved the contents, mode and extended ACL of the copied file. The earlier static trial passed the same 40 comparisons. [Canonical identities, checksum bytes and ACL results](evidence/static-coreutils-crc-and-acl.json)
