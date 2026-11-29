@@ -68,6 +68,11 @@ def archive_checks(selection):
             if reports.get("socket_layouts") != checked_layout(row["route_socket_layouts"]):
                 raise ValueError(f"socket layout ABI checks differ for {name}")
             expected.add("socket_layouts")
+        if "route_foreign_declarations" in row:
+            from build_iproute2_group_route_tables import checked_foreign
+            if reports.get("foreign_declarations") != checked_foreign(row["route_foreign_declarations"]):
+                raise ValueError("routing archive private declaration diagnostics differ")
+            expected.add("foreign_declarations")
         fingerprints = {}
         if "route_private_exports" in row:
             from iproute2_private_exports import checked_stage

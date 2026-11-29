@@ -11,9 +11,11 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_current_foreign_declarations import apply_spans, diagnostic_names, direct_substitute
-from build_selected_foreign_declarations import transform
+from build_iproute2_group_route_tables import checked_foreign
+from build_selected_foreign_declarations import remove_on_edits, transform
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 from check_cargo_private_inlines import digest
+from promote_owned_route_engines import extends_owned_tables
 from verify_c_string_sources import syntax_tool
 
 
@@ -73,6 +75,15 @@ pub unsafe fn run(x: *const u8) { __used(x) }
                 raise AssertionError("selected compiler sources or combined declarations differ")
             if receipt["selected_foreign_declarations"]["declarations_removed"] != 2 or receipt["raw_pointer_types_removed"] != 3:
                 raise AssertionError("overlapping declaration counted twice")
+            edits, stage = remove_on_edits(crate, inputs, first_edits, first_facts["raw_pointer_types_removed"], diagnose)
+            assert edits == combined and stage.pop("raw_pointer_types_removed") == receipt["raw_pointer_types_removed"]
+            assert checked_foreign(stage)["report_sha256"]
+            parent = dict(group_helper_sha256="fixture", candidate_sources_sha256=source_list_digest(staged),
+                          raw_pointer_types_removed=first_facts["raw_pointer_types_removed"])
+            later = dict(parent, route_foreign_declarations=stage, raw_pointer_types_removed=3)
+            assert extends_owned_tables(later, parent)
+            assert not extends_owned_tables(later, dict(parent, candidate_sources_sha256="different"))
+            assert not extends_owned_tables(dict(later, raw_pointer_types_removed=4), parent)
             if leaf.read_bytes() != original:
                 raise AssertionError("selected diagnostic compile did not restore its parent")
             wrong = dict(first, candidate_sources_sha256="incorrect")

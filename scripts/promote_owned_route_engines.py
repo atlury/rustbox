@@ -83,6 +83,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_private_exports")
         gain += stage["raw_pointer_types_removed"]
+    if "route_foreign_declarations" in row and "route_foreign_declarations" not in previous:
+        from build_iproute2_group_route_tables import checked_foreign
+        stage = row["route_foreign_declarations"]
+        checked_foreign(stage)
+        if not gain and stage["diagnostic_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_foreign_declarations")
+        gain += stage["selected_foreign_declarations"]["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

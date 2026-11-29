@@ -27,6 +27,17 @@ def transform(crate, sources, parent, diagnose):
     if parent and "group_helper_sha256" in parent:
         raise ValueError("owned routing inputs require the per-engine route comparison receipts")
     edits = replay_selected_modules(sources, lambda name: (crate / name).read_bytes(), parent) if parent else {}
+    edits, stage = remove_on_edits(crate, sources, edits, (parent or {}).get("raw_pointer_types_removed", 0), diagnose,
+                                   expected_sha=(parent or {}).get("candidate_sources_sha256"))
+    result = dict(stage, foreign_declaration_parent=parent)
+    for field in ("bounded_cmp", "bounded_parser"):
+        if field in (parent or {}):
+            result[field] = parent[field]
+    return edits, result
+
+
+def remove_on_edits(crate, sources, edits, previous_count, diagnose, *, expected_sha=None):
+    """Run rustc on the actual staged files, restoring them even when diagnostics fail."""
     selected = sources.copy()
     with ExitStack() as restore:
         for name, data in edits.items():
@@ -38,19 +49,14 @@ def transform(crate, sources, parent, diagnose):
             path.write_bytes(data)
             selected[name] = sha256(data).hexdigest()
         input_hash = source_list_digest(selected)
-        if parent and input_hash != parent["candidate_sources_sha256"]:
+        if expected_sha is not None and input_hash != expected_sha:
             raise ValueError("foreign declaration diagnostics would use different compiler sources")
         removed, facts = diagnose(crate, selected)
-    edits.update(removed)
+    edits = {**edits, **removed}
     total = sum(len(POINTER.findall((crate / n).read_bytes())) - len(POINTER.findall(data)) for n, data in edits.items())
-    if total != (parent or {}).get("raw_pointer_types_removed", 0) + facts["raw_pointer_types_removed"]:
+    if total != previous_count + facts["raw_pointer_types_removed"]:
         raise ValueError("combined foreign declaration recount differs")
-    result = dict(selected_foreign_declarations=facts, diagnostic_sources_sha256=input_hash,
-                  foreign_declaration_parent=parent, raw_pointer_types_removed=total)
-    for field in ("bounded_cmp", "bounded_parser"):
-        if field in (parent or {}):
-            result[field] = parent[field]
-    return edits, result
+    return edits, dict(selected_foreign_declarations=facts, diagnostic_sources_sha256=input_hash, raw_pointer_types_removed=total)
 
 
 def recorded(row):

@@ -148,13 +148,13 @@ def replay_selected_modules(modules, read, row, scanner=None):
     from build_current_foreign_declarations import replay_compiler_layer
     identical = row["candidate_sha256"] == row["control_sha256"]
     if "group_helper_sha256" in row and "helper_sha256" in row:
-        from build_iproute2_group_route_tables import closed_sites_from, substitute
+        from build_iproute2_group_route_tables import closed_sites_from, foreign_replay, substitute
         from build_scalar_ffi import replay_layer as replay_sources
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row),
             attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
-            private_engine=row.get("route_private_exports",{}).get("engine")))
+            private_engine=row.get("route_private_exports",{}).get("engine"), foreign_diagnose=foreign_replay(row)))
     if "private_engine_exports" in row:
         from build_scalar_ffi import replay_layer as replay_sources
         from build_e2fsprogs_private_exports import transform
@@ -367,7 +367,7 @@ def materialize(link, manifest):
                         build(link, key, stage, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
                               stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed="route_closed_inlines" in row,
                               attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
-                              private_exports="route_private_exports" in row)
+                              private_exports="route_private_exports" in row, foreign="route_foreign_declarations" in row)
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
                         build(link, key, stage)
@@ -471,9 +471,12 @@ def relink(link, log, selection, output):
 
     def prepare(name, stage):
         objects, changed, hashes = [], set(), dict(identical)
+        metadata = {}
         if e2fs:
             objects, changed, meta = e2fs(name, stage)
             hashes.update({direct[engine]["archive"]: sha for engine, sha in meta["engine_sha256"].items()})
+            if "debugfs_absent_private_trie_symbol" in meta:
+                metadata["debugfs_absent_private_trie_symbol"] = meta["debugfs_absent_private_trie_symbol"]
         if iproute:
             files, replaced, meta = iproute(name, stage)
             objects.extend(files)
@@ -484,7 +487,7 @@ def relink(link, log, selection, output):
             objects.extend(files)
             changed.update(replaced)
             hashes[key] = meta["archive_sha256"]
-        metadata = dict(archive_sha256=hashes)
+        metadata["archive_sha256"] = hashes
         if name == "parent" and engine_records:
             metadata["namespace_control"] = engine_records
         return objects, changed, metadata
