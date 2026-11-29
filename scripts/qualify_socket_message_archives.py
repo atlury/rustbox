@@ -8,8 +8,6 @@ from pathlib import Path
 
 from bounded_cmsg_next import checked_oracle
 from build_ffi_cohort import BOUNDED_CMSG, LEAF_LAYOUTS, SOCKET_LAYOUTS, UNUSED_LAYOUTS, NoReduction, build
-from qualify_ffi_cohort import namespace_available, remaining_passes
-from select_ffi_literal_batch import save_recount
 from share_socket_message_layouts import PINS
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
@@ -70,6 +68,9 @@ def check(directory):
 
 
 def select(control, previous, directories, output):
+    from qualify_ffi_cohort import namespace_available
+    from select_ffi_literal_batch import save_recount
+
     oracle = abi_witness()
     current = read(previous)
     if current["parent_link_sha256"] != digest(control):
@@ -95,6 +96,8 @@ def select(control, previous, directories, output):
 
 
 def batch(control, selection, output, keys):
+    from qualify_ffi_cohort import remaining_passes
+
     manifest = read(selection)
     release = read(control)
     if manifest["parent_link_sha256"] != digest(control) or len(set(keys)) != len(keys):
@@ -154,6 +157,8 @@ if __name__ == "__main__":
     s.add_argument("directories",type=Path,nargs="+")
     a=p.parse_args()
     if a.operation == "build":
+        from qualify_ffi_cohort import remaining_passes
+
         abi_witness()
         parent=read(a.parent)
         order=remaining_passes(parent,PASSES)
