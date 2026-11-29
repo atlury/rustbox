@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+GNU strip reduced the static control executable from **61,219,808** to **37,469,840 bytes** (35.73 MiB). All four loadable segments retained their addresses, permissions and contents apart from the ELF section-table header fields. The stripped file passed the same 34 command comparisons inside an isolated root. [ELF sizes, segment hashes and results](evidence/static-multicall-stripped-root.json)
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,313** across 499 names, down **25**. [Per-archive reductions and the tested executable](evidence/grouped-public-646313.json).
 
 The first fully static Linux multicall trial is **61,219,808 bytes** and passed **34** isolated-root command checks across 16 applets. Readelf found no interpreter or direct shared-library dependencies. Both compilers matched the **48** canonical GSS cases. The complete 499-name suite remains pending on this ELF. [Archive hashes, executable and isolated-root tests](evidence/static-multicall-gss-root-smoke.json).
