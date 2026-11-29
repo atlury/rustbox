@@ -13,13 +13,28 @@ from preview_cargo_multicall import linker_arguments
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
-def probe(control, linker_log, directory, output, group):
+def probe(control, linker_log, directory, output, group, prepared=False):
     pin = read(ROOT / "evidence/multicall-static-archive-inputs.json")["static_archive_inputs"]
     release = read(control)
     if digest(BUILD / "src/rustbox") != release["binary"]["sha256"]:
         raise ValueError("static probe requires the original multicall release volume")
-    if {p.name for p in directory.glob("lib*")} != {f"lib{n}.a" for n in pin["missing"]}:
-        raise ValueError("provider directory must contain exactly the two supplementary libraries")
+    extra = []
+    names = {f"lib{n}.a" for n in pin["missing"]}
+    if prepared:
+        bindings = read(ROOT / "evidence/multicall-static-symbol-bindings.json")
+        expected = bindings["prepared_provider_sha256"]
+        names = set(expected)
+        for name, checksum in expected.items():
+            if digest(directory / name) != checksum:
+                raise ValueError(f"prepared provider differs: {name}")
+        for name, checksum in bindings["transitive_system_archives"].items():
+            if digest(Path("/usr/lib/x86_64-linux-gnu") / f"lib{name}.a") != checksum:
+                raise ValueError(f"transitive system archive differs: {name}")
+        extra = ["-lacl", "-laudit", "-lcap-ng"]
+        group = True
+    contents = directory.iterdir() if prepared else directory.glob("lib*")
+    if {p.name for p in contents} != names:
+        raise ValueError("unexpected supplementary provider directory contents")
     new = {}
     for name, row in pin["libraries"].items():
         if row:
@@ -29,11 +44,13 @@ def probe(control, linker_log, directory, output, group):
             new[name] = digest(directory / f"lib{name}.a")
     output.mkdir(parents=True, exist_ok=True)
     name = "grouped-system-libraries" if group else "original-library-order"
+    if prepared:
+        name = "static-namespaced-acl-pre-gss"
     args = linker_arguments(linker_log)
     cmd = [args[0], "-static", "-L" + str(directory.resolve()), *args[1:]]
     if group:
         libraries = dict.fromkeys(x for x in args if x.startswith("-l"))
-        cmd += ["-Wl,--start-group", *libraries, "-Wl,--end-group"]
+        cmd += ["-Wl,--start-group", *libraries, *extra, "-Wl,--end-group"]
     with TemporaryDirectory() as tmp:
         stage = Path(tmp)
         elf = stage / "rustbox"
@@ -49,6 +66,8 @@ def probe(control, linker_log, directory, output, group):
                       linker_command_sha256=pin["linux_link_command_sha256"], system_inputs=len(pin["libraries"]),
                       added_archives=new, returncode=rc, undefined_symbols=names("undefined reference to"),
                       duplicate_definitions=names("multiple definition of"))
+        if prepared:
+            result.update(prepared_provider_sha256=expected, extra_libraries=extra)
         if rc == 0:
             result.update(sha256=digest(elf), bytes=elf.stat().st_size, **inspect(elf))
             if result["interpreter"] or result["direct_needed"]:
@@ -64,5 +83,6 @@ if __name__ == "__main__":
     for key in ("control", "linker_log", "archive_directory", "output"):
         cli.add_argument(key, type=Path)
     cli.add_argument("--group-system-libraries", action="store_true")
+    cli.add_argument("--prepared-bindings", action="store_true", help="use the audited private provider namespaces and transitive ACL/audit libraries")
     a = cli.parse_args()
-    raise SystemExit(probe(a.control, a.linker_log, a.archive_directory, a.output, a.group_system_libraries))
+    raise SystemExit(probe(a.control, a.linker_log, a.archive_directory, a.output, a.group_system_libraries, a.prepared_bindings))
