@@ -2673,6 +2673,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The libcurl archive with six combined passes removed **7,548** raw-pointer occurrences relative to its compiler parent. Its multicall ELF passed **24** canonical curl command comparisons. [Archive, ABI and command checks](evidence/curl-linked-form-layouts.json).
+
 The 499-name compiler selection now contains **543,050 raw-pointer occurrences**. Another 1 cold archives account for 1,325 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-543050.json).
 
 The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **646,366** across 499 names, down **127**. [Per-archive reductions and the tested executable](evidence/grouped-public-646366.json).

@@ -1,0 +1,71 @@
+{
+  "abi": {
+    "c_driver_sha256": "301da5ad7a19ae4f65efbdc6cc037c15a4824e089136b3fbf7c3b2970ec5b0e9",
+    "headers": {
+      "curl.h": "ad8989a81e79b407355e14d673410d51420bfec48287f4b890d0b211d9235ec3",
+      "system.h": "edb2c507a084448a5e3c7e2b9c65c408e22ffeaca5ab0c1ee2e76d82a21113fa"
+    },
+    "profiles": {
+      "local/clang-18": {
+        "layout_measurements": 36,
+        "linked_record_cases": 4
+      },
+      "local/gcc": {
+        "layout_measurements": 36,
+        "linked_record_cases": 4
+      },
+      "shared-list/clang-18": {
+        "layout_measurements": 36,
+        "linked_record_cases": 4
+      },
+      "shared-list/gcc": {
+        "layout_measurements": 36,
+        "linked_record_cases": 4
+      }
+    },
+    "rustc": "1.99.0"
+  },
+  "archive_sha256": "812b97505935b4bc2f8cbb5fb62f70f0ed30668fe877ab59e590b0ea1349f66a",
+  "commands": {
+    "binary_sha256": "8dd34ba9b4134b4c49043472585f3852cdd74eef5bec78b1e5303fd27c08c0ab",
+    "bounded_parsers": {
+      "curl-8.23.0": {
+        "baseline_sha256": "4c9d01afd26a8d076e5505af017b2dc3c2046480381c92199e0beae0ee690708",
+        "commands_per_case": 4,
+        "observed_sha256": "7c5946e0b9cd4eb6b09043b664b7468a7c4da10e05ef2df1e0baeb8d19d7379d",
+        "public_cases": 104
+      }
+    },
+    "comparisons": 24,
+    "selection_sha256": "82b7a8a6b01e5f7bebcbacbacd0e55860aad50b41a90c6c05af5d7e67db83313",
+    "side": "candidate",
+    "suites": {
+      "curl-clang": {
+        "canonical_sha256": {
+          "curl": "5772b0a811e85d7fdcfac912b874f602e0c28f09ed19188cae28820240749f45"
+        },
+        "driver_sha256": "b64db85bc0d7df46b4c399b8fee06cea4f63aa9fb96eb66e6084c548b45106a1",
+        "passed": 12,
+        "report_sha256": "db9eb7abea3c0d6808359f96df07bb91fbce5a6dfa4025277d6c3a1f4168a102"
+      },
+      "curl-gcc": {
+        "canonical_sha256": {
+          "curl": "ded386aadc2f9abfcc5cae0c6dbb4797d2f4702681622eb8e16cce1f0471e627"
+        },
+        "driver_sha256": "b64db85bc0d7df46b4c399b8fee06cea4f63aa9fb96eb66e6084c548b45106a1",
+        "passed": 12,
+        "report_sha256": "db9eb7abea3c0d6808359f96df07bb91fbce5a6dfa4025277d6c3a1f4168a102"
+      }
+    }
+  },
+  "compiler_sources_sha256": "7b91d87de69fa7d71ee4ed0917643ae31f65378f17aee0fa7e0a85efa04e35cb",
+  "passes": {
+    "bounded-cmsg-next": 1428,
+    "curl-form-layouts": 702,
+    "post-unused-c-types": 2,
+    "shared-leaf-layouts": 2797,
+    "shared-socket-layouts": 711,
+    "shared-stdio-layout": 1908
+  },
+  "verified_sha256": "1072bd7a4d9bef6196c6dba40a1fe7d440ecb2e96541bcc0d980bbd1e2155a81"
+}
