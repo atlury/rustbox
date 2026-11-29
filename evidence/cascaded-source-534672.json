@@ -1,0 +1,25 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 534672,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 487452,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": {
+      "archive_sha256": "5ce7d4656b74ad2798c1f3893bf91fa4e9869ea47157eaf42babed94872be581",
+      "gain": 257,
+      "pilot_sha256": "3dfd018e21ead5b0da00cebf1b1a331133318a191bb7c2f1759472458149e361"
+    }
+  },
+  "previous_selection_sha256": "e57bcd618eca8cf966fbcd317153ec4b1d33e16d2dfb9eb7f51e574f6470dbdc",
+  "previous_source_receipt_sha256": "66615741e2552f07a4635670edcc9a3b5f79f05b210ce6ac6bd2ff367c2eb73f",
+  "prior_ffi_pass_facts_preserved": true,
+  "selection_delta_sha256": "56e08adbc5b4fa9fb74005df0a39739e6188a42e372436c3727c575160a1987d",
+  "selection_sha256": "05e233416fffb0ede65a882c8f672e04147b5506b08a518e2220eb3c2852d86f"
+}
