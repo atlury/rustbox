@@ -111,6 +111,28 @@
       },
       "qualification_sha256": "b9105e39eb72fafbbb50436e3a4ee9ed8cbddc5f0f582c8fe2807e9e9e9526a8"
     },
+    "dpll": {
+      "archive_sha256": "0e0aeade35d72cd78381754bfebabe2041565d2b842e44389335787235e0dc3a",
+      "checks": {
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "a9fa313bc63fbb692c818a2f002725627ef05b520d7d3ecb2512f276157fffd8"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "4badde854b9834dc1cb6cd0e033292f5d95c41b2f6261bbf9e58769c0d454cba"
+        }
+      },
+      "qualification_sha256": "bbfeb6fb6a943095bee5fcbebc8a4a309088b5a0edb453d782a96605b66f1be4"
+    },
     "ip": {
       "archive_sha256": "e52f70cbbd91c996ca70af09063ff5eb2622a4dfd9fe6c84412b8e0c65e23705",
       "checks": {
@@ -193,6 +215,50 @@
       },
       "qualification_sha256": "f9588a5056c1b96cead85a8fdaff9dcc66a8bf16411dad36822bc59d749b0c4b"
     },
+    "rtacct": {
+      "archive_sha256": "23dd0939b99650d787cc53f6af2b543b096f071ba6d773c04b75aace3f6b832a",
+      "checks": {
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "fcc0d7cb100b30e07e55ffadb3c9829d8deaf9f0b10bf82a696f3f3ce97f530f"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "cfb850587a60afbddb6a94df1f2eaf7438e12bc83b434749d8e00a5e5764d47b"
+        }
+      },
+      "qualification_sha256": "425ce32a5b2686417090789d7f595466e6f738e7d2c82867192962755123aea9"
+    },
+    "rtmon": {
+      "archive_sha256": "6971556383eae416022d05bdc7196c31cab3d7461033b58698b0cb14941b662a",
+      "checks": {
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "9f941ae849b39a30da2267c77f8cf89f93b8e99c75591bde34d522d934571943"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "7e12d1590f5adb0ad4dd98899ac3db8a86d01c0c731043e5dddb2d0c92ae3c8e"
+        }
+      },
+      "qualification_sha256": "417b3df8e6f998339f75e53aca26f9464f945398131b9957f814c57cddd3000f"
+    },
     "ss": {
       "archive_sha256": "57943d8f636539179421727d6fbe7daa3a5e5c5ff05aa6b308cf9e63ae7f233f",
       "checks": {
@@ -236,6 +302,16 @@
         "cases": 5894,
         "executable_sha256": "055d9aa1ed288ff157abc7d2ebdb06c5de3438c011f4d402d2b1eac810194767",
         "input_sha256": "3b17fe8e78449047163063f8d039d9251901c01d5f30d8803b528e853500e1d0"
+      },
+      "libdpll_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "be8fee3eef8b17faec8f79b9315996fa3ffd28eaf2823dc0c0ada2925795d4a4",
+        "input_sha256": "0e0aeade35d72cd78381754bfebabe2041565d2b842e44389335787235e0dc3a"
+      },
+      "libgenl_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "5f235723ea158e065e3cc5323bdb69e25a5c9b18672250e9071292c8f772d030",
+        "input_sha256": "c191ba9ebceeca611f106a757f315d55bd3a61bdcf5b1bf6c84049c3c4d8de1d"
       },
       "libip_audit.a": {
         "cases": 5894,
