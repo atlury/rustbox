@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **3,058 further raw-pointer type occurrences** across inetutils-2.8, patch-2.8. The grouped source census is **568,077**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-568077.json).
+
 E2fsprogs archives containing the bounded OS-name lookup passed **35,024 canonical C ABI comparisons**. Their combined source changes remove **82** additional raw-pointer occurrences, bringing the selected sources to **571,135** across 499 applet names. [Exact compiler sources and archive checks](evidence/cascaded-source-571135.json).
 
 Eleven archives share their exact compiler inputs and control archive bytes with the earlier declaration-removal run. They cover 706 ranked occurrences. The `--adopt` option in `scripts/build_selected_foreign_declarations.py` checks both compiler histories and the resulting archive before reusing an existing build. Independent replay accepted the 128-occurrence `tipc` build and rejected the `gzip` build with different input sources. [Compiler-source and archive evidence](evidence/foreign-declaration-build-reuse.json).
