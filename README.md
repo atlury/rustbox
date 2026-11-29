@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+On the selected Kmod sources, rustc identified 76 unused private C declarations with **154** pointer occurrences. The rebuilt archive matched its selected parent byte for byte. The independent XZ replay confirmed 60 declarations and **112** occurrences. [Compiler inputs and archive hashes for both packages](evidence/selected-foreign-declaration-archive-builds.json).
+
 The XZ declaration cleanup removed **112** more pointer occurrences while reproducing the archive bytes, bringing the 499-name source count to **567,965**. [Exact sources and archive](evidence/cascaded-source-567965.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional declaration-cleanup build(s). The compiler-source count is **650,179** across 499 names, down **112**. [Per-archive reductions and the tested executable](evidence/grouped-public-650179.json).
