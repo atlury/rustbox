@@ -6,6 +6,7 @@ open RustboxCore.Hostid
 open RustboxCore.Yes
 open RustboxCore.Echo
 open RustboxCore.Sleep
+open RustboxCore.Mode
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -76,3 +77,26 @@ def main : IO Unit := do
   for s in sleepSuffixes do
     let mStr := match suffixMultiplier s with | none => "none" | some n => toString n
     IO.println s!"sleepsfx:{s.map (fun b => toString b.toNat) |>.getD "none"}:{mStr}"
+
+  let devCases : List (UInt32 × UInt32) := [(1, 3), (7, 0), (0x12345678, 0x9abcdef0), (4294967295, 4294967295)]
+  for (maj, min) in devCases do
+    let d := linuxMakedev maj min
+    IO.println s!"dev:{maj.toNat}:{min.toNat}:{d.toNat}:{(linuxMajor d).toNat}:{(linuxMinor d).toNat}"
+
+  let modeCases : List (UInt32 × Bool × UInt32 × List ModeChange) :=
+    [ (modeRwUgo, false, 0o022, [⟨.set, .ordinary, chmodModeBits, 0o734, chmodModeBits⟩])
+    , (modeRwUgo, false, 0o022,
+        [ ⟨.add, .ordinary, 0o6770, 0o0660, 0o0660⟩
+        , ⟨.add, .ordinary, 0o1007, 0o0444, 0o0004⟩
+        ])
+    , (0, false, 0o022,
+        [ ⟨.set, .ordinary, chmodModeBits, 0o0555, 0o0555⟩
+        , ⟨.add, .ordinary, 0o4700, 0o0222, 0o0200⟩
+        ])
+    , (0o040, false, 0o022,
+        [ ⟨.set, .copyExisting, 0o4700, 0o0070, 0⟩
+        , ⟨.add, .ordinary, 0o4700, 0o0111, 0o0100⟩
+        ])
+    ]
+  for (oldm, dir, um, ch) in modeCases do
+    IO.println s!"mode:{oldm.toNat}:{dir}:{um.toNat}:{(modeAdjust oldm dir um ch).toNat}"

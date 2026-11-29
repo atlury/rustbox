@@ -4,3 +4,4 @@ import RustboxCore.Hostid
 import RustboxCore.Yes
 import RustboxCore.Echo
 import RustboxCore.Sleep
+import RustboxCore.Mode
