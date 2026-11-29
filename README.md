@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The revised 14-engine routing build passed **288** canonical command comparisons on one multicall executable. [Executable, source and archive hashes](evidence/iproute2-prefix-match-530365-linked.json).
+
 The qualified GNU path walks reduce the selected compiler sources by **21** raw-pointer type occurrences across 499 names. [Replayed compiler selection](evidence/cascaded-source-520025.json).
 
 The Linux multicall with bounded GNU path scans in **7** archive inputs passed **844** canonical comparisons. [Archive hashes and command suites](evidence/gnulib-basename-multicall-55cfb1e00c7a5804.json).
