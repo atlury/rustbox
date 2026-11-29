@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Borrowed Inetutils option walks and compatible compiler passes removed **563** more pointer occurrences from the 499-name source selection, bringing it to **549,603**. [Compiler inputs and per-archive gains](evidence/cascaded-source-549603.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **649,101** across 499 names, down **3**. [Per-archive reductions and the tested executable](evidence/grouped-public-649101.json).
 
 The bounded directory walkers in debugfs, e2fsck passed **168** canonical comparisons and 32 filesystem comparisons on checksummed ext4 directories. [Compiler inputs, executable and results](evidence/e2fsprogs-dirent-tail-multicall-d2b18ecd0ff46ec7.json).
