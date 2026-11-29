@@ -18,10 +18,11 @@ class StaticSuite(TestCase):
         gss = ROOT / "evidence/static-gss-client-oracle.json"
         bindings = ROOT / "evidence/multicall-static-symbol-bindings.json"
         root = dict(read(ROOT / "evidence/static-multicall-root-control.json"), static_sha256="elf")
-        claim = dict(link=dict(elf_sha256="elf", control_elf_sha256=root["control_sha256"],
+        providers = dict.fromkeys(static.GSS_INPUTS, "archive")
+        claim = dict(link=dict(elf_sha256="elf", control_elf_sha256=root["control_sha256"], kerberos_inputs=providers,
                               returncode=0, duplicate_definitions=[], undefined_symbols=[], interpreter=None,
                               direct_needed=[], static_inputs=read(bindings)["prepared_provider_sha256"]),
-                     static_gss_client=dict(read(gss), compared_static=True), isolated_root=root,
+                     static_gss_client=dict(read(gss), compared_static=True, provider_sha256=providers), isolated_root=root,
                      gss_canonical_oracle_sha256=digest(gss), binding_receipt_sha256=digest(bindings))
         with TemporaryDirectory() as tmp, patch.object(static, "public_binary_suites") as launch:
             out = Path(tmp)
@@ -31,7 +32,7 @@ class StaticSuite(TestCase):
             launch.assert_called_once_with(out, elf, "elf")
             for group, key, value in (("link", "direct_needed", ["libc.so.6"]), ("link", "static_inputs", {}),
                                        ("isolated_root", "static_sha256", "other"), ("isolated_root", "output_sha256", "wrong"),
-                                       ("static_gss_client", "compared_static", False), ("static_gss_client", "cases", {})):
+                                       ("static_gss_client", "compared_static", False), ("static_gss_client", "cases", {}), ("static_gss_client", "provider_sha256", {"libkrb5.a": "other"})):
                 altered = deepcopy(claim)
                 altered[group][key] = value
                 write_result(evidence, altered)

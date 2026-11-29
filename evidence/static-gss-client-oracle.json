@@ -7,7 +7,7 @@
     "gcc": 24
   },
   "compared_static": false,
-  "driver_sha256": "f65d60dc9652fe774d1db3edd8770f173c614f09fc986f8f982ab1745267e268",
+  "driver_sha256": "18d41a5622c932c3ef19b7181b8dc5f49fa0a02e6f62883f164aaa5dd03aeb3d",
   "keyring_configure_checks": [
     "add_key",
     "keyctl_get_persistent"

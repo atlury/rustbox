@@ -18,6 +18,11 @@ LIBRARIES = ("gssapi_krb5", "krb5", "k5crypto", "krb5support", "keyutils")
 
 def check(build, providers):
     counts, outputs = {}, sha256()
+    archives = [providers / f"lib{name}.a" for name in LIBRARIES] if providers else []
+    def hashes():
+        return {p.name: sha256(p.read_bytes()).hexdigest() for p in archives}
+    pinned = hashes()
+    shared_digest = sha256(SHARED.read_bytes()).hexdigest()
     with TemporaryDirectory() as temp:
         stage = Path(temp)
         headers = stage / "include/gssapi"
@@ -52,9 +57,14 @@ def check(build, providers):
                 outputs.update(oracle.stdout + b"\0" + oracle.stderr)
                 count += 1
             counts[cc] = count
-    return dict(cases=counts, compared_static=bool(providers), output_sha256=outputs.hexdigest(),
-                headers_build=str(build), shared_sha256=sha256(SHARED.read_bytes()).hexdigest(),
+    if pinned != hashes() or sha256(SHARED.read_bytes()).hexdigest() != shared_digest:
+        raise ValueError("a client library changed during the GSS comparisons")
+    result = dict(cases=counts, compared_static=bool(providers), output_sha256=outputs.hexdigest(),
+                headers_build=str(build), shared_sha256=shared_digest,
                 c_source_sha256=sha256(SOURCE.read_bytes()).hexdigest())
+    if providers:
+        result["provider_sha256"] = pinned
+    return result
 
 
 if __name__ == "__main__":

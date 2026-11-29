@@ -8,6 +8,9 @@ from qualify_ffi_cohort import public_binary_suites
 from verify_unused_type_rebase import ROOT, digest, read
 
 
+GSS_INPUTS = {f"lib{name}.a" for name in ("gssapi_krb5", "krb5", "k5crypto", "krb5support", "keyutils")}
+
+
 def verify(evidence, elf, output):
     proven = read(evidence)
     link, root, gss = proven["link"], proven["isolated_root"], proven["static_gss_client"]
@@ -19,7 +22,9 @@ def verify(evidence, elf, output):
             or link["direct_needed"] or root["static_sha256"] != link["elf_sha256"]
             or root["control_sha256"] != link["control_elf_sha256"]
             or any(root[k] != baseline[k] for k in ("control_sha256", "output_sha256", "comparisons", "applets"))
-            or not gss["compared_static"] or proven["gss_canonical_oracle_sha256"] != digest(oracle)
+            or not gss["compared_static"] or set(link["kerberos_inputs"]) != GSS_INPUTS
+            or gss["provider_sha256"] != link["kerberos_inputs"]
+            or proven["gss_canonical_oracle_sha256"] != digest(oracle)
             or proven["binding_receipt_sha256"] != digest(bindings) or link["static_inputs"] != read(bindings)["prepared_provider_sha256"]
             or any(gss[key] != canonical[key] for key in ("cases", "shared_sha256", "c_source_sha256", "output_sha256"))):
         raise ValueError("expected a static link with the matching canonical client and root comparisons")
