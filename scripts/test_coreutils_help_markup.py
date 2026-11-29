@@ -4,6 +4,7 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -33,24 +34,29 @@ def check(control, group):
                 applets[applet] = name
     if not applets:
         raise ValueError("no directly matching applet and bounded formatter module")
-    result = compare(elf, applets)
+    result = compare(elf, applets, checksum=canonical["binary_sha256"])
     return dict(binary_sha256=canonical["binary_sha256"], selection_sha256=canonical["selection_sha256"], **result)
 
 
-def compare(elf, applets):
+def compare(elf, applets, *, checksum=None):
     pins = read(ROOT / "evidence/small-batch-canonical-programs.json")
     comparisons, outputs, oracles = 0, {}, {}
     with TemporaryDirectory() as temp:
         root = Path(temp)
         multicall = root / "rustbox"
-        multicall.symlink_to(elf)
+        shutil.copy2(elf, multicall)
+        if digest(multicall) != (checksum or digest(elf)):
+            raise ValueError("staged Coreutils executable changed")
+        canonical_paths = {}
         for applet, name in sorted(applets.items()):
             path = root / applet
-            path.symlink_to(elf)
+            path.symlink_to(multicall.name)
             for cc, profile in pins[name]["compilers"].items():
                 upstream = Path("/rustbox-coreutils") / profile["build"] / "src/coreutils"
                 pin = profile["binaries"]["src/coreutils"]
-                if oracles.get(cc) != pin and digest(upstream) != pin:
+                if upstream not in canonical_paths:
+                    canonical_paths[upstream] = digest(upstream)
+                if canonical_paths[upstream] != pin or oracles.get(cc, pin) != pin:
                     raise ValueError("canonical Coreutils executable changed")
                 oracles[cc] = pin
                 for locale in ("C", "C.UTF-8"):
