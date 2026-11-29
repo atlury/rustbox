@@ -1,0 +1,57 @@
+{
+  "counts": {
+    "all": {
+      "after": 649395,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 585861,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "6bc9de0735d3ddbd4997eb0de82aa0a55f22a6ff19596ba8c5ffa09ae7ba538c",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libnstat_audit-2a1dd1ecf1ed",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a",
+        "candidate_sha256": "87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a",
+        "candidate_sources_sha256": "c45c1373312559412e7d1c2fdf8ba835bd5022214cabd01f7ab7554b30d6b94f",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/release/libnstat_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a",
+        "ffi_order": [
+          "scalar-alias-chains"
+        ],
+        "ffi_passes": {
+          "scalar-alias-chains": {
+            "after": "c45c1373312559412e7d1c2fdf8ba835bd5022214cabd01f7ab7554b30d6b94f",
+            "before": "ed779a56aecd741268db7d4e7fa31aad1ac8213ac08a3c4c8255875eac1293a6",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 4,
+              "scalar_ffi": {
+                "inet_ntop": {
+                  "copies": 2,
+                  "provider": "src/lib/ll_addr.rs",
+                  "signature": "fn inet_ntop(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: *mut ::core::ffi::c_char, a3: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                },
+                "time": {
+                  "copies": 2,
+                  "provider": "src/lib/libnetlink.rs",
+                  "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "ed779a56aecd741268db7d4e7fa31aad1ac8213ac08a3c4c8255875eac1293a6",
+        "raw_pointer_types_removed": 4
+      }
+    }
+  },
+  "selection_sha256": "50d04eee275a2db54e0c070e4d018ec825b1c7815bfb86eeaa07cf3d5c0af099"
+}
