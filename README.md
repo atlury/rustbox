@@ -264,7 +264,7 @@ All **499 public names** are integrated. The fully tested Linux x86-64 executabl
 
 The glibc 2.44 static trial passed all 884 dispatch checks and 33 of 38 public batches. GNU locale handling and the util-linux `su` and `runuser` commands still differ from their canonical binaries. [Static public suite](evidence/static-glibc-four-public.json).
 
-Subsequent archive builds brought the combined compiler-source count to **519,445**. Both affected debugfs archives passed the canonical Unicode and filename comparisons after one private Rust trie symbol disappeared from their link inputs. [Compiled source and archive hashes](evidence/cascaded-source-519445.json) · [Debugfs archive checks](evidence/debugfs-private-trie-namespace.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+Subsequent archive builds brought the combined compiler-source count to **519,295**. Both affected debugfs archives passed the canonical Unicode and filename comparisons after one private Rust trie symbol disappeared from their link inputs. [Compiled source and archive hashes](evidence/cascaded-source-519295.json) · [Debugfs archive checks](evidence/debugfs-private-trie-namespace.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
 The static-link trial now has archives for all 38 explicit system libraries. Locally built libeconf and libxtables supplied all 147 public symbols checked against the installed shared libraries, and all 24 ABI probes passed. Grouping the system archives reduced unresolved symbols from 38 to 24. That first grouped link exposed seven colliding definitions. The fully tested executable above continues to use 34 shared libraries. [Provider and linker evidence](evidence/multicall-static-link-providers.json).
 
@@ -2678,6 +2678,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+The 499-name selection retains the qualified glibc table rewrites in **12 archives**, removing 24 source type occurrences. [Replayed source hashes](evidence/cascaded-source-519295.json).
 
 The 13-package glibc table group passed **2,256** canonical command comparisons on one multicall executable. [Archives, executable and package checks](evidence/ctype-table-multicall-837fda1c227dbd00.json)
 
