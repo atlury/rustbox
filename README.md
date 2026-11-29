@@ -3189,6 +3189,8 @@ To check several rebuilt packages in one executable, run `python3 scripts/qualif
 
 The unused C type scan found **14,439 candidate raw-pointer occurrences in 107 of 127 compiled Rust archives** on the 701,041 selection. It follows references among translated structs, unions and aliases, including cycles, and retains types referenced by compiled code, C function signatures, imports or macros. The largest candidates are ncurses (1,050), curl (936) and Kmod (919). Only byte-identical cold rebuilds can enter the shared executable count through this pass. Reproduce with `python3 -B scripts/rank_unused_c_types.py LINK`. [Full archive ranking](evidence/dsfield-unused-c-types-ranking.json)
 
+The next combined compiler selection removed 42 more raw-pointer occurrences and retained the public-tested executable, leaving **688,210**. [Verified archive changes](evidence/dsfield-pointer-rollup-688210.json) This selection includes 1 cold-built archives with unused C type declarations removed.
+
 The unused-type compiler sweep examined all 107 eligible archives. Of these, 60 were byte-identical after removing 4,871 pointer occurrences, 47 changed archive bytes, and 0 returned build or replay errors. [Complete sweep](evidence/dsfield-unused-c-types-sweep.json)
 
 The next combined compiler selection removed 318 more raw-pointer occurrences and retained the public-tested executable, leaving **688,252**. [Verified archive changes](evidence/dsfield-pointer-rollup-688252.json) This selection includes 5 cold-built archives with unused C type declarations removed.
