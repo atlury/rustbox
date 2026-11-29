@@ -1,0 +1,40 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 560089,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 503221,
+      "before": 607303
+    }
+  },
+  "literal_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "literal_ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418",
+    "selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48"
+  },
+  "previous_selection_sha256": "4a7cf7048d38c0cb9450e5e831f2bd1721687ae71c2b9a8c41000a0e2ce63e40",
+  "replacements": {
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "candidate_sha256": "26ca94f6a82affde637e47571519c817615cf94e33fc2faa8ed6a01a29f61139",
+      "gain": 1132,
+      "literal_conversions": 566,
+      "pilot_sha256": "4c8117a0daa21d7ed169c9492c6b6fb4733ae0c335ba8149231f1622145df9bf"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": {
+      "candidate_sha256": "5ce7d4656b74ad2798c1f3893bf91fa4e9869ea47157eaf42babed94872be581",
+      "gain": 1353,
+      "literal_conversions": 674,
+      "pilot_sha256": "2df49ac3d966f4b0205a3cea5092394933f0ca8e12e05116a8b6a0424d01312e"
+    }
+  },
+  "selection_delta_sha256": "38dd2ea1c135df990216c4f6af3c8aa5cf60826ca1a09c293ea0880a488cec30",
+  "selection_sha256": "801cb6d60cccfa17eafe718d5baf439aee2ea204f69f4892788b60a4ff6c5519"
+}

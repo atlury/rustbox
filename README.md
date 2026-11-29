@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **2,485 further raw-pointer type occurrences** across diffutils-3.12, e2fsprogs-1.47.4. The grouped source census is **560,089**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-560089.json).
+
 Removing compiler-confirmed unused foreign declarations reduced the complete 499-name compiler-source selection by **379** to **562,574**. [Exact inputs and per-archive reductions](evidence/cascaded-source-562574.json).
 
 Removing compiler-confirmed unused foreign declarations reduced the complete 499-name compiler-source selection by **300** to **562,953**. [Exact inputs and per-archive reductions](evidence/cascaded-source-562953.json).
