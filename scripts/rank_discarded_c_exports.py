@@ -232,6 +232,24 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, priv
                 isolated_pointer_types=totals)
 
 
+def export_package_inventory(ranking, closed_groups, selection, tested_group, output):
+    """Bind the source replay and private group inventory to the physical command evidence."""
+    result, groups, selected = read(ranking), read(closed_groups), read(selection)
+    tested_sha = digest(tested_group / "verified.json")
+    physical_sha = digest(tested_group / "selection.json")
+    if (result.get("tested_group_evidence_sha256") != tested_sha or result.get("physical_selection_sha256") != physical_sha
+            or groups["selection_sha256"] != digest(selection) or result["compiler_selection_sha256"] != digest(selection)
+            or any(result[k] != groups[k] for k in ("control_sha256", "map_sha256", "elf_sha256", "confirmed_symbol_addresses"))):
+        raise ValueError("private group ranking and physical selection do not agree")
+    for key, row in groups["archives"].items():
+        compiler = selected["archives"][key]["pilot"]
+        if compiler["candidate_sha256"] != row["archive_sha256"]:
+            raise ValueError("private package source belongs to a different linked archive")
+        row["compiler_sources_sha256"] = compiler["candidate_sources_sha256"]
+    groups.update(tested_group_sha256=tested_sha, link_selection_sha256=physical_sha, complete_ranking_sha256=digest(ranking))
+    write_result(output, groups)
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for arg in ("control", "selection", "map", "elf", "output"):
@@ -242,5 +260,10 @@ if __name__ == "__main__":
     cli.add_argument("--private-engines", type=Path, help="write source nominations from matching private per-engine namespaces")
     cli.add_argument("--package", dest="packages", action="append", default=[], help="restrict the scan to a supported package-wide private archive")
     cli.add_argument("--private-groups", type=Path, help="measure closed groups of private discarded definitions")
+    cli.add_argument("--package-inventory", type=Path, help="write package-removal inputs bound to the tested link")
     args = cli.parse_args()
+    if args.package_inventory and not (args.packages and args.private_groups and args.tested_group):
+        cli.error("--package-inventory requires --package, --private-groups and --tested-group")
     write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group, private_engines=args.private_engines, private_groups=args.private_groups, packages=args.packages))
+    if args.package_inventory:
+        export_package_inventory(args.output, args.private_groups, args.selection, args.tested_group, args.package_inventory)
