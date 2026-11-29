@@ -108,7 +108,7 @@ def install(stream, root):
                     incoming.unlink(missing_ok=True)
 
 
-def seed(control, selections, *, common_only=False, cold_directories=()):
+def seed(control, selections, *, common_only=False, cold_directories=(), originals=()):
     release = read(control)
     wanted = {}
     common = None
@@ -132,6 +132,14 @@ def seed(control, selections, *, common_only=False, cold_directories=()):
         subset = dict(archives={archive: dict(directory=str(relative), pilot=row)})
         for path, checksum in archive_paths(release, subset).items():
             wanted.setdefault(checksum, ROOT / path)
+    for key in originals:
+        path = Path(key)
+        expected = release["source_library_sha256"].get(key)
+        if (common_only or path.parts[:2] != ("work", "analysis") or ".." in path.parts
+                or path.suffix != ".a" or not expected or not SHA.fullmatch(expected)
+                or digest(ROOT / path) != expected):
+            raise ValueError(f"unexpected pinned host archive {key}")
+        wanted.setdefault(expected, ROOT / path)
     if not wanted:
         raise ValueError("no compiler archive inputs to stage")
     missing = wanted.keys() - available(wanted)
@@ -191,6 +199,7 @@ if __name__ == "__main__":
     prefill = modes.add_parser("seed")
     prefill.add_argument("control", type=Path)
     prefill.add_argument("selections", nargs="*", type=Path)
+    prefill.add_argument("--original", action="append", default=[], help="verify or restore one pinned control archive by its release path")
     prefill.add_argument("--cold", type=Path, action="append", default=[], help="stage inputs from a cold archive receipt")
     prefill.add_argument("--common", action="store_true", help="copy only archives shared by every supplied selection")
     comparison = modes.add_parser("compare")
@@ -206,4 +215,4 @@ if __name__ == "__main__":
         from verify_unused_type_rebase import write_result
         write_result(a.output, compare_inputs(a.control, a.folder))
     else:
-        print(json.dumps(seed(a.control, a.selections, common_only=a.common, cold_directories=a.cold), sort_keys=True))
+        print(json.dumps(seed(a.control, a.selections, common_only=a.common, cold_directories=a.cold, originals=a.original), sort_keys=True))

@@ -1,0 +1,22 @@
+{
+  "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a",
+  "control_archive_sha256": "cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11",
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "different_byte_offsets": [
+    11694082,
+    11694083
+  ],
+  "fresh_reader": {
+    "available": 1,
+    "bytes_copied": 0,
+    "copied": 0
+  },
+  "rejected_cache_sha256": "0b9da60935df73b531dafcc56bc693b74a63b5bd1c158317a11c6810f70c42a6",
+  "restored": {
+    "available": 1,
+    "bytes_copied": 23801982,
+    "copied": 1
+  },
+  "selection_sha256": "0ac106554ec14e95368813b987ec6c5b698856f78f2ef4f753c2d59ac9954800",
+  "size_bytes": 23801982
+}
