@@ -2701,6 +2701,8 @@ The read-only control volume’s GNU awk archive contained one altered object. A
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,038** across 499 names, down **58**. [Per-archive reductions and the tested executable](evidence/grouped-public-646038.json).
 
+The glibc table replacement uses scalar calls that retain the exact classification mask and the caller’s errno. Both Rust compilers built the emitted helper. Against GCC and Clang it passed **1,818,624 comparisons** over all 256 bytes and twelve masks, including concurrent threads with distinct locales. Memcheck repeated all 1,818,624. Run `python3 scripts/test_portable_ctype_values.py OUTPUT` in the project Linux image. [Per-compiler classification results](evidence/glibc-portable-classification.json)
+
 GNU Inetutils and tar use the same short-option predicate. The Rust replacement reads the option flags first and calls libc’s scalar `isprint` only for keys from 1 through 255. Four GCC/Clang and Rust compiler combinations each passed 493,120 comparisons across 20 thread locales, then repeated them under Memcheck. The cases cover every byte, negative and oversized keys, errno, and documentation options with an uninitialized key. Both canonical headers produced the same C predicate. [Headers, compiler profiles and results](evidence/gnulib-argp-short-oracle.json)
 
 The multicall executable with **566,884 selected raw-pointer occurrences** passed **18,614** canonical comparisons across 25 packages. [All selected archive inputs, executable and command receipts](evidence/ffi-physical-566884-6365e3945367be68.json).

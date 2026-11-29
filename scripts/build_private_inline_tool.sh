@@ -11,7 +11,7 @@ cargo vendor --locked --offline --manifest-path "$root/tools/private-inlines/Car
     "$scratch/crates" >/dev/null
 # Auxiliary scanners use syn's visitor feature. Build them separately so that
 # enabling it cannot change the producer bytes recorded by the inline proofs.
-set --
+set -- --example ctype-value-sites
 for source in "$root"/tools/private-inlines/src/bin/*.rs; do
     name=${source##*/}
     set -- "$@" --bin "${name%.rs}"

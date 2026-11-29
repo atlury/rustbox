@@ -24,6 +24,7 @@ def scanner_inputs():
     crate = ROOT / "tools/private-inlines"
     paths = [crate / "Cargo.toml", crate / "Cargo.lock", ROOT / "rust-toolchain.toml"]
     paths.extend(sorted((crate / "src").rglob("*.rs")))
+    paths.extend(sorted((crate / "examples").glob("*.rs")))
     return {path: digest(path) for path in paths}
 
 
@@ -78,15 +79,17 @@ def syntax_tool(name="c-string-literals", *, rebuild=False):
     tools = _census_tools.get()
     if tools is not None and not rebuild and name in tools:
         return tools[name]
+    example = name == "ctype-value-sites"
+    artifact = Path("examples", name) if example else Path(name)
     if not rebuild and sys.platform.startswith("linux"):
-        built = ROOT / "work/analysis/private-inlines-linux/release" / name
+        built = ROOT / "work/analysis/private-inlines-linux/release" / artifact
         if built.is_file():
             return built
     target = ROOT / "work/analysis/syntax-tools-native"
-    built = target / "release" / name
+    built = target / "release" / artifact
     for attempt in range(3):
         subprocess.run(["cargo", "build", "--locked", "--offline", "--release", "--manifest-path",
-                        ROOT / "tools/private-inlines/Cargo.toml", "--bin", name,
+                        ROOT / "tools/private-inlines/Cargo.toml", "--example" if example else "--bin", name,
                         "--target-dir", target], check=True, stdout=subprocess.DEVNULL)
         try:
             st = built.stat()

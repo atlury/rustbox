@@ -44,6 +44,7 @@ ARGP_COLUMNS = "inetutils-help-columns"
 ARGP_INPUT = "inetutils-argp-input"
 BASENAME = "gnulib-basename"
 ARGP_SHORT = "gnulib-argp-short"
+CTYPE_VALUES = "glibc-ctype-values"
 LONGOPT = "util-linux-bounded-longopt"
 GETOPT_EXCHANGE = "gnulib-getopt-exchange"
 ASCII_CASE = "util-linux-ascii-case"
@@ -78,6 +79,9 @@ def run_pass(view, hashes, name):
         return substitute(view, hashes)
     if name == LONGOPT:
         from util_linux_longopt import substitute
+        return substitute(view, hashes)
+    if name == CTYPE_VALUES:
+        from glibc_ctype_values import substitute
         return substitute(view, hashes)
     if name == ARGP_SHORT:
         from gnulib_argp_short import substitute
@@ -174,9 +178,11 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, ARGP_SHORT, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, ARGP_SHORT, CTYPE_VALUES, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
+    if CTYPE_VALUES in order and parent and "group_helper_sha256" in parent:
+        raise ValueError("glibc table changes on owned IPRoute2 inputs need per-engine route qualification")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
         raise ValueError("owned IPRoute2 inputs need per-engine route qualification")
     if SOCKET_LAYOUTS in order and parent and "group_helper_sha256" in parent:
@@ -363,6 +369,7 @@ if __name__ == "__main__":
     parser.add_argument("--coreutils-option-bounds", action="store_true", help="bound the byte traversal used for GNU option highlighting")
     parser.add_argument("--inetutils-argp-input", action="store_true")
     parser.add_argument("--inetutils-help-columns", action="store_true")
+    parser.add_argument("--glibc-ctype-values", action="store_true", help="replace generated glibc classification and case table reads")
     parser.add_argument("--gnulib-getopt-exchange", action="store_true")
     parser.add_argument("--util-linux-ascii-case", action="store_true")
     parser.add_argument("--util-linux-exclusive-options", action="store_true")
@@ -396,7 +403,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.package_private_exports or args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.e2fs_dx_countlimit or args.e2fs_acl_bytes or args.e2fs_xattr_entries or args.bounded_cmsg or args.shared_socket_layouts or args.curl_form_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.util_linux_ascii_case or args.gnulib_getopt_exchange or args.inetutils_help_columns or args.inetutils_argp_input or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
+        if args.package_private_exports or args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.e2fs_dx_countlimit or args.e2fs_acl_bytes or args.e2fs_xattr_entries or args.bounded_cmsg or args.shared_socket_layouts or args.curl_form_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.util_linux_ascii_case or args.gnulib_getopt_exchange or args.inetutils_help_columns or args.inetutils_argp_input or args.dead_pointer_blocks or args.coreutils_option_bounds or args.glibc_ctype_values or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.package_private_exports:
@@ -439,6 +446,8 @@ if __name__ == "__main__":
             passes.append(ARGP_COLUMNS)
         if args.inetutils_argp_input:
             passes.append(ARGP_INPUT)
+        if args.glibc_ctype_values:
+            passes.append(CTYPE_VALUES)
         if args.post_unused_c_types:
             passes.append(UNUSED_LAYOUTS)
         if not passes:
