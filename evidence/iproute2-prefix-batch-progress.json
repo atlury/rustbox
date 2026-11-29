@@ -111,6 +111,28 @@
       },
       "qualification_sha256": "210d4043607965e3ca2c0eb1c587520dd1c5fef1a504119f4d850fefe5eaf2ad"
     },
+    "netshaper": {
+      "archive_sha256": "8456090d23cb849d16eab0d93e32152cd401a09c8f291da8a4938663e3de0552",
+      "checks": {
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "d0475784bb6c91a0e08b4e3a8f1e993558ef9b11f2d100e8eea13f0c8fd45dc5"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "4d8774b5e286997f5243a924c21c697003753505a9f02761779175cb88de6e7f"
+        }
+      },
+      "qualification_sha256": "163e6ced2a0343d3cd807e6a7cb8578ba371b81487c30407a653a40cd7407641"
+    },
     "ss": {
       "archive_sha256": "57943d8f636539179421727d6fbe7daa3a5e5c5ff05aa6b308cf9e63ae7f233f",
       "checks": {
@@ -150,6 +172,11 @@
         "executable_sha256": "6c117cad2b2391502346ba2487e94a1d6bee05ba4dff8cdd75cd81d164296875",
         "input_sha256": "a7158f8a5df28ed727067ed90782f771b1018e6e224ea68752b9351f7d486f58"
       },
+      "libdevlink_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "055d9aa1ed288ff157abc7d2ebdb06c5de3438c011f4d402d2b1eac810194767",
+        "input_sha256": "3b17fe8e78449047163063f8d039d9251901c01d5f30d8803b528e853500e1d0"
+      },
       "libip_audit.a": {
         "cases": 5894,
         "executable_sha256": "897b70ed0f6461983123991e4e30316cb59dc8aef52f9be491f59f0664b0ca06",
@@ -164,6 +191,16 @@
         "cases": 5894,
         "executable_sha256": "7424acc4b90b6c1f7d4b233665ee16c54b9c20aaa74215282707e27cdc4cabdb",
         "input_sha256": "da7aaa130c7329ab1a89646a6be616d5ddeab5484f8dc5d39c6ab9f6ce2ea366"
+      },
+      "librtacct_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "7890f649f28f0de3f913f9552ea9b5d7d18de93231a3a2986d76b74ff9dddc23",
+        "input_sha256": "23dd0939b99650d787cc53f6af2b543b096f071ba6d773c04b75aace3f6b832a"
+      },
+      "librtmon_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "2a271cf22979fe49a52289a5ee663aeb249f5f479a093f6fff32c61debd308e0",
+        "input_sha256": "6971556383eae416022d05bdc7196c31cab3d7461033b58698b0cb14941b662a"
       },
       "libss_audit.a": {
         "cases": 5894,
