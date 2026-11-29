@@ -1,0 +1,202 @@
+{
+  "counts": {
+    "all": {
+      "after": 647228,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 585896,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "f197bdebb5829c79f9ea6003a186b79d6be236bc6e6fed8ec4bd7912578f02b0",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libdnsdomainname_audit-f6905f57d685",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a",
+        "candidate_sha256": "5ff96a206286f7ff4565bfa62f7ee8780603ee72f9c65785c5a15ef290a76b20",
+        "candidate_sources_sha256": "14ba6515ccc461f6c33e593fac5a1c9f3014328923a4359f3614d7eb78bbad29",
+        "compiler_selected_sources": 22,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5ff96a206286f7ff4565bfa62f7ee8780603ee72f9c65785c5a15ef290a76b20",
+        "ffi_order": [
+          "shared-layout-ffi",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "14ba6515ccc461f6c33e593fac5a1c9f3014328923a4359f3614d7eb78bbad29",
+            "before": "d06e69aa494ab1d2160d6a0c5776c288dfcf87b6b503fdb27f54a9dfaf36d328",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 7,
+              "scalar_ffi": {
+                "argp_program_bug_address": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                },
+                "program_invocation_name": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                },
+                "stderr": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut stderr: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                },
+                "stdout": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut stdout: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "shared-layout-ffi": {
+            "after": "d06e69aa494ab1d2160d6a0c5776c288dfcf87b6b503fdb27f54a9dfaf36d328",
+            "before": "afb2dcb73b593194bf276501f940103dc05d79c7ca10aaa571d5871054124e5a",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 68,
+              "scalar_ffi": {
+                "__getdelim": {
+                  "copies": 12,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_long;"
+                },
+                "__overflow": {
+                  "copies": 12,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __overflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "__uflow": {
+                  "copies": 12,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __uflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "flockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn flockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                },
+                "funlockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn funlockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+            }
+          }
+        },
+        "parent_sources_sha256": "afb2dcb73b593194bf276501f940103dc05d79c7ca10aaa571d5871054124e5a",
+        "raw_pointer_types_removed": 75
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libutil_linux_small_03_normalized_reachable-50113d276494",
+      "pilot": {
+        "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a",
+        "candidate_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+        "candidate_sources_sha256": "7316fa74c5b8cfcee626d033fe68570409bc836a1806dde61cbca754d2c3aa8e",
+        "compiler_selected_sources": 12,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+        "ffi_order": [
+          "shared-layout-ffi",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "7316fa74c5b8cfcee626d033fe68570409bc836a1806dde61cbca754d2c3aa8e",
+            "before": "ad7e512d7ab2218d803e3f6dd09c98e3eb45ba3777a63de686ac37bacf275c79",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 31,
+              "scalar_ffi": {
+                "optarg": {
+                  "copies": 7,
+                  "provider": "src/disk_utils/fdformat.rs",
+                  "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 10,
+                  "provider": "src/disk_utils/fdformat.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                },
+                "stderr": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "static mut stderr: *mut crate::src::disk_utils::fdformat::_IO_FILE;"
+                },
+                "stdout": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "static mut stdout: *mut crate::src::disk_utils::fdformat::_IO_FILE;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "shared-layout-ffi": {
+            "after": "ad7e512d7ab2218d803e3f6dd09c98e3eb45ba3777a63de686ac37bacf275c79",
+            "before": "f46f880c23b35efb6c58afb0eb91d30d59a85e89b85880f7556d42454a7e711c",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 45,
+              "scalar_ffi": {
+                "__getdelim": {
+                  "copies": 2,
+                  "provider": "src/login_utils/newgrp.rs",
+                  "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_long;"
+                },
+                "ferror": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "fn ferror(a0: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fflush": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "fn fflush(a0: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fileno": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "fn fileno(a0: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fputc": {
+                  "copies": 2,
+                  "provider": "src/misc_utils/copyfilerange.rs",
+                  "signature": "fn fputc(a0: ::core::ffi::c_int, a1: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fputs": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/raw.rs",
+                  "signature": "fn fputs(a0: *const ::core::ffi::c_char, a1: *mut crate::src::disk_utils::fdformat::_IO_FILE) -> ::core::ffi::c_int;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+            }
+          }
+        },
+        "parent_sources_sha256": "f46f880c23b35efb6c58afb0eb91d30d59a85e89b85880f7556d42454a7e711c",
+        "raw_pointer_types_removed": 76
+      }
+    }
+  },
+  "selection_sha256": "cd2729e4950df7bb1e7d76099396b86614553f32f1976303eff50d1c30e43e5e"
+}
