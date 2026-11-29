@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The first 100-name GNU Coreutils wave has **16,952** parsed raw-pointer types across 18 archives, including **5,228** in foreign declarations. The inventory identifies pointer walks by function and compiler source. [Wave baseline and traversal ranking](evidence/coreutils-100-pointer-audit-fa8de6f65061.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,549** across 499 names, down **6**. [Per-archive reductions and the tested executable](evidence/grouped-public-645549.json).
 
 After enrolling the compatible bounded IPRoute2 prefix matches, the compiler-source census is **522,170**. [Archive gains and sources](evidence/cascaded-source-522170.json).
