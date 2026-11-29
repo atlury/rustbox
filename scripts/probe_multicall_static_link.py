@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 from pathlib import Path
+from shutil import copy2
 import re
 import subprocess
 from tempfile import TemporaryDirectory
@@ -35,7 +36,30 @@ def gss_inputs(directory, receipt, system_dir=Path("/usr/lib/x86_64-linux-gnu"))
     return dict(kerberos_inputs=providers, gss_system_inputs=system, gss_comparisons_sha256=digest(receipt))
 
 
-def probe(control, linker_log, directory, output, group, prepared=False, gss_directory=None, gss_receipt=None):
+def production_coreutils_inputs(release):
+    """Reproduce the support archive installed by link_rustbox_multicall.py."""
+    lib = BUILD / "lib"
+    canonical, installed = lib / "libcoreutils.a", lib / ".rustbox-libcoreutils.a"
+    imports = release["coreutils_acl_imports"]
+    if not imports or imports != sorted(set(imports)) or not set(imports) <= set(release["acl_namespaced_symbols"]):
+        raise ValueError("unexpected private ACL imports in the multicall release")
+    with TemporaryDirectory() as tmp:
+        archive = Path(tmp) / installed.name
+        acl = Path(tmp) / "acl.map"
+        acl.write_text("".join(f"{name} rustbox_acl_private_{name}\n" for name in imports))
+        if digest(acl) != digest(lib / ".rustbox-coreutils-acl.map"):
+            raise ValueError("installed ACL symbol map differs from the release")
+        copy2(canonical, archive)
+        subprocess.run(["objcopy", "--redefine-sym", "crc32=rustbox_coreutils_gnulib_crc32", archive], check=True)
+        subprocess.run(["objcopy", "--redefine-syms=" + str(acl), archive], check=True)
+        if digest(archive) != digest(installed):
+            raise ValueError("reconstructed Coreutils support archive differs from the production input")
+        return dict(original_sha256=digest(canonical), linked_sha256=digest(installed),
+                    acl_imports=imports, acl_map_sha256=digest(acl))
+
+
+def probe(control, linker_log, directory, output, group, prepared=False, gss_directory=None, gss_receipt=None,
+          *, stage_arguments=None, production_coreutils=False):
     if bool(gss_directory) != bool(gss_receipt) or (gss_directory and not prepared):
         raise ValueError("GSS requires prepared bindings and both the provider directory and ABI receipt")
     pin = read(ROOT / "evidence/multicall-static-archive-inputs.json")["static_archive_inputs"]
@@ -78,6 +102,15 @@ def probe(control, linker_log, directory, output, group, prepared=False, gss_dir
         extra.extend("-l" + lib for lib in (*GSS_LIBRARIES, "com_err", "resolv"))
         name = "static-namespaced-complete"
     args = linker_arguments(linker_log)
+    coreutils = None
+    if production_coreutils:
+        coreutils = production_coreutils_inputs(release)
+        if "lib/libcoreutils.a" not in args:
+            raise ValueError("unrecognized Coreutils support slot")
+        coreutils["occurrences"] = args.count("lib/libcoreutils.a")
+        args = [str(BUILD / "lib/.rustbox-libcoreutils.a") if x == "lib/libcoreutils.a" else x for x in args]
+    if stage_arguments is not None:
+        args = stage_arguments(args)
     cmd = [args[0], "-static", *search, *args[1:]]
     if group:
         libraries = dict.fromkeys(x for x in args if x.startswith("-l"))
@@ -97,6 +130,8 @@ def probe(control, linker_log, directory, output, group, prepared=False, gss_dir
                       linker_command_sha256=pin["linux_link_command_sha256"], system_inputs=len(pin["libraries"]),
                       added_archives=new, returncode=rc, undefined_symbols=names("undefined reference to"),
                       duplicate_definitions=names("multiple definition of"))
+        if coreutils:
+            result["coreutils_support"] = coreutils
         if prepared:
             result.update(prepared_provider_sha256=expected, extra_libraries=extra)
         if gss:
@@ -107,8 +142,7 @@ def probe(control, linker_log, directory, output, group, prepared=False, gss_dir
             result.update(sha256=digest(elf), bytes=elf.stat().st_size, **inspect(elf))
             if result["interpreter"] or result["direct_needed"]:
                 raise ValueError("linker produced a dynamically loaded executable")
-            import shutil
-            shutil.copy2(elf, output / (name + ".elf"))
+            copy2(elf, output / (name + ".elf"))
         write_result(output / (name + ".json"), result)
         return rc
 
@@ -121,6 +155,7 @@ if __name__ == "__main__":
     cli.add_argument("--prepared-bindings", action="store_true", help="use the audited private provider namespaces and transitive ACL/audit libraries")
     cli.add_argument("--gss-provider-dir", type=Path, help="directory containing the five static GSS client archives")
     cli.add_argument("--gss-test-receipt", type=Path, help="static comparison output from tests/static-link-bindings/gss.py")
+    cli.add_argument("--production-coreutils", action="store_true", help="reproduce the production CRC32 and ACL namespace on the GNU support archive")
     a = cli.parse_args()
     raise SystemExit(probe(a.control, a.linker_log, a.archive_directory, a.output, a.group_system_libraries,
-                           a.prepared_bindings, a.gss_provider_dir, a.gss_test_receipt))
+                           a.prepared_bindings, a.gss_provider_dir, a.gss_test_receipt, production_coreutils=a.production_coreutils))
