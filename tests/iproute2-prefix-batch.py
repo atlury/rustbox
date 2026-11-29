@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from check_iproute2_prefix_inputs import check_qualification
 from qualify_iproute2_prefix_batch import digest, link_inputs
 
 
@@ -53,3 +55,18 @@ with TemporaryDirectory() as temp:
     rejected(lambda: link_inputs(control, previous, report, archives), "independently changed")
     control.write_text("other")
     rejected(lambda: link_inputs(control, previous, report, archives), "compiler control")
+
+    pilot = {"route_prefix_match": {}, "protodown_helper_sha256": "helper"}
+    oracle = {"report_sha256": "oracle"}
+    checks = {"prefix_match": oracle}
+    for kind in ("group", "route", "protodown"):
+        path = root / f"ip-{kind}.json"
+        path.write_text(kind)
+        checks[kind] = {"report_sha256": digest(path)}
+    receipt = {"archive": pilot, "link_sha256": "control", "checks": checks}
+    with patch("check_iproute2_prefix_inputs.checked_oracle", return_value=oracle):
+        check_qualification(root, "ip", pilot, receipt, "control")
+        partial = dict(receipt, checks={k: v for k, v in checks.items() if k != "protodown"})
+        rejected(lambda: check_qualification(root, "ip", pilot, partial, "control"), "canonical checks")
+        (root / "ip-route.json").write_text("stale")
+        rejected(lambda: check_qualification(root, "ip", pilot, receipt, "control"), "comparison results")

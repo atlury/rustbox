@@ -12,7 +12,7 @@ import sys
 from build_iproute2_group_route_tables import transform as owned_tables
 from check_cargo_private_inlines import digest
 from check_e2fsprogs_dirhash_arrays import source_list_digest
-from iproute2_prefix_match import rewrite
+from iproute2_prefix_match import checked_oracle, rewrite
 from prune_private_inlines import POINTER
 from qualify_iproute2_combined_names import write_result
 from qualify_unused_type_batch import inspect_selection
@@ -74,6 +74,23 @@ def inputs(control, selection, ranking):
     return dict(selection_sha256=pinned, control_sha256=digest(control), ranking_sha256=digest(ranking), archives=rows)
 
 
+def check_qualification(engines, name, pilot, qualification, control_sha):
+    if qualification["archive"] != pilot or qualification["link_sha256"] != control_sha:
+        raise ValueError(f"{name} canonical checks belong to another archive")
+    checks = qualification.get("checks", {})
+    required = {"group", "route", "prefix_match"}
+    stages = {"protodown_helper_sha256": "protodown", "route_attr_readers": "attr_readers",
+              "route_cmsg": "cmsg", "route_socket_layouts": "socket_layouts",
+              "route_foreign_declarations": "foreign_declarations", "route_private_exports": "private_exports"}
+    required.update(test for stage, test in stages.items() if stage in pilot)
+    if not required.issubset(checks) or checks["prefix_match"] != checked_oracle(pilot["route_prefix_match"]):
+        raise ValueError(f"{name} is missing its matching canonical checks")
+    for test in required.intersection(("group", "route", "protodown")):
+        path = engines / f"{name}-{test}.json"
+        if checks[test]["report_sha256"] != digest(path):
+            raise ValueError(f"{name} {test} comparison results changed")
+
+
 def check_archives(report, ranking, engines, *, built_only=False, names=None):
     plan = json.loads(ranking.read_bytes())
     if (report["ranking_sha256"] != digest(ranking) or report["selection_sha256"] != plan["selection_sha256"]
@@ -96,8 +113,7 @@ def check_archives(report, ranking, engines, *, built_only=False, names=None):
             raise ValueError(f"{name} archive differs from its expected compiler inputs")
         if not built_only:
             qualification = json.loads((engines / (name + ".json")).read_bytes())
-            if qualification["archive"] != pilot or qualification["link_sha256"] != report["control_sha256"]:
-                raise ValueError(f"{name} canonical checks belong to another archive")
+            check_qualification(engines, name, pilot, qualification, report["control_sha256"])
         archives[folder / Path(key).name] = pilot["candidate_sha256"]
     if names is not None and {p.parent.name for p in archives} != set(names):
         raise ValueError("requested engines are absent from the verified archives")
