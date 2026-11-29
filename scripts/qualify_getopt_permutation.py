@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import fcntl
+from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 import subprocess
 import sys
 
 from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, GETOPT_EXCHANGE, build
-from gnulib_getopt_exchange import GENERATED
 from qualify_projected_archives import checked_executable
-from recount_identical_ffi import preserves_traversals
+from recount_identical_ffi import preserves_traversals, traversal_facts
 from test_getopt_permutation_commands import CASES
 from test_gnulib_getopt_exchange import FIXTURE, PACKAGES, replacement, source_path
 from verify_c_string_sources import census_scanners
@@ -38,12 +38,37 @@ def check_oracles():
     return digest(ORACLE)
 
 
+@lru_cache(maxsize=1)
+def expected_stages():
+    """Keep the reviewed per-function facts available across archive parents."""
+    files = {GETOPT_EXCHANGE: "gnulib-getopt-exchange-source", ARGP_COLUMNS: "inetutils-help-columns-source",
+             ARGP_INPUT: "inetutils-argp-input-source"}
+    return {stage: {key: item["facts"] for key, item in read(ROOT / f"evidence/{name}.json")["archives"].items()}
+            for stage, name in files.items()}
+
+
+def verified_stages(row):
+    known = expected_stages()
+    key = row["archive"]
+    if key not in known[GETOPT_EXCHANGE]:
+        raise ValueError(f"unexpected archive for GNU getopt substitution: {key}")
+    inherited = traversal_facts(row)
+    present = []
+    for stage, archives in known.items():
+        if stage in inherited:
+            if inherited[stage] != archives.get(key):
+                raise ValueError(f"{key} differs from its reviewed {stage} source")
+            present.append(stage)
+    return present
+
+
 @census_scanners()
 def cold(control, parent_folder, store, *, permutation_only=False):
     check_oracles()
     parent = read(parent_folder / "pilot.json")
     key = parent["archive"]
-    if digest(parent_folder / Path(key).name) != parent["candidate_sha256"]:
+    if (parent["control_sha256"] != read(control)["source_library_sha256"].get(key)
+            or digest(parent_folder / Path(key).name) != parent["candidate_sha256"]):
         raise ValueError("invalid getopt compiler parent")
     package = Path(key).parts[2]
     order = [GETOPT_EXCHANGE]
@@ -54,29 +79,19 @@ def cold(control, parent_folder, store, *, permutation_only=False):
         from test_inetutils_argp_input import checked_lookup
         checked_lookup()
         order.extend((ARGP_COLUMNS, ARGP_INPUT))
-    expected = build(control, key, parent, order)
-    if columns:
-        facts = expected["ffi_passes"][ARGP_COLUMNS]["facts"]
-        if len(facts["modules"]) != 1 or facts["raw_pointer_types_removed"] != 7:
-            raise ValueError("expected the typed six-column validator in the cold Inetutils archive")
-        lookup = expected["ffi_passes"][ARGP_INPUT]["facts"]
-        if len(lookup["modules"]) != 1 or lookup["raw_pointer_types_removed"] != 3:
-            raise ValueError("expected one bounded group input lookup in the cold archive")
-    stage = expected["ffi_passes"][GETOPT_EXCHANGE]
-    modules = stage["facts"]["modules"]
-    if len(modules) != 1 or not preserves_traversals(parent, expected):
-        raise ValueError("getopt compiler source occurrence or inherited traversal changed")
-    record = next(iter(modules.values()))
-    gain = 2 if package == "inetutils-2.8" else 1
-    if (record["package"] != package or GENERATED[record["generated_sha256"]] != package
-            or record["raw_pointer_types_removed"] != gain or stage["facts"]["raw_pointer_types_removed"] != gain):
-        raise ValueError("unexpected getopt implementation in selected archive")
+    inherited = verified_stages(parent)
+    missing = [stage for stage in order if stage not in inherited]
+    if not missing:
+        return parent_folder
+    expected = build(control, key, parent, missing)
+    if not set(order).issubset(verified_stages(expected)) or not preserves_traversals(parent, expected):
+        raise ValueError("GNU traversal replacements or inherited implementations changed")
     store.mkdir(parents=True, exist_ok=True)
     folder = store / (Path(key).stem + "-" + expected["candidate_sources_sha256"][:16])
     with folder.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not folder.is_dir():
-            build(control, key, parent, order, folder)
+            build(control, key, parent, missing, folder)
         if read(folder / "pilot.json") != dict(expected, candidate_sha256=digest(folder / Path(key).name)):
             raise ValueError("cold getopt archive differs from pinned source replay")
     return folder
@@ -91,7 +106,7 @@ def group(control, empty, link_log, folders, output):
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
-        order = row["ffi_order"]
+        order = verified_stages(row)
         if Path(key).parts[2] == "inetutils-2.8" and order in ([GETOPT_EXCHANGE, ARGP_COLUMNS], [GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT]):
             with_columns.add(key)
             if ARGP_INPUT in order:
@@ -103,7 +118,7 @@ def group(control, empty, link_log, folders, output):
             raise ValueError("unexpected or repeated getopt archive")
         records[key] = row["candidate_sha256"]
         flags.extend(["--identical" if row["control_sha256"] == row["candidate_sha256"] else "--replace", folder])
-    if len(records) != 28 or {Path(k).parts[2] for k in records} != PACKAGES.keys() or read(empty)["archives"]:
+    if set(records) != set(expected_stages()[GETOPT_EXCHANGE]) or len(records) != 28 or read(empty)["archives"]:
         raise ValueError("getopt group requires all 28 cold archives and the original link")
     if with_lookup and with_lookup != with_columns:
         raise ValueError("incomplete set of Inetutils group lookup substitutions")
@@ -168,6 +183,56 @@ def group(control, empty, link_log, folders, output):
     return evidence
 
 
+def rebase(control, selection, prior_group, store, empty, link_log, output):
+    """Merge the complete GNU replacements onto one frozen compiler selection, retaining earlier builds."""
+    from enroll_linked_ffi_passes import pass_gains
+    previous, _ = checked_executable(control, prior_group / "selection.json", prior_group / "verified.json",
+                                     prior_group / "linked/rustbox")
+    prior_proof = read(prior_group / "getopt.json")
+    base = read(selection)
+    required = expected_stages()
+    if (set(previous) != set(required[GETOPT_EXCHANGE]) or base["parent_link_sha256"] != digest(control)
+            or prior_proof["binary_sha256"] != digest(prior_group / "linked/rustbox")
+            or prior_proof["archives"] != {k: v["pilot"]["candidate_sha256"] for k, v in previous.items()}):
+        raise ValueError("GNU group proof and compiler parents do not describe the same inputs")
+
+    chosen, actions = {}, {}
+    for key, old in sorted(previous.items()):
+        current = base["archives"][key]
+        wanted = {stage for stage, records in required.items() if key in records}
+        if wanted != set(verified_stages(old["pilot"])):
+            raise ValueError("previous GNU group is missing a reviewed replacement")
+        if wanted == set(verified_stages(current["pilot"])):
+            action, item = "already-selected", current
+        elif pass_gains(old["pilot"], current["pilot"]) is not None:
+            action, item = "reuse-qualified", old
+        else:
+            action, item = "rebase", current
+        folder = ROOT / item["directory"]
+        if read(folder / "pilot.json") != item["pilot"] or digest(folder / Path(key).name) != item["pilot"]["candidate_sha256"]:
+            raise ValueError(f"retained archive changed for {key}")
+        if action == "rebase":
+            folder = cold(control, folder, store)
+        chosen[key] = folder
+        actions[key] = action
+    if all(v == "already-selected" for v in actions.values()):
+        return dict(selection_sha256=digest(selection), actions=actions, group=None)
+
+    if all(read(path / "pilot.json") == previous[key]["pilot"] for key, path in chosen.items()):
+        target = prior_group
+    else:
+        target = output / "physical"
+        if not (target / "getopt.json").exists():
+            result = group(control, empty, link_log, chosen.values(), target)
+            write_result(target / "getopt.json", result)
+        records, _ = checked_executable(control, target / "selection.json", target / "verified.json", target / "linked/rustbox")
+        if (set(records) != set(chosen) or any(rec["pilot"] != read(chosen[k] / "pilot.json") for k, rec in records.items())
+                or read(target / "getopt.json")["binary_sha256"] != digest(target / "linked/rustbox")):
+            raise ValueError("regrouped compiler inputs differ from the rebased archive plan")
+    return dict(selection_sha256=digest(selection), actions=actions, group=str(target.relative_to(ROOT)),
+                group_proof_sha256=digest(target / "getopt.json"))
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
@@ -179,8 +244,17 @@ if __name__ == "__main__":
     for name in ("control", "empty", "link_log", "output"):
         all_tools.add_argument(name, type=Path)
     all_tools.add_argument("folders", nargs="+", type=Path)
+    resume = modes.add_parser("rebase", help="retain qualified archives and apply missing replacements on advanced parents")
+    for name in ("control", "selection", "prior_group", "store", "empty", "link_log", "output"):
+        resume.add_argument(name, type=Path)
     args = cli.parse_args()
     if args.mode == "cold":
         print(cold(args.control, args.parent_folder, args.store, permutation_only=args.permutation_only))
+    elif args.mode == "rebase":
+        args.output.mkdir(parents=True, exist_ok=True)
+        with census_scanners():
+            result = rebase(args.control, args.selection, args.prior_group.resolve(), args.store, args.empty,
+                            args.link_log, args.output.resolve())
+        write_result(args.output / "rebase.json", result)
     else:
         write_result(args.output / "getopt.json", group(args.control, args.empty, args.link_log, args.folders, args.output))
