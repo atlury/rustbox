@@ -12,6 +12,7 @@ from verify_unused_type_rebase import ROOT, digest, read
 
 def pass_gains(candidate, prior):
     """Accumulate verified source edges only when they reach the actual selected parent."""
+    from glibc_ctype_values import removes_table_reads
     counts = Counter()
     row = candidate
     while row != prior:
@@ -29,7 +30,7 @@ def pass_gains(candidate, prior):
             source = passes[name]["after"]
             gains[name] = passes[name]["facts"]["raw_pointer_types_removed"]
         gain = row["raw_pointer_types_removed"] - (parent or {}).get("raw_pointer_types_removed", 0)
-        if source != row["candidate_sources_sha256"] or gain != sum(gains.values()) or gain <= 0:
+        if source != row["candidate_sources_sha256"] or gain != sum(gains.values()) or gain < 0 or (gain == 0 and not removes_table_reads(passes)):
             raise ValueError("compiler gain or source hash differs from the composed receipts")
         counts.update(gains)
         row = parent

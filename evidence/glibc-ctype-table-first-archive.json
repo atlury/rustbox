@@ -1,0 +1,128 @@
+{
+  "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a",
+  "candidate_sources_sha256": "9e471eafabdb321ebfdef26700a83fc0512aa717d3a5a9ef6da476a43e94d091",
+  "commands": {
+    "archive_sha256": "ce007954b47b0b33204c3542d4deb426543b4b5f68bd5d8c1db05b7e1efcb561",
+    "arguments": [
+      [
+        "2d3f"
+      ],
+      [
+        "2d56"
+      ],
+      [
+        "2d2d68656c70"
+      ],
+      [
+        "2d2d7573616765"
+      ],
+      [
+        "2d2d76657273696f6e"
+      ],
+      [
+        "2d23"
+      ],
+      [
+        "2d80"
+      ],
+      [
+        "2dff"
+      ],
+      [
+        "2d2d6e6f6e6578697374656e74"
+      ],
+      [
+        "2d2d68656c703d6578747261"
+      ]
+    ],
+    "comparisons": 400,
+    "compilers": {
+      "candidate": "ea3c75e27c0ec81fbe99b4d351c5bb6ef66b57d34db8b25e7cb216deaee549c6",
+      "clang": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+      "gcc": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911"
+    },
+    "locales": [
+      "C",
+      "C.utf8",
+      "POSIX",
+      "am_ET.utf8",
+      "ar_SY.utf8",
+      "en_US.utf8",
+      "fa_IR.utf8",
+      "fi_FI.utf8",
+      "fr_FR",
+      "fr_FR.iso88591",
+      "fr_FR.utf8",
+      "ga_IE.utf8",
+      "gv_GB.utf8",
+      "ja_JP.eucjp",
+      "sv_SE",
+      "sv_SE.iso88591",
+      "sv_SE.utf8",
+      "th_TH.utf8",
+      "tr_TR.utf8",
+      "zh_CN.gb18030"
+    ],
+    "pilot_sha256": "1761964e6f4af479c9d9ac97642fa925064281274433e14c358843800ea68a59",
+    "predicate_oracle_sha256": "ea4a3906873df52bb56f3a974fab069acb2f5062a06ffb30c4ec73be1e0d5d09"
+  },
+  "oracles": {
+    "case_conversion": "681f4b4791f263e1204d1b319a9f8ed9789ea875ff5f6a8cb396eaf208e544dc",
+    "classification": "16b3789a941da77689daaead2563601c8a75b1c5d2a3f4fb84686ee680aaf33d"
+  },
+  "parent_archive_sha256": "aee41a8dd4bd26cf5061e462a06f40afb49061923815fcf4da89fa24afc953f1",
+  "stages": {
+    "glibc-ctype-values": {
+      "after": "9e471eafabdb321ebfdef26700a83fc0512aa717d3a5a9ef6da476a43e94d091",
+      "before": "c0cb7a7aeaa04bef24aad4c5775d0f1aeb1aa0b2ddcea9c05cec11478a5054b0",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "gnulib-basename": {
+      "after": "c0cb7a7aeaa04bef24aad4c5775d0f1aeb1aa0b2ddcea9c05cec11478a5054b0",
+      "before": "cf4eccbcee580cfd2e47fb4938e40299c69f53ec3687766b8f015255a86a6f65",
+      "facts": {
+        "modules": {
+          "src/lib/basename_lgpl.rs": {
+            "base_len": {
+              "generated_sha256": "b9fc36d3834c3250f18b219bc9b5a9727cdc45b9cc3cd715511bc4ab2c8f3a75",
+              "helper_sha256": "c41cd7abac627369c819aa4d944bb576013c5b7bd21aff5e37b1be18c7109879"
+            },
+            "last_component": {
+              "generated_sha256": "9bffbac60483ae84ab1a4fcc23b3ab6bd94c8f1d9bc5fe27560222a95aae89f2",
+              "helper_sha256": "26ab5e4a06cc9e5a785c4c2a5f5d335fee97c3d7a180dc7967e6d57dcac865ca"
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      }
+    }
+  }
+}

@@ -219,6 +219,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
 
 @census_scanners()
 def plan(link, pilots, *, identical_foreign=False, extra_foreign=(), inspect_candidate=None):
+    from glibc_ctype_values import removes_table_reads
     raw = link.read_bytes()
     release = json.loads(raw)
     rows, sources = {}, {}
@@ -232,7 +233,8 @@ def plan(link, pilots, *, identical_foreign=False, extra_foreign=(), inspect_can
                 or release["source_library_sha256"].get(key) != row["control_sha256"]
                 or digest(directory / Path(key).name) != row["candidate_sha256"]
                 or (row["candidate_sha256"] == row["control_sha256"]) != foreign
-                or row["raw_pointer_types_removed"] <= 0):
+                or row["raw_pointer_types_removed"] < 0
+                or (row["raw_pointer_types_removed"] == 0 and not removes_table_reads(row.get("ffi_passes", {})))):
             raise ValueError(f"unexpected cold archive for {key}")
         if foreign:
             foreign_keys.add(key)

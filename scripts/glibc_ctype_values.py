@@ -38,6 +38,12 @@ __res = (if __c < -(128 as ::core::ffi::c_int) || __c > 255 as ::core::ffi::c_in
 __res }"""
 
 
+def removes_table_reads(passes):
+    stage = passes.get("glibc-ctype-values", {})
+    return (bool(stage) and stage["before"] != stage["after"] and bool(stage["facts"].get("actions"))
+            and all(isinstance(n, int) and n > 0 for n in stage["facts"]["actions"].values()))
+
+
 def compact(data):
     return b"".join(data.split()).replace(b",)", b")")
 

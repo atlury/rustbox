@@ -241,7 +241,8 @@ def transform(crate, sources, parent, order):
     previous = parent["raw_pointer_types_removed"] if parent else 0
     if total != previous + sum(item["facts"]["raw_pointer_types_removed"] for item in passes.values()):
         raise ValueError("combined pointer recount differs from the ordered passes")
-    if total <= previous:
+    from glibc_ctype_values import removes_table_reads
+    if total < previous or (total == previous and not removes_table_reads(passes)):
         raise NoReduction("selected sources already contain all applicable FFI cleanups")
     result = dict(ffi_order=list(order), ffi_passes=passes, raw_pointer_types_removed=total)
     if parent:

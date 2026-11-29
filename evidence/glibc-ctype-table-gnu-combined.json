@@ -1,0 +1,962 @@
+{
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "inputs": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "after": "9e471eafabdb321ebfdef26700a83fc0512aa717d3a5a9ef6da476a43e94d091",
+      "before": "c0cb7a7aeaa04bef24aad4c5775d0f1aeb1aa0b2ddcea9c05cec11478a5054b0",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "after": "49563c47d5dc3a6f44cc6a3ac05a9fcd4fa4c636f40a77b267b6bf57a930cbdd",
+      "before": "f4a66b73e61082f5b102cddc4ddc262c725a8f8648c9b27e812360e0e39e33ee",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 3,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/ftp/cmds.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          },
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/ftp/cmds.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "after": "78f051ef9bbf82a69260df72f382381d0b3cdd52722ecb8a7530e2c4a78b6fcb",
+      "before": "ad88c3478cbb928be214b16bd17521633008ee48ee10a42c5eb1bf0c1d474ef5",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 3,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/ftpd/ftpcmd.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          },
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/ftpd/conf.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "after": "8453934324dec0774325c7e8e2bb69d5fd37482af5d0ac9c29ce70ffdbdbf79d",
+      "before": "9b393cb96e5096f1f5e56f8256f582707dbb963d19e2e7af015b12ebf3f526d8",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "after": "d226c79d71e13407102b87fba21a507a7966d95aae9ff2a2d0d049a386787c8b",
+      "before": "470d1c84a4dbfc0740aae30ab5af7819578a51303166ef22dcf673792b5d7c9d",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 3,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/ifconfig/flags.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          },
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/ifconfig/changeif.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "after": "6a73c1116f1ba69a4000e8e176d88aed00a47f179ccf6268c672243eef17d62b",
+      "before": "180ef9a9c91c220a9dfe3ef0ae3b1be9ecfb4df70dcc03e626744fb83be44fd8",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "after": "ff4f1a3c0001e093a3dd2b7d243fd1131a53b99d40eebb54af7b3a0f56bf0341",
+      "before": "8c9799d05754e60c864ee0c2b99fbbe866d68a106c14b93322f90a9cd093049b",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "after": "168445420be10290e2b978b7c5eb66dcdf035b86e2c397d362a6da700bd1ec4b",
+      "before": "02669e91885c5c4297548a5da96ffc15948c9d968de51dfdaa3a8bc6aa3a0586",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "after": "d93e1fd7c927be972221d3b206a3631b72f07c8b6f4c1cb1953288913887a5c9",
+      "before": "e7a4ef4ff1ff921a4d7d836d4af2bdfd1e8822f0c95164e03987a30f7c2bd416",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "after": "c2d526c2b5e58ca65aa88e72e75d68dd641ff401e39c2f91fd0dfd49d19d50fd",
+      "before": "470a2124bde72c7c225f9ef5eb1b0daf37dafeec9f4d645769f59f47e0c0c0f1",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "after": "b2356d723dbd0d045eadafa532381cc71a8fc0431bca0e531773934ab1d14208",
+      "before": "af51c815975e23966eca52a6bef61d1543b188ad48f8975d1f2f2e2481b6bc3d",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "after": "f7f145eca104571bb5909b7471098b499ff997ef72832acda2395c905d241d85",
+      "before": "c4b77f7e3c98710db980c7c8feca5a00d0988791e2a86cd178fadcc2bcb3621d",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "after": "b51a9553363040c772cceded51f2049c24bb8ff09e7f6068d944f0fef04c4bdc",
+      "before": "cc0998a6f0f99ce9a28e6e7d55088e9813c8d6fc45dfde2a934345dd47071181",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "after": "26cce2832d52c132c2925a775c4dfba9be6c7be3ca82d67d99bac3b327631e39",
+      "before": "41cf84daef210e694091096aa89248b3b441dc2ea511e0025267832287157d6b",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "after": "397f72dc10d7d12192041999322b56cae49e07ce2952574576db9bea12cfdb63",
+      "before": "576961e25354ff14be60a6fdf2a6eff4b9d1b88214d44a40d01c051b7a541bec",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "after": "4f406862d1924add7714559f2552022113e350d32444cc127f011e34bf1464b0",
+      "before": "d8a65c4b0a09c15c0a69bcbe6ae49ebb24011a705caa3aa9b5d45ecf0a36221e",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "after": "8f116297257074575c328a5474a28d4c0bfaefa19b4286967f0bf2abe74ddfd9",
+      "before": "b424747486870cd0c46bbd05cb68035ad5f7450f55985892a61dd06f1b3bfb75",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "after": "74b07bcb084a45c423bddb5203ac9f22d49158497f9923000f9f3f302e4ab74e",
+      "before": "a21f90dbeb71463e3f0249ab73f71148ed5309f159481dc38e903e1528b3f460",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "after": "0585d955ee79247dda95e0597f3aea788269d71643c060a97c04ac3c4b9d01a3",
+      "before": "a8d7b3dd62e77a4479efb695178b6a9ad2197867683155ed98e56e0c1d9b413f",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "after": "eb575c7ab681bf65bdcd8fda2b02b293f669e7bf900a6b2c496feb6559b384ff",
+      "before": "3dc9e9c9ca8856888847e5cddf3bf1a0f19e2394d843c2d8603431eb28b3923c",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 5,
+          "guarded_case_function": 4,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          },
+          "src/libtelnet/genget.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1
+          },
+          "src/telnet/telnet.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          },
+          "src/telnet/utilities.rs": {
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 2,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 2
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "after": "e98735064f617fb1566c6bbe8109cf56484c5c5a50f65841fb724d53f9093489",
+      "before": "a486c94e5342c38a461f593e84f810e1cc05cc1e7707f29c55b01b7844db8b13",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          },
+          "src/telnetd/state.rs": {
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 2,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 2
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "after": "f32997063fd7539949fc6a2b39dcbdc1f6cd3eb5842c64351e6e8416d9edc6ef",
+      "before": "a9cfe73523b92b8f6993440c04edf0ba651545c65c37591de92750a3cba56b2b",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "after": "5ec06686109098cf32f0e5a8447bfb560601ec27ed35d7dd5a205f7c18b1fde1",
+      "before": "06ce0a401772b95fefe834bb1ce83915b640ce2e9d8b26febf52fca101fc2e1a",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 3,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          },
+          "src/src/tftpd.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "after": "88e67984de050d163eddfc64f2108bed60162f7bcb4633c59331eb73213ed3cb",
+      "before": "6af7b4c1d66a9dd956cca8c91923bf977e36b5c3894a1c507051055340746e52",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "after": "d6983aa53a69563903762a3549960afa9e2204f4443e33b5fc706d3bf192d58a",
+      "before": "95092e2d0b967327e8ec19e32bbaf64d46adf8b776c4244f649a78a6fd5943ea",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 1,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "after": "09cbcb1b54df11ec36098cc4070035493d09c587d1752e5c4e3e035ab932621b",
+      "before": "82a3cb5eaecf4bc3dc18c7e03ede6422d47f2be5da840dd8ecaffb21bdaccff8",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 3,
+          "guarded_case_function": 2,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 2,
+          "mask_space": 4
+        },
+        "modules": {
+          "src/lib/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/lib/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          },
+          "src/whois/whois.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 2,
+        "removed_declaration_types": {
+          "src/lib/argp_ba.rs": 2
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "after": "5e9a0def60ed307f37e160440509e5ba7f65b799c1d988edd7f63bd6419035e0",
+      "before": "7d4316bdfa32c81ce14e7398ac2f20d0f163ff34830e9ce6e84aa3d09455d142",
+      "facts": {
+        "actions": {
+          "byte_case_macro": 10,
+          "guarded_case_function": 9,
+          "mask_alnum": 1,
+          "mask_alpha": 1,
+          "mask_blank": 4,
+          "mask_digit": 3,
+          "mask_space": 10
+        },
+        "modules": {
+          "src/gnu/argp_fmtstream.rs": {
+            "mask_blank": 4
+          },
+          "src/gnu/argp_help.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1,
+            "mask_alnum": 1,
+            "mask_alpha": 1,
+            "mask_digit": 2,
+            "mask_space": 4
+          },
+          "src/gnu/exclude.rs": {
+            "mask_space": 1
+          },
+          "src/gnu/fprintftime.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 2
+          },
+          "src/gnu/mbscasecmp.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 1
+          },
+          "src/gnu/nstrftime.rs": {
+            "guarded_case_function": 2
+          },
+          "src/lib/wordsplit.rs": {
+            "guarded_case_function": 1
+          },
+          "src/src/buffer.rs": {
+            "mask_digit": 1
+          },
+          "src/src/list.rs": {
+            "mask_space": 2
+          },
+          "src/src/tar.rs": {
+            "mask_space": 1
+          },
+          "src/src/transform.rs": {
+            "byte_case_macro": 4,
+            "guarded_case_function": 2
+          },
+          "src/src/xheader.rs": {
+            "mask_space": 2
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      }
+    }
+  },
+  "selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d"
+}

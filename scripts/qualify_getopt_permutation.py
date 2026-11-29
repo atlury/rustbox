@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, ARGP_SHORT, BASENAME, GETOPT_EXCHANGE, build
+from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, ARGP_SHORT, BASENAME, CTYPE_VALUES, GETOPT_EXCHANGE, build
 from qualify_projected_archives import checked_executable
 from recount_identical_ffi import preserves_traversals, traversal_facts
 from test_getopt_permutation_commands import CASES
@@ -63,7 +63,7 @@ def verified_stages(row):
 
 
 @census_scanners()
-def cold(control, parent_folder, store, *, permutation_only=False, include_paths=True, include_short=True):
+def cold(control, parent_folder, store, *, permutation_only=False, include_paths=True, include_short=True, include_ctype=True):
     check_oracles()
     parent = read(parent_folder / "pilot.json")
     key = parent["archive"]
@@ -93,6 +93,7 @@ def cold(control, parent_folder, store, *, permutation_only=False, include_paths
                 raise ValueError("unrecognized GNU path traversal in compiler parent")
             inherited.append(BASENAME)
     short_facts = None
+    ctype_facts = None
     if (include_short and include_paths and not permutation_only and package in ("inetutils-2.8", "tar-1.35")):
         from gnulib_argp_short import ranked_facts
         from test_gnulib_argp_short import checked
@@ -103,11 +104,22 @@ def cold(control, parent_folder, store, *, permutation_only=False, include_paths
             if prior != short_facts:
                 raise ValueError("unrecognized short-option predicate in compiler parent")
             inherited.append(ARGP_SHORT)
-        if short_facts["raw_pointer_types_removed"] or set(order) - set(inherited) or prior is not None:
+        if include_ctype or short_facts["raw_pointer_types_removed"] or set(order) - set(inherited) or prior is not None:
             order.append(ARGP_SHORT)
         else:
             # This input has only live predicates. Bundle it with the next type reduction.
             short_facts = None
+    if include_ctype and include_short and include_paths and not permutation_only:
+        from qualify_glibc_ctype_values import reviewed
+        from test_portable_ctype_values import checked as checked_ctype
+        checked_ctype()
+        ctype_facts = reviewed(key, control, gnu=package != "gawk-5.4.0")
+        prior = traversal_facts(parent).get(CTYPE_VALUES)
+        if prior is not None:
+            if prior != ctype_facts:
+                raise ValueError("unexpected glibc table substitution in compiler parent")
+            inherited.append(CTYPE_VALUES)
+        order.append(CTYPE_VALUES)
     missing = [stage for stage in order if stage not in inherited]
     if not missing:
         return parent_folder
@@ -116,7 +128,9 @@ def cold(control, parent_folder, store, *, permutation_only=False, include_paths
         raise ValueError("grouped GNU path replacement differs from independently ranked compiler source")
     if short_facts is not None and traversal_facts(expected).get(ARGP_SHORT) != short_facts:
         raise ValueError("combined GNU short-option substitutions differ from the reviewed compiler sources")
-    if not (set(order) - {BASENAME, ARGP_SHORT}).issubset(verified_stages(expected)) or not preserves_traversals(parent, expected):
+    if ctype_facts is not None and traversal_facts(expected).get(CTYPE_VALUES) != ctype_facts:
+        raise ValueError("combined GNU character lookups differ from the measured source expressions")
+    if not (set(order) - {BASENAME, ARGP_SHORT, CTYPE_VALUES}).issubset(verified_stages(expected)) or not preserves_traversals(parent, expected):
         raise ValueError("GNU traversal replacements or inherited implementations changed")
     store.mkdir(parents=True, exist_ok=True)
     folder = store / (Path(key).stem + "-" + expected["candidate_sources_sha256"][:16])
@@ -137,6 +151,7 @@ def group(control, empty, link_log, folders, output):
     lookup_paths = {}
     basename_archives = {}
     short_archives = {}
+    ctype_archives = {}
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
@@ -160,6 +175,11 @@ def group(control, empty, link_log, folders, output):
             if traversal_facts(row)[ARGP_SHORT] != ranked_facts(key):
                 raise ValueError("linked archive differs from its reviewed short-option substitution")
             short_archives[key] = row["candidate_sha256"]
+        if CTYPE_VALUES in traversal_facts(row):
+            from qualify_glibc_ctype_values import reviewed
+            if traversal_facts(row)[CTYPE_VALUES] != reviewed(key, control, gnu=Path(key).parts[2] != "gawk-5.4.0"):
+                raise ValueError("linked archive differs from its checked glibc table replacements")
+            ctype_archives[key] = row["candidate_sha256"]
         records[key] = row["candidate_sha256"]
         flags.extend(["--identical" if row["control_sha256"] == row["candidate_sha256"] else "--replace", folder])
     if set(records) != set(expected_stages()[GETOPT_EXCHANGE]) or len(records) != 28 or read(empty)["archives"]:
@@ -187,6 +207,10 @@ def group(control, empty, link_log, folders, output):
         raise ValueError("public GNU permutation results differ from the command control")
     evidence = dict(binary_sha256=digest(elf), oracle_sha256=oracle_sha, archives=records, commands=commands,
                     permutation=result, linked_sha256=digest(output / "verified.json"))
+    if ctype_archives:
+        from test_portable_ctype_values import checked as checked_ctype
+        evidence["ctype_oracles"] = checked_ctype()
+        evidence["ctype_archives"] = ctype_archives
     if short_archives:
         from test_gnulib_argp_short import checked
         evidence["short_option_oracle_sha256"] = checked(ROOT / "evidence/gnulib-argp-short-oracle.json")
@@ -266,8 +290,10 @@ def rebase(control, selection, prior_group, store, empty, link_log, output):
         folder = ROOT / item["directory"]
         if read(folder / "pilot.json") != item["pilot"] or digest(folder / Path(key).name) != item["pilot"]["candidate_sha256"]:
             raise ValueError(f"retained archive changed for {key}")
-        if action == "rebase":
-            folder = cold(control, folder, store)
+        stronger = cold(control, folder, store)
+        if stronger.resolve() != folder.resolve():
+            action = "rebase"
+            folder = stronger
         chosen[key] = folder
         actions[key] = action
     if all(v == "already-selected" for v in actions.values()):
@@ -293,6 +319,7 @@ if __name__ == "__main__":
     modes = cli.add_subparsers(dest="mode", required=True)
     one = modes.add_parser("cold")
     one.add_argument("--permutation-only", action="store_true")
+    one.add_argument("--without-ctype-values", action="store_true", help="reproduce the parser and short-option profile")
     one.add_argument("--without-short-options", action="store_true", help="reproduce the earlier parser and basename profile")
     one.add_argument("--parser-only", action="store_true", help="reproduce the preceding Inetutils parser-only profile")
     for name in ("control", "parent_folder", "store"):
@@ -307,7 +334,7 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if args.mode == "cold":
         print(cold(args.control, args.parent_folder, args.store, permutation_only=args.permutation_only, include_paths=not args.parser_only,
-                   include_short=not args.without_short_options))
+                   include_short=not args.without_short_options, include_ctype=not args.without_ctype_values))
     elif args.mode == "rebase":
         args.output.mkdir(parents=True, exist_ok=True)
         with census_scanners():
