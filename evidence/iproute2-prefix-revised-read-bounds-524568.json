@@ -1,0 +1,53 @@
+{
+  "archives": {
+    "dcb": {
+      "archive_sha256": "a7158f8a5df28ed727067ed90782f771b1018e6e224ea68752b9351f7d486f58",
+      "expected_removal": 6,
+      "sources_sha256": "4bdecdc286e2914d4ca15aa531ec07c512197bafaaf7f7ab3aa865c15a15bc08"
+    },
+    "devlink": {
+      "archive_sha256": "3b17fe8e78449047163063f8d039d9251901c01d5f30d8803b528e853500e1d0",
+      "expected_removal": 6,
+      "sources_sha256": "020843ac65637a56cd63616ed017983058ea48f5e4a38d46541da44c214de7f5"
+    },
+    "dpll": {
+      "archive_sha256": "d762c39b144370bab007758bb122d33b05b00fc93268f2ede65990860da694b7",
+      "expected_removal": 6,
+      "sources_sha256": "d106535e71909251c7064a0e38909682638c409d984cdeac3a03410809f9d06c"
+    },
+    "ss": {
+      "archive_sha256": "00e8e5dc8d1dac6922cf68ec500aa758ab556d03043962861dd1cff683a6b631",
+      "expected_removal": 6,
+      "sources_sha256": "9e7cf8a28950b9adf9a42df4df6fd0d4f86f77b7aa37c120c5c1e18e000d2234"
+    }
+  },
+  "compiler_inputs_sha256": "393d55d91c13ac76faf5fe58a617ed2f9325a403c118aca4eee88f19c035969a",
+  "read_bounds": {
+    "canonical_header_sha256": "16b597b9688d9d9438800262e65f8f489e318fd5e847f4d9cdc1ff2218039fd4",
+    "driver_sha256": "85aa78c30712c95d7e0fecf339d94e2ebe74eb70f03e42980eb21979dfb92040",
+    "fixture_sha256": "5291b27ad341e7d9541a44ecc52895940c4fd71e8a4ebce76ff61b199c7ae73e",
+    "helper_sha256": "8a913910064369c2eb72a476805c02089592a52549ccd45620e8e1988ee43dfb",
+    "profiles": {
+      "libdcb_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "6c117cad2b2391502346ba2487e94a1d6bee05ba4dff8cdd75cd81d164296875",
+        "input_sha256": "a7158f8a5df28ed727067ed90782f771b1018e6e224ea68752b9351f7d486f58"
+      },
+      "libdevlink_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "055d9aa1ed288ff157abc7d2ebdb06c5de3438c011f4d402d2b1eac810194767",
+        "input_sha256": "3b17fe8e78449047163063f8d039d9251901c01d5f30d8803b528e853500e1d0"
+      },
+      "libdpll_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "be8fee3eef8b17faec8f79b9315996fa3ffd28eaf2823dc0c0ada2925795d4a4",
+        "input_sha256": "d762c39b144370bab007758bb122d33b05b00fc93268f2ede65990860da694b7"
+      },
+      "libss_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "8cde1cc68b06310d48b4032d2edd076f04c964ec217e54445554ee9c331d4dd0",
+        "input_sha256": "00e8e5dc8d1dac6922cf68ec500aa758ab556d03043962861dd1cff683a6b631"
+      }
+    }
+  }
+}
