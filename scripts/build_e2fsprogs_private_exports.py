@@ -171,7 +171,7 @@ def candidate_symbols(release, selected):
     for engine, input_row in selected.items():
         row = input_row
         while row and "private_engine_exports" not in row:
-            row = row.get("ffi_parent") or row.get("closed_inline_parent")
+            row = row.get("ffi_parent") or row.get("closed_inline_parent") or row.get("foreign_declaration_parent")
         if row is None:
             continue
         recipe = row["private_engine_exports"]

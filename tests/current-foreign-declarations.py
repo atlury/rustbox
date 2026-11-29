@@ -2,6 +2,8 @@
 """Exercise temporary diagnostic names with rustc, then select spans on the same byte layout."""
 # SPDX-License-Identifier: 0BSD
 import json
+from hashlib import sha256
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +11,8 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_current_foreign_declarations import apply_spans, diagnostic_names, direct_substitute
+from build_selected_foreign_declarations import transform
+from check_e2fsprogs_dirhash_arrays import source_list_digest
 from check_cargo_private_inlines import digest
 from verify_c_string_sources import syntax_tool
 
@@ -54,6 +58,30 @@ pub unsafe fn run(x: *const u8) { __used(x) }
                                                                            "--cap-lints=allow"], selector=selector)
         if direct_changes != changes or direct_report != report:
             raise AssertionError("direct rustc diagnostics selected different declarations")
+        # Stage a previously approved declaration before asking rustc to select
+        # the rest. Both invocations must restore the exact original files.
+        first_edits, first_facts = apply_spans(crate, inputs, {"leaf.rs": spans["leaf.rs"][:1]}, selector=selector)
+        staged = dict(inputs, **{k: sha256(v).hexdigest() for k, v in first_edits.items()})
+        first = dict(first_facts, control_sha256="original", candidate_sha256="original",
+                     parent_sources_sha256=source_list_digest(inputs), candidate_sources_sha256=source_list_digest(staged),
+                     compiler_selected_sources=len(inputs))
+        def diagnose(c, sources):
+            return direct_substitute(c, sources, ["rustc", "--crate-type", "lib"], selector=selector)
+        with patch("build_current_foreign_declarations.SELECTOR", selector):
+            combined, receipt = transform(crate, inputs, first, diagnose)
+            if combined != changes or receipt["diagnostic_sources_sha256"] != source_list_digest(staged):
+                raise AssertionError("selected compiler sources or combined declarations differ")
+            if receipt["selected_foreign_declarations"]["declarations_removed"] != 2 or receipt["raw_pointer_types_removed"] != 3:
+                raise AssertionError("overlapping declaration counted twice")
+            if leaf.read_bytes() != original:
+                raise AssertionError("selected diagnostic compile did not restore its parent")
+            wrong = dict(first, candidate_sources_sha256="incorrect")
+            try:
+                transform(crate, inputs, wrong, diagnose)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("accepted a different compiler parent")
         leaf.write_bytes(changes["leaf.rs"])
         subprocess.run(["rustc", "--crate-type", "lib", "--emit=metadata", "-A", "warnings", "lib.rs"],
                        cwd=crate, check=True)

@@ -62,7 +62,7 @@ def archive_candidates(control, roots, alternatives):
         for path in paths:
             row = read(path)
             known = ("ffi_passes", "selected_closed_inlines", "private_c_helper_scanner_sha256", "foreign_declarations", "ranges",
-                     "removed_declarations", "variadic_scanner_sha256")
+                     "removed_declarations", "variadic_scanner_sha256", "selected_foreign_declarations")
             if receipt_scanner(row) or any(field in row for field in known):
                 yield path, row
     for manifest in alternatives:
@@ -86,7 +86,13 @@ def compiler_parents(release, keys):
                 if str(module) in selected:
                     raise ValueError(f"duplicate compiler source {archive}/{module}")
                 selected[str(module)] = checksum.hex()
-        measure(release, inspect_module=observe)
+        if len(files) == 1:
+            # Use the same compiler-origin projection as a single cold rebuild.
+            from cargo_source_parent import cargo_origin
+            key, = files
+            measure(release, inspect_module=observe, archive_pair=(cargo_origin(release, key), Path(key)))
+        else:
+            measure(release, inspect_module=observe)
     return {key: source_list_digest(modules) for key, modules in files.items() if modules}
 
 

@@ -96,7 +96,7 @@ def build_parent(control, key, parent, output):
 def qualified_namespace(receipt):
     source = receipt
     while source and "discarded_private_wrappers" not in source:
-        source = source.get("ffi_parent") or source.get("closed_inline_parent")
+        source = source.get("ffi_parent") or source.get("closed_inline_parent") or source.get("foreign_declaration_parent")
     if source is None:
         from preview_less_message_catalog import namespaced
         return namespaced

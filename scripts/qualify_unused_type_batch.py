@@ -127,7 +127,7 @@ PACKAGES = {
 
 def e2fs_engine(key, row):
     if Path(key).parts[2] == "e2fsprogs-1.47.4" and ("private_engine_exports" in row or
-            ("rustc_archive" in row and any(field in row for field in ("unused_after_foreign", "ffi_passes", "selected_closed_inlines")))):
+            ("rustc_archive" in row and any(field in row for field in ("unused_after_foreign", "ffi_passes", "selected_closed_inlines", "selected_foreign_declarations")))):
         for engine in E2FSPROGS_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -136,7 +136,7 @@ def e2fs_engine(key, row):
 
 def routing_engine(key, row):
     if Path(key).parts[2] == "iproute2-7.3.0" and any(
-            field in row for field in ("unused_after_foreign", "ffi_passes", "group_helper_sha256", "selected_closed_inlines")):
+            field in row for field in ("unused_after_foreign", "ffi_passes", "group_helper_sha256", "selected_closed_inlines", "selected_foreign_declarations")):
         for engine in IPROUTE2_PROGRAMS:
             if Path(key).name == f"lib{engine}_audit.a":
                 return engine
@@ -163,6 +163,10 @@ def replay_selected_modules(modules, read, row, scanner=None):
         from build_scalar_ffi import replay_layer as replay_sources
         from qualify_less_unused_wrappers import transform
         return replay_sources(modules, read, row, None, transform=lambda crate,sources,_: transform(crate, sources, row["wrapper_parent"]))
+    if "selected_foreign_declarations" in row:
+        from build_selected_foreign_declarations import recorded
+        from build_scalar_ffi import replay_layer as replay_sources
+        return replay_sources(modules, read, row, None, transform=lambda c, s, _: recorded(row)(c, s))
     if "selected_closed_inlines" in row:
         from build_selected_closed_inlines import recorded
         from build_scalar_ffi import replay_layer as replay_sources
@@ -346,6 +350,9 @@ def materialize(link, manifest):
                     elif "discarded_private_wrappers" in row:
                         from qualify_less_unused_wrappers import build_parent
                         build_parent(link, key, row["wrapper_parent"], stage)
+                    elif "selected_foreign_declarations" in row:
+                        from build_selected_foreign_declarations import build
+                        build(link, key, row["foreign_declaration_parent"], stage)
                     elif "selected_closed_inlines" in row:
                         from build_selected_closed_inlines import build
                         build(link, key, row["closed_inline_parent"], stage, probe_hidden="hidden_inline_diagnostics" in row)

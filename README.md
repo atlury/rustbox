@@ -241,7 +241,7 @@ Pointer removal is underway alongside static-link work. The later
 
 All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,291 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650291.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
-Subsequent archive builds brought the combined compiler-source count to **574,911**. Two intermediate selections at **592,411** and **584,061** are in physical link verification. [Compiled source and archive hashes](evidence/cascaded-source-574911.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+Subsequent archive builds brought the combined compiler-source count to **571,401**. Two intermediate selections at **592,411** and **584,061** are in physical link verification. [Compiled source and archive hashes](evidence/cascaded-source-571401.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
 Each native source recount reuses a content-addressed copy of each Rust syntax scanner for that run. On the 82-archive selection this reduced Cargo build invocations from **209 to 14** while reproducing the complete compiler manifest byte for byte. [Scanner counts and manifest hash](evidence/ffi-census-scanner-reuse.json).
 
@@ -2641,6 +2641,8 @@ Including the byte-identical IPRoute2 `tipc` cleanup removed **128** further poi
 The linked util-linux option-group replacements passed **434** canonical command comparisons and **224** exact conflict and repeated-option comparisons. [Archive, executable and diagnostic hashes](evidence/util-linux-exclusive-options-multicall.json).
 
 The IPRoute2 `tipc` archive reproduced the exact tested executable input after the compiler identified unused foreign declarations. Its 128 fewer pointer occurrences bring the 499-name public-tested executable’s compiler-source count to **650,291**. [Archive, executable and comparison evidence](evidence/grouped-public-650291.json).
+
+To check unused foreign declarations after earlier source edits, run `scripts/batch_selected_foreign_declarations.py` with the release, compiler selection, ranking, archive store, results file and archive keys. The driver restores the selected compiler inputs before collecting rustc diagnostics and checks the complete cold archive against an independent source replay. For linked batches, `scripts/enroll_selected_foreign_declarations.py` verifies the selected archive bytes and canonical command receipt before recounting all 499 names.
 
 A replay of the 574,911-occurrence compiler selection found **4,752** pointer occurrences in potentially unused private C declarations across **66 archives**. The scanner ranks candidates. Each removal requires fresh compiler diagnostics or a matching cold archive and source receipt. [Per-archive ranking](evidence/selected-foreign-declarations-ranked-574911.json).
 
