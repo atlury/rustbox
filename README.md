@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The linked util-linux option-group replacements passed **434** canonical command comparisons and **224** exact conflict and repeated-option comparisons. [Archive, executable and diagnostic hashes](evidence/util-linux-exclusive-options-multicall.json).
+
 The IPRoute2 `tipc` archive reproduced the exact tested executable input after the compiler identified unused foreign declarations. Its 128 fewer pointer occurrences bring the 499-name public-tested executable’s compiler-source count to **650,291**. [Archive, executable and comparison evidence](evidence/grouped-public-650291.json).
 
 A replay of the 574,911-occurrence compiler selection found **4,752** pointer occurrences in potentially unused private C declarations across **66 archives**. The scanner ranks candidates. Each removal requires fresh compiler diagnostics or a matching cold archive and source receipt. [Per-archive ranking](evidence/selected-foreign-declarations-ranked-574911.json).
