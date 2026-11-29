@@ -28,6 +28,15 @@ def reviewed(key, control, *, gnu=False):
     return facts
 
 
+def checked_stage(row):
+    known = read(RANK)["archives"][row["archive"]]["facts"]
+    stage = row["ffi_passes"][CTYPE_VALUES]
+    if stage["facts"] != known or stage["before"] == stage["after"] or not known["actions"]:
+        raise ValueError("package glibc stage differs from the measured table expressions")
+    return dict(ctype_sites=sum(known["actions"].values()), ctype_gain=known["raw_pointer_types_removed"],
+                ctype_oracles=checked())
+
+
 @census_scanners()
 def cold(control, parent_folder, store, *, include_basename=False, reuse=()):
     checked()

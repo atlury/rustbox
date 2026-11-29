@@ -6,7 +6,7 @@ import fcntl
 from pathlib import Path
 import subprocess
 
-from build_ffi_cohort import DEAD_BLOCKS, HELP_NODES, OPTION_BOUNDS, UNUSED_LAYOUTS, build
+from build_ffi_cohort import CTYPE_VALUES, DEAD_BLOCKS, HELP_NODES, OPTION_BOUNDS, UNUSED_LAYOUTS, build
 from build_unused_c_types import SELECTOR
 from coreutils_help_node import HELPER, CANONICAL
 from grouped_small_batches import batch_name
@@ -28,9 +28,12 @@ def oracle():
     return digest(REFERENCE)
 
 
-def option_order(parent):
+def option_order(parent, *, ctype=False):
     from qualify_ffi_cohort import remaining_passes
-    return [*remaining_passes(parent, [HELP_NODES, DEAD_BLOCKS, OPTION_BOUNDS]), UNUSED_LAYOUTS]
+    if ctype and not remaining_passes(parent, [OPTION_BOUNDS]):
+        return [CTYPE_VALUES]
+    order = remaining_passes(parent, [HELP_NODES, DEAD_BLOCKS, OPTION_BOUNDS])
+    return [*order, *([CTYPE_VALUES] if ctype else []), UNUSED_LAYOUTS]
 
 
 def option_facts(row):
@@ -47,7 +50,7 @@ def option_facts(row):
     order = row["ffi_order"]
     stages = row["ffi_passes"]
     parent = row.get("ffi_parent")
-    if order != option_order(parent) or OPTION_BOUNDS not in order:
+    if order != option_order(parent, ctype=CTYPE_VALUES in order) or OPTION_BOUNDS not in order:
         raise ValueError("unexpected bounded Coreutils help passes")
     before = (parent or {}).get("candidate_sources_sha256", row["parent_sources_sha256"])
     for name in order:
@@ -71,13 +74,26 @@ def option_facts(row):
     if lookup and (lookup["helper_sha256"] != digest(HELPER) or lookup["canonical_function_sha256"] != CANONICAL
             or sum(lookup["modules"].values()) != lookup["raw_pointer_types_removed"]):
         raise ValueError("incorrect GNU documentation lookup")
-    return dict(lookups=len(lookup["modules"]) if lookup else 0, lookup_gain=lookup["raw_pointer_types_removed"] if lookup else 0,
+    result = dict(lookups=len(lookup["modules"]) if lookup else 0, lookup_gain=lookup["raw_pointer_types_removed"] if lookup else 0,
                 option_modules=len(bounded["modules"]), option_gain=bounded["raw_pointer_types_removed"], option_oracle_sha256=digest(ref),
                 constant_branch_gain=dead["raw_pointer_types_removed"] if dead else 0, layout_gain=layout["raw_pointer_types_removed"],
                 additional_pointer_types=gain)
+    if CTYPE_VALUES in order:
+        from qualify_glibc_ctype_values import checked_stage
+        result.update(checked_stage(row))
+    return result
 
 
 def facts(row):
+    if row["ffi_order"] == [CTYPE_VALUES]:
+        from qualify_glibc_ctype_values import checked_stage
+        stage = row["ffi_passes"][CTYPE_VALUES]
+        parent = row["ffi_parent"]
+        result = checked_stage(row)
+        if (stage["before"] != parent["candidate_sources_sha256"] or stage["after"] != row["candidate_sources_sha256"]
+                or row["raw_pointer_types_removed"] - parent["raw_pointer_types_removed"] != result["ctype_gain"]):
+            raise ValueError("Coreutils table replacement differs from its parent source or count")
+        return dict(**result, additional_pointer_types=result["ctype_gain"])
     if OPTION_BOUNDS in row["ffi_order"]:
         return option_facts(row)
     a, b = (row["ffi_passes"][name] for name in ORDER)
@@ -94,12 +110,12 @@ def facts(row):
                 layout_gain=y["raw_pointer_types_removed"], additional_pointer_types=gain)
 
 
-def qualify(control, selection, key, store, *, option_bounds=False):
+def qualify(control, selection, key, store, *, option_bounds=False, ctype=False):
     base = read(selection)
     if digest(control) != base["parent_link_sha256"] or not batch_name(key) or Path(key).parts[2] != "coreutils-9.12":
         raise ValueError("expected a registered Coreutils static archive on the pinned control")
     parent = base["archives"].get(key, {}).get("pilot")
-    order = option_order(parent) if option_bounds else ORDER
+    order = option_order(parent, ctype=ctype) if option_bounds else ORDER
     row = build(control, key, parent, order)
     info = facts(row)
     src = row["candidate_sources_sha256"]
@@ -139,10 +155,15 @@ def select(control, previous, ledger, output):
     return save_recount(control, previous, output, base, selected, replaced, dict(lookup_oracle_sha256=ref, lookup_ledger_sha256=digest(ledger)))
 
 
-def batch(control, selection, keys, store, output, *, option_bounds=False):
+def batch(control, selection, keys, store, output, *, option_bounds=False, ctype_keys=()):
     pins = dict(control_sha256=digest(control), selection_sha256=digest(selection), keys=sorted(keys))
     if option_bounds:
         pins["bounded_option_text"] = True
+    if ctype_keys:
+        from test_portable_ctype_values import checked
+        if not option_bounds or not set(ctype_keys) <= set(keys):
+            raise ValueError("unexpected table archive in Coreutils option wave")
+        pins.update(ctype_keys=sorted(ctype_keys), ctype_oracles=checked())
     if not keys or len(set(keys)) != len(keys):
         raise ValueError("duplicate or empty Coreutils archive selection")
     ledger = read(output) if output.is_file() else dict(inputs=pins, verified={}, failures={})
@@ -151,7 +172,7 @@ def batch(control, selection, keys, store, output, *, option_bounds=False):
     for key in keys:
         try:
             # Existing receipts replay their sources and archive digest before being reused.
-            ledger["verified"][key] = qualify(control, selection, key, store, option_bounds=option_bounds)
+            ledger["verified"][key] = qualify(control, selection, key, store, option_bounds=option_bounds, ctype=key in ctype_keys)
             ledger["failures"].pop(key, None)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             ledger["verified"].pop(key, None)

@@ -1,0 +1,252 @@
+{
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "inputs": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "guarded_case_function": 1
+        },
+        "modules": {
+          "src/pinky.rs": {
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "glibc-ctype-values"
+      ],
+      "source_sha256": "7179d7027de053545ac3ad0e519935092a85850a0b1b62914eb92bfc69759137",
+      "wave": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "guarded_case_function": 3
+        },
+        "modules": {
+          "src/ptx.rs": {
+            "guarded_case_function": 1
+          },
+          "src/tr.rs": {
+            "guarded_case_function": 2
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "coreutils-help-nodes",
+        "dead-pointer-blocks",
+        "coreutils-option-bounds",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "925b6dacaab688b0c08b1eb8ca3780c5dad243021f71ce7bdff3775b9552fbb7",
+      "wave": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "guarded_case_function": 2
+        },
+        "modules": {
+          "src/dd.rs": {
+            "guarded_case_function": 2
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "glibc-ctype-values"
+      ],
+      "source_sha256": "516a268b98df02fe58fb0c45e03ed12403e9700f609bce35645d1a04ac257648",
+      "wave": 1
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-23-stable/target/release/libcoreutils_small_23_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "guarded_case_function": 1
+        },
+        "modules": {
+          "src/sort.rs": {
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "glibc-ctype-values"
+      ],
+      "source_sha256": "2d3da87e63f2a8da20677ec7697d807a71af36d330c6b197fc298e77f5130a81",
+      "wave": 2
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "byte_case_macro": 2,
+          "guarded_case_function": 2,
+          "mask_cntrl": 1,
+          "mask_print": 1
+        },
+        "modules": {
+          "src/sys_utils/wdctl.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 2,
+            "mask_cntrl": 1,
+            "mask_print": 1
+          }
+        },
+        "raw_pointer_types_removed": 4,
+        "removed_declaration_types": {
+          "src/sys_utils/wdctl.rs": 4
+        },
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "util-linux-ascii-case",
+        "util-linux-bounded-longopt",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "24576669f1c0273691638ad04b838075360a421c205a0f7250695a08fa4ea11c",
+      "wave": 3
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "mask_blank": 1,
+          "mask_cntrl": 1,
+          "mask_digit": 1
+        },
+        "modules": {
+          "src/disk_utils/partx.rs": {
+            "mask_digit": 1
+          },
+          "src/misc_utils/logger.rs": {
+            "mask_blank": 1,
+            "mask_cntrl": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "util-linux-ascii-case",
+        "util-linux-bounded-longopt",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "52ddee4d60444b63e4b213395e3e80a096ee71a8d8c79214a2141f7f72b87faf",
+      "wave": 3
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "mask_cntrl": 1,
+          "mask_print": 1,
+          "mask_space": 1
+        },
+        "modules": {
+          "src/sys_utils/dmesg.rs": {
+            "mask_print": 1,
+            "mask_space": 1
+          },
+          "src/sys_utils/mount.rs": {
+            "mask_cntrl": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "util-linux-ascii-case",
+        "util-linux-bounded-longopt",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "5d57dfbc23b04dfff69b103ddacb350746247acbea17feb3687110fc790c9c45",
+      "wave": 3
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "guarded_case_function": 1,
+          "mask_space": 2
+        },
+        "modules": {
+          "src/login_utils/lslogins.rs": {
+            "mask_space": 2
+          },
+          "src/sys_utils/lscpu.rs": {
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "util-linux-exclusive-options",
+        "util-linux-ascii-case",
+        "util-linux-bounded-longopt",
+        "dead-pointer-blocks",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "90ed550b842bffc21ba3ea0d79bbd8e40be7baf6f50a3162a319c5b0013fbb16",
+      "wave": 4
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "facts": {
+        "actions": {
+          "byte_case_macro": 4,
+          "guarded_case_function": 5,
+          "mask_space": 1
+        },
+        "modules": {
+          "src/disk_utils/cfdisk.rs": {
+            "guarded_case_function": 1
+          },
+          "src/disk_utils/fdisk.rs": {
+            "byte_case_macro": 2,
+            "guarded_case_function": 2
+          },
+          "src/lsfd_cmd/lsfd.rs": {
+            "mask_space": 1
+          },
+          "src/misc_utils/lsblk.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          },
+          "src/term_utils/agetty.rs": {
+            "byte_case_macro": 1,
+            "guarded_case_function": 1
+          }
+        },
+        "raw_pointer_types_removed": 0,
+        "removed_declaration_types": {},
+        "scanner_sha256": "31660d9f70daebf64c1134bcfae0c48f79f59e2b899acd7551c73822e9808aae"
+      },
+      "order": [
+        "util-linux-exclusive-options",
+        "util-linux-ascii-case",
+        "dead-pointer-blocks",
+        "glibc-ctype-values",
+        "post-unused-c-types"
+      ],
+      "source_sha256": "0e6a8182c0e9e6a5c31b2fd24827c7a7fe034b312c4a382727bb91f2c93ee500",
+      "wave": 4
+    }
+  },
+  "selection_sha256": "29d6fad197921312ce7da52c570e2d1dbb2771af28bdd4a8fb858856b7b67890"
+}

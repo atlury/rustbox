@@ -6,7 +6,7 @@ import fcntl
 from pathlib import Path
 import subprocess
 
-from build_ffi_cohort import ASCII_CASE, DEAD_BLOCKS, EXCLUSIVE_OPTIONS, LONGOPT, UNUSED_LAYOUTS, build
+from build_ffi_cohort import ASCII_CASE, CTYPE_VALUES, DEAD_BLOCKS, EXCLUSIVE_OPTIONS, LONGOPT, UNUSED_LAYOUTS, build
 from grouped_small_batches import batch_name
 from qualify_ffi_cohort import remaining_passes
 from select_ffi_literal_batch import save_recount
@@ -26,9 +26,10 @@ def checked_oracle():
 
 
 def order(parent, targets=(EXCLUSIVE_OPTIONS,)):
-    if not targets or list(targets) != [t for t in (EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT) if t in targets]:
+    if not targets or list(targets) != [t for t in (EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, CTYPE_VALUES) if t in targets]:
         raise ValueError("unknown, repeated or unordered util-linux transformation")
-    return [*targets,*remaining_passes(parent,[DEAD_BLOCKS]),UNUSED_LAYOUTS]
+    prefix = [t for t in targets if t != CTYPE_VALUES]
+    return [*prefix, *remaining_passes(parent, [DEAD_BLOCKS]), *([CTYPE_VALUES] if CTYPE_VALUES in targets else []), UNUSED_LAYOUTS]
 
 
 def facts(row, targets=(EXCLUSIVE_OPTIONS,)):
@@ -79,6 +80,9 @@ def facts(row, targets=(EXCLUSIVE_OPTIONS,)):
                        for module, m in found.items())):
             raise ValueError("bounded option-name tables differ from their reviewed source")
         result["longopt_modules"] = found
+    if CTYPE_VALUES in targets:
+        from qualify_glibc_ctype_values import checked_stage
+        result.update(checked_stage(row))
     return result
 
 

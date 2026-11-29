@@ -259,10 +259,44 @@ def grouped_gnu(control, selection):
     return dict(control_sha256=digest(control), selection_sha256=digest(selection), inputs=inputs)
 
 
+@census_scanners()
+def package_waves(control, selection):
+    from build_ffi_cohort import CTYPE_VALUES, OPTION_BOUNDS, build
+    from build_package_pointer_wave import wave_plan
+    from qualify_coreutils_help_nodes import option_order, facts as coreutils_facts
+    from qualify_util_linux_exclusive import order as util_linux_order, facts as util_linux_facts
+    from qualify_glibc_ctype_values import reviewed
+    queue = ROOT / "batches/package-pointer-queue.json"
+    parents = read(selection)["archives"]
+    inputs = {}
+    for index in range(1, len(read(queue)) + 1):
+        plan = wave_plan(control, selection, queue, index)
+        for key, targets in plan["pending_passes"].items():
+            if CTYPE_VALUES not in targets or key in inputs:
+                continue
+            parent = parents[key]["pilot"]
+            if plan["target"] == OPTION_BOUNDS:
+                order = option_order(parent, ctype=True)
+                row = build(control, key, parent, order)
+                coreutils_facts(row)
+            else:
+                order = util_linux_order(parent, targets)
+                row = build(control, key, parent, order)
+                util_linux_facts(row, targets)
+            stage = row["ffi_passes"][CTYPE_VALUES]["facts"]
+            if stage != reviewed(key, control):
+                raise ValueError(f"package composition changes the reviewed table expressions in {key}")
+            inputs[key] = dict(wave=index, order=order, source_sha256=row["candidate_sources_sha256"], facts=stage)
+    return dict(control_sha256=digest(control), selection_sha256=digest(selection), inputs=inputs)
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--grouped-gnu", action="store_true", help="measure expressions on the grouped GNU parser sources")
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--package-waves", action="store_true", help="replay Coreutils and util-linux package inputs")
+    modes.add_argument("--grouped-gnu", action="store_true", help="measure expressions on the grouped GNU parser sources")
     for name in ("control", "selection", "output"):
         cli.add_argument(name, type=Path)
     args = cli.parse_args()
-    write_result(args.output, (grouped_gnu if args.grouped_gnu else rank)(args.control, args.selection))
+    scan = package_waves if args.package_waves else grouped_gnu if args.grouped_gnu else rank
+    write_result(args.output, scan(args.control, args.selection))

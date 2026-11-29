@@ -5,7 +5,7 @@ import argparse
 import fcntl
 from pathlib import Path
 
-from build_ffi_cohort import ASCII_CASE, EXCLUSIVE_OPTIONS, LONGOPT, OPTION_BOUNDS, NoReduction, build
+from build_ffi_cohort import ASCII_CASE, CTYPE_VALUES, EXCLUSIVE_OPTIONS, LONGOPT, OPTION_BOUNDS, NoReduction, build
 from package_pointer_batches import compiler_keys, package_groups
 from qualify_ffi_cohort import remaining_passes
 from recount_identical_ffi import traversal_facts
@@ -17,7 +17,7 @@ UTIL_CASE_RANK = ROOT / "evidence/util-linux-ascii-case-ranked.json"
 UTIL_LONGOPT_RANK = ROOT / "evidence/util-linux-longopt-source.json"
 
 
-def wave_plan(control, source, queue, index, *, include_ascii=True, include_longopt=True):
+def wave_plan(control, source, queue, index, *, include_ascii=True, include_longopt=True, include_ctype=True):
     groups = read(queue)
     if groups != package_groups() or not 1 <= index <= len(groups):
         raise ValueError("unknown package wave or stale public manifest")
@@ -39,6 +39,10 @@ def wave_plan(control, source, queue, index, *, include_ascii=True, include_long
     longopt_rank = read(UTIL_LONGOPT_RANK) if include_longopt and not coreutils else None
     if longopt_rank and longopt_rank["control_sha256"] != digest(control):
         raise ValueError("util-linux option-name ranking belongs to a different control")
+    from qualify_glibc_ctype_values import RANK as ctype_file
+    ctype_rank = read(ctype_file) if include_ctype else None
+    if ctype_rank and ctype_rank["control_sha256"] != digest(control):
+        raise ValueError("character table ranking belongs to a different control")
     pending_passes = {}
     for key in compiler_keys(control, group):
         parent = selected["archives"].get(key, {}).get("pilot")
@@ -68,13 +72,16 @@ def wave_plan(control, source, queue, index, *, include_ascii=True, include_long
                     projected = None
                 if projected and projected["ffi_passes"][LONGOPT]["facts"]["modules"]:
                     eligible.append(LONGOPT)
+        if ctype_rank and key in ctype_rank["archives"]:
+            eligible.append(CTYPE_VALUES)
         pending = remaining_passes(parent, eligible)
         if pending:
             states[key] = "pending"
             pending_passes[key] = pending
         elif eligible:
             recorded = traversal_facts(parent)
-            if any(recorded.get(t, {}).get("raw_pointer_types_removed", 0) <= 0 for t in eligible):
+            if (any(recorded.get(t, {}).get("raw_pointer_types_removed", 0) <= 0 for t in eligible if t != CTYPE_VALUES)
+                    or (CTYPE_VALUES in eligible and recorded.get(CTYPE_VALUES) != ctype_rank["archives"][key]["facts"])):
                 raise ValueError(f"ranked archive recorded an empty bounded implementation: {key}")
             states[key] = "applied"
         else:
@@ -86,6 +93,8 @@ def wave_plan(control, source, queue, index, *, include_ascii=True, include_long
         plan.update(ascii_ranking_sha256=digest(UTIL_CASE_RANK), pending_passes=pending_passes)
     if longopt_rank:
         plan.update(longopt_ranking_sha256=digest(UTIL_LONGOPT_RANK), pending_passes=pending_passes)
+    if ctype_rank:
+        plan.update(ctype_ranking_sha256=digest(ctype_file), pending_passes=pending_passes)
     return plan
 
 
@@ -98,7 +107,8 @@ def build_wave(control, source, queue, index, output):
         plan_path = output / "plan.json"
         existing = read(plan_path) if plan_path.exists() else None
         plan = wave_plan(control, source, queue, index, include_ascii=existing is None or "ascii_ranking_sha256" in existing,
-                         include_longopt=existing is None or "longopt_ranking_sha256" in existing)
+                         include_longopt=existing is None or "longopt_ranking_sha256" in existing,
+                         include_ctype=existing is None or "ctype_ranking_sha256" in existing)
         if plan_path.exists() and read(plan_path) != plan:
             raise ValueError("build directory belongs to another wave or compiler selection")
         write_result(plan_path, plan)
@@ -108,7 +118,9 @@ def build_wave(control, source, queue, index, output):
         work = ROOT / "work/analysis"
         ledger = output / "archives.json"
         if plan["target"] == OPTION_BOUNDS:
-            ok = coreutils_batch(control, source, keys, work / "coreutils-option-bounds/cold", ledger, option_bounds=True)
+            ctype_keys = [k for k, stages in plan.get("pending_passes", {}).items() if CTYPE_VALUES in stages]
+            ok = coreutils_batch(control, source, keys, work / "coreutils-option-bounds/cold", ledger,
+                                option_bounds=True, ctype_keys=ctype_keys)
             select = coreutils_select
         else:
             ok = util_linux_batch(control, source, work / "util-linux-exclusive/cold", ledger, keys,
