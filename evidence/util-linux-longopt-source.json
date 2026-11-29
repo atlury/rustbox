@@ -1,0 +1,465 @@
+{
+  "archives": {
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "after": "26758ad28baa774e483356e4018c01da06e03d37edcf9ddff858f75a21ef0d9f",
+      "before": "5b7e8a010e35816760ac62c81afffc1913be80bbb7542e5f5263019a79b9dd6b",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/sys_utils/fsfreeze.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/fsfreeze.c",
+              "sha256": "3c873a0093732c8b26941cae0ffdbaf4fc1a4b4f688359bb2252d80f6ca6de4d"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 5
+            }
+          }
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "after": "e9eacde8aebd5407436daf3d86ff16cec294048fa19d63c41aab73123e75f22d",
+      "before": "74f0c290748fcb0a1ff58cd96eff76d8f83e5ef525c95f0e22ee6fc4d8ede245",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/sys_utils/lsirq.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/lsirq.c",
+              "sha256": "d3b0d80855530b39fbe8c8ef59708e822eb3ad89cb745648d3d8cb52df6ee000"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 12
+            }
+          }
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+      "after": "c355e1f8d9423ec5436598ba3b73d47063ea6d6ea23147845a72c6fc70699c2e",
+      "before": "da451576d6d24340efd83136532b348c163c86fada02610899e8335d86fb1f6e",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/misc_utils/getino.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/getino.c",
+              "sha256": "8edc2f7aea8bfa590b8923088f887cb8fe81e966d8b027ce8cf6569f83496a2d"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 13
+            }
+          },
+          "src/misc_utils/waitpid.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/waitpid.c",
+              "sha256": "ee95f61cdbf4f7e0e5835591feda187d898d47c0d4c240530545f6af9177a832"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 7
+            }
+          }
+        },
+        "raw_pointer_types_removed": 14
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+      "after": "eb8a71b55c4bc762efb507a3d9acb459e37af3a7d919404df31c83271a2aa792",
+      "before": "a84c7e6200525595f68fc05325d80d475740e7f276409462602697a9b81cb55b",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/misc_utils/pipesz.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/pipesz.c",
+              "sha256": "2bfe7c4705b3b692e2c4175117853faf62eb44ef04e580b9e5bb4e44de57257b"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 13
+            }
+          },
+          "src/misc_utils/rename.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/rename.c",
+              "sha256": "5d45a712e3bf828502fe425b3ec5e228b3377673a2d591d8ef6bd59a2433afe9"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 10
+            }
+          },
+          "src/misc_utils/uuidparse.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/uuidparse.c",
+              "sha256": "3b1224821bf30b533b1f889b6a34c0e122cb0d6dc34ff035fdb84ef84f153e94"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 7
+            }
+          }
+        },
+        "raw_pointer_types_removed": 21
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "after": "d4f89d7f76b166e061c8cc90610de68eb770b314bc28c1de40a46bcce84fc688",
+      "before": "79ce839fa57fc080674024b4aba9cad234b1c57fb28eea3c1935f793eda348ac",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/sys_utils/chmem.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/chmem.c",
+              "sha256": "1a9e1826019d26d99e373513a820fb89ff40f87565709695b4c27f7dd52d9f39"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 11
+            }
+          },
+          "src/sys_utils/fallocate.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/fallocate.c",
+              "sha256": "366414a7cf6c6b22ba71cd97afe4be269d88fe2f9288db6b38e83d4253267e2b"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 15
+            }
+          },
+          "src/sys_utils/rfkill.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/rfkill.c",
+              "sha256": "8e2b32994713bbafe47ec1d4382c03a556dd95429056bad3f364502f4d0e9f76"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 8
+            }
+          },
+          "src/text_utils/col.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "text-utils/col.c",
+              "sha256": "dfb37e8499a3cf9a6b34da58f042b3379b5b955bddbf77b72a7b946cf4f94759"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 9
+            }
+          }
+        },
+        "raw_pointer_types_removed": 28
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "after": "9c7868eea99f6f3df92715d0fd6566d81bff9d711dcd813234f0b089eab6eb34",
+      "before": "5ca6d616d9f76dfc442648c5850963a05ffcb65e24e14e00ff0c060865dff466",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/sys_utils/blkzone.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/blkzone.c",
+              "sha256": "775d05f836563c12b0490fb0be7377dbf53931dc1940009e09ada624d0fa02dd"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 8
+            }
+          },
+          "src/sys_utils/fstrim.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/fstrim.c",
+              "sha256": "8af5c6a825b256a8fe9ed5190ae447b6406217a966afc57eaa6e6fab1cd8f9fc"
+            },
+            "generated_sha256": "969ea98d17fa974d417fcee96285ab40d64fef1a0eead1239680862c01d89d01",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 13
+            }
+          },
+          "src/sys_utils/rtcwake.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/rtcwake.c",
+              "sha256": "62083787c6164a5ef9c52fe594abc3ec5656c9dcd44015f7e0bd52ec728110be"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "long_options": 15
+            }
+          }
+        },
+        "raw_pointer_types_removed": 21
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "after": "7bdafe0ff5abcadaec6e8cb853dd03985e69a6ef5290169929f5ca82c90d5e2a",
+      "before": "43afa0fa2e6d41619bb92961d0ce432f975761e1a393809d8d814e688505d4dc",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/disk_utils/mkswap.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "disk-utils/mkswap.c",
+              "sha256": "7df0ae1cd0f56e056fa1a03bc986184554ce2aa5d4743ef8b0d9f4517f62cca7"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 16
+            }
+          },
+          "src/login_utils/last.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "login-utils/last.c",
+              "sha256": "014961ff85fba8119ec72d9dfc88c60fcc53b95cdbb3a66bb74af5aa66114154"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "long_opts": 17
+            }
+          },
+          "src/sys_utils/lsmem.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/lsmem.c",
+              "sha256": "6540c7d69d429b32a53411d5f793bfe1d65440ff55c6bf40539197ef89ba6a4d"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 14
+            }
+          },
+          "src/term_utils/setterm.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "term-utils/setterm.c",
+              "sha256": "0c67a54923315bdd0f1db8a51e6bdc61b3131c3e27971604e37569103dd738ed"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 37
+            }
+          }
+        },
+        "raw_pointer_types_removed": 28
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "after": "494d37c9809c0431f3d0277fd07357b072fae69cd93aead925911b8fc325ba88",
+      "before": "907a7ac20942d6f25c1bf9c7a4f31a923cf81aa25ab6bc857beb9744ee20aff5",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/disk_utils/partx.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "disk-utils/partx.c",
+              "sha256": "73aec1247c7b1dd033199626b6e45a0f3c795723d24251652f4791560ad1234b"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "long_opts": 19
+            }
+          },
+          "src/misc_utils/blkid.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/blkid.c",
+              "sha256": "bc467c064516cf80a37c560d716b661e3d108f56780cae415d7d20da8dde6d4c"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 21
+            }
+          },
+          "src/misc_utils/wipefs.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/wipefs.c",
+              "sha256": "8adc8c726555242790a8362b14bf604dbd22c73ad69f4566b1e7359e3cbdb264"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 15
+            }
+          },
+          "src/sys_utils/losetup.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/losetup.c",
+              "sha256": "c1344ecdcbe361c272499c07c8746ae546ddf2ad36331287389f9fc60fad6883"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 25
+            }
+          },
+          "src/sys_utils/setpriv.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/setpriv.c",
+              "sha256": "1f63f5892f0147dfbce44d0598ccf217ec9e3bd67235abbe3c5b7b279815362e"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 29
+            }
+          },
+          "src/sys_utils/zramctl.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/zramctl.c",
+              "sha256": "e289d1e72507cd514541bda3af5bfd2da2991c894735913f64aab644d7ec31fc"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 14
+            }
+          },
+          "src/text_utils/column.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "text-utils/column.c",
+              "sha256": "d63ea35fa47a8b10b912dc0092fd30dec211c38f54fe083b6aa4adc4e2c61b23"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 34
+            }
+          }
+        },
+        "raw_pointer_types_removed": 49
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "after": "847571a9cf5e1c90fe6c433595cfadead12cc65b206ff2bc7e7c3415254ab3f3",
+      "before": "7a2badd74057876bec8d67d0ab735d0949fb839b8fb8b95003462b2742ef0c45",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/misc_utils/cal.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "misc-utils/cal.c",
+              "sha256": "6870f8abdca533cb9635465397f8582a3f6552cc912eb4e61131093a3587f9dc"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 18
+            }
+          },
+          "src/sys_utils/mount.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/mount.c",
+              "sha256": "0fead9beac92b208c9e144aaa0aac5e47ce657adff271ddf78838aca1d47afa2"
+            },
+            "generated_sha256": "969ea98d17fa974d417fcee96285ab40d64fef1a0eead1239680862c01d89d01",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 45
+            }
+          },
+          "src/sys_utils/umount.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/umount.c",
+              "sha256": "eaf45cdc9c823e6970a23cf5f12d4afd47bd8463ad372cac29ca29617efe290b"
+            },
+            "generated_sha256": "323712e2c74632dd470634302cf9dd1dec7fb11a31cba5b4faa98f3b02ab37f9",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 19
+            }
+          }
+        },
+        "raw_pointer_types_removed": 21
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "after": "443fd5462531ebfc46ed3e1548f622ba7e01b2e3b2fe46d43668754cb8d6101b",
+      "before": "ff2e012a107873da733c7e2684d0f752e0cb5d3a188ea22327117eb361ead445",
+      "facts": {
+        "canonical_sha256": "fbffb5ec5309de7e49c8388100058ad0cdeb7d5423ae63c3fc260a087388f8ae",
+        "helper_sha256": "de3f1a2a0f3edfef8d932494c967f429c8cc50326355fb2d978c6b8b7a5eb545",
+        "modules": {
+          "src/sys_utils/hwclock.rs": {
+            "calls": 1,
+            "canonical_table": {
+              "file": "sys-utils/hwclock.c",
+              "sha256": "93976fdff95f37b3cd1c038b1f0d126eebc08f559fa333f2c9f96ca40e625553"
+            },
+            "generated_sha256": "c89c85849c4fc5a7f646414fdf6c660f5b48e9e9fa64800b1be62ca3b9e6855e",
+            "raw_pointer_types_removed": 7,
+            "tables": {
+              "longopts": 29
+            }
+          }
+        },
+        "raw_pointer_types_removed": 7
+      }
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "raw_pointer_types_removed": 203,
+  "selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d"
+}

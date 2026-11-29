@@ -43,6 +43,7 @@ EXCLUSIVE_OPTIONS = "util-linux-exclusive-options"
 ARGP_COLUMNS = "inetutils-help-columns"
 ARGP_INPUT = "inetutils-argp-input"
 BASENAME = "gnulib-basename"
+LONGOPT = "util-linux-bounded-longopt"
 GETOPT_EXCHANGE = "gnulib-getopt-exchange"
 ASCII_CASE = "util-linux-ascii-case"
 UNUSED_LAYOUTS = "post-unused-c-types"
@@ -73,6 +74,9 @@ def literal_pass(release, key):
 def run_pass(view, hashes, name):
     if name == UNUSED_LAYOUTS:
         from build_unused_c_types import substitute
+        return substitute(view, hashes)
+    if name == LONGOPT:
+        from util_linux_longopt import substitute
         return substitute(view, hashes)
     if name == BASENAME:
         from gnulib_basename import substitute
@@ -166,7 +170,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -273,6 +277,8 @@ def build(link, key, parent, order, output=None, *, reuse=()):
         from test_gnulib_getopt_exchange import PACKAGES
         if Path(key).parts[2] not in PACKAGES:
             raise ValueError("bounded getopt permutation requires a measured GNU package")
+    if LONGOPT in order and Path(key).parts[2] != "util-linux-2.42.4":
+        raise ValueError("bounded option-name tables require util-linux")
     if ASCII_CASE in order and Path(key).parts[2] != "util-linux-2.42.4":
         raise ValueError("C-locale byte comparison requires a util-linux archive")
     if EXCLUSIVE_OPTIONS in order and Path(key).parts[2] != "util-linux-2.42.4":

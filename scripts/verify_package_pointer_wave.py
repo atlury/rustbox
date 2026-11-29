@@ -61,10 +61,28 @@ def verify(control, source, queue, index, group, output):
             results[cc] = result
     if digest(elf) != commands["binary_sha256"] or source_hash != digest(source) or linked_hash != digest(group / "verified.json"):
         raise ValueError("multicall, source selection or canonical group changed during wave checks")
+    extra = {}
+    if wave["package"] == "util-linux-2.42.4":
+        from build_ffi_cohort import LONGOPT
+        from recount_identical_ffi import traversal_facts
+        covered = [key for key in pins if LONGOPT in traversal_facts(manifest["archives"].get(key, {}).get("pilot"))]
+        if covered:
+            from test_util_linux_exclusive_commands import check
+            oracle = ROOT / "evidence/util-linux-exclusive-option-commands-control.json"
+            expected = dict(read(oracle), binary_sha256=commands["binary_sha256"])
+            path = output.parent / "long-option-commands.json"
+            if not path.exists():
+                write_result(path, check(elf))
+            compared = read(path)
+            if (compared != expected or compared["comparisons"] != 224 or
+                    compared["driver_sha256"] != digest(ROOT / "scripts/test_util_linux_exclusive_commands.py")):
+                raise ValueError("public util-linux option diagnostics differ from the canonical conflict suite")
+            extra["long_option_commands"] = dict(archives=sorted(covered), comparisons=compared["comparisons"],
+                                                 report_sha256=digest(path), oracle_sha256=digest(oracle))
     write_result(output, dict(wave=index, group=wave, compiler_control_sha256=digest(control),
                               compiler_selection_sha256=source_hash, binary_sha256=commands["binary_sha256"],
                               queue_sha256=digest(queue), physical_evidence_sha256=linked_hash,
-                              archive_sha256=pins, compilers=results))
+                              archive_sha256=pins, compilers=results, **extra))
 
 
 if __name__ == "__main__":

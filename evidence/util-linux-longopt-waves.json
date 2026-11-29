@@ -1,0 +1,144 @@
+{
+  "canonical_oracle_sha256": "df60ef2bfb0d977b5c778f69b56592ab0473a9a42742c436b663b4f6e8e7780e",
+  "linux_rustc_profile": "1.99.0",
+  "rank_sha256": "2db9fe2128f2130b52eb17c33d6d0445da6a9d529743246053b049be8c3c627c",
+  "scope_checks": {
+    "cases": [
+      "changed-search",
+      "escaping-getter",
+      "extra-write",
+      "no-terminator",
+      "non-null-flag"
+    ],
+    "original_sha256": "0917860f52b5d87d2e89232b42f9b82daa711a41854b91ba56d154d7bf56862c",
+    "source_gain": 7,
+    "wrong_canonical_table_rejected": true
+  },
+  "selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d",
+  "waves": {
+    "3": {
+      "archives": {
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+          "lookup_gain": 7,
+          "passes": [
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "26758ad28baa774e483356e4018c01da06e03d37edcf9ddff858f75a21ef0d9f"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+          "lookup_gain": 7,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "3fff5567d91edb2adb62b38c8056c814aeb26eacb9ff1e18ab96b581d3c6d032"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+          "lookup_gain": 14,
+          "passes": [
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "c355e1f8d9423ec5436598ba3b73d47063ea6d6ea23147845a72c6fc70699c2e"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+          "lookup_gain": 21,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "83fb3fd88e9e1f7faf7a89e10b99168e693500a91505ec67f1746e91e2014a8b"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+          "lookup_gain": 28,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "9f50e0a41bdfd856c9b50e75022ae817070299f92a51679778d398db595c04f3"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+          "lookup_gain": 21,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "213edead00616e5d1fc8a98cf80c5ece8408eceb60d11e10fd8425df974c689a"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+          "lookup_gain": 49,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "bea6319ebaf299ab7fc0435f1d1ec6bddfbc62775b5dc3978434fe19a106e9bd"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+          "lookup_gain": 21,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "4b396c7b43c35fd16f0cd56201a394b76a8efb7d79e0ad0e3c8c479fb8e30e20"
+        }
+      },
+      "public_names": 100
+    },
+    "4": {
+      "archives": {
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+          "lookup_gain": 28,
+          "passes": [
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "df6902c6ed82aadc4369f101a3b89c7c2472b35a5145884a3342fc5c8728470a"
+        },
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+          "lookup_gain": 7,
+          "passes": [
+            "util-linux-exclusive-options",
+            "util-linux-ascii-case",
+            "util-linux-bounded-longopt"
+          ],
+          "source_sha256": "21945975f4d8a08edf2774dfc56c9514120074963c9d6c1d4cbdfc590a5809a0"
+        }
+      },
+      "public_names": 55
+    }
+  },
+  "wrapper_typecheck": {
+    "archives": 10,
+    "modules": {
+      "blkid": "0f5ef7f668996ad6877f7188277e7bb44d1740e6f8c0c45ef88bff0cd0b354d7",
+      "blkzone": "864a614ec4ce3ae61a3898f1d34b19910a9b74c0eb070736af3e70aba452d9af",
+      "cal": "2f45c55239c31d7759bcff38bcb49d62c21ae5cb19828312d41331dc63fe7888",
+      "chmem": "0b5841ecf618a6c12b48989477eb35e692536e400306ddb56a2d4fa1d814a944",
+      "col": "a91f558b5cc9b0cdbe226af047d2d2ce3a17207f0128a2c9c1f1d6bb6df7d80e",
+      "column": "182f1c869677aa368796360d6f05555857c05ab3757f6b941a813b4c7056c72c",
+      "fallocate": "0e544a3907b4f14082e00c1460a7d944976d1ed1dcf9448f739330aa257e6a9a",
+      "fsfreeze": "5bda44abdf46376bc5a71d666ba67c553953bc3a0704f5b8c7f787a44b12611a",
+      "fstrim": "21fdf99dfc9f61f9eaffa048f8f52b9968b8019f9e1151e502fb2cebe524d244",
+      "getino": "0c50edf63587a8850c89022333a61fd599a6dd510a8d4d84e31ab1f1d3fc23c6",
+      "hwclock": "75ab2b5e194b9b17a97b690c7e7b4c60a22c57d07d41137918d7b4b995bc4dc9",
+      "last": "b1f640a1690972d001bbe6f3e6c0dd4a89e13b165e6acf760880891e68cb81e0",
+      "losetup": "f8284582bcdd185b264520f0c923233721dde4f8e8d17a68be6528ed7bee1d5b",
+      "lsirq": "2b52f5d33db893e1be090e8be2fa540db4eb9ba2edd57d116ed35334809cd4d9",
+      "lsmem": "cb2e9fe896116fee9c5a177d268b6e2d3c64810747744d47efc1a7ac9a8bc3ff",
+      "mkswap": "81c4f8ba5a44923bb1aa734b170305df9652f0d6d7120cb4eb3be85bdf897337",
+      "mount": "57d2ecbe731c3011b7c5ccefb9261fa5adc9b1d536e594fb2da50d41e0ae9537",
+      "partx": "37d9ac61588168daca21177f364d66b56f72749083d4fa1ef32b2d22caa87413",
+      "pipesz": "801a5d86f4a1f34c0ef6a3c69a2e324f42d581e1768f60100817ee17f6f6ac0e",
+      "rename": "f30430a0ae493c8ea5422a9f7aef3839f9ad929eaa70d55c7b8c63914622154f",
+      "rfkill": "94d306f695a5edb336f061ac6aa6664987ae2547f4351c8753392842deebcf77",
+      "rtcwake": "a1f1ae328ae27a1d575da7df43be3cf00b835ec80439c180bc5354e49bdd713c",
+      "setpriv": "db310fb380e0949bc0cac46d5b26411da2233e2f3c12331ed9ad4a8901b033c7",
+      "setterm": "32c575291ff90a04220ee1f5a87dbc41b9c8022e36575caa77f7771af98cf105",
+      "umount": "8d30a5a0c2aca93061a5c357fbea3363515b0711fa04fe962330f8a78450b83e",
+      "uuidparse": "eba9f1057097de88db6afa4f2589795c76647f4a97721e5ff08ac9ed154c404a",
+      "waitpid": "3db82798add816d0a7021ae1ab17114d7ae4e8a5334128573fca0da268e9c7c0",
+      "wipefs": "a14f00c1dc0fe5d26d220615e89ae7bb2e5d76908b93d5346c0e01efe6bd1984",
+      "zramctl": "d317e833aa42502853ed84623574aee4473adf61479ecffb054a882c6a1417b9"
+    },
+    "source_sha256": "37af1e1ed487b78aaed3dcf705f71b22165a22d2d0cb76ca47cafc39aa4343e1"
+  }
+}

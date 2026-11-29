@@ -6,7 +6,7 @@ import fcntl
 from pathlib import Path
 import subprocess
 
-from build_ffi_cohort import ASCII_CASE, DEAD_BLOCKS, EXCLUSIVE_OPTIONS, UNUSED_LAYOUTS, build
+from build_ffi_cohort import ASCII_CASE, DEAD_BLOCKS, EXCLUSIVE_OPTIONS, LONGOPT, UNUSED_LAYOUTS, build
 from grouped_small_batches import batch_name
 from qualify_ffi_cohort import remaining_passes
 from select_ffi_literal_batch import save_recount
@@ -26,7 +26,7 @@ def checked_oracle():
 
 
 def order(parent, targets=(EXCLUSIVE_OPTIONS,)):
-    if not targets or list(targets) != [t for t in (EXCLUSIVE_OPTIONS, ASCII_CASE) if t in targets]:
+    if not targets or list(targets) != [t for t in (EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT) if t in targets]:
         raise ValueError("unknown, repeated or unordered util-linux transformation")
     return [*targets,*remaining_passes(parent,[DEAD_BLOCKS]),UNUSED_LAYOUTS]
 
@@ -66,6 +66,19 @@ def facts(row, targets=(EXCLUSIVE_OPTIONS,)):
                 or any(not m or not m.keys() <= GENERATED.keys() or set(m.values()) != {4} for m in found.values())):
             raise ValueError("util-linux case-comparison functions differ from verified inputs")
         result["case_modules"] = found
+    if LONGOPT in targets:
+        from test_util_linux_longopt import CANONICAL as longopt_source, HELPER as longopt_helper
+        from util_linux_longopt import GENERATED as lookup_functions, canonical_tables
+        stage = row["ffi_passes"][LONGOPT]["facts"]
+        found = stage["modules"]
+        if (not found or stage["canonical_sha256"] != longopt_source or stage["helper_sha256"] != digest(longopt_helper)
+                or gains[LONGOPT] != sum(m["raw_pointer_types_removed"] for m in found.values())
+                or any(m["generated_sha256"] not in lookup_functions or m["calls"] < 1 or not m["tables"]
+                       or min(m["tables"].values()) < 1 or m["raw_pointer_types_removed"] != 6 + m["calls"]
+                       or m.get("canonical_table") != canonical_tables(module, m["tables"])
+                       for module, m in found.items())):
+            raise ValueError("bounded option-name tables differ from their reviewed source")
+        result["longopt_modules"] = found
     return result
 
 
@@ -78,6 +91,9 @@ def batch(control, selection, store, ledger, keys, *, targets=None):
         if set(targets) != set(keys):
             raise ValueError("expected a pass list for each util-linux archive")
         pins.update(targets=targets, ascii_oracle_sha256=check_oracle())
+        if any(LONGOPT in stages for stages in targets.values()):
+            from test_util_linux_longopt import checked_oracle as lookup_oracle
+            pins["longopt_oracle_sha256"] = lookup_oracle()
     if snapshot["parent_link_sha256"] != digest(control) or not keys or len(set(keys))!=len(keys):
         raise ValueError("missing or conflicting util-linux archive inputs")
     result = read(ledger) if ledger.is_file() else dict(inputs=pins,verified={},failures={})
@@ -119,6 +135,10 @@ def select(control, previous, ledger, output):
         from test_util_linux_ascii_case import check_oracle
         if verified["inputs"]["ascii_oracle_sha256"] != check_oracle() or set(targets) != set(verified["inputs"]["keys"]):
             raise ValueError("unexpected util-linux byte-comparison oracle or archive set")
+        if any(LONGOPT in stages for stages in targets.values()):
+            from test_util_linux_longopt import checked_oracle as lookup_oracle
+            if verified["inputs"].get("longopt_oracle_sha256") != lookup_oracle():
+                raise ValueError("util-linux option-name oracle changed after cold compilation")
     selected, replacements = base["archives"].copy(), {}
     for key,entry in verified["verified"].items():
         folder = ROOT/entry["directory"]
