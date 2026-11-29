@@ -28,6 +28,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Mode.lean"),
         proofs_dir.join("RustboxCore/Base64.lean"),
         proofs_dir.join("RustboxCore/Factor.lean"),
+        proofs_dir.join("RustboxCore/Base32.lean"),
+        proofs_dir.join("RustboxCore/Sum.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -193,6 +195,30 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
             })
             .collect();
         expected.push(format!("factor:{n_val}:{}", fs.join(",")));
+    }
+    for &[b0, b1, b2, b3, b4] in &[
+        [0x61u8, 0x62, 0x63, 0x64, 0x65],
+        [0x00, 0xff, 0x80, 0x7f, 0x01],
+    ] {
+        let enc_bytes = rustbox_core::base32::encode_block5([b0, b1, b2, b3, b4]);
+        let enc = u64::from_le_bytes(enc_bytes);
+        let dec_bytes = rustbox_core::base32::decode_block8(enc_bytes).unwrap();
+        let dec = u64::from_le_bytes([
+            dec_bytes[0],
+            dec_bytes[1],
+            dec_bytes[2],
+            dec_bytes[3],
+            dec_bytes[4],
+            0,
+            0,
+            0,
+        ]);
+        expected.push(format!("b32:{b0}:{b1}:{b2}:{b3}:{b4}:{enc}:{dec}"));
+    }
+    for xs in [&b""[..], b"abc\n", &[0u8, 255, 100, 97, 116, 97]] {
+        let (bsd, _) = rustbox_core::sum::bsd_sum(xs);
+        let (sysv, _) = rustbox_core::sum::sysv_sum(xs);
+        expected.push(format!("sum:{}:{bsd}:{sysv}", to_hex(xs)));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

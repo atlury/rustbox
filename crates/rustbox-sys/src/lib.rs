@@ -46,6 +46,10 @@ pub struct FileStat {
     pub mode: u32,
     pub size: i64,
     pub blksize: i64,
+    pub atime_sec: i64,
+    pub atime_nsec: i64,
+    pub mtime_sec: i64,
+    pub mtime_nsec: i64,
 }
 
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
@@ -103,6 +107,25 @@ pub trait Sys {
         argv: &[&[u8]],
         env_overrides: &[(&[u8], &[u8])],
     ) -> i32;
+    fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32>;
+    fn ignore_signal(&mut self, sig: i32);
+    fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32>;
+    fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32>;
+    fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32>;
+    fn utimensat_path(
+        &mut self,
+        fd: Option<i32>,
+        path: Option<&[u8]>,
+        times: Option<[(i64, i64); 2]>,
+        no_deref: bool,
+    ) -> Result<(), i32>;
+    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32>;
+    fn chroot_dir(&mut self, path: &[u8]) -> Result<(), i32>;
+    fn chdir(&mut self, path: &[u8]) -> Result<(), i32>;
+    fn setuid(&mut self, uid: u32) -> Result<(), i32>;
+    fn setgid(&mut self, gid: u32) -> Result<(), i32>;
+    fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

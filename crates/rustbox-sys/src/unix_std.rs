@@ -216,6 +216,10 @@ impl Sys for UnixStdSys {
             mode: meta.mode(),
             size: meta.size() as i64,
             blksize: meta.blksize() as i64,
+            atime_sec: meta.atime(),
+            atime_nsec: meta.atime_nsec(),
+            mtime_sec: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
         })
     }
 
@@ -307,5 +311,62 @@ impl Sys for UnixStdSys {
             Ok(st) => std::process::exit(st.code().unwrap_or(1)),
             Err(e) => e.raw_os_error().unwrap_or(2),
         }
+    }
+
+    fn kill_signal(&mut self, _pid: i32, _sig: i32) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn ignore_signal(&mut self, _sig: i32) {}
+
+    fn open_file_read(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn read_fd(&mut self, _fd: i32, _buf: &mut [u8]) -> Result<usize, i32> {
+        Err(9)
+    }
+
+    fn open_write_target(&mut self, _path: &[u8], _append: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn write_fd(&mut self, _fd: i32, _data: &[u8]) -> Result<(), i32> {
+        Err(9)
+    }
+
+    fn utimensat_path(
+        &mut self,
+        _fd: Option<i32>,
+        _path: Option<&[u8]>,
+        _times: Option<[(i64, i64); 2]>,
+        _no_deref: bool,
+    ) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
+        Ok((self.clock_realtime_sec()?, 0))
+    }
+
+    fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        std::env::set_current_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))
+    }
+
+    fn setuid(&mut self, _uid: u32) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn setgid(&mut self, _gid: u32) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
+        Err(1)
     }
 }

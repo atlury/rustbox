@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::locale::LocaleKind;
+use crate::mcel::decode_utf8_char;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuotingStyle {
@@ -35,38 +36,6 @@ fn is_printable_ascii(b: u8) -> bool {
 
 fn is_printable_iso88591(b: u8) -> bool {
     (0x20..=0x7e).contains(&b) || (0xa0..=0xff).contains(&b)
-}
-
-fn decode_utf8_char(bytes: &[u8]) -> Option<(char, usize)> {
-    let b0 = *bytes.first()?;
-    if b0 < 0x80 {
-        return Some((b0 as char, 1));
-    }
-    let (len, mut cp, min_cp) = if (b0 & 0xe0) == 0xc0 {
-        (2, (b0 & 0x1f) as u32, 0x80u32)
-    } else if (b0 & 0xf0) == 0xe0 {
-        (3, (b0 & 0x0f) as u32, 0x800u32)
-    } else if (b0 & 0xf8) == 0xf0 {
-        (4, (b0 & 0x07) as u32, 0x10000u32)
-    } else {
-        return None;
-    };
-    if bytes.len() < len {
-        return None;
-    }
-    let mut i = 1;
-    while i < len {
-        let bx = bytes[i];
-        if (bx & 0xc0) != 0x80 {
-            return None;
-        }
-        cp = (cp << 6) | ((bx & 0x3f) as u32);
-        i += 1;
-    }
-    if cp < min_cp {
-        return None;
-    }
-    char::from_u32(cp).map(|ch| (ch, len))
 }
 
 fn is_printable_unicode(ch: char) -> bool {

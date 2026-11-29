@@ -22,16 +22,21 @@ const SYS_FSYNC: usize = 74;
 const SYS_FDATASYNC: usize = 75;
 const SYS_FTRUNCATE: usize = 77;
 const SYS_GETCWD: usize = 79;
+const SYS_CHDIR: usize = 80;
 const SYS_LINK: usize = 86;
 const SYS_UNLINK: usize = 87;
 const SYS_GETEUID: usize = 107;
 const SYS_GETUID: usize = 102;
 const SYS_GETGID: usize = 104;
+const SYS_SETUID: usize = 105;
+const SYS_SETGID: usize = 106;
 const SYS_GETEGID: usize = 108;
 const SYS_GETGROUPS: usize = 115;
+const SYS_SETGROUPS: usize = 116;
 const SYS_STATFS: usize = 137;
 const SYS_GETPRIORITY: usize = 140;
 const SYS_SETPRIORITY: usize = 141;
+const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
 const SYS_SETHOSTNAME: usize = 170;
@@ -44,6 +49,7 @@ const SYS_NEWFSTATAT: usize = 262;
 const SYS_UNLINKAT: usize = 263;
 const SYS_READLINKAT: usize = 267;
 const SYS_FCHMODAT: usize = 268;
+const SYS_UTIMENSAT: usize = 280;
 const SYS_SYNCFS: usize = 306;
 const SYS_GETRANDOM: usize = 318;
 
@@ -55,6 +61,8 @@ const O_WRONLY: usize = 1;
 const O_RDWR: usize = 2;
 const O_CREAT: usize = 0o100;
 const O_EXCL: usize = 0o200;
+const O_TRUNC: usize = 0o1000;
+const O_APPEND: usize = 0o2000;
 const O_NONBLOCK: usize = 0o4000;
 const O_CLOEXEC: usize = 0o2000000;
 const SEEK_END: usize = 2;
@@ -200,10 +208,31 @@ fn decode_file_stat(st: &[u8; 144]) -> FileStat {
         mode: u32::from_le_bytes(st[24..28].try_into().unwrap()),
         size: i64::from_le_bytes(st[48..56].try_into().unwrap()),
         blksize: i64::from_le_bytes(st[56..64].try_into().unwrap()),
+        atime_sec: i64::from_le_bytes(st[72..80].try_into().unwrap()),
+        atime_nsec: i64::from_le_bytes(st[80..88].try_into().unwrap()),
+        mtime_sec: i64::from_le_bytes(st[88..96].try_into().unwrap()),
+        mtime_nsec: i64::from_le_bytes(st[96..104].try_into().unwrap()),
     }
 }
 
-pub fn reset_sigpipe() {
+fn read_from_fd(fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+    loop {
+        match cvt(unsafe {
+            syscall3(
+                SYS_READ,
+                fd as isize as usize,
+                buf.as_mut_ptr() as usize,
+                buf.len(),
+            )
+        }) {
+            Ok(n) => return Ok(n),
+            Err(e) if e == EINTR => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn set_signal_disposition(sig: usize, handler: usize) {
     #[repr(C)]
     struct KernelSigaction {
         sa_handler: usize,
@@ -212,7 +241,7 @@ pub fn reset_sigpipe() {
         sa_mask: u64,
     }
     let act = KernelSigaction {
-        sa_handler: 0,
+        sa_handler: handler,
         sa_flags: 0,
         sa_restorer: 0,
         sa_mask: 0,
@@ -220,12 +249,16 @@ pub fn reset_sigpipe() {
     let _ = unsafe {
         syscall4(
             SYS_RT_SIGACTION,
-            SIGPIPE,
+            sig,
             (&act as *const KernelSigaction) as usize,
             0,
             8,
         )
     };
+}
+
+pub fn reset_sigpipe() {
+    set_signal_disposition(SIGPIPE, 0);
 }
 
 pub struct LinuxX86_64Sys;
@@ -766,15 +799,7 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
-        loop {
-            match cvt(unsafe {
-                syscall3(SYS_READ, 0, buf.as_mut_ptr() as usize, buf.len())
-            }) {
-                Ok(n) => return Ok(n),
-                Err(e) if e == EINTR => continue,
-                Err(e) => return Err(e),
-            }
-        }
+        read_from_fd(0, buf)
     }
 
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
@@ -928,6 +953,138 @@ impl Sys for LinuxX86_64Sys {
 
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         cvt(unsafe { syscall1(SYS_CLOSE, fd as isize as usize) })?;
+        Ok(())
+    }
+
+    fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_KILL, pid as isize as usize, sig as isize as usize) })?;
+        Ok(())
+    }
+
+    fn ignore_signal(&mut self, sig: i32) {
+        if sig > 0 {
+            set_signal_disposition(sig as usize, 1);
+        }
+    }
+
+    fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDONLY | O_CLOEXEC,
+                0,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        read_from_fd(fd, buf)
+    }
+
+    fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let flags = O_WRONLY | O_CREAT | O_CLOEXEC | if append { O_APPEND } else { O_TRUNC };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                0o666,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        write_all_fd(fd, data)
+    }
+
+    fn utimensat_path(
+        &mut self,
+        fd: Option<i32>,
+        path: Option<&[u8]>,
+        times: Option<[(i64, i64); 2]>,
+        no_deref: bool,
+    ) -> Result<(), i32> {
+        let dfd = fd.map(|f| f as isize as usize).unwrap_or(AT_FDCWD as usize);
+        let c_path = match path {
+            Some(p) => Some(to_c_path(p)?),
+            None => None,
+        };
+        let path_ptr = c_path
+            .as_ref()
+            .map(|c| c.as_ptr() as usize)
+            .unwrap_or(0);
+        let ts_buf = times.map(|[(as0, an0), (ms0, mn0)]| {
+            [
+                Timespec {
+                    tv_sec: as0,
+                    tv_nsec: an0,
+                },
+                Timespec {
+                    tv_sec: ms0,
+                    tv_nsec: mn0,
+                },
+            ]
+        });
+        let ts_ptr = ts_buf
+            .as_ref()
+            .map(|b| b.as_ptr() as usize)
+            .unwrap_or(0);
+        let flags = if path.is_some() && no_deref {
+            AT_SYMLINK_NOFOLLOW
+        } else {
+            0
+        };
+        cvt(unsafe { syscall4(SYS_UTIMENSAT, dfd, path_ptr, ts_ptr, flags) })?;
+        Ok(())
+    }
+
+    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
+        let mut ts = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        cvt(unsafe {
+            syscall2(SYS_CLOCK_GETTIME, 0, (&mut ts as *mut Timespec) as usize)
+        })?;
+        Ok((ts.tv_sec, ts.tv_nsec))
+    }
+
+    fn chroot_dir(&mut self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe { syscall1(SYS_CHROOT, c_path.as_ptr() as usize) })?;
+        Ok(())
+    }
+
+    fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe { syscall1(SYS_CHDIR, c_path.as_ptr() as usize) })?;
+        Ok(())
+    }
+
+    fn setuid(&mut self, uid: u32) -> Result<(), i32> {
+        cvt(unsafe { syscall1(SYS_SETUID, uid as usize) })?;
+        Ok(())
+    }
+
+    fn setgid(&mut self, gid: u32) -> Result<(), i32> {
+        cvt(unsafe { syscall1(SYS_SETGID, gid as usize) })?;
+        Ok(())
+    }
+
+    fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
+        let ptr = if gids.is_empty() {
+            0
+        } else {
+            gids.as_ptr() as usize
+        };
+        cvt(unsafe { syscall2(SYS_SETGROUPS, gids.len(), ptr) })?;
         Ok(())
     }
 }

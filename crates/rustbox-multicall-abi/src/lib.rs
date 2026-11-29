@@ -78,3 +78,15 @@ export_coreutils_main!(single_binary_main_pwd, b"pwd");
 export_coreutils_main!(single_binary_main_stdbuf, b"stdbuf");
 export_coreutils_main!(single_binary_main_truncate, b"truncate");
 export_coreutils_main!(single_binary_main_tsort, b"tsort");
+
+// coreutils-small-05 (10 applets)
+export_coreutils_main!(single_binary_main_base32, b"base32");
+export_coreutils_main!(single_binary_main_chroot, b"chroot");
+export_coreutils_main!(single_binary_main_fold, b"fold");
+export_coreutils_main!(single_binary_main_kill, b"kill");
+export_coreutils_main!(single_binary_main_paste, b"paste");
+export_coreutils_main!(single_binary_main_rmdir, b"rmdir");
+export_coreutils_main!(single_binary_main_sum, b"sum");
+export_coreutils_main!(single_binary_main_tee, b"tee");
+export_coreutils_main!(single_binary_main_touch, b"touch");
+export_coreutils_main!(single_binary_main_uname, b"uname");

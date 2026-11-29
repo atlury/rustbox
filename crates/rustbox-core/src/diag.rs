@@ -97,7 +97,11 @@ fn append_authors(out: &mut Vec<u8>, names: &[&[u8]]) {
             let mut i = 0;
             while i < last {
                 out.extend_from_slice(names[i]);
-                out.extend_from_slice(b", ");
+                if i + 1 < last && (i + 1) % 3 == 0 {
+                    out.extend_from_slice(b",\n");
+                } else {
+                    out.extend_from_slice(b", ");
+                }
                 i += 1;
             }
             out.extend_from_slice(b"and ");
@@ -222,7 +226,9 @@ pub fn append_strerror(out: &mut Vec<u8>, errno: i32) {
         30 => b"Read-only file system",
         31 => b"Too many links",
         32 => b"Broken pipe",
+        34 => b"Numerical result out of range",
         36 => b"File name too long",
+        38 => b"Function not implemented",
         39 => b"Directory not empty",
         40 => b"Too many levels of symbolic links",
         84 => b"Invalid or incomplete multibyte or wide character",

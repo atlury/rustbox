@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::base64::{Base64Decoder, encode_raw, wrap_encoded};
+use rustbox_core::base32::{self, Base32Decoder};
+use rustbox_core::base64::{self, Base64Decoder};
 use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
@@ -13,6 +14,12 @@ use rustbox_sys::Sys;
 use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BaseVariant {
+    Base32,
+    Base64,
+}
 
 const SPECS: [OptSpec<'static>; 3] = [
     OptSpec {
@@ -35,14 +42,19 @@ const SPECS: [OptSpec<'static>; 3] = [
     },
 ];
 
-fn help_text(program_name: &[u8]) -> Vec<u8> {
+fn help_text(variant: BaseVariant, program_name: &[u8]) -> Vec<u8> {
+    let (title, prog_str) = match variant {
+        BaseVariant::Base32 => ("Base32", "base32"),
+        BaseVariant::Base64 => ("Base64", "base64"),
+    };
     let mut out = Vec::new();
     out.extend_from_slice(b"Usage: ");
     out.extend_from_slice(program_name);
+    out.extend_from_slice(b" [OPTION]... [FILE]\n");
+    out.extend_from_slice(title.as_bytes());
     out.extend_from_slice(
         concat!(
-            " [OPTION]... [FILE]\n",
-            "Base64 encode or decode FILE, or standard input, to standard output.\n\n",
+            " encode or decode FILE, or standard input, to standard output.\n\n",
             "With no FILE, or when FILE is -, read standard input.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
             "  -d, --decode\n",
@@ -57,17 +69,12 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     );
     out.extend_from_slice(HELP_OPTION_DESCRIPTION);
     out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
-        concat!(
-            "\n",
-            "The data are encoded as described for the base64 alphabet in RFC 4648.\n",
-            "When decoding, the input may contain newlines in addition to the bytes of\n",
-            "the formal base64 alphabet.  Use --ignore-garbage to attempt to recover\n",
-            "from any other non-alphabet bytes in the encoded stream.\n",
-        )
-        .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "base64");
+    out.extend_from_slice(b"\nThe data are encoded as described for the ");
+    out.extend_from_slice(prog_str.as_bytes());
+    out.extend_from_slice(b" alphabet in RFC 4648.\nWhen decoding, the input may contain newlines in addition to the bytes of\nthe formal ");
+    out.extend_from_slice(prog_str.as_bytes());
+    out.extend_from_slice(b" alphabet.  Use --ignore-garbage to attempt to recover\nfrom any other non-alphabet bytes in the encoded stream.\n");
+    append_ancillary_info(&mut out, prog_str);
     out
 }
 
@@ -105,7 +112,12 @@ fn parse_wrap_cols(arg: &[u8]) -> Option<usize> {
     }
 }
 
-pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+pub(crate) fn run_base_variant(
+    variant: BaseVariant,
+    program_name: &[u8],
+    args: &[&[u8]],
+    sys: &mut dyn Sys,
+) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         program_name,
@@ -145,14 +157,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 wrap_col = cols;
             }
             OptEvent::Help => {
-                let text = help_text(program_name);
+                let text = help_text(variant, program_name);
                 return match write_stdout_checked(sys, program_name, &text, 1) {
                     Ok(()) => 0,
                     Err(code) => code,
                 };
             }
             OptEvent::Version => {
-                let text = format_version("base64", &["Simon Josefsson"]);
+                let prog_str = match variant {
+                    BaseVariant::Base32 => "base32",
+                    BaseVariant::Base64 => "base64",
+                };
+                let text = format_version(prog_str, &["Simon Josefsson"]);
                 return match write_stdout_checked(sys, program_name, &text, 1) {
                     Ok(()) => 0,
                     Err(code) => code,
@@ -183,12 +199,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     if decode {
-        let mut decoder = Base64Decoder::new();
         let mut decoded = Vec::new();
-        let mut ok = decoder.feed(&input, ignore_garbage, &mut decoded);
-        if ok {
-            ok = decoder.finalize(&mut decoded);
-        }
+        let ok = match variant {
+            BaseVariant::Base32 => {
+                let mut decoder = Base32Decoder::new();
+                decoder.feed(&input, ignore_garbage, &mut decoded)
+                    && decoder.finalize(&mut decoded)
+            }
+            BaseVariant::Base64 => {
+                let mut decoder = Base64Decoder::new();
+                decoder.feed(&input, ignore_garbage, &mut decoded)
+                    && decoder.finalize(&mut decoded)
+            }
+        };
         if !decoded.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &decoded, 1) {
                 return code;
@@ -200,10 +223,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         0
     } else {
-        let encoded = encode_raw(&input);
+        let encoded = match variant {
+            BaseVariant::Base32 => base32::encode_raw(&input),
+            BaseVariant::Base64 => base64::encode_raw(&input),
+        };
         let mut out = Vec::with_capacity(encoded.len() + encoded.len() / 64 + 2);
         let mut col = 0usize;
-        wrap_encoded(&encoded, wrap_col, &mut col, &mut out);
+        base64::wrap_encoded(&encoded, wrap_col, &mut col, &mut out);
         if wrap_col > 0 && col > 0 {
             out.push(b'\n');
         }
@@ -214,4 +240,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         0
     }
+}
+
+pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    run_base_variant(BaseVariant::Base64, program_name, args, sys)
 }

@@ -4,6 +4,8 @@
 
 extern crate alloc;
 
+pub mod argmatch;
+pub mod base32;
 pub mod base64;
 pub mod diag;
 pub mod echo;
@@ -11,12 +13,16 @@ pub mod factor;
 pub mod getopt;
 pub mod hostid;
 pub mod locale;
+pub mod mcel;
 pub mod mode;
 pub mod passwd;
 pub mod path;
+pub mod posixtm;
 pub mod quote;
+pub mod signal;
 pub mod size;
 pub mod sleep;
+pub mod sum;
 pub mod tsort;
 pub mod utmp;
 pub mod yes;

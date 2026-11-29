@@ -137,6 +137,20 @@ pub fn lookup_group_by_gid(group_bytes: &[u8], gid: u32) -> Option<&[u8]> {
     None
 }
 
+/// Look up `groupname` in `/etc/group` bytes and return the corresponding GID.
+pub fn lookup_group_by_name(group_bytes: &[u8], groupname: &[u8]) -> Option<u32> {
+    for line in group_bytes.split(|&b| b == b'\n') {
+        if !line.is_empty() && line[0] != b'#' {
+            if let Some(rec) = parse_group_record(line) {
+                if rec.name == groupname {
+                    return Some(rec.gid);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Collect supplemental group GIDs from `/etc/group` for `username` (including `primary_gid` first).
 pub fn user_groups_from_etc_group(
     group_bytes: &[u8],

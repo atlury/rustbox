@@ -4,16 +4,20 @@
 
 extern crate alloc;
 
+pub mod base32;
 pub mod base64;
 pub mod basename;
+pub mod chroot;
 pub mod comm;
 pub mod common;
 pub mod dirname;
 pub mod echo;
 pub mod factor;
+pub mod fold;
 pub mod groups;
 pub mod hostid;
 pub mod hostname;
+pub mod kill;
 pub mod link;
 pub mod logname;
 pub mod mkfifo;
@@ -21,13 +25,18 @@ pub mod mknod;
 pub mod mktemp;
 pub mod nice;
 pub mod nproc;
+pub mod paste;
 pub mod pathchk;
 pub mod printenv;
 pub mod pwd;
 pub mod readlink;
+pub mod rmdir;
 pub mod sleep;
 pub mod stdbuf;
+pub mod sum;
 pub mod sync;
+pub mod tee;
+pub mod touch;
 pub mod true_false;
 pub mod truncate;
 pub mod tsort;
@@ -50,16 +59,20 @@ pub struct NativeApplet {
 
 pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "arch", run: uname_arch::run_arch },
+    NativeApplet { name: "base32", run: base32::run },
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
+    NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "echo", run: echo::run },
     NativeApplet { name: "factor", run: factor::run },
     NativeApplet { name: "false", run: true_false::run_false },
+    NativeApplet { name: "fold", run: fold::run },
     NativeApplet { name: "groups", run: groups::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
@@ -67,13 +80,18 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nproc", run: nproc::run },
+    NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "printenv", run: printenv::run },
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "readlink", run: readlink::run },
+    NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "sleep", run: sleep::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
+    NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "sync", run: sync::run },
+    NativeApplet { name: "tee", run: tee::run },
+    NativeApplet { name: "touch", run: touch::run },
     NativeApplet { name: "true", run: true_false::run_true },
     NativeApplet { name: "truncate", run: truncate::run },
     NativeApplet { name: "tsort", run: tsort::run },
@@ -113,7 +131,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 35);
+        assert_eq!(NATIVE_APPLETS.len(), 44);
     }
 
     #[test]
@@ -196,5 +214,28 @@ mod tests {
         sys.stdin = b"a b\nb c\n".to_vec();
         assert_eq!(dispatch(b"tsort", b"tsort", &[], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"a\nb\nc\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abc".to_vec();
+        assert_eq!(dispatch(b"base32", b"base32", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"MFRGG===\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abc\n".to_vec();
+        assert_eq!(dispatch(b"sum", b"sum", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"08288     1\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abcdefgh\n".to_vec();
+        assert_eq!(dispatch(b"fold", b"fold", &[b"-w", b"4"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"abcd\nefgh\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"kill", b"kill", &[b"-l", b"TERM"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"15\n");
+
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"empty_dir".to_vec());
+        assert_eq!(dispatch(b"rmdir", b"rmdir", &[b"empty_dir"], &mut sys), Some(0));
     }
 }

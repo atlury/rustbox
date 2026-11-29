@@ -262,6 +262,7 @@ impl Sys for MockSys {
                 mode: 0o100644,
                 size: data.len() as i64,
                 blksize: 4096,
+                ..Default::default()
             });
         }
         if self.dirs.iter().any(|d| d.as_slice() == path) {
@@ -271,6 +272,7 @@ impl Sys for MockSys {
                 mode: 0o040755,
                 size: 0,
                 blksize: 4096,
+                ..Default::default()
             });
         }
         Err(2)
@@ -356,5 +358,65 @@ impl Sys for MockSys {
         _env_overrides: &[(&[u8], &[u8])],
     ) -> i32 {
         2
+    }
+
+    fn kill_signal(&mut self, pid: i32, _sig: i32) -> Result<(), i32> {
+        if self.process_exists(pid) {
+            Ok(())
+        } else {
+            Err(3)
+        }
+    }
+
+    fn ignore_signal(&mut self, _sig: i32) {}
+
+    fn open_file_read(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn read_fd(&mut self, _fd: i32, _buf: &mut [u8]) -> Result<usize, i32> {
+        Err(9)
+    }
+
+    fn open_write_target(&mut self, _path: &[u8], _append: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn write_fd(&mut self, _fd: i32, _data: &[u8]) -> Result<(), i32> {
+        Err(9)
+    }
+
+    fn utimensat_path(
+        &mut self,
+        _fd: Option<i32>,
+        _path: Option<&[u8]>,
+        _times: Option<[(i64, i64); 2]>,
+        _no_deref: bool,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
+        Ok((self.now_sec, 0))
+    }
+
+    fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
+        Err(2)
+    }
+
+    fn chdir(&mut self, _path: &[u8]) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn setuid(&mut self, _uid: u32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn setgid(&mut self, _gid: u32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
+        Ok(())
     }
 }

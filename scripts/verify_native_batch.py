@@ -129,7 +129,7 @@ ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
 
-for batch in 01 02 12 13 18; do
+for batch in 01 02 05 12 13 18; do
   python3 /work/tests/coreutils_small_${{batch}}_differential.py \
     --canonical {CLANG_ORACLE} \
     --hybrid /tmp/rustbox-native-bin/rustbox \
@@ -168,7 +168,7 @@ binary = "/tmp/rustbox-native-bin/rustbox"
 passed = 0
 with tempfile.TemporaryDirectory() as td:
     td_path = Path(td)
-    for batch in ("01", "02", "04", "12", "13", "18"):
+    for batch in ("01", "02", "04", "05", "12", "13", "18"):
         manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
         for case in manifest["valgrind_cases"]:
             if case["applet"] == "runcon":
@@ -224,6 +224,8 @@ PY
         "batch_02_gcc": json.loads((out_dir / "diff-02-gcc.json").read_text()),
         "batch_04_clang": json.loads((out_dir / "diff-04-clang.json").read_text()),
         "batch_04_gcc": json.loads((out_dir / "diff-04-gcc.json").read_text()),
+        "batch_05_clang": json.loads((out_dir / "diff-05-clang.json").read_text()),
+        "batch_05_gcc": json.loads((out_dir / "diff-05-gcc.json").read_text()),
         "batch_12_clang": json.loads((out_dir / "diff-12-clang.json").read_text()),
         "batch_12_gcc": json.loads((out_dir / "diff-12-gcc.json").read_text()),
         "batch_13_clang": json.loads((out_dir / "diff-13-clang.json").read_text()),
@@ -233,7 +235,7 @@ PY
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-coreutils-wave-35.json"
+    receipt_path = ROOT / "evidence" / "native-coreutils-wave-44.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0
