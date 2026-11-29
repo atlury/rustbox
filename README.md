@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+A tested multicall link map and the selected Rust sources identify **227** unused private functions across Zstd, LZ4 and Shadow. Their definitions contain **800** raw-pointer occurrences. Each candidate uses the package’s exact private-symbol list, has a discarded linker section and has no source callers outside the removal group. The build rechecks all function bodies and references before compiling. [Function-level evidence](evidence/package-private-export-candidates.json) · [Archive and linker checks](scripts/package_private_exports.py).
+
 E2fsprogs ACL conversion now has a safe Rust byte-slice implementation for both the compact disk format and POSIX xattrs. Across four compiler combinations it matched **65,440** canonical C encode/decode cases and rejected **116** truncated inputs in separate Rust checks. All four profiles also passed Memcheck. Replaying the two wrappers on 13 engine sources removes 26 raw-pointer occurrences per engine, **338** in total. These removals await archive and multicall qualification. [Codec, C oracles and source counts](evidence/e2fsprogs-acl-codec.json).
 
 Compiler-checked C strings and their selected declaration passes removed **2,485 further raw-pointer type occurrences** across diffutils-3.12, e2fsprogs-1.47.4. The grouped source census is **560,089**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-560089.json).

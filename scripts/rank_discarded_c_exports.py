@@ -77,23 +77,19 @@ def mapped_functions(map_file, nm, elf, releases):
     return {k: v - kept[k] for k,v in discarded.items()}, names, len(matched)
 
 
-def private_engine_exports(isolated, selected, release, physical, symbols):
+def private_engine_exports(isolated, selected, release, physical, symbols, packages=()):
     """Retain only internal per-engine functions absent under both linker spellings."""
     engines = {}
-    package_keys = {"iproute2-7.3.0":"iproute2", "e2fsprogs-1.47.4":"e2fsprogs", "inetutils-2.8":"inetutils"}
-    for key, entries in sorted(isolated.items()):
-        path = Path(key)
-        family = package_keys.get(path.parts[2])
-        engine_match = re.fullmatch(r"lib([a-z0-9_]+)_audit\.a", path.name)
-        if not family or not engine_match:
+    from private_export_groups import private_namespace
+    for key, entries in isolated.items():
+        namespace = private_namespace(release, key, packages)
+        if namespace is None:
             continue
-        engine = engine_match[1]
-        exports = release[family + "_namespaced_symbols"].get(engine)
+        family, engine, prefix, exports = namespace
         row = selected["archives"].get(key, {}).get("pilot", {})
         sha = row.get("candidate_sha256", release["source_library_sha256"][key])
         if not exports or physical[key] != sha:
             continue
-        prefix = f"rustbox_{family}_{engine}_private_"
         private = set(exports)
         names = {name: facts for name,facts in entries.items() if name in private
                  and name.encode() not in symbols and (prefix+name).encode() not in symbols
@@ -128,26 +124,31 @@ def tested_map(control, group, archive, elf, destination):
     return physical, commands["binary_sha256"], proof_hash, proof["selection_sha256"]
 
 
-def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None, private_engines=None, private_groups=None):
+def rank(control, selection, map_file, elf, nm, *, details=None, tested_group=None, private_engines=None, private_groups=None, packages=()):
     release = read(control)
     if tested_group is not None:
         with TemporaryDirectory() as tmp:
             raw = Path(tmp) / "link.map"
             keys, elf_sha, proof, selection_sha = tested_map(control, tested_group, map_file, elf, raw)
-            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha, private_engines, private_groups)
+            result = rank_map(control, selection, raw, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages)
             result["tested_group_evidence_sha256"] = proof
             result["physical_selection_sha256"] = selection_sha
             return result
     return rank_map(control, selection, map_file, elf, nm, details,
-                    release["source_library_sha256"], release["binary"]["sha256"], private_engines, private_groups)
+                    release["source_library_sha256"], release["binary"]["sha256"], private_engines, private_groups, packages)
 
 
-def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, private_engines, private_groups):
+def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, private_engines, private_groups, packages=()):
     original = read(control)["source_library_sha256"]
     if digest(elf) != elf_sha:
         raise ValueError("supply the physical executable for this map")
     map_sha = digest(map_file)
     candidates, symbols, addresses = mapped_functions(map_file, nm, elf, keys)
+    if packages:
+        from private_export_groups import PACKAGE_ARCHIVES
+        if set(packages) - PACKAGE_ARCHIVES.keys():
+            raise ValueError("unknown private package archive")
+        candidates = {k: v for k, v in candidates.items() if Path(k).parts[2] in packages}
     references, uses, found = defaultdict(Counter), defaultdict(list), defaultdict(dict)
     ambiguous = set()
     with TemporaryDirectory() as tmp:
@@ -168,7 +169,7 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, priv
         groups = None
         if private_groups:
             from private_export_groups import PrivateGroups
-            groups = PrivateGroups(read(control), keys, selected, symbols, candidates)
+            groups = PrivateGroups(read(control), keys, selected, symbols, candidates, packages)
         scanner = syntax_tool("pointer-functions")
         hashes = sorted(uses)
         for offset in range(0,len(hashes),32):
@@ -219,7 +220,7 @@ def rank_map(control, selection, map_file, elf, nm, details, keys, elf_sha, priv
     if details:
         write_result(details, isolated_rows)
     if private_engines:
-        engines = private_engine_exports(isolated_rows, selected, read(control), keys, symbols)
+        engines = private_engine_exports(isolated_rows, selected, read(control), keys, symbols, packages)
         write_result(private_engines, dict(control_sha256=digest(control), selection_sha256=pinned, elf_sha256=elf_sha,
                                            map_sha256=map_sha, confirmed_symbol_addresses=addresses, archives=engines,
                                            pointer_types=sum(r["pointer_types"] for r in engines.values())))
@@ -239,6 +240,7 @@ if __name__ == "__main__":
     cli.add_argument("--details", type=Path, help="write per-function source hashes and lexical counts")
     cli.add_argument("--tested-group", type=Path, help="directory with verified.json and selection.json for the input ELF and compressed map")
     cli.add_argument("--private-engines", type=Path, help="write source nominations from matching private per-engine namespaces")
+    cli.add_argument("--package", dest="packages", action="append", default=[], help="restrict the scan to a supported package-wide private archive")
     cli.add_argument("--private-groups", type=Path, help="measure closed groups of private discarded definitions")
     args = cli.parse_args()
-    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group, private_engines=args.private_engines, private_groups=args.private_groups))
+    write_result(args.output, rank(args.control, args.selection, args.map, args.elf, args.nm, details=args.details, tested_group=args.tested_group, private_engines=args.private_engines, private_groups=args.private_groups, packages=args.packages))

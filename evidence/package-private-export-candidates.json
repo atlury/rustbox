@@ -1,0 +1,2119 @@
+{
+  "additional_to_isolated": 99,
+  "archives": {
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "additional_to_isolated": 36,
+      "archive_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "compiler_sources_sha256": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+      "engine": "lz4",
+      "family": "lz4",
+      "functions": {
+        "LZ4F_compressBegin_usingDict": {
+          "function_sha256": "dde3f228a695dd04dc8e372677a97428cb4c194f3d1286bfc327b316a06d2bf4",
+          "group_references": {
+            "LZ4F_compressBegin_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_compressFrame": {
+          "function_sha256": "d6d8153889622f2591a8af1197ef539e7a2f42a40d0728ff7b9096606426e2ab",
+          "group_references": {
+            "LZ4F_compressFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 10
+        },
+        "LZ4F_dctx_size": {
+          "function_sha256": "d39a4dfb329390fd839f88ea08981a54cc4b63ca9daa49ae2b69959b905b32cb",
+          "group_references": {
+            "LZ4F_dctx_size": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_flush": {
+          "function_sha256": "6109c0d9f72bc172439fec735cd6311bfe3a72d0769c546f84efc35bcf590ada",
+          "group_references": {
+            "LZ4F_flush": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_read": {
+          "function_sha256": "8a531f7c696eda480866dcfea62a943a39bf540e01a68d0da774631ef390679c",
+          "group_references": {
+            "LZ4F_read": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_readClose": {
+          "function_sha256": "ce5643a78aa40505c25bc20d4f86b32d4c2d65b6011122f37106230fdfea8914",
+          "group_references": {
+            "LZ4F_readClose": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_readOpen": {
+          "function_sha256": "a9657c38cf4b83d79b6ef7223a5db9ab05ac5f555150b219115d5cbbd66200ce",
+          "group_references": {
+            "LZ4F_readOpen": 1,
+            "LZ4F_readOpen_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 3
+        },
+        "LZ4F_readOpen_advanced": {
+          "function_sha256": "4d2f27ae974111f1de12d714680dbccd6bdac8979c2330dd6e026a27cdda1dff",
+          "group_references": {
+            "LZ4F_readOpen_advanced": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 6
+        },
+        "LZ4F_seek": {
+          "function_sha256": "34a400b9ee4febbb02dd99e719afc2513c13a5969315fd440f299ceac09430cc",
+          "group_references": {
+            "LZ4F_read": 1,
+            "LZ4F_seek": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 5
+        },
+        "LZ4F_tell": {
+          "function_sha256": "e2b28c0025a261aef408c8de6904afb507c3043830937452bf0d1e90a4e45cc5",
+          "group_references": {
+            "LZ4F_tell": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_uncompressedUpdate": {
+          "function_sha256": "deeae95e6e3786eda6e47c658beb0f9f034d2548728c0d4449c04a3a568648c5",
+          "group_references": {
+            "LZ4F_uncompressedUpdate": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_write": {
+          "function_sha256": "86b2a49dc6d09eb45f8e5925448f8e1a0b4bbe4eba94c62466e61c8a91b58b5e",
+          "group_references": {
+            "LZ4F_write": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_writeOpen": {
+          "function_sha256": "c1865f865812d40937d70bad076f4ce91f436269e7becc609d269d45c6c3d854",
+          "group_references": {
+            "LZ4F_writeOpen": 1,
+            "LZ4F_writeOpen_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_writeOpen_advanced": {
+          "function_sha256": "d35c8a7599fbefd93aa3accc9a8a1012e7362e934b1863fb2c967dbd01b3ad39",
+          "group_references": {
+            "LZ4F_writeOpen_advanced": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 8
+        },
+        "LZ4_XXH32_canonicalFromHash": {
+          "function_sha256": "74e6bbe9f282e29063e40064791137c4d00840f0929f977f25b9faf55cadc5bf",
+          "group_references": {
+            "LZ4_XXH32_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 3
+        },
+        "LZ4_XXH32_copyState": {
+          "function_sha256": "ec3d349c0bbc0f4c9e621b9851d4943559643c30ea7103eb47e8c729a37ff830",
+          "group_references": {
+            "LZ4_XXH32_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH32_createState": {
+          "function_sha256": "0ee5d0a999a6bea50dd47e0060751b14e0edb8cbfc4b1c2f702bcd36524dcb9a",
+          "group_references": {
+            "LZ4_XXH32_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH32_freeState": {
+          "function_sha256": "a2e0dabf4367d7db2f9540d45f635905903f8b7d5d216f5e6b14dac5f45ed826",
+          "group_references": {
+            "LZ4_XXH32_freeState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH32_hashFromCanonical": {
+          "function_sha256": "02adb1a4ecf7a91b350779dec9dbdc1ecea49d3233c6a8dfb1c68d7474ed9a2c",
+          "group_references": {
+            "LZ4_XXH32_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_canonicalFromHash": {
+          "function_sha256": "d597cf10b683a3daecca66afc5c9bc6c298087f2cba9e193319e9eaca3446e6f",
+          "group_references": {
+            "LZ4_XXH64_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 3
+        },
+        "LZ4_XXH64_copyState": {
+          "function_sha256": "15d70db4c36b54510daf524021da80724a339b791d9b23957058c71e3c25036c",
+          "group_references": {
+            "LZ4_XXH64_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH64_createState": {
+          "function_sha256": "63bf14365db91f5b58f7d85d373442f641989436042576ea10adf224dcf51faf",
+          "group_references": {
+            "LZ4_XXH64_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_digest": {
+          "function_sha256": "d15e532a734f969424de20600752889841721f1bb02233bb6d7d42cd3e0b7515",
+          "group_references": {
+            "LZ4_XXH64_digest": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 1
+        },
+        "LZ4_XXH64_hashFromCanonical": {
+          "function_sha256": "c937ead2f16358a3bc44e7459b513fe661686802c5cd0d91262c7e0848c46d18",
+          "group_references": {
+            "LZ4_XXH64_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_reset": {
+          "function_sha256": "fe4b11697ff4dfcad110410c6a0db853396a478e28beb8da68967a61897df441",
+          "group_references": {
+            "LZ4_XXH64_reset": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH64_update": {
+          "function_sha256": "7c940410dbb07cf1a5f3cfbc3716659d514dbd7b210dedbacc04cc0772aa8fda",
+          "group_references": {
+            "LZ4_XXH64_update": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compress": {
+          "function_sha256": "e3dbe52e1486723adcb906fc185a076170eaca60310c3726b448959a6f8915fa",
+          "group_references": {
+            "LZ4_compress": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC": {
+          "function_sha256": "2bf955896b4c52e088e4ff216fcf484e9a34811721de0e474b74ea67173f30b7",
+          "group_references": {
+            "LZ4_compressHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2": {
+          "function_sha256": "a640fa2e61dfb2c3d086d1ec2794fcd5ab883814731fc4c703e79454b570af2e",
+          "group_references": {
+            "LZ4_compressHC2": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2_continue": {
+          "function_sha256": "007f06e2ad11091400a4fd63229a06191b579a4d4e9b190d8147026685a8ecdc",
+          "group_references": {
+            "LZ4_compressHC2_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compressHC2_limitedOutput": {
+          "function_sha256": "d87b700869a99da95748fc72e4950e02e6228eff2f821740928afdbf4be42515",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2_limitedOutput_continue": {
+          "function_sha256": "4d48f13b2cfb351f1dd573422d1bc262ba9e1c3f887469c416a91acbe55884b3",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compressHC2_limitedOutput_withStateHC": {
+          "function_sha256": "e5bbd1d498cb90d23acce184623cb0483de662850d387e5c88b47426875fd98d",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC2_withStateHC": {
+          "function_sha256": "c01f966c924a35c643037752f513fb340b520443900f8857f77616a3e55a3b3d",
+          "group_references": {
+            "LZ4_compressHC2_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_continue": {
+          "function_sha256": "4cd2c8477a0e33c4b2a4f45a64ee2c6e0b5184be87bc4e3568502a075c974d31",
+          "group_references": {
+            "LZ4_compressHC_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_limitedOutput": {
+          "function_sha256": "d5cd6f9b14ed6a5dbb53fa20e98bc1ab5ea84958d613fe690ce900922b5406cd",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC_limitedOutput_continue": {
+          "function_sha256": "ea5729153da1990c01dabf15a707fff52aa5b9bf2c96a71ef613b630dd4233a9",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_limitedOutput_withStateHC": {
+          "function_sha256": "980afff94636e6c7b0e230c8be654125b318a3dad31b6597e82a174e31c9a756",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_withStateHC": {
+          "function_sha256": "16c758d47cb9fc1f4c72a787edcbc9d3c2f7826e56991228868b871692553feb",
+          "group_references": {
+            "LZ4_compressHC_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_HC_continue_destSize": {
+          "function_sha256": "46f19c457ff2cb258a7fb0dce7381463ce16954b821635d7a48f7c312676a4d5",
+          "group_references": {
+            "LZ4_compress_HC_continue_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 4
+        },
+        "LZ4_compress_HC_destSize": {
+          "function_sha256": "38cc74238c0666373282536ae1b2f75a6374bae0ff2fd8b691e348392c09bac9",
+          "group_references": {
+            "LZ4_compress_HC_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 7
+        },
+        "LZ4_compress_continue": {
+          "function_sha256": "335b6b39b8f71fb89c19b5750fb3b4134994aa592069f43fa8c8bb71bbc26cb2",
+          "group_references": {
+            "LZ4_compress_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_destSize": {
+          "function_sha256": "68ef8b7a6a3ed776b0e55cc46c547ab263c58a13c29993fb53d4b139236acb0a",
+          "group_references": {
+            "LZ4_compress_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_compress_destSize_extState": {
+          "function_sha256": "8833610041285c7e0e5cda4442aefedb65f8ec044e42a599225ed4e0edbc0374",
+          "group_references": {
+            "LZ4_compress_destSize_extState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compress_forceExtDict": {
+          "function_sha256": "29f205a41202205d50163b0068a6c708cb46cfb02cc55b1edbdf7edf117027cc",
+          "group_references": {
+            "LZ4_compress_forceExtDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 6
+        },
+        "LZ4_compress_limitedOutput_continue": {
+          "function_sha256": "0f76cf8cdc3cf629ff651258130bd9f0d1a868b32a503244823d8fe1071c425e",
+          "group_references": {
+            "LZ4_compress_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_limitedOutput_withState": {
+          "function_sha256": "87d5a1e9599deeace3ef2a1a856add4bbcb5d7d68f3d627b02b53088df37b580",
+          "group_references": {
+            "LZ4_compress_limitedOutput_withState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_withState": {
+          "function_sha256": "96d33555a0cf905153a130088cae0755c980697c44e67f70cb14ccd833314a64",
+          "group_references": {
+            "LZ4_compress_withState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_create": {
+          "function_sha256": "9d342311c4aff672042e20d9dcd79a1fa1dd117b846800d9e8139777c1aaabb6",
+          "group_references": {
+            "LZ4_create": 1,
+            "LZ4_createStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_createHC": {
+          "function_sha256": "e8643486350794456145f42959ee5a690f922ccc3ed56919733e05c44e40d62c",
+          "group_references": {
+            "LZ4_createHC": 1,
+            "LZ4_createStreamHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 6
+        },
+        "LZ4_createStream": {
+          "function_sha256": "7d1d614831ea548878832f0018123f8ab31d7df2be4514a41b9033488ab1d5d3",
+          "group_references": {
+            "LZ4_createStream": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_createStreamDecode": {
+          "function_sha256": "e94aed00c1b91329b8d3b2908932976f9df9929ee6c0c4a118de08c7774c4f9a",
+          "group_references": {
+            "LZ4_createStreamDecode": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_createStreamHC": {
+          "function_sha256": "484271b2cd1e3b8ea7dd766ad61051940f24eea3c72488d6062c6f56b96cf27c",
+          "group_references": {
+            "LZ4_createStreamHC": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_decompress_fast_continue": {
+          "function_sha256": "1b5e8c66252541992d27da0e5306a43ef6b48c3e2f9c548a1d32fd4a31f28da8",
+          "group_references": {
+            "LZ4_decompress_fast_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 12
+        },
+        "LZ4_decompress_fast_usingDict": {
+          "function_sha256": "b3150432a90ce91d3154afa549460e7e12df444f475d606d49177505c104a544",
+          "group_references": {
+            "LZ4_decompress_fast_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 7
+        },
+        "LZ4_decompress_fast_withPrefix64k": {
+          "function_sha256": "c33de57c00a3aa7887331b4bbfbdee5985c1450c57c41fd77261e60f7fd84212",
+          "group_references": {
+            "LZ4_decompress_fast_withPrefix64k": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_decompress_safe_continue": {
+          "function_sha256": "09d0efccf7da31a949ea68ca6c14dc6ab4ead0a0228bbcdd91760424c2b015d1",
+          "group_references": {
+            "LZ4_decompress_safe_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 10
+        },
+        "LZ4_decompress_safe_partial": {
+          "function_sha256": "e36729a2717e47a076af0006d7eee6b566882e7346fb3fb5f6d41e1bc1362e95",
+          "group_references": {
+            "LZ4_decompress_safe_partial": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_decompress_safe_partial_forceExtDict": {
+          "function_sha256": "df663cb8d7724a030b4b3c94eda6a485ecfc47f40f42dca25215a9c017867a93",
+          "group_references": {
+            "LZ4_decompress_safe_partial_forceExtDict": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_decompress_safe_partial_usingDict": {
+          "function_sha256": "f997b22230c69efc3c92d93d647bf6e2469aff8e4f8f91ff33921b8bc8aa5b1c",
+          "group_references": {
+            "LZ4_decompress_safe_partial": 1,
+            "LZ4_decompress_safe_partial_forceExtDict": 1,
+            "LZ4_decompress_safe_partial_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_freeHC": {
+          "function_sha256": "68a866713e2fb9a73423a4986fb5774d08dbc700bac6ea98b3334a45929a77d4",
+          "group_references": {
+            "LZ4_freeHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 1
+        },
+        "LZ4_freeStream": {
+          "function_sha256": "9105ff94be456ef92a63ab6ff1d9979504f1b59697ea39523b9583ffb97bf530",
+          "group_references": {
+            "LZ4_freeStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_resetStreamHC": {
+          "function_sha256": "aa202415295dd75734c947519847bc1ecf77d463992594ccdcda7231817d3b81",
+          "group_references": {
+            "LZ4_resetStreamHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_resetStreamState": {
+          "function_sha256": "1ab930b44717cee3d121ef7b87e650539345d735406381e2ec6648db3763079e",
+          "group_references": {
+            "LZ4_resetStreamState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_resetStreamStateHC": {
+          "function_sha256": "c0b94bd8eeadaf92675860bdfe482e6b5ef3af55e6111989c1abc8594f606be2",
+          "group_references": {
+            "LZ4_resetStreamStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_setStreamDecode": {
+          "function_sha256": "f21cc6e1f011ec236a68590fbf29e0b7cabecd69e339590ca589049b61ea7210",
+          "group_references": {
+            "LZ4_setStreamDecode": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 7
+        },
+        "LZ4_slideInputBuffer": {
+          "function_sha256": "7aff8060a4b8f8b346f553009e1806ab32587687abfb1c18319cb6deda744835",
+          "group_references": {
+            "LZ4_slideInputBuffer": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_slideInputBufferHC": {
+          "function_sha256": "44813ec2e768a7d00dc6e4c4ed61d09cc525b587fc0b81bacccde821640f5ac8",
+          "group_references": {
+            "LZ4_slideInputBufferHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 7
+        },
+        "LZ4_uncompress_unknownOutputSize": {
+          "function_sha256": "7c23446e6375353daeb5b733da36f1a550ad5520e1366c680379bb81afa8a9dc",
+          "group_references": {
+            "LZ4_uncompress_unknownOutputSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        }
+      },
+      "pointer_types": 272
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "additional_to_isolated": 0,
+      "archive_sha256": "557bc4cea7fda7a6cc9d0fc3ff17838cc00f4de0ee3fd5c1dc982d7d20cd185f",
+      "compiler_sources_sha256": "463af6e9fac16fba4f8fb0751504b98a1779ebe52d492d23c076bc9dd5625dfc",
+      "engine": "shadow",
+      "family": "shadow",
+      "functions": {
+        "free_subordinate_ranges": {
+          "function_sha256": "9c4363237ce74ca9a5a98b4e5b7c48bb653ca650889d644083d86ea2e246d5c5",
+          "group_references": {
+            "free_subordinate_ranges": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/subordinateio.rs",
+          "pointer_types": 4
+        },
+        "prefix_getgrent": {
+          "function_sha256": "b6ce70a5da3e6439b3c2812e318867fae691d870ed083549fce2823ad6855b01",
+          "group_references": {
+            "prefix_getgrent": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/prefix_flag.rs",
+          "pointer_types": 1
+        },
+        "subid_get_gid_owners": {
+          "function_sha256": "1369ad30e5cc3f3237fd9198b167777d208c2617175326070e38a23b38f73342",
+          "group_references": {
+            "subid_get_gid_owners": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 2
+        },
+        "subid_get_uid_owners": {
+          "function_sha256": "fcbe6000d3317400f904413e0b885e8b0d19c12c1f7b28debf65981b66cb95f3",
+          "group_references": {
+            "subid_get_uid_owners": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 2
+        },
+        "subid_grant_gid_range": {
+          "function_sha256": "055b323328bdefddd597aa140394c863d5e2a448d1874da636608b00627807f3",
+          "group_references": {
+            "subid_grant_gid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_grant_uid_range": {
+          "function_sha256": "dd6c8cf7a3f986f390c8b37fbf76676bb065d203ec46dddfc3904a88edecb1d4",
+          "group_references": {
+            "subid_grant_uid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_ungrant_gid_range": {
+          "function_sha256": "371b387c9555142e031e836ff0002d2e32e07e322dc2d59b62c837e8dc4eae20",
+          "group_references": {
+            "subid_ungrant_gid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_ungrant_uid_range": {
+          "function_sha256": "fbbf1e0bdf21f0018105aafa184b8100e7f054e101321f8e0b048d6aa92f8430",
+          "group_references": {
+            "subid_ungrant_uid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        }
+      },
+      "pointer_types": 13
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "additional_to_isolated": 63,
+      "archive_sha256": "81e60d4956ccd54232e75c2e89ad6c4023d32496908fce6390d371dd88947664",
+      "compiler_sources_sha256": "a6f2f06f9ac96d30859bda707c23b14e624f804559b1dbdc3bfb07e2e58160a7",
+      "engine": "zstd",
+      "family": "zstd",
+      "functions": {
+        "AIO_ReadPool_consumeAndRefill": {
+          "function_sha256": "87e1be54a8799574a36e4ca1fe497c5503395c245a5583669812aefd2c0f23c5",
+          "group_references": {
+            "AIO_ReadPool_consumeAndRefill": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/fileio_asyncio.rs",
+          "pointer_types": 1
+        },
+        "BMK_benchFiles": {
+          "function_sha256": "9a4cf8378f39eed57a9b405f3a05906a2c6e1db149ca06d389530f584fadfdb8",
+          "group_references": {
+            "BMK_benchFiles": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/benchzstd.rs",
+          "pointer_types": 4
+        },
+        "BMK_benchMem": {
+          "function_sha256": "c2ef71a1090d7f33a8e637ea2d3dedc75f7ab48d6b029b5cc4a66a97f37c37ad",
+          "group_references": {
+            "BMK_benchMem": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/benchzstd.rs",
+          "pointer_types": 5
+        },
+        "BMK_initStatic_timedFnState": {
+          "function_sha256": "5b92702c0bffb1bbf744d79fae4934a96bd66710c6627f4a97f1bbd3a1506dc8",
+          "group_references": {
+            "BMK_initStatic_timedFnState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/benchfn.rs",
+          "pointer_types": 4
+        },
+        "FSE_buildDTable_wksp": {
+          "function_sha256": "381f5618308527297b4e99c8189147db0284052d3acda06bfebd172bfbc019a7",
+          "group_references": {
+            "FSE_buildDTable_wksp": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/fse_decompress.rs",
+          "pointer_types": 3
+        },
+        "FSE_getErrorName": {
+          "function_sha256": "906a5259b30b4ddbc47a37bd3ca80fb6a70088376181b9ea46baebd3b877de60",
+          "group_references": {
+            "FSE_getErrorName": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/entropy_common.rs",
+          "pointer_types": 1
+        },
+        "FSEv05_createDTable": {
+          "function_sha256": "64afc3180e73141c615f9d165ed86aefdc75176ca145daa3a0b59a1715fd4d28",
+          "group_references": {
+            "FSEv05_createDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 2
+        },
+        "FSEv05_freeDTable": {
+          "function_sha256": "3a8fbc885cfea4c86d25f6b17a35019915bc1ec598a0b9e77b3032804d4cff2a",
+          "group_references": {
+            "FSEv05_freeDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 2
+        },
+        "FSEv05_getErrorName": {
+          "function_sha256": "0c7a0be45f73b5779a5624095b8a42ac52f78744ebc064329f6329cb7159e4bb",
+          "group_references": {
+            "FSEv05_getErrorName": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 1
+        },
+        "FSEv06_buildDTable_raw": {
+          "function_sha256": "2bf2a02966499f696e2e3151ac185b3024f70d21c9ce1f60cf47c78ae9ca10c9",
+          "group_references": {
+            "FSEv06_buildDTable_raw": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 9
+        },
+        "FSEv06_createDTable": {
+          "function_sha256": "9cc102bb9e8fe0dd78a69cbbc09bb4296a52f15441216e3455d83d3b8b1287f5",
+          "group_references": {
+            "FSEv06_createDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 2
+        },
+        "FSEv06_freeDTable": {
+          "function_sha256": "333005eec877b7efbb63f4f040b2088079786190ac13cfe18900600caf1ee4cf",
+          "group_references": {
+            "FSEv06_freeDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 2
+        },
+        "FSEv06_getErrorName": {
+          "function_sha256": "0e1d51478b703019a1bb6eb5b74d631e4ab872864182627fbb6cc4fcd5a17fa4",
+          "group_references": {
+            "FSEv06_getErrorName": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 1
+        },
+        "FSEv07_buildDTable_raw": {
+          "function_sha256": "b6c9a7bdf8ca9cf894032eb926406c540fc86067cfe213cd02ee3fa73791df6c",
+          "group_references": {
+            "FSEv07_buildDTable_raw": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 9
+        },
+        "FSEv07_createDTable": {
+          "function_sha256": "d18cd75c4d48a45120e3b67a6826149843db6be63a15b61c0d8d05c02e5c5560",
+          "group_references": {
+            "FSEv07_createDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 2
+        },
+        "FSEv07_freeDTable": {
+          "function_sha256": "fb6c59d76f335296c20e36e5a4cfed069b4684f2122494fbc2e46c53ad644b61",
+          "group_references": {
+            "FSEv07_freeDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 2
+        },
+        "FSEv07_getErrorName": {
+          "function_sha256": "40c930462daa2771b47f6a488424b0fe4fbe6b392cf0d45822e250a711ade6e0",
+          "group_references": {
+            "FSEv07_getErrorName": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 1
+        },
+        "HIST_count": {
+          "function_sha256": "3a17de7332e63c4290eea664082a97651a8a83d2f660e44d16ca8f3cf1c54dcb",
+          "group_references": {
+            "HIST_count": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/hist.rs",
+          "pointer_types": 5
+        },
+        "HIST_countFast": {
+          "function_sha256": "f1ea255bf732ad96ad822ee14063bd4df7a2dcac5d53d9df09e4451294ccf57a",
+          "group_references": {
+            "HIST_countFast": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/hist.rs",
+          "pointer_types": 5
+        },
+        "HUF_decompress1X2_DCtx_wksp": {
+          "function_sha256": "a1d9f77cab6ac68450516804c11b43b64ea0b5a4b55046e693d1a7de2ac34b9b",
+          "group_references": {
+            "HUF_decompress1X2_DCtx_wksp": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/decompress/huf_decompress.rs",
+          "pointer_types": 7
+        },
+        "HUF_decompress1X_DCtx_wksp": {
+          "function_sha256": "19075001511661e8335c5c7eed17c8f533366bfe688dc6d0f077414004979566",
+          "group_references": {
+            "HUF_decompress1X2_DCtx_wksp": 1,
+            "HUF_decompress1X_DCtx_wksp": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/huf_decompress.rs",
+          "pointer_types": 5
+        },
+        "HUFv05_decompress1X4": {
+          "function_sha256": "553acbbad2299fee59617303eb9bdaad2efa318c3ce07e747afeddb874ecb45e",
+          "group_references": {
+            "HUFv05_decompress1X4": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 7
+        },
+        "HUFv06_decompress1X4": {
+          "function_sha256": "91e5e04bbcb69207a04fbe9b177152a18a2660ee956a95e0674eca7b460f7cc0",
+          "group_references": {
+            "HUFv06_decompress1X4": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 7
+        },
+        "HUFv07_decompress1X2": {
+          "function_sha256": "a39cb7e058c3a44997c61a41019e714c7528690e41dbc811096bb25f097587ef",
+          "group_references": {
+            "HUFv07_decompress1X2": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress1X2_usingDTable": {
+          "function_sha256": "d04fcaa3794cd2a2a68e249ee6969a7e7c4f36efae00eedad9d4044450597254",
+          "group_references": {
+            "HUFv07_decompress1X2_usingDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress1X4": {
+          "function_sha256": "9381d610013a97083e448496fc2204af64fb09556e3ab44f72befb35af2886b4",
+          "group_references": {
+            "HUFv07_decompress1X4": 1,
+            "HUFv07_decompress1X4_DCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress1X4_DCtx": {
+          "function_sha256": "e94144d0e4a955467c5d8bb6891bce379571d6dc8f52d33e5435291f66d144fe",
+          "group_references": {
+            "HUFv07_decompress1X4_DCtx": 1
+          },
+          "identifier_uses": 3,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 6
+        },
+        "HUFv07_decompress1X_DCtx": {
+          "function_sha256": "947382159738d85f440345d97c406a9a7dd4785e6d7bbd003098e99e0e7f5162",
+          "group_references": {
+            "HUFv07_decompress1X4_DCtx": 1,
+            "HUFv07_decompress1X_DCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 4
+        },
+        "HUFv07_decompress1X_usingDTable": {
+          "function_sha256": "0de3f99835095f3b45925f4824fdef2a7a92274ca2c08b77ee48ae74ecd874a5",
+          "group_references": {
+            "HUFv07_decompress1X_usingDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress4X2_usingDTable": {
+          "function_sha256": "65e4dd80675d88029b88b453ba65fe3bab6f57e9e18f6d01efd77559ad09e9a3",
+          "group_references": {
+            "HUFv07_decompress4X2_usingDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress4X4_usingDTable": {
+          "function_sha256": "a12b475e9af2bbb3c2543c514dfbd6bc784a40073ec4c82f7d368d98d5f58b6c",
+          "group_references": {
+            "HUFv07_decompress4X4_usingDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "HUFv07_decompress4X_DCtx": {
+          "function_sha256": "31ee403a46de1d3c3eebe0ca63da22b3cebd0a3a49cea9469e02d819cdabd5c7",
+          "group_references": {
+            "HUFv07_decompress4X_DCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 4
+        },
+        "HUFv07_decompress4X_usingDTable": {
+          "function_sha256": "2e52a2ac79d7d5589039e5f3ac7135de67c16baf9a234e77945cb0a57721a275",
+          "group_references": {
+            "HUFv07_decompress4X_usingDTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "RDG_genStdout": {
+          "function_sha256": "0f149ce4feb0d1883a978b72dc60952655454c7d311cef7bac4bb258355c2d91",
+          "group_references": {
+            "RDG_genStdout": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/datagen.rs",
+          "pointer_types": 13
+        },
+        "UTIL_createFNT_fromROTable": {
+          "function_sha256": "0f54319bf7a5dfab8890433a4759fc905ad529c857a5b5452cc242f2b8fca95e",
+          "group_references": {
+            "UTIL_createFNT_fromROTable": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/programs/util.rs",
+          "pointer_types": 10
+        },
+        "ZBUFFv05_decompressInit": {
+          "function_sha256": "c77af382aac8bb6ab4f39422cff60d1b3d600b4083186412d0e5b9332249bd0b",
+          "group_references": {
+            "ZBUFFv05_decompressInit": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 1
+        },
+        "ZBUFFv06_decompressInit": {
+          "function_sha256": "2a3f7ebf4e81b91cdb587db65f95566f25c3ba52c4ab4fe51d0102785508e395",
+          "group_references": {
+            "ZBUFFv06_decompressInit": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 1
+        },
+        "ZBUFFv07_decompressInit": {
+          "function_sha256": "d1b6c66a55672c4c87c67ba779e72a7a28f94ee107130253e48458005dd94970",
+          "group_references": {
+            "ZBUFFv07_decompressInit": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 1
+        },
+        "ZDICT_addEntropyTablesFromBuffer": {
+          "function_sha256": "4927ad34197d1fb49c371aaff1bb1fb988db198d237850a1053659d213f58dc4",
+          "group_references": {
+            "ZDICT_addEntropyTablesFromBuffer": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/dictBuilder/zdict.rs",
+          "pointer_types": 4
+        },
+        "ZDICT_getDictHeaderSize": {
+          "function_sha256": "53b22fdf2c0d0ac4b4536867801bdc855637f2c53441055a66e9ed4509298a20",
+          "group_references": {
+            "ZDICT_getDictHeaderSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/dictBuilder/zdict.rs",
+          "pointer_types": 8
+        },
+        "ZDICT_getDictID": {
+          "function_sha256": "20f0a1b56fb05d55b447b5399f723679b76dbdf90fc74e163cc5e1e18e2dab66",
+          "group_references": {
+            "ZDICT_getDictID": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/dictBuilder/zdict.rs",
+          "pointer_types": 3
+        },
+        "ZDICT_trainFromBuffer": {
+          "function_sha256": "14cbf81f0d2e5c3cb9704de4f728f9467bc176599b19acf5d3268f988da5119e",
+          "group_references": {
+            "ZDICT_trainFromBuffer": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/dictBuilder/zdict.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_CCtxParams_init_advanced": {
+          "function_sha256": "461ea185b7b54e781e2bc2d02d87a2a4a657ecb72c396583ff5b7413255328d2",
+          "group_references": {
+            "ZSTD_CCtxParams_init_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_CCtxParams_registerSequenceProducer": {
+          "function_sha256": "1cd5ab247967fe73bdbd0e1cb09751b254d9257b3f89651ddd13a7f4ecd8e3f6",
+          "group_references": {
+            "ZSTD_CCtxParams_registerSequenceProducer": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_CCtx_refCDict": {
+          "function_sha256": "d4f9db9bea279f150eb47d27826f08f3133d373c28380be29c347ad9afbcc194",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1
+          },
+          "identifier_uses": 6,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_CCtx_refThreadPool": {
+          "function_sha256": "e93c6ad0bbd19f52f4b91f653a9ae500f5817964f471872ba8df2d487f4a9e6a",
+          "group_references": {
+            "ZSTD_CCtx_refThreadPool": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_CCtx_setCParams": {
+          "function_sha256": "ac3d0b32984627d119dcb64fd6dd46875911e1a03f38704933bd0b30f0d26a5a",
+          "group_references": {
+            "ZSTD_CCtx_setCParams": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_CCtx_setFParams": {
+          "function_sha256": "ed6d9f6d1359742979df6bdd05ca1ab035704569545250eddf602104c4a1062f",
+          "group_references": {
+            "ZSTD_CCtx_setFParams": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_CCtx_setParams": {
+          "function_sha256": "abb866d0e3a35ead3dbf8b5659a5fcdcd4dad1f9aca5455940bca5094c6cfc35",
+          "group_references": {
+            "ZSTD_CCtx_setCParams": 1,
+            "ZSTD_CCtx_setFParams": 1,
+            "ZSTD_CCtx_setParams": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_DCtx_getParameter": {
+          "function_sha256": "837a3958c1f38827167859059aa2421f40f14b6d5f90b8255bb7f8c8ff863b9b",
+          "group_references": {
+            "ZSTD_DCtx_getParameter": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_DCtx_refDDict": {
+          "function_sha256": "07498b73a443d90b903e32758add7bf1e7c4bb667c4c3918b1482163651bb99d",
+          "group_references": {
+            "ZSTD_DCtx_refDDict": 1
+          },
+          "identifier_uses": 3,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_DCtx_setFormat": {
+          "function_sha256": "2355d65ea4ad38977bb4332a962c6bb3c4e0022d186bbbd70396462484a826f4",
+          "group_references": {
+            "ZSTD_DCtx_setFormat": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_XXH32": {
+          "function_sha256": "df5cffcc5e7bf7be95e8431b4d7cfeca7f0a0387795ac26f85e08a6da2709152",
+          "group_references": {
+            "ZSTD_XXH32": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH32_canonicalFromHash": {
+          "function_sha256": "cd7d9d7fc0ae2c1b67c270734336b04e5e852116fa55da3df5fbae28bc95a281",
+          "group_references": {
+            "ZSTD_XXH32_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_XXH32_copyState": {
+          "function_sha256": "48134d027e2465bb2598b07ec724bc1cbee2eb02bc72ad71b0817c2b8cfd3004",
+          "group_references": {
+            "ZSTD_XXH32_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_XXH32_createState": {
+          "function_sha256": "f6ffc801e7414d9172df186306a5e7842e6eddb40312a7fdc0f8c1faf3538c10",
+          "group_references": {
+            "ZSTD_XXH32_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH32_digest": {
+          "function_sha256": "8385a0027f21790f175748cf8e20f3972161329bfdfc04a1e2ea07c9f884608b",
+          "group_references": {
+            "ZSTD_XXH32_digest": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_XXH32_freeState": {
+          "function_sha256": "0a267b70edf6b8fe0dd7b29dfb99571a494d0f9ed8ee3a2bae47e7b751d0f3aa",
+          "group_references": {
+            "ZSTD_XXH32_freeState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH32_hashFromCanonical": {
+          "function_sha256": "ffcc13754db2a6476dd04826d00d5aed2b7922531425d18745a2250deb40a621",
+          "group_references": {
+            "ZSTD_XXH32_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH32_reset": {
+          "function_sha256": "f1cc2cf955d2ffa14d5627c55215612f0785babbde003686bff72e8a3d997788",
+          "group_references": {
+            "ZSTD_XXH32_reset": 2
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH64_canonicalFromHash": {
+          "function_sha256": "cf8b3ec36e43fe3bde7eff06d2e14b844dff7c12064eab62d02751907a7b33de",
+          "group_references": {
+            "ZSTD_XXH64_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_XXH64_copyState": {
+          "function_sha256": "d4c0adc035b9fc0577ecaa70d997a46ec30395c5302766a918d2be3459db89b5",
+          "group_references": {
+            "ZSTD_XXH64_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_XXH64_createState": {
+          "function_sha256": "74984419fe17808f2fed30eee311180c31db7a6c8a5d45ba14076a67a7f04ebd",
+          "group_references": {
+            "ZSTD_XXH64_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_XXH64_hashFromCanonical": {
+          "function_sha256": "53ed3e9bf54ce2a523145b9dbc567b8bc219fc6febf50db7976f447be0a8111a",
+          "group_references": {
+            "ZSTD_XXH64_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/xxhash.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_compress": {
+          "function_sha256": "3c4d5b4284cceda3225e7139727f21ef27bfdb3fc4d13d590e6df62ea9eb6a56",
+          "group_references": {
+            "ZSTD_compress": 1,
+            "ZSTD_compressCCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_compressBegin": {
+          "function_sha256": "ae1d92a301240e42a7a9a18b26a4b6a041e94f2eef55f12f5da18aac411abc27",
+          "group_references": {
+            "ZSTD_compressBegin": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_compressBegin_advanced": {
+          "function_sha256": "6c7b334ac427a55bf8d4ea9293f06f2b838f2eaf09ed7f22e7627004c3ae8d5d",
+          "group_references": {
+            "ZSTD_compressBegin_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_compressBegin_usingCDict_advanced": {
+          "function_sha256": "d2f683d4e3e11b9fce388419e66607e90f6c740bdd4ca158c1d898b53fc51cc5",
+          "group_references": {
+            "ZSTD_compressBegin_usingCDict_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_compressBegin_usingDict": {
+          "function_sha256": "35ffabec24ed6f2f21097087296ce31fc87898d62bea9ad0cd3e396442724bc9",
+          "group_references": {
+            "ZSTD_compressBegin_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_compressBlock": {
+          "function_sha256": "a795629c2db5b521daa829f8dd95d51b26383bb5fb8cf3362a727453b5ab66cb",
+          "group_references": {
+            "ZSTD_compressBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_compressCCtx": {
+          "function_sha256": "18dc6843d2a96d9c03e65ab685bad369d4c14abd74c158d6a218917640474a43",
+          "group_references": {
+            "ZSTD_compressCCtx": 1,
+            "ZSTD_compress_usingDict": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_compressContinue": {
+          "function_sha256": "f6139d1a20c04531dddcd77a41ae80ae3cf874d1b68e0f97dee6c9662b465123",
+          "group_references": {
+            "ZSTD_compressContinue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_compressEnd": {
+          "function_sha256": "0c686fcf07784828e4aab9b4dc1c83cd87f07b31152cc5a8676d75b52f90641d",
+          "group_references": {
+            "ZSTD_compressEnd": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_compressSequences": {
+          "function_sha256": "4e8dc6929e42d92246e5dac6899c5c1a8ff492139b52321cbad28aae1214f4d4",
+          "group_references": {
+            "ZSTD_compressSequences": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 10
+        },
+        "ZSTD_compressSequencesAndLiterals": {
+          "function_sha256": "4dabf9d9f46502963e018037f5291992e4fd0057322d34e4e4097a0f31698138",
+          "group_references": {
+            "ZSTD_compressSequencesAndLiterals": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 8
+        },
+        "ZSTD_compressStream": {
+          "function_sha256": "8306c1edaa04c6535549ac6c49a4551e77eba66033c3bb05ed068913e6095929",
+          "group_references": {
+            "ZSTD_compressStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_compress_advanced": {
+          "function_sha256": "d4e42ecab00b6ef6759747a690f968bee10f9bada06876fd5e1af370803ee5b3",
+          "group_references": {
+            "ZSTD_compress_advanced": 1,
+            "ZSTD_compress_advanced_internal": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_compress_advanced_internal": {
+          "function_sha256": "19637ea49522e99721bf20b6844d1f70780aed1781bbfeea7c20d5352210595c",
+          "group_references": {
+            "ZSTD_compress_advanced_internal": 1
+          },
+          "identifier_uses": 3,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_compress_usingCDict_advanced": {
+          "function_sha256": "a1b6093e0a0d6a9617c4771ca7ed27807fc1cbec5177f8b01db4731eaa0693c5",
+          "group_references": {
+            "ZSTD_compress_usingCDict_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_compress_usingDict": {
+          "function_sha256": "3bfc60852a5fc7b09d3ebbe59801a059ea3e87f3d4e64ff2b37f7156a5de377b",
+          "group_references": {
+            "ZSTD_compress_advanced_internal": 1,
+            "ZSTD_compress_usingDict": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_copyCCtx": {
+          "function_sha256": "892500f73bf2a507f34279e0237737fe06e0facfc68b609084e3f113aa3c1eb3",
+          "group_references": {
+            "ZSTD_copyCCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_copyDCtx": {
+          "function_sha256": "439ddd45575a8c0152a29b8df8c179d3bfec6dd53146bafaca3a3a49a87c58a7",
+          "group_references": {
+            "ZSTD_copyDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 6
+        },
+        "ZSTD_createCCtxParams": {
+          "function_sha256": "baada787c6927f9d2869bf15f2e6d4c6a324a03093515fee7c4b9f4dca9660e0",
+          "group_references": {
+            "ZSTD_createCCtxParams": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_createCDict_byReference": {
+          "function_sha256": "210d82a40ec899bbbb4498ba3aa8cd62ddcefa79450aac1b76312ace44b13105",
+          "group_references": {
+            "ZSTD_createCDict_byReference": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_createDCtx_advanced": {
+          "function_sha256": "5aa03a41caa61980797aabb4d11d01d05156538748f2025113a8c375d630b041",
+          "group_references": {
+            "ZSTD_createDCtx_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_createDDict": {
+          "function_sha256": "011485fdf71c78c3df4a4111a47966a4086f76d3c6c543e5bbb4baa405b5d2bf",
+          "group_references": {
+            "ZSTD_createDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_ddict.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_createDDict_byReference": {
+          "function_sha256": "870a7486dbdbeb445479f155809f20503c80944e17eddeb29981a3c022e0a12d",
+          "group_references": {
+            "ZSTD_createDDict_byReference": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_ddict.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_createThreadPool": {
+          "function_sha256": "ef456cfb0fc8255be9bba5aeffc959220f2cff44ef82d1f6da57fd71067125a5",
+          "group_references": {
+            "ZSTD_createThreadPool": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/pool.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_decodeLiteralsBlock_wrapper": {
+          "function_sha256": "48ccda4d7683dc33c678154f8cb4486f40b4e7cd9327f55ac441ea9cdcb854c7",
+          "group_references": {
+            "ZSTD_decodeLiteralsBlock_wrapper": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress_block.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_decompress": {
+          "function_sha256": "9ee8acab617f0cc26661a31b3b408ac26ba1142804f5385012b2db73256b601e",
+          "group_references": {
+            "ZSTD_decompress": 1,
+            "ZSTD_decompressDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_decompressBlock": {
+          "function_sha256": "dab340e2a9b49b60b051f6d2ea4e01c48b3aa65e40ed7311346e3fbf6b31df79",
+          "group_references": {
+            "ZSTD_decompressBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress_block.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_decompressBound": {
+          "function_sha256": "0872896ce5a472c21ecdededd0cef4fc8550d1aa4e5f82f982377f02016f93d9",
+          "group_references": {
+            "ZSTD_decompressBound": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_decompressDCtx": {
+          "function_sha256": "97837c831a191f05df317cbc63bd2afbaa09597d2311e63f800666b50d1f030a",
+          "group_references": {
+            "ZSTD_decompressDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_decompressStream_simpleArgs": {
+          "function_sha256": "4153ec7980315ae1f70ec1c92768ee7325f7e6b0c710e950b2bc23ff06ac6e46",
+          "group_references": {
+            "ZSTD_decompressStream_simpleArgs": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 6
+        },
+        "ZSTD_decompress_usingDict": {
+          "function_sha256": "fe6d8b9130b17b9b8ce31d50088984b59660a38346a582b20776d335d75fba8f",
+          "group_references": {
+            "ZSTD_decompress_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_decompressionMargin": {
+          "function_sha256": "69f5030ba8db0f1bc41d9ca210e8c952587254fc89c4a094c93f45e1a813ffff",
+          "group_references": {
+            "ZSTD_decompressionMargin": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_endStream": {
+          "function_sha256": "86a0d8aa3a01f268f958e9dc49c9e07391ce16593fc51f8eec78a1c88c71dc14",
+          "group_references": {
+            "ZSTD_endStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_estimateDStreamSize_fromFrame": {
+          "function_sha256": "bf75297fb102cb6aae6495b426a518f1bf0250f32bd3c38e5c1a5547c573264f",
+          "group_references": {
+            "ZSTD_estimateDStreamSize_fromFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_flushStream": {
+          "function_sha256": "a2c715788c2a9399b0cff3cdb54ebba44de337d5f7b72dd73a284309e58c6a0a",
+          "group_references": {
+            "ZSTD_flushStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_freeCCtxParams": {
+          "function_sha256": "2f4286ab034e735732cfa4ff8e792fa2020d55344bac69f31ed181dfbeb007c1",
+          "group_references": {
+            "ZSTD_freeCCtxParams": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_freeThreadPool": {
+          "function_sha256": "eef7b95627c2f2599f37afd94ba3b69f5b6d232b902c5bf9b5cfceb6be06640f",
+          "group_references": {
+            "ZSTD_freeThreadPool": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/pool.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_generateSequences": {
+          "function_sha256": "2608460fff8b9b0f3d6a801f096f0ecf70c5d3b063dc8e419e163b193b4d6d0d",
+          "group_references": {
+            "ZSTD_generateSequences": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_getBlockSize": {
+          "function_sha256": "203be6e64c63e9a72a99ef5a5a4c428ce7d6848b578b0ad28f2c10667eaee273",
+          "group_references": {
+            "ZSTD_getBlockSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_getDecompressedSize": {
+          "function_sha256": "a40925f7da77fa1a9ac719c9046c6ce440ba79ab24101a7ba9404f820348f2b3",
+          "group_references": {
+            "ZSTD_getDecompressedSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_getDictID_fromCDict": {
+          "function_sha256": "643e1a43547bcb964cc06c62c3fba60c50bc113c74ae96ceb5b770e28514281d",
+          "group_references": {
+            "ZSTD_getDictID_fromCDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_getDictID_fromDict": {
+          "function_sha256": "e036094df175a085c96486683d39ee81ea2fa368441aca84b86146a34c26040b",
+          "group_references": {
+            "ZSTD_getDictID_fromDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_getDictID_fromFrame": {
+          "function_sha256": "9dc6a1becbfb678a2a29503821c6276293fc3b34a2f6c4518f7f12378a1cce93",
+          "group_references": {
+            "ZSTD_getDictID_fromFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_getErrorString": {
+          "function_sha256": "9471185d728574e2bbd86548306d223be0b05bb45bfc9e1cd2a0e72ed109c495",
+          "group_references": {
+            "ZSTD_getErrorString": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/common/zstd_common.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_initCStream": {
+          "function_sha256": "080463bd262c0a3dd8b9e83e0eb67ed7769ff6191eae89b10c04370af19c91e3",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1,
+            "ZSTD_initCStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_initCStream_advanced": {
+          "function_sha256": "4f9318d24d10e9bd005c258decd39e216abff50f89220fe50877c55aefdc4388",
+          "group_references": {
+            "ZSTD_initCStream_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_initCStream_internal": {
+          "function_sha256": "307b6181f6bb2c81d08fce49d1c02d60055a47cadb56a143448f8be47cb34b0f",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1,
+            "ZSTD_initCStream_internal": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 8
+        },
+        "ZSTD_initCStream_srcSize": {
+          "function_sha256": "799b58e4023055e4533ddfb4cf37f5a5e345ed73fa7fdfc0d4f9c117f20c48b0",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1,
+            "ZSTD_initCStream_srcSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_initCStream_usingCDict": {
+          "function_sha256": "e921bfc89ec97d7b4228aa69af7264065f6a1a56bae06e54c1377ca9da5491ca",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1,
+            "ZSTD_initCStream_usingCDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_initCStream_usingCDict_advanced": {
+          "function_sha256": "190f0ff5409662c0fe28257a1a5642f7766d6af29bce4e414029b8f2f7ba4632",
+          "group_references": {
+            "ZSTD_CCtx_refCDict": 1,
+            "ZSTD_initCStream_usingCDict_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_initCStream_usingDict": {
+          "function_sha256": "58756ddad8727dcd0bea2f3e98f50e1125a3ff2f5def82c12bacb294ca2463ce",
+          "group_references": {
+            "ZSTD_initCStream_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_initDStream": {
+          "function_sha256": "d4df92e3dccafafdc3fce2ad4e5e0c9721ca61f8bfe728a0ba37cb3d2c47b7b6",
+          "group_references": {
+            "ZSTD_DCtx_refDDict": 1,
+            "ZSTD_initDStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_initDStream_usingDDict": {
+          "function_sha256": "c2d4c8962cfd5fceb7ad8d24c6047afefadd83823b4489f0c2caef1b56983faf",
+          "group_references": {
+            "ZSTD_DCtx_refDDict": 1,
+            "ZSTD_initDStream_usingDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_initDStream_usingDict": {
+          "function_sha256": "30d7fe4b4304223f4bfea11178cd6a0dcb6088e9f8d6a5ac4764be43f11e870c",
+          "group_references": {
+            "ZSTD_initDStream_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_initStaticCCtx": {
+          "function_sha256": "ac527fafa5ee0aacb5181ff283aa6c6fe12fc9e0f17b0bdf9a1dc8aaac281509",
+          "group_references": {
+            "ZSTD_initStaticCCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 7
+        },
+        "ZSTD_initStaticCDict": {
+          "function_sha256": "a2792049219f1ead3b0460abc6eb36d55ee648c8c88a9035960f29725485bf70",
+          "group_references": {
+            "ZSTD_initStaticCDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 6
+        },
+        "ZSTD_initStaticCStream": {
+          "function_sha256": "136bc2e8ee49d163b2581612fb46885c2446ba4a03fe57f76f8f22383e3eab1e",
+          "group_references": {
+            "ZSTD_initStaticCCtx": 1,
+            "ZSTD_initStaticCStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_initStaticDDict": {
+          "function_sha256": "e3a1230520f24e24e3cafcefa7d8f087d3e8ab8aee6accdf75fa7c29d14af4ce",
+          "group_references": {
+            "ZSTD_initStaticDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_ddict.rs",
+          "pointer_types": 7
+        },
+        "ZSTD_insertBlock": {
+          "function_sha256": "c710e6d82c6ac7fed1a61a8cdc87d951095f6844cfc690a5fe0e7b764ec37033",
+          "group_references": {
+            "ZSTD_insertBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 4
+        },
+        "ZSTD_isSkippableFrame": {
+          "function_sha256": "de178954b3baa90372dbc72c36350097ccd34859f500c07b1f72f9d9f22e4196",
+          "group_references": {
+            "ZSTD_isSkippableFrame": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_mergeBlockDelimiters": {
+          "function_sha256": "7710730c3de01520b2b9328c7a3e792c426a9bc902ace349ae3ce78cc37e4c68",
+          "group_references": {
+            "ZSTD_mergeBlockDelimiters": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 1
+        },
+        "ZSTD_readSkippableFrame": {
+          "function_sha256": "10d4eba411d876531b2f4091654181da69259739491014471c4c75bcafde7eb7",
+          "group_references": {
+            "ZSTD_isSkippableFrame": 1,
+            "ZSTD_readSkippableFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 5
+        },
+        "ZSTD_registerSequenceProducer": {
+          "function_sha256": "5227b9206be48e5c4c3440acb0741fd8b5517f55f06ff1f8c86dbd1d22cc7ec2",
+          "group_references": {
+            "ZSTD_CCtxParams_registerSequenceProducer": 1,
+            "ZSTD_registerSequenceProducer": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_resetCStream": {
+          "function_sha256": "c370641d82ba52c8487bb8263ff532917950d4d791df775651edc7a0aaecb7be",
+          "group_references": {
+            "ZSTD_resetCStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 3
+        },
+        "ZSTD_resetDStream": {
+          "function_sha256": "884786b7ec9cdda78dc2baf4c9a71c89a5ef5ea78087c5e4caf07c541eec2ffb",
+          "group_references": {
+            "ZSTD_resetDStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/decompress/zstd_decompress.rs",
+          "pointer_types": 2
+        },
+        "ZSTD_writeSkippableFrame": {
+          "function_sha256": "84ad778416f7a0340a944cafe945e8654e12cd15c17253e9ef3fd93543409d08",
+          "group_references": {
+            "ZSTD_writeSkippableFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/compress/zstd_compress.rs",
+          "pointer_types": 7
+        },
+        "ZSTDv05_copyDCtx": {
+          "function_sha256": "f5c740a4817039f7e799470977ee8cd9bde636f24c660da149fe74230407d6d1",
+          "group_references": {
+            "ZSTDv05_copyDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv05_decompress": {
+          "function_sha256": "deb31011a73aaa244f30920d2cbba050519d79e94ee487e67fbb0eb5f8306ce0",
+          "group_references": {
+            "ZSTDv05_decompress": 1,
+            "ZSTDv05_decompressDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv05_decompressBlock": {
+          "function_sha256": "de9a6c33ae23d561dfda9973a453b80c171e3064fd741dd222f0908ea12ecc78",
+          "group_references": {
+            "ZSTDv05_decompressBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv05_decompressDCtx": {
+          "function_sha256": "46bb8ea3e84db0c25c506d44c02c610746c12dcd5176f8f511a42c5f7fde21b8",
+          "group_references": {
+            "ZSTDv05_decompressDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv05_decompress_usingPreparedDCtx": {
+          "function_sha256": "af223436c20f7f8749eea97836b15f3bdf083b40806631208b40a374920c9ceb",
+          "group_references": {
+            "ZSTDv05_copyDCtx": 1,
+            "ZSTDv05_decompress_usingPreparedDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v05.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv06_copyDCtx": {
+          "function_sha256": "5d9cbbf0d442f3af3ec17a05cddf17a8f7101e5aaaaf78b000b396188b2d547c",
+          "group_references": {
+            "ZSTDv06_copyDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv06_decompress": {
+          "function_sha256": "c851bac0219d119c470ff5e872c3c9fd87870f7d29be45336507801daefbc7ae",
+          "group_references": {
+            "ZSTDv06_decompress": 1,
+            "ZSTDv06_decompressDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv06_decompressBlock": {
+          "function_sha256": "6f72eb6617d93f9cc492a14f49914a51bfb75dfe318770f69f4dfb6581cd7063",
+          "group_references": {
+            "ZSTDv06_decompressBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv06_decompressDCtx": {
+          "function_sha256": "337c5a0e17ebee3b3395a97b7176969942af8e114a249bd48a4adbcd6586d6ef",
+          "group_references": {
+            "ZSTDv06_decompressDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv06_decompress_usingPreparedDCtx": {
+          "function_sha256": "52205bae4515c764e8bb8b6576f96d8972a1a76e0899a503bb540cd0d781523d",
+          "group_references": {
+            "ZSTDv06_copyDCtx": 1,
+            "ZSTDv06_decompress_usingPreparedDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v06.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv07_createDDict": {
+          "function_sha256": "7cb8fc1121dbcab56d314856df30b57752dcdcbdfafa65f27b7d539964b51926",
+          "group_references": {
+            "ZSTDv07_createDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 2
+        },
+        "ZSTDv07_decompress": {
+          "function_sha256": "420ccfc6ffc4e21721af3c7872c7fcf15b593157fd23d78e23bd365485fea163",
+          "group_references": {
+            "ZSTDv07_decompress": 1,
+            "ZSTDv07_decompressDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv07_decompressBlock": {
+          "function_sha256": "ceb45aa9c8a0de1bf8763628453493c79c496f8119cd913993912dfdf1f7571b",
+          "group_references": {
+            "ZSTDv07_decompressBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 5
+        },
+        "ZSTDv07_decompressDCtx": {
+          "function_sha256": "2279a446b9d1c029480ca7bb97af666516109012eea38a7c64a69b2547cadd15",
+          "group_references": {
+            "ZSTDv07_decompressDCtx": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv07_decompress_usingDDict": {
+          "function_sha256": "21ffe50c36ab25c3636c57b5c5824b8efd8aa298c43ef42c0985aa55b53d2a80",
+          "group_references": {
+            "ZSTDv07_decompress_usingDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv07_freeDDict": {
+          "function_sha256": "af7c50e4e45e7e3791cd557e87a2a72e72058f79a4561034e7b513755846117a",
+          "group_references": {
+            "ZSTDv07_freeDDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 3
+        },
+        "ZSTDv07_getDecompressedSize": {
+          "function_sha256": "940cc1ac9885ac706512907a076305078dca4ea357806df63d20ecb65a5dfec3",
+          "group_references": {
+            "ZSTDv07_getDecompressedSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 1
+        },
+        "ZSTDv07_insertBlock": {
+          "function_sha256": "d2e695e545b9e4de17228b620edae1baf14e2ccb7ea0c578629d22c72c118dfa",
+          "group_references": {
+            "ZSTDv07_insertBlock": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 4
+        },
+        "ZSTDv07_sizeofDCtx": {
+          "function_sha256": "f755a1dfe981a3f3f201b94ebd4d93af738a7abf8c106017871754711957bf94",
+          "group_references": {
+            "ZSTDv07_sizeofDCtx": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/legacy/zstd_v07.rs",
+          "pointer_types": 1
+        },
+        "divbwt": {
+          "function_sha256": "d23dae4535cab98bf6f8ff7f944d6cf5456a7163b7f0724bc484746f399e5212",
+          "group_references": {
+            "divbwt": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/dictBuilder/divsufsort.rs",
+          "pointer_types": 14
+        }
+      },
+      "pointer_types": 515
+    }
+  },
+  "complete_ranking_sha256": "dadedaa3a72a687a98c0dbfca5380374b0337021121a1c35d083efd1abf1c2fd",
+  "confirmed_symbol_addresses": 10215,
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "elf_sha256": "8adb591f6750d32fff4284ed91bbbb3f9b5b1f6e9bb1b80557cd5c303618887b",
+  "link_selection_sha256": "db00474f2315dec42736e163e453bde06d1053eb9c3b29b2871641dd02755142",
+  "map_sha256": "c8fd0cacc3284cd5060e74c7e315c17be386437f9f04e76be7244f4f8d234617",
+  "pointer_types": 800,
+  "selection_sha256": "801cb6d60cccfa17eafe718d5baf439aee2ea204f69f4892788b60a4ff6c5519",
+  "tested_group_sha256": "75ce30c07c31f746d8b51f9602f18262135061fee289d7a9affa5bb9719b185a"
+}
