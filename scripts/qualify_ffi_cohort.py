@@ -189,7 +189,7 @@ def compatible_selection(control, original, extra, *, allow_changed=False):
     return selected
 
 
-def link_cohort(control, original, link_log, directory, through, output, volume, extra=None, *, allow_changed=False):
+def link_cohort(control, original, link_log, directory, through, output, volume, extra=None, *, allow_changed=False, linux_archive_cache=False):
     base = read(original)
     effective = compatible_selection(control, original, extra, allow_changed=allow_changed)
     schedule = read(directory / "schedule.json")
@@ -237,7 +237,8 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
                 deferred[key] = "requires a package link adapter and canonical command suite"
     if not changed and not identical and extra is None:
         raise ValueError("no qualified archives for this cohort")
-    qualify(control, extra or original, link_log, output, changed, volume, extra_identical=identical)
+    qualify(control, extra or original, link_log, output, changed, volume, extra_identical=identical,
+            linux_archive_cache=linux_archive_cache)
     write_result(output / "cohorts.json", dict(through=through, schedule_sha256=digest(directory/"schedule.json"),
                  verified_sha256=digest(output/"verified.json"), deferred=deferred))
 
@@ -295,7 +296,7 @@ def public_suites(output):
     write_result(output/"public.json", dict(binary_sha256=binary, suites=results))
 
 
-def follow(control, previous, directory, link_log, output, volume, interval, extra=None, *, allow_changed=False):
+def follow(control, previous, directory, link_log, output, volume, interval, extra=None, *, allow_changed=False, linux_archive_cache=False):
     if interval <= 0:
         raise ValueError("poll interval must be positive")
     schedule = read(directory / "schedule.json")
@@ -336,6 +337,7 @@ def follow(control, previous, directory, link_log, output, volume, interval, ext
             # A new process picks up package adapters registered during a long build.
             process = subprocess.run([sys.executable, "-B", __file__, "link", control, previous, directory, link_log,
                             str(ready), result, "--coreutils-volume", volume,
+                            *(["--linux-archive-cache"] if linux_archive_cache else []),
                             *(["--candidate-selection" if allow_changed else "--unchanged-selection", pinned] if pinned else [])])
             if receipts != hashes(ready) or (extra and digest(extra) != peer_hash):
                 continue
@@ -372,15 +374,16 @@ if __name__ == "__main__":
         peer.add_argument("--unchanged-selection", type=Path, help="include stronger sources with exactly the scheduled archive bytes")
         peer.add_argument("--candidate-selection", type=Path, help="include stronger changed archives in this physical link and its canonical suites")
         p.add_argument("--coreutils-volume", default=CONTROL_VOLUME)
+        p.add_argument("--linux-archive-cache", action="store_true", help="use warm, checksum-verified Linux archive inputs")
     f.add_argument("--interval", type=int, default=30)
     a=cli.parse_args()
     if a.mode=="build":
         build_cohorts(a.control,a.previous,a.ranking,a.directory,a.reuse,a.jobs,a.size,a.retry_failed,rebase=a.rebase_on,cohorts=a.cohort)
     elif a.mode == "follow":
         follow(a.control, a.previous, a.directory, a.link_log, a.output, a.coreutils_volume, a.interval, a.candidate_selection or a.unchanged_selection,
-               allow_changed=a.candidate_selection is not None)
+               allow_changed=a.candidate_selection is not None, linux_archive_cache=a.linux_archive_cache)
     else:
         with a.output.with_name(a.output.name+".lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             link_cohort(a.control,a.previous,a.link_log,a.directory,a.through,a.output,a.coreutils_volume,
-                        a.candidate_selection or a.unchanged_selection, allow_changed=a.candidate_selection is not None)
+                        a.candidate_selection or a.unchanged_selection, allow_changed=a.candidate_selection is not None, linux_archive_cache=a.linux_archive_cache)

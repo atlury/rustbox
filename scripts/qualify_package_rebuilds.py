@@ -45,7 +45,7 @@ def stronger_archives(previous, roots, explicit):
     return [*explicit, *(best[key][1] for key in sorted(best))]
 
 
-def qualify(control, previous, link_log, output, replacements, coreutils_volume, *, extra_identical=()):
+def qualify(control, previous, link_log, output, replacements, coreutils_volume, *, extra_identical=(), linux_archive_cache=False):
     original = read(previous)
     if original["parent_link_sha256"] != digest(control):
         raise ValueError("package selection belongs to a different compiler control")
@@ -89,6 +89,9 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     owned = engines(selected)
     def run(name, volumes, args):
         mounts = [flag for volume, mount in volumes for flag in ("-v", f"{volume}:{mount}:ro")]
+        if name == "link" and linux_archive_cache:
+            from grouped_link_archive_cache import mounts as cached_archives
+            mounts.extend(cached_archives(control, selected))
         if name == "link" and "iproute2-7.3.0" in packages:
             from grouped_engine_control import recovered_mounts
             mounts.extend(recovered_mounts(control, coreutils_volume))
@@ -179,6 +182,8 @@ if __name__ == "__main__":
                         help="select higher verified reductions on matching compiler inputs from this directory")
     parser.add_argument("--selected-only", action="store_true", help="qualify the complete supplied compiler selection directly")
     parser.add_argument("--public", action="store_true", help="run dispatch and batch comparisons on the qualified ELF")
+    parser.add_argument("--linux-archive-cache", action="store_true",
+                        help="mount available checksum-addressed Linux copies of selected host archives")
     parser.add_argument("--coreutils-volume", default=CONTROL_VOLUME)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -189,7 +194,8 @@ if __name__ == "__main__":
             parser.error("--selected-only takes the supplied selection without replacements")
         if not args.selected_only and not selected and not args.identical:
             parser.error("supply replacements or --selected-only")
-        qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume, extra_identical=args.identical)
+        qualify(args.control, args.previous, args.link_log, args.output, selected, args.coreutils_volume, extra_identical=args.identical,
+                linux_archive_cache=args.linux_archive_cache)
         if args.public:
             from qualify_ffi_cohort import public_suites
             public_suites(args.output)

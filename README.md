@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+A read-and-hash check of two GNU Inetutils archives (46,862,668 bytes) took **27.9 seconds** through the host bind mount and **3.1 seconds** from a read-only Linux volume on this machine. Both paths returned the same two SHA-256 digests. To share already compiled inputs across grouped links, run `python3 scripts/grouped_link_archive_cache.py seed CONTROL SELECTION...` and pass `--linux-archive-cache` to the grouped linker. The installer verifies each archive before publishing it, and the linker rechecks the host bytes. [Reproducible read comparison](evidence/grouped-link-linux-archive-reads.json).
+
 Removing 233 discarded, engine-private E2fsprogs functions eliminated 508 raw-pointer occurrences. With compatible compiler passes the verified source selection fell by **1,022 to 574,911** across 499 applet names. The separately linked E2fsprogs candidate passed 168 canonical command comparisons. [Archive, source and executable checks](evidence/cascaded-source-574911.json).
 
 All 26 GNU Inetutils names passed **208** byte-for-byte `--usage` comparisons at margins 36 and 79 on the public-tested executable. The checks cover GCC and Clang upstream builds, explicit Rustbox commands and applet symlinks. [Output hashes and command status](evidence/inetutils-argp-usage-commands-control.json).
