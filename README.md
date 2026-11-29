@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Bounded GNU Coreutils help formatting and compatible compiler cleanups removed **293** raw-pointer occurrences across 6 cold archives. The selected source count is **563,636** for 499 names. [Per-archive formatting and layout totals](evidence/cascaded-source-563636.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **649,395** across 499 names, down **4**. [Per-archive reductions and the tested executable](evidence/grouped-public-649395.json).
 
 For an IPRoute2 engine with owned routing tables, `scripts/qualify_iproute2_group_route_tables.py --foreign-declarations` runs rustc’s unused-declaration diagnostics after the other selected routing changes. The comparison records the final source fingerprint, exact declaration spans, and archive hash alongside the per-engine canonical tests. The native regression in `tests/current-foreign-declarations.py` checks source restoration and rejects a stale parent or a double-counted reduction.

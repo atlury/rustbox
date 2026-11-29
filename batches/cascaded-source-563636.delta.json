@@ -1,0 +1,1825 @@
+{
+  "counts": {
+    "all": {
+      "after": 563636,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 507859,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "62350f53fb87b5f2ca4787ba2763cc84c9755c5b7ee863dd8b99ce11cf0549b7",
+  "replacements": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_01_reachable-76a83beefe28fa57",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+        "candidate_sha256": "42334be48312cb52e0dfbdf2f12cecdfe35d4b0363d2ec877c3597d597c31e56",
+        "candidate_sources_sha256": "76a83beefe28fa575ca318928773365dcd0112d4b8a004a5ceb0ee69284a9e14",
+        "compiler_selected_sources": 12,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+        "ffi_order": [
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+          "candidate_sha256": "21ca2cc68f1a31ca1149b58797c571f1bdb77510677e8b86dc4fad2f26dcd758",
+          "candidate_sources_sha256": "6d0ae76da77299cd342e583a9311714137bef75a3f37c49a50d1c7e38c144a17",
+          "compiler_selected_sources": 12,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+          "ffi_order": [
+            "dead-pointer-blocks"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+            "candidate_sha256": "21ca2cc68f1a31ca1149b58797c571f1bdb77510677e8b86dc4fad2f26dcd758",
+            "candidate_sources_sha256": "c9f5a7850a21c5aede17a3081a9f9cbfc3e3ac6f25f72236f53e17ee8a1411f4",
+            "compiler_selected_sources": 12,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+            "ffi_order": [
+              "coreutils-help-nodes",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+              "candidate_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+              "candidate_sources_sha256": "7d11d025f87a6a90c314b8b2e811fba2008e7f94e50ac984e2b2cf1260fc1109",
+              "compiler_selected_sources": 12,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+              "parent_sources_sha256": "09d0923569cf53ef5b8737c0fc619f2b61e6d4ce5f078c87a04bfbe4602cc497",
+              "raw_pointer_types_removed": 18,
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "variadic_ffi": {
+                "error": {
+                  "copies": 10,
+                  "provider": "src/basename.rs",
+                  "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+                },
+                "printf": {
+                  "copies": 10,
+                  "provider": "src/basename.rs",
+                  "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+                }
+              },
+              "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+            },
+            "ffi_passes": {
+              "coreutils-help-nodes": {
+                "after": "c6307ccabec2f118dc67022a385dd9a85c377722f01bf0b4f16b1ecd43cd6510",
+                "before": "7d11d025f87a6a90c314b8b2e811fba2008e7f94e50ac984e2b2cf1260fc1109",
+                "facts": {
+                  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+                  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+                  "modules": {
+                    "src/basename.rs": 3,
+                    "src/dirname.rs": 3,
+                    "src/hostid.rs": 3,
+                    "src/link.rs": 3,
+                    "src/logname.rs": 3,
+                    "src/printenv.rs": 3,
+                    "src/tty.rs": 3,
+                    "src/unlink.rs": 3,
+                    "src/whoami.rs": 3,
+                    "src/yes.rs": 3
+                  },
+                  "raw_pointer_types_removed": 30
+                }
+              },
+              "post-unused-c-types": {
+                "after": "c9f5a7850a21c5aede17a3081a9f9cbfc3e3ac6f25f72236f53e17ee8a1411f4",
+                "before": "c6307ccabec2f118dc67022a385dd9a85c377722f01bf0b4f16b1ecd43cd6510",
+                "facts": {
+                  "changed_modules": 10,
+                  "raw_pointer_types_removed": 20,
+                  "removed_declarations": {
+                    "struct": 10
+                  },
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              }
+            },
+            "parent_sources_sha256": "09d0923569cf53ef5b8737c0fc619f2b61e6d4ce5f078c87a04bfbe4602cc497",
+            "raw_pointer_types_removed": 68
+          },
+          "ffi_passes": {
+            "dead-pointer-blocks": {
+              "after": "6d0ae76da77299cd342e583a9311714137bef75a3f37c49a50d1c7e38c144a17",
+              "before": "c9f5a7850a21c5aede17a3081a9f9cbfc3e3ac6f25f72236f53e17ee8a1411f4",
+              "facts": {
+                "modules": {
+                  "src/basename.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "b9df25f0fa2f14362cdba505537caaae90b81d9edaad83c18b59c4066ed130a7",
+                    "pointer_types": 4,
+                    "source_sha256": "651ec8ad1b31b1ff2315a147321062fdfbd0f690fc9313b2f4094b202f7e41ad"
+                  },
+                  "src/dirname.rs": {
+                    "blocks": 3,
+                    "candidate_sha256": "316af30c53271cb8f85dc8f8d7cd2810dcb59c31a969651bb1f5f9e5492d9638",
+                    "pointer_types": 6,
+                    "source_sha256": "2df0ce744aad365ef41be9f8d6bd33e28094bec45a61deb1c75b162dcd656638"
+                  },
+                  "src/hostid.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "ec50f0d3aa8703dee89f6fffd24cea3104df3620200ff5f1100a876d634dd26d",
+                    "pointer_types": 4,
+                    "source_sha256": "2a3a2c801baac0a78f232df520bc4c157e7b99b3799894f2a07add0e43534e83"
+                  },
+                  "src/link.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "c5488edd3bf9dc6abd68d59b88771d6ff5f707a6d568a6d8777b6830824daaff",
+                    "pointer_types": 4,
+                    "source_sha256": "5d47bd8ca8f968abb7417f66c0f19e08c8c7b328efa0b330ccdd2ba49ea4046e"
+                  },
+                  "src/logname.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "54eb6549ac763fcdad14c85e905c6e431622e4143a714aae2c646c53a5e44958",
+                    "pointer_types": 4,
+                    "source_sha256": "5549d16428a23e5ce50255c50ab33a93f05cc8139922c32cf5a49fd7363a3eaf"
+                  },
+                  "src/printenv.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "e1d689869f55be9bd441b415d2b6ae5fa8a233b5a0d1c8b63c56f0452f13ecf8",
+                    "pointer_types": 4,
+                    "source_sha256": "dd18e5d835ae0fba46c87fe298c49da683ba4b52992513077c7a6045decbbd3e"
+                  },
+                  "src/tty.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "595ff24b8cb9c35a3ae1d5cead73f0965762b98f6cb7bdc6fb6928f7a4a81fe7",
+                    "pointer_types": 4,
+                    "source_sha256": "7e1efeeb72aafe6793a70de643ab356fc368db984721dbdf77a7d931c1bd89e6"
+                  },
+                  "src/unlink.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "8884e45ca92668fc2856f54ca4bf14f5129850e705b64a0a2de91c463b6a564d",
+                    "pointer_types": 4,
+                    "source_sha256": "1f695d59052d95dbd5e1a47e7f2aedef537157ba08f0c69312bae93cabef3b0c"
+                  },
+                  "src/whoami.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "011c347ec1e0db9b327064d0b75eeb1a4929f2e1b634af1ba4a35faa56964c79",
+                    "pointer_types": 4,
+                    "source_sha256": "e98b48bd18045feadf22744bab746a8d4566e5ef4e8143922807151995aa6cf1"
+                  },
+                  "src/yes.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "b9559f07e2c3af93389ef4974c97e9163f8e48a3aae81ff576ffcc727387ab1a",
+                    "pointer_types": 4,
+                    "source_sha256": "d5481e5c295cf683d8d1823eafbc56a2a67283a5429fd18bcb1b4d9d1e66731b"
+                  }
+                },
+                "raw_pointer_types_removed": 42,
+                "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+              }
+            }
+          },
+          "parent_sources_sha256": "09d0923569cf53ef5b8737c0fc619f2b61e6d4ce5f078c87a04bfbe4602cc497",
+          "raw_pointer_types_removed": 110
+        },
+        "ffi_passes": {
+          "coreutils-option-bounds": {
+            "after": "76a83beefe28fa575ca318928773365dcd0112d4b8a004a5ceb0ee69284a9e14",
+            "before": "6d0ae76da77299cd342e583a9311714137bef75a3f37c49a50d1c7e38c144a17",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/basename.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/dirname.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/hostid.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/link.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/logname.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/printenv.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/tty.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/unlink.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/whoami.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/yes.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                }
+              },
+              "raw_pointer_types_removed": 40
+            }
+          },
+          "post-unused-c-types": {
+            "after": "76a83beefe28fa575ca318928773365dcd0112d4b8a004a5ceb0ee69284a9e14",
+            "before": "76a83beefe28fa575ca318928773365dcd0112d4b8a004a5ceb0ee69284a9e14",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "09d0923569cf53ef5b8737c0fc619f2b61e6d4ce5f078c87a04bfbe4602cc497",
+        "raw_pointer_types_removed": 150
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_02_normalized_reachable-b5874acb13e2c5f7",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+        "candidate_sha256": "cf3baf7ccc6f8856d0875cafa2ec4290a29a6ca8591975645d67db5b89bd2a60",
+        "candidate_sources_sha256": "b5874acb13e2c5f77f98526e5bc36c11e622234944c77860c9b29bcee325a1b0",
+        "compiler_selected_sources": 12,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+        "ffi_order": [
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+          "candidate_sha256": "ec5258a54d7e37ef61f68e3ee08ddf1c5b9b9b19aa22c0842d96d511d8993c32",
+          "candidate_sources_sha256": "9b20c53067ee3f32737224b2f8837bd78de372d05e03fc2d1489d182858d3d94",
+          "compiler_selected_sources": 12,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+          "ffi_order": [
+            "dead-pointer-blocks"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+            "candidate_sha256": "ec5258a54d7e37ef61f68e3ee08ddf1c5b9b9b19aa22c0842d96d511d8993c32",
+            "candidate_sources_sha256": "f741995a7d36c551a70f6e0ed28434ccc93c29882fc131ad7c61329aa3106035",
+            "compiler_selected_sources": 12,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+            "ffi_order": [
+              "coreutils-help-nodes",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+              "candidate_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+              "candidate_sources_sha256": "c2a3c0f8caaebdb6be535f5abc85b76c82349d3564f76c655db3cc36470dd7eb",
+              "compiler_selected_sources": 12,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+              "parent_sources_sha256": "5de32ca76ed4cc4513cdaf923dc6a55143d5b470a87bbfb727a2562cf2f1bbd4",
+              "raw_pointer_types_removed": 15,
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "variadic_ffi": {
+                "error": {
+                  "copies": 8,
+                  "provider": "src/hostname.rs",
+                  "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+                },
+                "printf": {
+                  "copies": 9,
+                  "provider": "src/echo.rs",
+                  "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+                }
+              },
+              "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+            },
+            "ffi_passes": {
+              "coreutils-help-nodes": {
+                "after": "5fa7f86c1e6a7f09d924ff82f3c93834046059e09b4a60c07e7807df45be14d6",
+                "before": "c2a3c0f8caaebdb6be535f5abc85b76c82349d3564f76c655db3cc36470dd7eb",
+                "facts": {
+                  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+                  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+                  "modules": {
+                    "src/echo.rs": 3,
+                    "src/hostname.rs": 3,
+                    "src/nice.rs": 3,
+                    "src/nproc.rs": 3,
+                    "src/readlink.rs": 3,
+                    "src/sleep.rs": 3,
+                    "src/sync.rs": 3,
+                    "src/uptime.rs": 3,
+                    "src/users.rs": 3
+                  },
+                  "raw_pointer_types_removed": 27
+                }
+              },
+              "post-unused-c-types": {
+                "after": "f741995a7d36c551a70f6e0ed28434ccc93c29882fc131ad7c61329aa3106035",
+                "before": "5fa7f86c1e6a7f09d924ff82f3c93834046059e09b4a60c07e7807df45be14d6",
+                "facts": {
+                  "changed_modules": 9,
+                  "raw_pointer_types_removed": 18,
+                  "removed_declarations": {
+                    "struct": 9
+                  },
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              }
+            },
+            "parent_sources_sha256": "5de32ca76ed4cc4513cdaf923dc6a55143d5b470a87bbfb727a2562cf2f1bbd4",
+            "raw_pointer_types_removed": 60
+          },
+          "ffi_passes": {
+            "dead-pointer-blocks": {
+              "after": "9b20c53067ee3f32737224b2f8837bd78de372d05e03fc2d1489d182858d3d94",
+              "before": "f741995a7d36c551a70f6e0ed28434ccc93c29882fc131ad7c61329aa3106035",
+              "facts": {
+                "modules": {
+                  "src/echo.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "19b9464b799b4a18bee7ca15fc40eac64a3fab799b8450c94875a2f30a3549bf",
+                    "pointer_types": 4,
+                    "source_sha256": "7efa59d3d97e87fa226ec474c2616fb01411c613440c0bea3f585ad1f16b25e2"
+                  },
+                  "src/hostname.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "bbd83976082457a02b5a59b49ea906fd61307e32bc1783f51c94fb05e029196d",
+                    "pointer_types": 4,
+                    "source_sha256": "47d9c6e5cde10f698e6f9182700316f56790fc76abc85d7694ae3c934bc68308"
+                  },
+                  "src/nice.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "53a6c8d71fa32bbfc6e4a0ce2e709e42a14192003f3a0f01b5c89dbaa8a18ed7",
+                    "pointer_types": 4,
+                    "source_sha256": "6ae608ab06ea0e3c49c3ca47dcfa6700ee6f764edc16648c5f91723d3dee1a1e"
+                  },
+                  "src/nproc.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "65d4f2b7496aeeca407a9b89523c880bb2d3353ac927ce87412d1a539b05781a",
+                    "pointer_types": 4,
+                    "source_sha256": "358885fef3027df13933760701482ba766547f4e13114fee680a93422c8d4dc5"
+                  },
+                  "src/readlink.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "840b36f1a2515457d22b525c747d8365a948517ac303a82a9d5ae4bf6bf40536",
+                    "pointer_types": 4,
+                    "source_sha256": "e67d907de1287cfb9ae1b6912218705d039f93dcc3138cf03ca16c084587c1bd"
+                  },
+                  "src/sleep.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "59d0a09bae93bdaf3e389485432e3c38c22d3c111788e4ca0f5f32d51c3620d5",
+                    "pointer_types": 4,
+                    "source_sha256": "bbe63f245dfa8b85e25cc0ea2b3f4aa77c6e9cef85e3948018f652d080bef718"
+                  },
+                  "src/sync.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "5ac7bb345a605af99b8d30d782f5ddfa36e1ba51e5122f9f2eabdb7e54eee66c",
+                    "pointer_types": 4,
+                    "source_sha256": "6244017055b654802561b35cc4f2de2603becce5a16b3254c1b1f2b83184e378"
+                  },
+                  "src/uptime.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "a530131b43bae8d51eee48cbfe6de54baee79172473dc3fd8171a30760ad5a13",
+                    "pointer_types": 4,
+                    "source_sha256": "a596b5b0ac8df0735f50955fbe2c670ddd7e2fa68a88753439d4d70fb5911fb2"
+                  },
+                  "src/users.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "2397718930f91464b0befe998f64e65734426f00914d6cc4fa34760098d7931f",
+                    "pointer_types": 4,
+                    "source_sha256": "be84c790b5357319ac93fb96682513641f54f98f0cd7012135ba5c1cec80c2f2"
+                  }
+                },
+                "raw_pointer_types_removed": 36,
+                "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+              }
+            }
+          },
+          "parent_sources_sha256": "5de32ca76ed4cc4513cdaf923dc6a55143d5b470a87bbfb727a2562cf2f1bbd4",
+          "raw_pointer_types_removed": 96
+        },
+        "ffi_passes": {
+          "coreutils-option-bounds": {
+            "after": "b5874acb13e2c5f77f98526e5bc36c11e622234944c77860c9b29bcee325a1b0",
+            "before": "9b20c53067ee3f32737224b2f8837bd78de372d05e03fc2d1489d182858d3d94",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/echo.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/hostname.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/nice.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/nproc.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/readlink.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/sleep.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/sync.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/uptime.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/users.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                }
+              },
+              "raw_pointer_types_removed": 36
+            }
+          },
+          "post-unused-c-types": {
+            "after": "b5874acb13e2c5f77f98526e5bc36c11e622234944c77860c9b29bcee325a1b0",
+            "before": "b5874acb13e2c5f77f98526e5bc36c11e622234944c77860c9b29bcee325a1b0",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "5de32ca76ed4cc4513cdaf923dc6a55143d5b470a87bbfb727a2562cf2f1bbd4",
+        "raw_pointer_types_removed": 132
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_04_normalized_reachable-6f3c5699eff9f767",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+        "candidate_sha256": "d7a7002eedcded4b73d98f069a8a2660d83c8b1e975d9bf850b32b095b781e99",
+        "candidate_sources_sha256": "6f3c5699eff9f767bcdb60e09e10310932fb3d2895826839b179b1b8096395bd",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+        "ffi_order": [
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+          "candidate_sha256": "8db477b758d47fb1be8c565ff6c8e515159d3f24d09c08cfb3184533bba5a7fa",
+          "candidate_sources_sha256": "9332264a6c0ddfd7ccc28ae537421545950790bb7c266fa464b9639a1a730590",
+          "compiler_selected_sources": 13,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+          "ffi_order": [
+            "dead-pointer-blocks"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+            "candidate_sha256": "8db477b758d47fb1be8c565ff6c8e515159d3f24d09c08cfb3184533bba5a7fa",
+            "candidate_sources_sha256": "1f7be1bd0ff95c1a239e64bbdb748ed0a1f497c6ae91309b33c228998fb6e383",
+            "compiler_selected_sources": 13,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+            "ffi_order": [
+              "coreutils-help-nodes",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+              "candidate_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+              "candidate_sources_sha256": "20bbddaecf2783b936603fea5478d0f3319f6e372fc8638f2c56fa34317c9047",
+              "compiler_selected_sources": 13,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+              "ffi_order": [
+                "shared-layout-ffi",
+                "foreign-pointer-statics",
+                "shared-leaf-layouts"
+              ],
+              "ffi_parent": {
+                "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+                "candidate_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+                "candidate_sources_sha256": "cfa433164c6350f540f4e4dc2cbd20d0737da07d3d01a9c774a1b12bd263f6be",
+                "compiler_selected_sources": 13,
+                "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+                "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+                "parent_sources_sha256": "4c06a6ac318b96b69dcf4f24a1a54a4ae91bc1e3ab8fc0bc3d13526dfe6a04f8",
+                "raw_pointer_types_removed": 20,
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "variadic_ffi": {
+                  "error": {
+                    "copies": 11,
+                    "provider": "src/basenc.rs",
+                    "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+                  },
+                  "printf": {
+                    "copies": 11,
+                    "provider": "src/basenc.rs",
+                    "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+                  }
+                },
+                "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+              },
+              "ffi_passes": {
+                "foreign-pointer-statics": {
+                  "after": "2f6c5e29a6c2f9ac1ca096ee66dca6bbaa82cb06108cc946860bf7bfcecc3e98",
+                  "before": "4e9880c3d3f5bb2f969f273dfe78e3c4dad38a09988bfafe80664b06ad2ea6d2",
+                  "facts": {
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 41,
+                    "scalar_ffi": {
+                      "Version": {
+                        "copies": 10,
+                        "provider": "src/basenc.rs",
+                        "signature": "static mut Version: *const ::core::ffi::c_char;"
+                      },
+                      "optarg": {
+                        "copies": 6,
+                        "provider": "src/basenc.rs",
+                        "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                      },
+                      "program_name": {
+                        "copies": 10,
+                        "provider": "src/basenc.rs",
+                        "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                      },
+                      "stderr": {
+                        "copies": 9,
+                        "provider": "src/comm.rs",
+                        "signature": "static mut stderr: *mut crate::src::basenc::_IO_FILE;"
+                      },
+                      "stdin": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "static mut stdin: *mut crate::src::basenc::_IO_FILE;"
+                      },
+                      "stdout": {
+                        "copies": 10,
+                        "provider": "src/comm.rs",
+                        "signature": "static mut stdout: *mut crate::src::basenc::_IO_FILE;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                    "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+                  }
+                },
+                "shared-layout-ffi": {
+                  "after": "4e9880c3d3f5bb2f969f273dfe78e3c4dad38a09988bfafe80664b06ad2ea6d2",
+                  "before": "cfa433164c6350f540f4e4dc2cbd20d0737da07d3d01a9c774a1b12bd263f6be",
+                  "facts": {
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 46,
+                    "scalar_ffi": {
+                      "__overflow": {
+                        "copies": 10,
+                        "provider": "src/comm.rs",
+                        "signature": "fn __overflow(a0: *mut crate::src::basenc::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                      },
+                      "clearerr_unlocked": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "fn clearerr_unlocked(a0: *mut crate::src::basenc::_IO_FILE);"
+                      },
+                      "fadvise": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "fn fadvise(a0: *mut crate::src::basenc::_IO_FILE, a1: ::core::ffi::c_uint);"
+                      },
+                      "fflush_unlocked": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "fn fflush_unlocked(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fpurge": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "fn fpurge(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fputs_unlocked": {
+                        "copies": 9,
+                        "provider": "src/comm.rs",
+                        "signature": "fn fputs_unlocked(a0: *const ::core::ffi::c_char, a1: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fwrite_unlocked": {
+                        "copies": 9,
+                        "provider": "src/comm.rs",
+                        "signature": "fn fwrite_unlocked(a0: *const ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::basenc::_IO_FILE) -> usize;"
+                      },
+                      "rpl_fclose": {
+                        "copies": 2,
+                        "provider": "src/comm.rs",
+                        "signature": "fn rpl_fclose(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                    "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+                  }
+                },
+                "shared-leaf-layouts": {
+                  "after": "20bbddaecf2783b936603fea5478d0f3319f6e372fc8638f2c56fa34317c9047",
+                  "before": "2f6c5e29a6c2f9ac1ca096ee66dca6bbaa82cb06108cc946860bf7bfcecc3e98",
+                  "facts": {
+                    "leaf_layouts": {
+                      "infomap": {
+                        "consumers": [
+                          "src/comm.rs",
+                          "src/groups.rs",
+                          "src/mktemp.rs",
+                          "src/pathchk.rs",
+                          "src/pwd.rs",
+                          "src/runcon.rs",
+                          "src/stdbuf.rs",
+                          "src/truncate.rs",
+                          "src/tsort.rs"
+                        ],
+                        "copies": 10,
+                        "fingerprint": "9f5d21da6ec3120c565538675bd42126907b5c916cc640ef004b2ad1208deb74",
+                        "pointer_fields": 2,
+                        "provider": "src/basenc.rs"
+                      },
+                      "option": {
+                        "consumers": [
+                          "src/comm.rs",
+                          "src/groups.rs",
+                          "src/mktemp.rs",
+                          "src/pathchk.rs",
+                          "src/pwd.rs",
+                          "src/runcon.rs",
+                          "src/stdbuf.rs",
+                          "src/truncate.rs",
+                          "src/tsort.rs"
+                        ],
+                        "copies": 10,
+                        "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                        "pointer_fields": 2,
+                        "provider": "src/basenc.rs"
+                      },
+                      "passwd": {
+                        "consumers": [
+                          "src/groups.rs"
+                        ],
+                        "copies": 2,
+                        "fingerprint": "353b56466f8ffff002a82eaf26ec65b6201b705cf1708f156e74c82c0504ea6a",
+                        "pointer_fields": 5,
+                        "provider": "src/group_list.rs"
+                      }
+                    },
+                    "raw_pointer_types_removed": 41
+                  }
+                }
+              },
+              "parent_sources_sha256": "4c06a6ac318b96b69dcf4f24a1a54a4ae91bc1e3ab8fc0bc3d13526dfe6a04f8",
+              "raw_pointer_types_removed": 148
+            },
+            "ffi_passes": {
+              "coreutils-help-nodes": {
+                "after": "1f7be1bd0ff95c1a239e64bbdb748ed0a1f497c6ae91309b33c228998fb6e383",
+                "before": "20bbddaecf2783b936603fea5478d0f3319f6e372fc8638f2c56fa34317c9047",
+                "facts": {
+                  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+                  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+                  "modules": {
+                    "src/basenc.rs": 3,
+                    "src/comm.rs": 3,
+                    "src/groups.rs": 3,
+                    "src/mktemp.rs": 3,
+                    "src/pathchk.rs": 3,
+                    "src/pwd.rs": 3,
+                    "src/runcon.rs": 3,
+                    "src/stdbuf.rs": 3,
+                    "src/truncate.rs": 3,
+                    "src/tsort.rs": 3
+                  },
+                  "raw_pointer_types_removed": 30
+                }
+              },
+              "post-unused-c-types": {
+                "after": "1f7be1bd0ff95c1a239e64bbdb748ed0a1f497c6ae91309b33c228998fb6e383",
+                "before": "1f7be1bd0ff95c1a239e64bbdb748ed0a1f497c6ae91309b33c228998fb6e383",
+                "facts": {
+                  "changed_modules": 0,
+                  "raw_pointer_types_removed": 0,
+                  "removed_declarations": {},
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              }
+            },
+            "parent_sources_sha256": "4c06a6ac318b96b69dcf4f24a1a54a4ae91bc1e3ab8fc0bc3d13526dfe6a04f8",
+            "raw_pointer_types_removed": 178
+          },
+          "ffi_passes": {
+            "dead-pointer-blocks": {
+              "after": "9332264a6c0ddfd7ccc28ae537421545950790bb7c266fa464b9639a1a730590",
+              "before": "1f7be1bd0ff95c1a239e64bbdb748ed0a1f497c6ae91309b33c228998fb6e383",
+              "facts": {
+                "modules": {
+                  "src/basenc.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "e8f2269e83a056707694d2981c8320ff84add12fe9547e56d9589a60e8433523",
+                    "pointer_types": 4,
+                    "source_sha256": "7cec00362b48c415ef9d34f171784d2ea0dea8d30ed98b8c2bf7594fa359ce1e"
+                  },
+                  "src/comm.rs": {
+                    "blocks": 6,
+                    "candidate_sha256": "af916c896f05538a60228dfad8cf5e0d54f7f19eb91e7fa65214c3546dd9f331",
+                    "pointer_types": 13,
+                    "source_sha256": "18db227447b8b102dc135aa05c935130038c5c6f4e93898d30c816b3c778ef37"
+                  },
+                  "src/groups.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "01fcdbbc54ca7078ccb9d6e2544098c8f29702363dd865acc3112e6a2bde01cd",
+                    "pointer_types": 4,
+                    "source_sha256": "0b84b525519d8d93f007cdc3a06aebfe6840a4a5c8825f605d88766e92a1f7cd"
+                  },
+                  "src/mktemp.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "cb5e2188b62c1027b0cdf0a178f435ef64cb551531a37466acba317f56c9648a",
+                    "pointer_types": 4,
+                    "source_sha256": "72b857d4287ad94027bbef08bbfc9e4ff77fd0cf393b6a7c342c584a8fc2e643"
+                  },
+                  "src/pathchk.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "56ae7017d6deaa30fb3dec032d413aef5aa7deac3d15684ff35564c7efe885a1",
+                    "pointer_types": 4,
+                    "source_sha256": "d6bf469ed58994d3b28c70d9d2804d7b7cdff2c697ee87f168c32fe85529765e"
+                  },
+                  "src/pwd.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "896db1d44b9c3a4d3232c2a3713eb78af9a9db7dd058cccea168e657b2bb502c",
+                    "pointer_types": 4,
+                    "source_sha256": "98455fb74a1d5b9a0362382679899db6387e472e5f6ca070fffc888c8addd538"
+                  },
+                  "src/runcon.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "fcf1979fac935da1148d1c1b42a262be547e41dbaf1aac13e87f43aabe360375",
+                    "pointer_types": 4,
+                    "source_sha256": "a41608bacf6b31a332f7dcaa4c1ae053e09a0a6eca49399af08658595443dc96"
+                  },
+                  "src/stdbuf.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "cc89cc11fba403cf843349e2f8798c3d4d2aa465869d944c8e3c68e740b83e28",
+                    "pointer_types": 4,
+                    "source_sha256": "6b8de933ce301b546c9a4b2eb68793feaf63f629a1dbc5659d791394f0c9f067"
+                  },
+                  "src/truncate.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "ac41bc8c5f573a39b65788d3789d77cec935c19c04d869134c0d1d255593263a",
+                    "pointer_types": 4,
+                    "source_sha256": "a501667ac1f510400a67ac39e179a3c1b8ca10470d47246c2b2ba6ecd2812dc5"
+                  },
+                  "src/tsort.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "d53990e5ec2de9bc0e35addde629779edb8da58f5140e41ff19a2d779d788d2f",
+                    "pointer_types": 4,
+                    "source_sha256": "3a2ebb33228c75561bfda2290599d00f2da9abd34550759fe41cc6ebfb8800fd"
+                  }
+                },
+                "raw_pointer_types_removed": 49,
+                "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+              }
+            }
+          },
+          "parent_sources_sha256": "4c06a6ac318b96b69dcf4f24a1a54a4ae91bc1e3ab8fc0bc3d13526dfe6a04f8",
+          "raw_pointer_types_removed": 227
+        },
+        "ffi_passes": {
+          "coreutils-option-bounds": {
+            "after": "6f3c5699eff9f767bcdb60e09e10310932fb3d2895826839b179b1b8096395bd",
+            "before": "9332264a6c0ddfd7ccc28ae537421545950790bb7c266fa464b9639a1a730590",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/basenc.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "dfdf5b577a20cdc3d464028874e9210460e6e9a644eadd55b2b949065c280c80"
+                },
+                "src/comm.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/groups.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/mktemp.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/pathchk.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/pwd.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/runcon.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/stdbuf.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/truncate.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/tsort.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                }
+              },
+              "raw_pointer_types_removed": 40
+            }
+          },
+          "post-unused-c-types": {
+            "after": "6f3c5699eff9f767bcdb60e09e10310932fb3d2895826839b179b1b8096395bd",
+            "before": "6f3c5699eff9f767bcdb60e09e10310932fb3d2895826839b179b1b8096395bd",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "4c06a6ac318b96b69dcf4f24a1a54a4ae91bc1e3ab8fc0bc3d13526dfe6a04f8",
+        "raw_pointer_types_removed": 267
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_05_normalized_reachable-83d3c6ef97b3a367",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+        "candidate_sha256": "45f985aa31a8c4acffc6d05f4f4d957b520fd5071d021695e5309512e3d0fe4c",
+        "candidate_sources_sha256": "83d3c6ef97b3a367710066fef784ba846a8d6e62aa5463059eee6309fd356b4b",
+        "compiler_selected_sources": 17,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+        "ffi_order": [
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+          "candidate_sha256": "ff654cf2a70aaee4760126af6aa2521ced931bb59f2f082ebb1139f7a3a5c158",
+          "candidate_sources_sha256": "2c2d388b43ea4e63396d922fbe72cb8355282700de9befca0eed77fa39a1a9db",
+          "compiler_selected_sources": 17,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+          "ffi_order": [
+            "dead-pointer-blocks"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+            "candidate_sha256": "ff654cf2a70aaee4760126af6aa2521ced931bb59f2f082ebb1139f7a3a5c158",
+            "candidate_sources_sha256": "f7443459917ec380064a754817318029c32fdbc074012933144ba0e143f5d676",
+            "compiler_selected_sources": 17,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+            "ffi_order": [
+              "coreutils-help-nodes",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+              "candidate_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+              "candidate_sources_sha256": "644bc5791be2dea5526bb04e1905c31e4b3184c7adb94da4ae57e47aa0ec1bb6",
+              "compiler_selected_sources": 17,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+              "ffi_order": [
+                "shared-layout-ffi",
+                "shared-leaf-layouts"
+              ],
+              "ffi_parent": {
+                "all_scalar_interfaces": true,
+                "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+                "candidate_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+                "candidate_sources_sha256": "5a5e886f0949a08b270c065d852f50328e3a2b52104b106328b2a783d1cc66db",
+                "compiler_selected_sources": 17,
+                "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+                "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+                "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+                "raw_pointer_types_removed": 45,
+                "scalar_ffi": {
+                  "Version": {
+                    "copies": 10,
+                    "provider": "src/basenc.rs",
+                    "signature": "static mut Version: *const ::core::ffi::c_char;"
+                  },
+                  "optarg": {
+                    "copies": 7,
+                    "provider": "src/basenc.rs",
+                    "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                  },
+                  "program_name": {
+                    "copies": 11,
+                    "provider": "src/basenc.rs",
+                    "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                  },
+                  "stderr": {
+                    "copies": 9,
+                    "provider": "src/chroot.rs",
+                    "signature": "static mut stderr: *mut crate::src::basenc::_IO_FILE;"
+                  },
+                  "stdin": {
+                    "copies": 4,
+                    "provider": "src/cksum.rs",
+                    "signature": "static mut stdin: *mut crate::src::basenc::_IO_FILE;"
+                  },
+                  "stdout": {
+                    "copies": 10,
+                    "provider": "src/chroot.rs",
+                    "signature": "static mut stdout: *mut crate::src::basenc::_IO_FILE;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              },
+              "ffi_passes": {
+                "shared-layout-ffi": {
+                  "after": "7a1d1d768fb2d27e643a6f7b98a9d994c290c5146a3c476dcf598844c0f3757a",
+                  "before": "5a5e886f0949a08b270c065d852f50328e3a2b52104b106328b2a783d1cc66db",
+                  "facts": {
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 62,
+                    "scalar_ffi": {
+                      "__overflow": {
+                        "copies": 11,
+                        "provider": "src/chroot.rs",
+                        "signature": "fn __overflow(a0: *mut crate::src::basenc::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                      },
+                      "__uflow": {
+                        "copies": 2,
+                        "provider": "src/paste.rs",
+                        "signature": "fn __uflow(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "clearerr_unlocked": {
+                        "copies": 3,
+                        "provider": "src/cksum.rs",
+                        "signature": "fn clearerr_unlocked(a0: *mut crate::src::basenc::_IO_FILE);"
+                      },
+                      "fadvise": {
+                        "copies": 4,
+                        "provider": "src/cksum.rs",
+                        "signature": "fn fadvise(a0: *mut crate::src::basenc::_IO_FILE, a1: ::core::ffi::c_uint);"
+                      },
+                      "fflush_unlocked": {
+                        "copies": 3,
+                        "provider": "src/cksum.rs",
+                        "signature": "fn fflush_unlocked(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fileno_unlocked": {
+                        "copies": 2,
+                        "provider": "src/fold.rs",
+                        "signature": "fn fileno_unlocked(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fpurge": {
+                        "copies": 3,
+                        "provider": "src/cksum.rs",
+                        "signature": "fn fpurge(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fputs_unlocked": {
+                        "copies": 10,
+                        "provider": "src/chroot.rs",
+                        "signature": "fn fputs_unlocked(a0: *const ::core::ffi::c_char, a1: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "fwrite_unlocked": {
+                        "copies": 10,
+                        "provider": "src/chroot.rs",
+                        "signature": "fn fwrite_unlocked(a0: *const ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::basenc::_IO_FILE) -> usize;"
+                      },
+                      "rpl_fclose": {
+                        "copies": 3,
+                        "provider": "src/cksum.rs",
+                        "signature": "fn rpl_fclose(a0: *mut crate::src::basenc::_IO_FILE) -> ::core::ffi::c_int;"
+                      },
+                      "rpl_fopen": {
+                        "copies": 2,
+                        "provider": "src/fold.rs",
+                        "signature": "fn rpl_fopen(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut crate::src::basenc::_IO_FILE;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                    "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+                  }
+                },
+                "shared-leaf-layouts": {
+                  "after": "644bc5791be2dea5526bb04e1905c31e4b3184c7adb94da4ae57e47aa0ec1bb6",
+                  "before": "7a1d1d768fb2d27e643a6f7b98a9d994c290c5146a3c476dcf598844c0f3757a",
+                  "facts": {
+                    "leaf_layouts": {
+                      "__va_list_tag": {
+                        "consumers": [
+                          "src/prog_fprintf.rs"
+                        ],
+                        "copies": 2,
+                        "fingerprint": "2170205fe3309b5e039f09ea22f6523c0dc3937410fb2b6809e279da5dd4bf0f",
+                        "pointer_fields": 2,
+                        "provider": "src/chroot.rs"
+                      },
+                      "infomap": {
+                        "consumers": [
+                          "src/chroot.rs",
+                          "src/cksum.rs",
+                          "src/fold.rs",
+                          "src/kill.rs",
+                          "src/paste.rs",
+                          "src/rmdir.rs",
+                          "src/tee.rs",
+                          "src/touch.rs",
+                          "src/uname.rs"
+                        ],
+                        "copies": 10,
+                        "fingerprint": "9f5d21da6ec3120c565538675bd42126907b5c916cc640ef004b2ad1208deb74",
+                        "pointer_fields": 2,
+                        "provider": "src/basenc.rs"
+                      },
+                      "option": {
+                        "consumers": [
+                          "src/chroot.rs",
+                          "src/cksum.rs",
+                          "src/fold.rs",
+                          "src/kill.rs",
+                          "src/paste.rs",
+                          "src/rmdir.rs",
+                          "src/tee.rs",
+                          "src/touch.rs",
+                          "src/uname.rs"
+                        ],
+                        "copies": 10,
+                        "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                        "pointer_fields": 2,
+                        "provider": "src/basenc.rs"
+                      }
+                    },
+                    "raw_pointer_types_removed": 38
+                  }
+                }
+              },
+              "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+              "raw_pointer_types_removed": 145
+            },
+            "ffi_passes": {
+              "coreutils-help-nodes": {
+                "after": "f7443459917ec380064a754817318029c32fdbc074012933144ba0e143f5d676",
+                "before": "644bc5791be2dea5526bb04e1905c31e4b3184c7adb94da4ae57e47aa0ec1bb6",
+                "facts": {
+                  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+                  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+                  "modules": {
+                    "src/basenc.rs": 3,
+                    "src/chroot.rs": 3,
+                    "src/cksum.rs": 3,
+                    "src/fold.rs": 3,
+                    "src/kill.rs": 3,
+                    "src/paste.rs": 3,
+                    "src/rmdir.rs": 3,
+                    "src/tee.rs": 3,
+                    "src/touch.rs": 3,
+                    "src/uname.rs": 3
+                  },
+                  "raw_pointer_types_removed": 30
+                }
+              },
+              "post-unused-c-types": {
+                "after": "f7443459917ec380064a754817318029c32fdbc074012933144ba0e143f5d676",
+                "before": "f7443459917ec380064a754817318029c32fdbc074012933144ba0e143f5d676",
+                "facts": {
+                  "changed_modules": 0,
+                  "raw_pointer_types_removed": 0,
+                  "removed_declarations": {},
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              }
+            },
+            "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+            "raw_pointer_types_removed": 175
+          },
+          "ffi_passes": {
+            "dead-pointer-blocks": {
+              "after": "2c2d388b43ea4e63396d922fbe72cb8355282700de9befca0eed77fa39a1a9db",
+              "before": "f7443459917ec380064a754817318029c32fdbc074012933144ba0e143f5d676",
+              "facts": {
+                "modules": {
+                  "src/basenc.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "d05c90b61087796cb77649a44750e9bdfcf42fe11a0076c0779ad15fa7252cff",
+                    "pointer_types": 4,
+                    "source_sha256": "6f3d9aeaf873f62241dfc292f04add4ae379768a6e7dbcf8a886eb735bc08eb8"
+                  },
+                  "src/chroot.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "74d096e01468a8b61a3add748d024b69b90b6c0b5f1a9e3383e21b0503a7259e",
+                    "pointer_types": 4,
+                    "source_sha256": "f5d5f62d7246b13b84a227aa301262c2bc097797a43b267da4739d6c197c8207"
+                  },
+                  "src/cksum.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "6ccc57be9453dc21ad6768ae6a5bf000f53fb685014e3cb42cba9b37531496af",
+                    "pointer_types": 4,
+                    "source_sha256": "124a70cd27647f57df528c3f24e17f4bad6b445470643d404ea7761d540ae519"
+                  },
+                  "src/fold.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "a65afc36926c273635f246893b8b7301234f67792fd8f84fd1bad3c7ae488f1f",
+                    "pointer_types": 4,
+                    "source_sha256": "8c6e81f6e20df58811dd0fac60c7d526ba0f474bd6a46d9ad17dd6e29fce575e"
+                  },
+                  "src/kill.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "a50bea76c0243853ea864a1d500a35ba545a51d952e2f391322662aa8d549443",
+                    "pointer_types": 4,
+                    "source_sha256": "9dff6484df2816e5c15c375d96abbe43e7dee513bf5c755a42f2ad4e09670e26"
+                  },
+                  "src/paste.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "bbb90ec7f17eebe6482340166d0baa70e150dc57f95db6565a76dda05dc54e49",
+                    "pointer_types": 4,
+                    "source_sha256": "c075c26dba750c779ebd77f66d4fef2c0dccbea2859fc1f177999d4de2af4adf"
+                  },
+                  "src/rmdir.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "ab8686c8f6c728f5cc3da428cd513172e8941f12bf69161a02cc737c07f997e5",
+                    "pointer_types": 4,
+                    "source_sha256": "2a7ab91c0a8c6ecec4d957f3a9a7db1f30cbc183612df0bb6e6cd1a828720d63"
+                  },
+                  "src/sum.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "52b759039f3a4cf1656dc87af21bc76cef208306ea118041a64abb8147ddd0c2",
+                    "pointer_types": 6,
+                    "source_sha256": "fdf265f759abd0c7dc36dc4008c7b8f59a71c3f0748deecdeb7d50c22c860f42"
+                  },
+                  "src/tee.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "a483f30b5c27a7fdbe161e8c9f1ef42c9b1e4e8ee3996b6ce47ffb93318a52c2",
+                    "pointer_types": 4,
+                    "source_sha256": "105d65727b9e141ffc79012b2b8c9f067df222530a06d5a82b1e92f83ba04d9c"
+                  },
+                  "src/touch.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "b0d52faa0911656e9270e2024a82ca8fc90770e545d2d987476365a72684735b",
+                    "pointer_types": 4,
+                    "source_sha256": "d2ad953a74e299dbd8bfb25f1966a3c723c179ed3f7f7b45a5439c8970b1c067"
+                  },
+                  "src/uname.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "058034f5eb339d6f5c134f72a037048d4bfb1cb761338961f10ba709626f078c",
+                    "pointer_types": 4,
+                    "source_sha256": "98472bbd5f04ae2af3079c9855d48fafadafd34e263e9a5129f1af9300f9e9bb"
+                  }
+                },
+                "raw_pointer_types_removed": 46,
+                "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+              }
+            }
+          },
+          "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+          "raw_pointer_types_removed": 221
+        },
+        "ffi_passes": {
+          "coreutils-option-bounds": {
+            "after": "83d3c6ef97b3a367710066fef784ba846a8d6e62aa5463059eee6309fd356b4b",
+            "before": "2c2d388b43ea4e63396d922fbe72cb8355282700de9befca0eed77fa39a1a9db",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/basenc.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "dfdf5b577a20cdc3d464028874e9210460e6e9a644eadd55b2b949065c280c80"
+                },
+                "src/chroot.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/cksum.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/fold.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/kill.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/paste.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "dfdf5b577a20cdc3d464028874e9210460e6e9a644eadd55b2b949065c280c80"
+                },
+                "src/rmdir.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/tee.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/touch.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/uname.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                }
+              },
+              "raw_pointer_types_removed": 40
+            }
+          },
+          "post-unused-c-types": {
+            "after": "83d3c6ef97b3a367710066fef784ba846a8d6e62aa5463059eee6309fd356b4b",
+            "before": "83d3c6ef97b3a367710066fef784ba846a8d6e62aa5463059eee6309fd356b4b",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "86dab6c77ed529cdb9f2881ff9e0190c2e53775e9cdb8ee286fb6398b6e69777",
+        "raw_pointer_types_removed": 261
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_06_normalized_reachable-8b878e85b7b1698e",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+        "candidate_sha256": "a5cb782c4d89fb9bc48b24f35015c1b829ad40d61d69021c9453a209cec902f4",
+        "candidate_sources_sha256": "8b878e85b7b1698e61772c70b241ce3b3498724a7ebcdc3a4be2054490a9dbc9",
+        "compiler_selected_sources": 15,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+        "ffi_order": [
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+          "candidate_sha256": "712206f3af3fdf49af40979432e56f967d5d432e4bed7611fafa3d3eec93d428",
+          "candidate_sources_sha256": "0b24efbd84c877ead057b70368a8e16ad3b6a8e1236544963770867a31744aea",
+          "compiler_selected_sources": 15,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+          "ffi_order": [
+            "dead-pointer-blocks"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+            "candidate_sha256": "712206f3af3fdf49af40979432e56f967d5d432e4bed7611fafa3d3eec93d428",
+            "candidate_sources_sha256": "34a6e726a9179399c29b5625856e9fb172f7a95e77d5e89347c0360c9c15cd0c",
+            "compiler_selected_sources": 15,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+            "ffi_order": [
+              "coreutils-help-nodes",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+              "candidate_sha256": "5afde6122eaf6ef2197bf77a3e11b8eaadef12a08f8af464eb92b35999c3f92e",
+              "candidate_sources_sha256": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+              "compiler_selected_sources": 15,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+              "ffi_order": [
+                "scalar-alias-chains",
+                "foreign-pointer-statics",
+                "shared-stdio-layout"
+              ],
+              "ffi_passes": {
+                "foreign-pointer-statics": {
+                  "after": "2556e43755a1c5e7c96de9639757542274191f1a2b3725f6453a790704cbaacd",
+                  "before": "ae3707516fe559abdbd52e12f838906218ec87e21cfe4a5328193601161097f2",
+                  "facts": {
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 24,
+                    "scalar_ffi": {
+                      "Version": {
+                        "copies": 10,
+                        "provider": "src/cat.rs",
+                        "signature": "static mut Version: *const ::core::ffi::c_char;"
+                      },
+                      "optarg": {
+                        "copies": 7,
+                        "provider": "src/fmt.rs",
+                        "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                      },
+                      "program_name": {
+                        "copies": 10,
+                        "provider": "src/cat.rs",
+                        "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                    "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+                  }
+                },
+                "scalar-alias-chains": {
+                  "after": "ae3707516fe559abdbd52e12f838906218ec87e21cfe4a5328193601161097f2",
+                  "before": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+                  "facts": {
+                    "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 1,
+                    "scalar_ffi": {
+                      "read": {
+                        "copies": 2,
+                        "provider": "src/cat.rs",
+                        "signature": "fn read(a0: ::core::ffi::c_int, a1: *mut ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+                  }
+                },
+                "shared-stdio-layout": {
+                  "after": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+                  "before": "2556e43755a1c5e7c96de9639757542274191f1a2b3725f6453a790704cbaacd",
+                  "facts": {
+                    "provider": "src/cat.rs",
+                    "raw_pointer_types_removed": 198,
+                    "reexporting_modules": [
+                      "src/dircolors.rs",
+                      "src/fmt.rs",
+                      "src/nl.rs",
+                      "src/pinky.rs",
+                      "src/realpath.rs",
+                      "src/relpath.rs",
+                      "src/shuf.rs",
+                      "src/tac.rs",
+                      "src/temp_stream.rs",
+                      "src/timeout.rs",
+                      "src/uniq.rs"
+                    ]
+                  }
+                }
+              },
+              "parent_sources_sha256": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+              "raw_pointer_types_removed": 223
+            },
+            "ffi_passes": {
+              "coreutils-help-nodes": {
+                "after": "91a2181dfcc46505c2932915a89ec6b781e834dc3df3f49ca19ba223d98a1119",
+                "before": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+                "facts": {
+                  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+                  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+                  "modules": {
+                    "src/cat.rs": 3,
+                    "src/dircolors.rs": 3,
+                    "src/fmt.rs": 3,
+                    "src/nl.rs": 3,
+                    "src/pinky.rs": 3,
+                    "src/realpath.rs": 3,
+                    "src/shuf.rs": 3,
+                    "src/tac.rs": 3,
+                    "src/timeout.rs": 3,
+                    "src/uniq.rs": 3
+                  },
+                  "raw_pointer_types_removed": 30
+                }
+              },
+              "post-unused-c-types": {
+                "after": "34a6e726a9179399c29b5625856e9fb172f7a95e77d5e89347c0360c9c15cd0c",
+                "before": "91a2181dfcc46505c2932915a89ec6b781e834dc3df3f49ca19ba223d98a1119",
+                "facts": {
+                  "changed_modules": 10,
+                  "raw_pointer_types_removed": 20,
+                  "removed_declarations": {
+                    "struct": 10
+                  },
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              }
+            },
+            "parent_sources_sha256": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+            "raw_pointer_types_removed": 273
+          },
+          "ffi_passes": {
+            "dead-pointer-blocks": {
+              "after": "0b24efbd84c877ead057b70368a8e16ad3b6a8e1236544963770867a31744aea",
+              "before": "34a6e726a9179399c29b5625856e9fb172f7a95e77d5e89347c0360c9c15cd0c",
+              "facts": {
+                "modules": {
+                  "src/cat.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "f75aaa91292b2c8311d8f3a2a27ea2d19446f3d513835dffddf7ee45f45c92fc",
+                    "pointer_types": 4,
+                    "source_sha256": "e95594910130384a7608f8e1145cf7f42ec4a2c7588d66bdda3dd8031126648f"
+                  },
+                  "src/dircolors.rs": {
+                    "blocks": 3,
+                    "candidate_sha256": "ae3d888141909a0de471d6d5112ff5fa162a7b41d9287441c280d8e47066b895",
+                    "pointer_types": 7,
+                    "source_sha256": "591ccd3badea2c4f66fb37fb8dfc072979e9e632868c8d42d90d770d5acb7cb8"
+                  },
+                  "src/fmt.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "f84c8a400d46282946feab0abe019dc8298b3af37af6f4022e20ee744357776e",
+                    "pointer_types": 4,
+                    "source_sha256": "faf31c641afabc4fff71411f40793904018f3c4a75ceee6d5971be2e5f5343a7"
+                  },
+                  "src/nl.rs": {
+                    "blocks": 3,
+                    "candidate_sha256": "f58f0752869da499b56e8fbe9e366c1bdf22da43b75da6a11cc4195583c5907a",
+                    "pointer_types": 7,
+                    "source_sha256": "034237a3ec6679c2356760ea974d6b49bc1433d4de349a27d0b7075db839c821"
+                  },
+                  "src/pinky.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "a12dbf6cf2104681b6eb5b6273e172690c3352b5d435f997b8265130559e4e00",
+                    "pointer_types": 4,
+                    "source_sha256": "7a740a9bc971e5b9a95370b95c6e48beb708163d1def1b2b55b4838b1623a0fe"
+                  },
+                  "src/realpath.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "06036254690df45fc98c6f8833a2fecb2c354ee32b375fbe04a9d4c06b0610a7",
+                    "pointer_types": 4,
+                    "source_sha256": "374eb3cf79cb29f3b6b053ec9bea1382993af9676a19d866bd2e7d7652d1fef2"
+                  },
+                  "src/shuf.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "50bb3826d59949821b342230c9765353877d21cd969fe11e0f5e5df3bb37c3c3",
+                    "pointer_types": 4,
+                    "source_sha256": "338cc707e785fc0d913e5a6a602e06a9a99de80af903f0acff9322e60d5aa57f"
+                  },
+                  "src/tac.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "bff6d733bcb7927fd92de4d2847c2f559ba9d3e9cef93fe1651e703e8b0c9f4c",
+                    "pointer_types": 4,
+                    "source_sha256": "6af13cab64974798b6a7c1684670d6637f81085306d85aef16c86255f4bd56e4"
+                  },
+                  "src/timeout.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "1d67ca35152408d68ad465504d3c18c62d4647e8b45db0b7b087b8d036d6ce95",
+                    "pointer_types": 4,
+                    "source_sha256": "ee3eb36235708818f954c358636a09e012b089bc10df69770370819bec163a7f"
+                  },
+                  "src/uniq.rs": {
+                    "blocks": 2,
+                    "candidate_sha256": "aba45d7711eb62a68159a59143ba43c906bb1f7bc9468f2087842ce87bee7dac",
+                    "pointer_types": 4,
+                    "source_sha256": "bb8f5e23f3ad8ff52f5fc175c6b3830a7611621507f4790f26c0c021789c53e7"
+                  }
+                },
+                "raw_pointer_types_removed": 46,
+                "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+              }
+            }
+          },
+          "parent_sources_sha256": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+          "raw_pointer_types_removed": 319
+        },
+        "ffi_passes": {
+          "coreutils-option-bounds": {
+            "after": "8b878e85b7b1698e61772c70b241ce3b3498724a7ebcdc3a4be2054490a9dbc9",
+            "before": "0b24efbd84c877ead057b70368a8e16ad3b6a8e1236544963770867a31744aea",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/cat.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/dircolors.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/fmt.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "dfdf5b577a20cdc3d464028874e9210460e6e9a644eadd55b2b949065c280c80"
+                },
+                "src/nl.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/pinky.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "02e96bc88a94d978126aea97de2a454c2ca9ee58d5516b2ae48f950e9b883db7"
+                },
+                "src/realpath.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/shuf.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/tac.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/timeout.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/uniq.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                }
+              },
+              "raw_pointer_types_removed": 40
+            }
+          },
+          "post-unused-c-types": {
+            "after": "8b878e85b7b1698e61772c70b241ce3b3498724a7ebcdc3a4be2054490a9dbc9",
+            "before": "8b878e85b7b1698e61772c70b241ce3b3498724a7ebcdc3a4be2054490a9dbc9",
+            "facts": {
+              "changed_modules": 0,
+              "raw_pointer_types_removed": 0,
+              "removed_declarations": {},
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "fc18146ec9c3a86e2b45fa9a1e4b477e30d2072da839aa3a6fe9c45b501ac8f6",
+        "raw_pointer_types_removed": 359
+      }
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": {
+      "directory": "work/analysis/coreutils-option-bounds/cold/libcoreutils_small_09_normalized_reachable-0e5f941116441582",
+      "pilot": {
+        "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a",
+        "candidate_sha256": "5a25cb242ba516eb70faf84b5232b21f67702db0f539dc73c70093f044856dcf",
+        "candidate_sources_sha256": "0e5f941116441582bb6565e3c29b7686fdbd0a3509fa98305e821d4b1462e335",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+        "ffi_order": [
+          "coreutils-help-nodes",
+          "dead-pointer-blocks",
+          "coreutils-option-bounds",
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a",
+          "candidate_sha256": "6a392de43d63492e1edaef2649393d7ba804db5ce0f7ffe2e7b7bcfa16beb602",
+          "candidate_sources_sha256": "e3da283cda058c0806ed9d3ce48779da97d23a1ce225f55772c5ea58c21b8af3",
+          "compiler_selected_sources": 14,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+          "ffi_order": [
+            "scalar-alias-chains",
+            "foreign-pointer-statics",
+            "shared-stdio-layout"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a",
+            "candidate_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+            "candidate_sources_sha256": "478c4919cb67acbdffc0ef2dceb37bf38b63c2c34ecdd6a88ee62b002611a5b7",
+            "compiler_selected_sources": 14,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+            "parent_sources_sha256": "460aa03fc9c45d40a34784302702fa45b44b29f4168e4db4774658ccb58119aa",
+            "raw_pointer_types_removed": 16,
+            "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+            "variadic_ffi": {
+              "error": {
+                "copies": 10,
+                "provider": "src/chmod.rs",
+                "signature": "fn error(a0: ::core::ffi::c_int, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char, ...);"
+              },
+              "open_safer": {
+                "copies": 2,
+                "provider": "src/split.rs",
+                "signature": "fn open_safer(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int, ...) -> ::core::ffi::c_int;"
+              },
+              "printf": {
+                "copies": 7,
+                "provider": "src/chmod.rs",
+                "signature": "fn printf(a0: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;"
+              }
+            },
+            "variadic_scanner_sha256": "b2bbe52ef1c1130dd7c661d86f9f55ec8e38f47a12d3bf0be91cebc2ba2e8858"
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "0da89fe60bd2ff38d194660bdeb30dc6b69168823b7bed45820c913e381ac146",
+              "before": "cf9c73a06f9add2c83f8cf4f58fd91c7f3fb0dbbc122d46171e0a002ee5e056c",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 17,
+                "scalar_ffi": {
+                  "Version": {
+                    "copies": 7,
+                    "provider": "src/chmod.rs",
+                    "signature": "static mut Version: *const ::core::ffi::c_char;"
+                  },
+                  "optarg": {
+                    "copies": 6,
+                    "provider": "src/chmod.rs",
+                    "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                  },
+                  "program_name": {
+                    "copies": 7,
+                    "provider": "src/chmod.rs",
+                    "signature": "static mut program_name: *const ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "scalar-alias-chains": {
+              "after": "cf9c73a06f9add2c83f8cf4f58fd91c7f3fb0dbbc122d46171e0a002ee5e056c",
+              "before": "478c4919cb67acbdffc0ef2dceb37bf38b63c2c34ecdd6a88ee62b002611a5b7",
+              "facts": {
+                "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 1,
+                "scalar_ffi": {
+                  "fd_reopen": {
+                    "copies": 2,
+                    "provider": "src/dd.rs",
+                    "signature": "fn fd_reopen(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int, a3: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+              }
+            },
+            "shared-stdio-layout": {
+              "after": "e3da283cda058c0806ed9d3ce48779da97d23a1ce225f55772c5ea58c21b8af3",
+              "before": "0da89fe60bd2ff38d194660bdeb30dc6b69168823b7bed45820c913e381ac146",
+              "facts": {
+                "provider": "src/chmod.rs",
+                "raw_pointer_types_removed": 144,
+                "reexporting_modules": [
+                  "src/cksum.rs",
+                  "src/dd.rs",
+                  "src/df.rs",
+                  "src/du.rs",
+                  "src/show_date.rs",
+                  "src/split.rs",
+                  "src/tail.rs",
+                  "src/temp_stream.rs"
+                ]
+              }
+            }
+          },
+          "parent_sources_sha256": "460aa03fc9c45d40a34784302702fa45b44b29f4168e4db4774658ccb58119aa",
+          "raw_pointer_types_removed": 178
+        },
+        "ffi_passes": {
+          "coreutils-help-nodes": {
+            "after": "35367f4d8044b4b0f9e308d96196a874e07233d10ec799950b8faf3689684882",
+            "before": "e3da283cda058c0806ed9d3ce48779da97d23a1ce225f55772c5ea58c21b8af3",
+            "facts": {
+              "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+              "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+              "modules": {
+                "src/chmod.rs": 3,
+                "src/cksum.rs": 3,
+                "src/dd.rs": 3,
+                "src/df.rs": 3,
+                "src/du.rs": 3,
+                "src/split.rs": 3,
+                "src/tail.rs": 3
+              },
+              "raw_pointer_types_removed": 21
+            }
+          },
+          "coreutils-option-bounds": {
+            "after": "2e67916689c2e9e47384ca2e6b3fa2523b24e70476ca6b5930005663195779d7",
+            "before": "30e794ba72b0e71ce6d17137ab1fcd7a59c255a7efe1e476f1decb90e6c8b90c",
+            "facts": {
+              "canonical_sha256": "2b94a95115f30c30033104cced16bbe76f7709ec7e381e301bb5390eb4b02428",
+              "helper_sha256": "125ed152dae417d8744877306a953610f0f1c1dc300329b6586e6f9d95679e38",
+              "modules": {
+                "src/chmod.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/cksum.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/dd.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/df.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/du.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "c4b74d1f15a53632148317d9443ff10c56b4e3382e17280b217567fe9a0b4303"
+                },
+                "src/split.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                },
+                "src/tail.rs": {
+                  "pointer_types": 4,
+                  "region_sha256": "5ccf0f5800b2627d1280d2359ad745ee3cc2f0163608b01c6fa24e61186ca33b"
+                }
+              },
+              "raw_pointer_types_removed": 28
+            }
+          },
+          "dead-pointer-blocks": {
+            "after": "30e794ba72b0e71ce6d17137ab1fcd7a59c255a7efe1e476f1decb90e6c8b90c",
+            "before": "35367f4d8044b4b0f9e308d96196a874e07233d10ec799950b8faf3689684882",
+            "facts": {
+              "modules": {
+                "src/chmod.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "164e968f54035611f2170c9a1bdf69ceeca253da7c177f41aca7f1a3f98ff58e",
+                  "pointer_types": 4,
+                  "source_sha256": "3c4fb2e11b67ed5cfeb1e99c30be9226778799636f685a97c31987197df723c1"
+                },
+                "src/cksum.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "4706a60c609a0fe78efa08d3fa96a288e36ae6da6fa05097fe3c250ffded828a",
+                  "pointer_types": 4,
+                  "source_sha256": "56d301053be1e36eaf2a855ded884d082c34ada4e2cfaa578c0b34d9c2d9b6a5"
+                },
+                "src/dd.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "6a0d1b5072fd4b990ada53d824d9fa23c46096f445459af1aec3908819b29327",
+                  "pointer_types": 4,
+                  "source_sha256": "65b46094477d7ee221152465234dcf6fcebe6d8a91eb67bf386928e31c899e2f"
+                },
+                "src/df.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "8c85c33752fad65aa67b5b5a3d8103e957ceca1f3e07c33a45f86785326b0120",
+                  "pointer_types": 4,
+                  "source_sha256": "0b3e010f82d80d1ed70bdd1102f2fa4ba619ecfa848471f464e49523dd2927a1"
+                },
+                "src/du.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "e0fe1447d5eb2142b2d8f5de1c2c67adf0ccde663a74f74f9ec56fec0c9e9c3a",
+                  "pointer_types": 4,
+                  "source_sha256": "a18ef32fccda1aac606edcd1d7cf8df689b9552ff4feee56d212b6333d3074e2"
+                },
+                "src/split.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "7b7c5d4489b2e1506baac74509e7a6b7a5498d19985c268a9801afa9bf02b13f",
+                  "pointer_types": 4,
+                  "source_sha256": "2e20e774894bae23e63dd2a82badeabfc073a03b7a89560f47e14a749137b800"
+                },
+                "src/tail.rs": {
+                  "blocks": 2,
+                  "candidate_sha256": "945574c4636b4e09689833ecb93b8dd61e88a49d92f08cec7ab4059046e8d574",
+                  "pointer_types": 4,
+                  "source_sha256": "9e93f5a725c187c2ec43aefb0ec11e355773f2cf79bed00d03b510ea0f9d6fd3"
+                }
+              },
+              "raw_pointer_types_removed": 28,
+              "scanner_sha256": "771dd71feb9f7e0e60dcc69a53d63664d7425ac0d8e917c7e2d422758b241ced"
+            }
+          },
+          "post-unused-c-types": {
+            "after": "0e5f941116441582bb6565e3c29b7686fdbd0a3509fa98305e821d4b1462e335",
+            "before": "2e67916689c2e9e47384ca2e6b3fa2523b24e70476ca6b5930005663195779d7",
+            "facts": {
+              "changed_modules": 7,
+              "raw_pointer_types_removed": 20,
+              "removed_declarations": {
+                "struct": 10,
+                "type": 9
+              },
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "460aa03fc9c45d40a34784302702fa45b44b29f4168e4db4774658ccb58119aa",
+        "raw_pointer_types_removed": 275
+      }
+    }
+  },
+  "selection_sha256": "4493cd9fe16f74133bd278b3936cc161a2babb4ed7bb39f382911552581d4c2c"
+}
