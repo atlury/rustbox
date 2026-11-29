@@ -160,6 +160,7 @@ def build_cohorts(control, previous, rankings, output, roots, jobs, size, retry,
 
 
 def compatible_selection(control, original, extra, *, allow_changed=False):
+    from recount_identical_ffi import preserves_traversals
     base = read(original)
     if extra is None:
         return base
@@ -179,7 +180,7 @@ def compatible_selection(control, original, extra, *, allow_changed=False):
         old = parent["pilot"] if parent else {}
         gain = row["raw_pointer_types_removed"] - old.get("raw_pointer_types_removed", 0)
         different = row["candidate_sha256"] != old.get("candidate_sha256", expected)
-        if (gain <= 0 or row["control_sha256"] != expected
+        if (gain <= 0 or row["control_sha256"] != expected or (not different and not preserves_traversals(old, row))
                 or (different and (not allow_changed or row["candidate_sha256"] == expected or not namespace_available(key, row)))
                 or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])
                 or any(field in old and old[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256"))):

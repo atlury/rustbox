@@ -7,6 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from audit_linked_pointers import measure
+from build_ffi_cohort import (BOUNDED_CMSG, E2FS_ACL, E2FS_DIRENT_TAIL, E2FS_OS_NAMES, E2FS_XATTR_ENTRIES,
+                              EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS)
 from build_scalar_alias_chains import receipt_scanner
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 from qualify_projected_archives import checked_executable
@@ -59,6 +61,34 @@ def supports_replay(row):
     return receipt_scanner(row) is not None or any(field in row for field in fields)
 
 
+def traversal_facts(row):
+    """Recover the bounded implementations from the compiler recipes behind a cold archive."""
+    owned = {BOUNDED_CMSG, E2FS_ACL, E2FS_DIRENT_TAIL, E2FS_OS_NAMES, E2FS_XATTR_ENTRIES,
+             EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS}
+    facts = {}
+    while row:
+        for name, record in row.get("ffi_passes", {}).items():
+            if name in owned and record["before"] != record["after"]:
+                facts.setdefault(name, record["facts"])
+        for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256", "protodown_helper_sha256",
+                      "route_cmsg", "route_attr_readers", "route_prefix_match"):
+            if field in row:
+                facts.setdefault(field, row[field])
+        if "group_helper_sha256" in row and "helper_sha256" in row:
+            facts.setdefault("route_table_helper", row["helper_sha256"])
+        row = (row.get("ffi_parent") or row.get("closed_inline_parent") or row.get("foreign_declaration_parent")
+               or row.get("private_engine_exports", {}).get("compiler_parent") or row.get("route_declaration_parent"))
+    return facts
+
+
+def preserves_traversals(parent, candidate):
+    prior = traversal_facts(parent)
+    if not prior:
+        return True
+    current = traversal_facts(candidate)
+    return all(name in current and current[name] == facts for name, facts in prior.items())
+
+
 def retained_folders(control, previous, paths, compiler_sources):
     """Filter by the selected compiler and archive bytes before ranking reductions."""
     release, base = read(control), read(previous)
@@ -89,7 +119,7 @@ def retained_folders(control, previous, paths, compiler_sources):
         total = row["raw_pointer_types_removed"]
         if total <= parent.get("raw_pointer_types_removed", 0) or total <= selected.get(key, (0,))[0]:
             continue
-        if (path.parent / Path(key).name).is_file():
+        if (path.parent / Path(key).name).is_file() and preserves_traversals(parent, row):
             selected[key] = total, path.parent
     return [selected[key][1] for key in sorted(selected)]
 
@@ -178,7 +208,7 @@ def recount(control, previous, roots, output, tested=None, elf=None, *, projecti
                 or row["parent_sources_sha256"] != parent.get("parent_sources_sha256", parents.get(key))):
             continue
         gain = row["raw_pointer_types_removed"] - parent.get("raw_pointer_types_removed", 0)
-        if gain > selected.get(key, {}).get("gain", 0):
+        if gain > selected.get(key, {}).get("gain", 0) and preserves_traversals(parent, row):
             archives[key] = path.parent
             selected[key] = dict(gain=gain, pilot_sha256=digest(path), archive_sha256=row["candidate_sha256"])
     if not selected:

@@ -13,6 +13,19 @@ from verify_unused_type_rebase import digest, read, write_result
 
 
 class Recount(unittest.TestCase):
+    def test_identical_archive_preserves_an_accepted_bounded_walk(self):
+        facts = {"helper_sha256": "h1", "raw_pointer_types_removed": 12}
+        edge = {"before": "parent", "after": "bounded", "facts": facts}
+        prior = {"ffi_passes": {"e2fs-acl-bytes": edge}}
+        candidate = {"foreign_declaration_parent": {"closed_inline_parent": prior}}
+        self.assertTrue(gate.preserves_traversals(prior, candidate))
+        self.assertFalse(gate.preserves_traversals(prior, {"ffi_passes": {}}))
+        other = {"ffi_passes": {"e2fs-acl-bytes": dict(edge, facts=dict(facts, helper_sha256="h2"))}}
+        self.assertFalse(gate.preserves_traversals(prior, other))
+        routing = {"route_prefix_match": {"helper_sha256": "matched"}}
+        self.assertFalse(gate.preserves_traversals(routing, prior))
+        self.assertTrue(gate.preserves_traversals(routing, {"ffi_parent": routing}))
+
     def test_retained_ranking_uses_the_full_source_parent_and_available_archive(self):
         with TemporaryDirectory() as tmp, patch.object(gate, "ROOT", Path(tmp).resolve()):
             root = gate.ROOT / "work/analysis"
