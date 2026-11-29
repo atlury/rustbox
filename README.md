@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Rustc identified unused C declarations in 4 selected archives. The linked candidate passed **266** canonical command comparisons. [Archive-specific diagnostics, executable and command hashes](evidence/selected-foreign-declarations-ec6040fcda209183.json).
+
 The private-export and unused-layout changes for LZ4, Shadow and Zstd passed **246** canonical multicall comparisons. [Compiler and command evidence](evidence/package-private-exports-multicall.json).
 
 The 499-name compiler selection now contains **534,672 raw-pointer occurrences**. Another 1 cold archives account for 257 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-534672.json).
