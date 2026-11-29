@@ -1,0 +1,202 @@
+{
+  "counts": {
+    "all": {
+      "after": 544563,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 491755,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "81583d7c3c594739e518df8126b814be4d8aa08fb7789a24447c0e9a185d9efc",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/librlogin_audit-5964f08104ab",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a",
+        "candidate_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+        "candidate_sources_sha256": "47289f8972c397a1efae86892c38f1620085c64231228a971f078881f6b226d7",
+        "compiler_selected_sources": 21,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+        "ffi_order": [
+          "shared-layout-ffi",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "47289f8972c397a1efae86892c38f1620085c64231228a971f078881f6b226d7",
+            "before": "d380222741aa9ec3267bdf6bb214cc709d99bba0d78f8fca23cb1ee94fb1d2d4",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 7,
+              "scalar_ffi": {
+                "argp_program_bug_address": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                },
+                "program_invocation_name": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                },
+                "stderr": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut stderr: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                },
+                "stdout": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut stdout: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "shared-layout-ffi": {
+            "after": "d380222741aa9ec3267bdf6bb214cc709d99bba0d78f8fca23cb1ee94fb1d2d4",
+            "before": "b85bf602d3810b8f27b676aea99d774d12bd9e3efcf364d0da68dbea5f94094f",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 62,
+              "scalar_ffi": {
+                "__getdelim": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_long;"
+                },
+                "__overflow": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __overflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "__uflow": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __uflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "flockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn flockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                },
+                "funlockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn funlockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+            }
+          }
+        },
+        "parent_sources_sha256": "b85bf602d3810b8f27b676aea99d774d12bd9e3efcf364d0da68dbea5f94094f",
+        "raw_pointer_types_removed": 69
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/librsh_audit-ea95abccfd3a",
+      "pilot": {
+        "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a",
+        "candidate_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+        "candidate_sources_sha256": "0dcb6a11d4ab01f561fe32bebdb4ad9b2c75c57e5fee042703a06436954175e9",
+        "compiler_selected_sources": 19,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+        "ffi_order": [
+          "shared-layout-ffi",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "0dcb6a11d4ab01f561fe32bebdb4ad9b2c75c57e5fee042703a06436954175e9",
+            "before": "d69e17fc451bcd2fd80481b7286b6ec849b6e0c30e1682d15050e3cbe8d5c651",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 7,
+              "scalar_ffi": {
+                "argp_program_bug_address": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut argp_program_bug_address: *const ::core::ffi::c_char;"
+                },
+                "program_invocation_name": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                },
+                "stderr": {
+                  "copies": 3,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "static mut stderr: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                },
+                "stdout": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_parse.rs",
+                  "signature": "static mut stdout: *mut crate::src::lib::argp_ba::_IO_FILE;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "shared-layout-ffi": {
+            "after": "d69e17fc451bcd2fd80481b7286b6ec849b6e0c30e1682d15050e3cbe8d5c651",
+            "before": "3cc79939897d97dcf9b34d22727d2c6e9bd1113b18fc976751c2f649c9966189",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 62,
+              "scalar_ffi": {
+                "__getdelim": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_long;"
+                },
+                "__overflow": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __overflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "__uflow": {
+                  "copies": 11,
+                  "provider": "src/lib/argp_eexst.rs",
+                  "signature": "fn __uflow(a0: *mut crate::src::lib::argp_ba::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "flockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn flockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                },
+                "funlockfile": {
+                  "copies": 2,
+                  "provider": "src/lib/argp_help.rs",
+                  "signature": "fn funlockfile(a0: *mut crate::src::lib::argp_ba::_IO_FILE);"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+            }
+          }
+        },
+        "parent_sources_sha256": "3cc79939897d97dcf9b34d22727d2c6e9bd1113b18fc976751c2f649c9966189",
+        "raw_pointer_types_removed": 69
+      }
+    }
+  },
+  "selection_sha256": "fc41d02ced942cb7529a02408702585d892605469d03e31b3c33b26de93a5532"
+}

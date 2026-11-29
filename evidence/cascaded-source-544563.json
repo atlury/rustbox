@@ -1,0 +1,30 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 544563,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 491755,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "archive_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+      "gain": 69,
+      "pilot_sha256": "8670aec9edbfb70e756d1e4c5c7abe8304cdc894dab46360cdef9b1902429e02"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "archive_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+      "gain": 69,
+      "pilot_sha256": "47ddfe3d0f560c922dd6d8aa598147e94dac2d03d1bea6795c47ab2b26d5d4bd"
+    }
+  },
+  "previous_selection_sha256": "81583d7c3c594739e518df8126b814be4d8aa08fb7789a24447c0e9a185d9efc",
+  "previous_source_receipt_sha256": "eaba5305555a45ce6e5059416332ac837359196480831bce476db6bb5e53e963",
+  "prior_ffi_pass_facts_preserved": true,
+  "selection_delta_sha256": "cb2ae174d6cc0449e1daa5e216cbce06307530e77523958091ab7af33aaa2603",
+  "selection_sha256": "fc41d02ced942cb7529a02408702585d892605469d03e31b3c33b26de93a5532"
+}
