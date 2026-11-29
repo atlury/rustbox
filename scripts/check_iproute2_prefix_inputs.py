@@ -122,17 +122,18 @@ def check_archives(report, ranking, engines, *, built_only=False, names=None):
 
 def compare_inputs(previous, current):
     old, new = previous["archives"], current["archives"]
-    if previous["control_sha256"] != current["control_sha256"] or not new or old.keys() != new.keys():
-        raise ValueError("routing comparisons require the same control and ranked archive set")
+    if previous["control_sha256"] != current["control_sha256"]:
+        raise ValueError("routing comparisons require the same control")
     reusable = []
     rebuild = {}
     for key, row in new.items():
-        if old[key] == row:
+        if old.get(key) == row:
             reusable.append(key)
         else:
-            rebuild[key] = dict(previous=old[key]["final_sources_sha256"], current=row["final_sources_sha256"],
+            rebuild[key] = dict(previous=old[key]["final_sources_sha256"] if key in old else None, current=row["final_sources_sha256"],
                                 projected_removals=sum(row["gains"].values()))
-    return dict(reusable=sorted(reusable), rebuild=rebuild, previous_selection_sha256=previous["selection_sha256"],
+    return dict(reusable=sorted(reusable), rebuild=rebuild, absent_from_current_rank=sorted(old.keys() - new.keys()),
+                previous_selection_sha256=previous["selection_sha256"],
                 current_selection_sha256=current["selection_sha256"])
 
 
@@ -145,7 +146,7 @@ def reuse_qualified(previous, current, ranking, source, destination, names):
         name = archive.parent.name
         pilot = json.loads((archive.parent / "pilot.json").read_bytes())
         key = pilot["archive"]
-        if previous["archives"][key] != current["archives"][key]:
+        if previous["archives"].get(key) != current["archives"][key]:
             raise ValueError(f"{name} has different compiler inputs after the selection change")
         links.extend([source / (name + ".json"), *sorted(source.glob(f"{name}-*.json")), archive.parent])
     destination.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,106 @@
+{
+  "absent_from_current_rank": [
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a"
+  ],
+  "current_selection_sha256": "71903ad14b3c062d3526ad04908b3e5e56bc40f0d625e8a25402206d7a5235e3",
+  "independent_build_replay": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "final_source_sha256": "4bdecdc286e2914d4ca15aa531ec07c512197bafaaf7f7ab3aa865c15a15bc08",
+      "gain": 6,
+      "prior_source_sha256": "09ebe9c6e8c492c21f78f92ae854c828c7982afee2eb7afe90f7b74969c3b2d2"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "final_source_sha256": "020843ac65637a56cd63616ed017983058ea48f5e4a38d46541da44c214de7f5",
+      "gain": 6,
+      "prior_source_sha256": "114fb7a32e64a9eb57c4cdf9cc7272b08ac992a5a75d78f376ac19b0507fde08"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "final_source_sha256": "d106535e71909251c7064a0e38909682638c409d984cdeac3a03410809f9d06c",
+      "gain": 6,
+      "prior_source_sha256": "dcfb0bb9875100db1c956f47f9ffb75f73e32b551b0b8d0add5dca9d0e667163"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "final_source_sha256": "bbea25b34ebf101775718814d2d8ab60823418104daf52792a5ad8f31f364a9b",
+      "gain": 6,
+      "prior_source_sha256": "1aa1b8039a749a3c697dff471c9fcff1ac98aaba293b0d113ba7f5580019c877"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "final_source_sha256": "9562447515c8f24e298f24fda5503c932d51f83d76a0982953dc5d34e1f1f6cf",
+      "gain": 6,
+      "prior_source_sha256": "e090a638ca66ae2ba8dfb5b5d8c477ca6f5a6c9e6d00e7ad86147ba4601ff54c"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "final_source_sha256": "4bc7be595e56753af8337304b3be6606007989bfb92ed47bcfdcdbd4d64a2133",
+      "gain": 6,
+      "prior_source_sha256": "148009acb0056759ec07ca187733ba3f18f692bd898070348e2a59961aae5188"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a",
+      "final_source_sha256": "e00c46ad4bbbec7775d366c592db154b13ffb69592d16df645782c6356698408",
+      "gain": 544,
+      "prior_source_sha256": "5a8c2209e974a6f5851a7d593f29e7bd1f16f0baec3ba567a82e921d32f8bfa2"
+    }
+  },
+  "new_report_sha256": "d49cf11f258821b6f895bc19754f00f5f06c188baae6824a890a88023c36b828",
+  "old_report_sha256": "76f1dd27a0e2ed4108e709d59c20090374301ac57bfe2718bcd7526d6af32041",
+  "previous_selection_sha256": "3444ac11257f7532107da0cdf4e279532163db303c976456a5ea0ae4c9589d95",
+  "projected_removals": {
+    "rebuild": 580,
+    "reusable": 2194
+  },
+  "rebuild": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "current": "4bdecdc286e2914d4ca15aa531ec07c512197bafaaf7f7ab3aa865c15a15bc08",
+      "previous": "1ff1de8feffa04bbcb25c49f758651d684321892adb55f560cbab6899e10c3dd",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "current": "020843ac65637a56cd63616ed017983058ea48f5e4a38d46541da44c214de7f5",
+      "previous": "2a892f63336f0e165fc0fb2d598175e7628751e0f00808fa677f40418130ee43",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "current": "d106535e71909251c7064a0e38909682638c409d984cdeac3a03410809f9d06c",
+      "previous": "f8e2f5084cbf0b0deb75c3c442e8bf62af127df7dcc7b5e41da29b99559a8fbc",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "current": "bbea25b34ebf101775718814d2d8ab60823418104daf52792a5ad8f31f364a9b",
+      "previous": "9a5c46d6d829b9b131474eb460e3e6f34afa1533f30159a67851760b3014ae92",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "current": "9562447515c8f24e298f24fda5503c932d51f83d76a0982953dc5d34e1f1f6cf",
+      "previous": "71010b85c87e3afbca10a746a3ae76f851c0a56a6a5e7ee847cae9e55a2d2e7a",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "current": "4bc7be595e56753af8337304b3be6606007989bfb92ed47bcfdcdbd4d64a2133",
+      "previous": "399e5d8700f000a365187569fa68bc92701f7176f0974e4538b34e963c937c67",
+      "projected_removals": 6
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "current": "e00c46ad4bbbec7775d366c592db154b13ffb69592d16df645782c6356698408",
+      "previous": "d4942ed6fab4455453829aa947380137af875cbe21ac5fed1b4ec9a5e053c609",
+      "projected_removals": 544
+    }
+  },
+  "reusable": [
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a",
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a"
+  ],
+  "vdpa": {
+    "candidate_sha256": "83520138ae4c652f9635c08af1141dc412b29d0c7d2cdc93f8721fccdd696ad6",
+    "function_sha256": "aacd607e98da24e5ebced2a83ee2adf514980f2e55adbf556244ea67afc74e06",
+    "private_stage": {
+      "functions": 130,
+      "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+      "raw_pointer_types_removed": 500
+    }
+  }
+}

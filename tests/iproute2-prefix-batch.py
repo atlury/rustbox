@@ -77,5 +77,9 @@ with TemporaryDirectory() as temp:
     diff = compare_inputs(old, new)
     assert diff["reusable"] == ["ip"]
     assert diff["rebuild"] == {"ss": {"previous": "ip-final", "current": "ss-new", "projected_removals": 6}}
-    rejected(lambda: compare_inputs(old, dict(new, archives={"ip": row})), "ranked archive set")
+    smaller = compare_inputs(old, dict(new, archives={"ip": row}))
+    assert smaller["absent_from_current_rank"] == ["ss"] and smaller["reusable"] == ["ip"]
+    larger = compare_inputs(old, dict(new, archives={**new["archives"], "dcb": row}))
+    assert larger["rebuild"]["dcb"]["previous"] is None
+    assert compare_inputs(old, dict(new, archives={}))["absent_from_current_rank"] == ["ip", "ss"]
     rejected(lambda: compare_inputs(old, dict(new, control_sha256="other")), "same control")
