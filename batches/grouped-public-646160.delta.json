@@ -1,0 +1,286 @@
+{
+  "counts": {
+    "all": {
+      "after": 646160,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583996,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "283fe9c5754ff3631665776557364b1c14c35eaf5dadcf27e9b8fa09e505081f",
+  "replacements": {
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libbc_1_08_2_normalized_audit-b0cf29fc6edcd1a57398f9f8",
+      "pilot": {
+        "archive": "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+        "candidate_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+        "candidate_sources_sha256": "803873524b59bc5af561ed3458582ae09e33964e2e55662cd7882c6dc91c722c",
+        "compiler_selected_sources": 23,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+        "diagnostic_sources_sha256": "c979a9b10b43f09a476aaab54f7cecfef3d486eb98d6a620b4b6a4b12f702e14",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+          "candidate_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+          "candidate_sources_sha256": "c979a9b10b43f09a476aaab54f7cecfef3d486eb98d6a620b4b6a4b12f702e14",
+          "compiler_selected_sources": 23,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+          "ffi_order": [
+            "shared-layout-ffi",
+            "foreign-pointer-statics",
+            "shared-leaf-layouts"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+            "candidate_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+            "candidate_sources_sha256": "1115ceb80ebcca1828d57d6bc1534fa665baa054215c860bc7637b92a0eaf97b",
+            "changed_modules": 20,
+            "compiler_selected_sources": 23,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+            "parent_sources_sha256": "dedf4b520d89c383680e639e1b323212fcb0045b7f0b83fd4c78613cd0ea8826",
+            "raw_pointer_types_removed": 74,
+            "removed_declarations": {
+              "struct": 20,
+              "type": 23
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          },
+          "ffi_passes": {
+            "foreign-pointer-statics": {
+              "after": "c21c7859125576008735053eecbbcebf8636369b2f6ae7ad4234c837f67b4939",
+              "before": "02ebad409bc24c4ee048c1a2f0a577dbe2afede5f7ab2bdb71fed5962965a4ab",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 33,
+                "scalar_ffi": {
+                  "a_names": {
+                    "copies": 2,
+                    "provider": "src/bc/storage.rs",
+                    "signature": "static mut a_names: *mut *mut ::core::ffi::c_char;"
+                  },
+                  "f_names": {
+                    "copies": 3,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "static mut f_names: *mut *mut ::core::ffi::c_char;"
+                  },
+                  "file_name": {
+                    "copies": 2,
+                    "provider": "src/bc/main.rs",
+                    "signature": "static mut file_name: *mut ::core::ffi::c_char;"
+                  },
+                  "genstr": {
+                    "copies": 2,
+                    "provider": "src/bc/bc.rs",
+                    "signature": "static mut genstr: *mut ::core::ffi::c_char;"
+                  },
+                  "progname": {
+                    "copies": 3,
+                    "provider": "src/dc/eval.rs",
+                    "signature": "static mut progname: *const ::core::ffi::c_char;"
+                  },
+                  "stderr": {
+                    "copies": 10,
+                    "provider": "src/bc/load.rs",
+                    "signature": "static mut stderr: *mut crate::src::bc::bc::_IO_FILE;"
+                  },
+                  "stdin": {
+                    "copies": 6,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "static mut stdin: *mut crate::src::bc::bc::_IO_FILE;"
+                  },
+                  "stdout": {
+                    "copies": 8,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "static mut stdout: *mut crate::src::bc::bc::_IO_FILE;"
+                  },
+                  "v_names": {
+                    "copies": 2,
+                    "provider": "src/bc/storage.rs",
+                    "signature": "static mut v_names: *mut *mut ::core::ffi::c_char;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+              }
+            },
+            "shared-layout-ffi": {
+              "after": "02ebad409bc24c4ee048c1a2f0a577dbe2afede5f7ab2bdb71fed5962965a4ab",
+              "before": "1115ceb80ebcca1828d57d6bc1534fa665baa054215c860bc7637b92a0eaf97b",
+              "facts": {
+                "all_scalar_interfaces": true,
+                "raw_pointer_types_removed": 99,
+                "scalar_ffi": {
+                  "__getdelim": {
+                    "copies": 12,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_long;"
+                  },
+                  "__overflow": {
+                    "copies": 19,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "fn __overflow(a0: *mut crate::src::bc::bc::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                  },
+                  "__uflow": {
+                    "copies": 19,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "fn __uflow(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "dc_show_id": {
+                    "copies": 2,
+                    "provider": "src/dc/eval.rs",
+                    "signature": "fn dc_show_id(a0: *mut crate::src::bc::bc::_IO_FILE, a1: ::core::ffi::c_int, a2: *const ::core::ffi::c_char);"
+                  },
+                  "fclose": {
+                    "copies": 3,
+                    "provider": "src/bc/main.rs",
+                    "signature": "fn fclose(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "ferror": {
+                    "copies": 3,
+                    "provider": "src/dc/dc.rs",
+                    "signature": "fn ferror(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "fflush": {
+                    "copies": 3,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "fn fflush(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "fileno": {
+                    "copies": 3,
+                    "provider": "src/bc/scan.rs",
+                    "signature": "fn fileno(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "fopen": {
+                    "copies": 2,
+                    "provider": "src/bc/main.rs",
+                    "signature": "fn fopen(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut crate::src::bc::bc::_IO_FILE;"
+                  },
+                  "fwrite": {
+                    "copies": 2,
+                    "provider": "src/bc/scan.rs",
+                    "signature": "fn fwrite(a0: *const ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_ulong;"
+                  },
+                  "getc": {
+                    "copies": 3,
+                    "provider": "src/bc/execute.rs",
+                    "signature": "fn getc(a0: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  },
+                  "putc": {
+                    "copies": 3,
+                    "provider": "src/bc/util.rs",
+                    "signature": "fn putc(a0: ::core::ffi::c_int, a1: *mut crate::src::bc::bc::_IO_FILE) -> ::core::ffi::c_int;"
+                  }
+                },
+                "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+              }
+            },
+            "shared-leaf-layouts": {
+              "after": "c979a9b10b43f09a476aaab54f7cecfef3d486eb98d6a620b4b6a4b12f702e14",
+              "before": "c21c7859125576008735053eecbbcebf8636369b2f6ae7ad4234c837f67b4939",
+              "facts": {
+                "leaf_layouts": {
+                  "arg_list": {
+                    "consumers": [
+                      "src/bc/execute.rs",
+                      "src/bc/global.rs",
+                      "src/bc/load.rs",
+                      "src/bc/scan.rs",
+                      "src/bc/storage.rs",
+                      "src/bc/util.rs"
+                    ],
+                    "copies": 7,
+                    "fingerprint": "170b4e665dc6dcd4e0afd56747fa7db25102ceb3ad35e466fefdbf58afb04bcf",
+                    "pointer_fields": 1,
+                    "provider": "src/bc/bc.rs"
+                  },
+                  "bc_label_group": {
+                    "consumers": [
+                      "src/bc/execute.rs",
+                      "src/bc/global.rs",
+                      "src/bc/load.rs",
+                      "src/bc/storage.rs"
+                    ],
+                    "copies": 5,
+                    "fingerprint": "84f278bab202e6ee997e23b8c957decf14170d4f9dd8135dba02df3b0cd5a36d",
+                    "pointer_fields": 1,
+                    "provider": "src/bc/bc.rs"
+                  },
+                  "file_node": {
+                    "consumers": [
+                      "src/bc/main.rs"
+                    ],
+                    "copies": 2,
+                    "fingerprint": "9ae12d36beab438698628b044772231c934ab38e3c906d3ccdefd6892ccba962",
+                    "pointer_fields": 2,
+                    "provider": "src/bc/global.rs"
+                  },
+                  "fstack_rec": {
+                    "consumers": [
+                      "src/bc/global.rs",
+                      "src/bc/storage.rs"
+                    ],
+                    "copies": 3,
+                    "fingerprint": "f5c85f90433f73949eb98481975fa6090dd0d8555c26c3072cea32c62e82f144",
+                    "pointer_fields": 1,
+                    "provider": "src/bc/execute.rs"
+                  },
+                  "id_rec": {
+                    "consumers": [
+                      "src/bc/util.rs"
+                    ],
+                    "copies": 2,
+                    "fingerprint": "d50f191ca32fbfde56ed3f9895b132b253d680c98db8f33ef1d8b8171847d4a3",
+                    "pointer_fields": 3,
+                    "provider": "src/bc/global.rs"
+                  },
+                  "option": {
+                    "consumers": [
+                      "src/dc/dc.rs"
+                    ],
+                    "copies": 2,
+                    "fingerprint": "c6022f295cbc170d6f068fc1aa159c5110aebd368776f2300f8c0c37149a4d10",
+                    "pointer_fields": 2,
+                    "provider": "src/bc/main.rs"
+                  }
+                },
+                "raw_pointer_types_removed": 19
+              }
+            }
+          },
+          "parent_sources_sha256": "dedf4b520d89c383680e639e1b323212fcb0045b7f0b83fd4c78613cd0ea8826",
+          "raw_pointer_types_removed": 225
+        },
+        "parent_sources_sha256": "dedf4b520d89c383680e639e1b323212fcb0045b7f0b83fd4c78613cd0ea8826",
+        "raw_pointer_types_removed": 231,
+        "selected_foreign_declarations": {
+          "declarations_removed": 3,
+          "ranges": {
+            "src/bc/bc.rs": [
+              [
+                411,
+                591
+              ],
+              [
+                596,
+                643
+              ],
+              [
+                648,
+                721
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 6,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    }
+  },
+  "selection_sha256": "e2e2adb3dd72a28d953ba010c0b2a4d4eb99f1bc9b1e682506699588ae066057"
+}
