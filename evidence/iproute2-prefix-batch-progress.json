@@ -1,5 +1,6 @@
 {
   "compiler_inputs_sha256": "76f1dd27a0e2ed4108e709d59c20090374301ac57bfe2718bcd7526d6af32041",
+  "link_selection_sha256": "d3dd6d2976eac9a8640b8dd9166c4c1d20f57c915f29f13fd292f166d990dba3",
   "qualified_engines": {
     "arpd": {
       "archive_sha256": "85545c98fbc2a77ffc78731b06ca8fb67a2df0dafcdf1cafe6c81f6aa49131b1",
@@ -347,6 +348,36 @@
       },
       "qualification_sha256": "22dc8307d75c0a911974b4d40bd0e486a0eb9867fa66fadd779799436c6e9871"
     },
+    "tc": {
+      "archive_sha256": "85d226b3f0b8483a41c977fd08e8217d9937b819a70d39a45c2df0a9c58aadf0",
+      "checks": {
+        "cmsg": {
+          "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+          "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+        },
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "5aba08c61c134359e704b19ca6e9e9cf836b2f53317b8553ea97c524f5912995"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "protodown": {
+          "canonical_reference": "iproute2-protodown-standalone.json",
+          "report_sha256": "b59d51ebeefa3dc8f81a31f7a348cc381de19b9124ed2b1ea849144961e3cb3e"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "1d4d9418555ba1f0956dad7649bc5ba2ea7862476a662bb9670eb2597249897e"
+        }
+      },
+      "qualification_sha256": "c745cf79a7ca9dde5e9e08e603e273895648b62ece90c395b4facf6f10abfe08"
+    },
     "vdpa": {
       "archive_sha256": "aed972a2bbe1308d8be6f47df84c91f534f1dc4144708393fe3c333629f614eb",
       "checks": {
@@ -452,5 +483,6 @@
         "input_sha256": "aed972a2bbe1308d8be6f47df84c91f534f1dc4144708393fe3c333629f614eb"
       }
     }
-  }
+  },
+  "required_control_elf_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695"
 }
