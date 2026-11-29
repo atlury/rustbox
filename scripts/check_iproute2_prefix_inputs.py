@@ -4,6 +4,7 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -73,7 +74,7 @@ def inputs(control, selection, ranking):
     return dict(selection_sha256=pinned, control_sha256=digest(control), ranking_sha256=digest(ranking), archives=rows)
 
 
-def check_archives(report, ranking, engines, *, built_only=False):
+def check_archives(report, ranking, engines, *, built_only=False, names=None):
     plan = json.loads(ranking.read_bytes())
     if (report["ranking_sha256"] != digest(ranking) or report["selection_sha256"] != plan["selection_sha256"]
             or not plan["archives"] or report["archives"].keys() != plan["archives"].keys()):
@@ -81,6 +82,8 @@ def check_archives(report, ranking, engines, *, built_only=False):
     archives = {}
     for key, expected in report["archives"].items():
         name = Path(key).name.removeprefix("lib").removesuffix("_audit.a")
+        if names is not None and name not in names:
+            continue
         folder = engines / name
         if built_only and not folder.exists():
             continue
@@ -96,7 +99,35 @@ def check_archives(report, ranking, engines, *, built_only=False):
             if qualification["archive"] != pilot or qualification["link_sha256"] != report["control_sha256"]:
                 raise ValueError(f"{name} canonical checks belong to another archive")
         archives[folder / Path(key).name] = pilot["candidate_sha256"]
+    if names is not None and {p.parent.name for p in archives} != set(names):
+        raise ValueError("requested engines are absent from the verified archives")
     return archives
+
+
+def reuse_qualified(previous, current, ranking, source, destination, names):
+    if previous["control_sha256"] != current["control_sha256"] or source.resolve() == destination.resolve():
+        raise ValueError("reuse requires a common compiler control and separate output directories")
+    archives = check_archives(current, ranking, source, names=names)
+    links = []
+    for archive in archives:
+        name = archive.parent.name
+        pilot = json.loads((archive.parent / "pilot.json").read_bytes())
+        key = pilot["archive"]
+        if previous["archives"][key] != current["archives"][key]:
+            raise ValueError(f"{name} has different compiler inputs after the selection change")
+        links.extend([source / (name + ".json"), *sorted(source.glob(f"{name}-*.json")), archive.parent])
+    destination.mkdir(parents=True, exist_ok=True)
+    for path in links:
+        target = destination / path.name
+        if (target.exists() or target.is_symlink()) and target.resolve() != path.resolve():
+            raise ValueError(f"{target} already belongs to another qualification")
+    for path in links:
+        target = destination / path.name
+        try:
+            target.symlink_to(os.path.relpath(path.resolve(), destination.resolve()))
+        except FileExistsError:
+            if target.resolve() != path.resolve():
+                raise
 
 
 def verify_reads(archives, result):
@@ -158,9 +189,16 @@ if __name__ == "__main__":
         for field in ("report", "ranking", "engines"):
             parser.add_argument(field, type=Path)
     verify.add_argument("--memcheck-output", type=Path, help="run or verify memory checks on the complete archive set")
+    reuse = modes.add_parser("reuse", help="carry completed engines with identical compiler inputs to a newer batch")
+    for field in ("previous", "report", "ranking", "source", "destination"):
+        reuse.add_argument(field, type=Path)
+    reuse.add_argument("engines", nargs="+")
     args = cli.parse_args()
     if args.mode == "preview":
         print(json.dumps(inputs(args.control, args.selection, args.ranking), indent=2, sort_keys=True))
+    elif args.mode == "reuse":
+        reuse_qualified(json.loads(args.previous.read_bytes()), json.loads(args.report.read_bytes()),
+                       args.ranking, args.source, args.destination, args.engines)
     else:
         report = json.loads(args.report.read_bytes())
         archives = check_archives(report, args.ranking, args.engines, built_only=args.mode == "check-built")

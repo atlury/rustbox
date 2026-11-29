@@ -36,7 +36,7 @@ def rank(control, selection):
                 parent_occurrences=report["counts"]["all"]["after"])
 
 
-def qualify_batch(control, selection, ranking, output, jobs=1, *, prepare_only=False):
+def qualify_batch(control, selection, ranking, output, jobs=1, *, prepare_only=False, engines=None):
     from qualify_iproute2_group_route_tables import qualify
     from promote_owned_route_engines import extends_owned_tables
     from link_rustbox_multicall import IPROUTE2_PROGRAMS
@@ -52,6 +52,11 @@ def qualify_batch(control, selection, ranking, output, jobs=1, *, prepare_only=F
                  unused_layouts="route_unused_layouts", socket_layouts="route_socket_layouts",
                  private_exports="route_private_exports", foreign="route_foreign_declarations")
     keys = sorted(ranking["archives"], key=lambda k: (Path(k).name != "libip_audit.a", k))
+    if engines is not None:
+        names = {f"lib{n}_audit.a" for n in engines}
+        keys = [k for k in keys if Path(k).name in names]
+        if not keys or len(keys) != len(engines):
+            raise ValueError("requested engines must be distinct members of the pinned ranking")
     if prepare_only:
         # Start with the other retained matcher, then the engines that gain owned tables.
         keys.sort(key=lambda k: (Path(k).name != "libss_audit.a",
@@ -96,15 +101,16 @@ if __name__ == "__main__":
     cli.add_argument("--jobs", type=int, default=1, help="independent engine builds within the combined batch")
     cli.add_argument("--prepare-only", action="store_true",
                      help="build and replay available archives while the qualification runner checks commands")
+    cli.add_argument("--engines", nargs="+", help="assign these ranked engines to this worker")
     args = cli.parse_args()
     if args.jobs < 1:
         cli.error("--jobs must be positive")
     if bool(args.build_ranked) != bool(args.output):
         cli.error("--build-ranked and --output are required together")
-    if args.prepare_only and not args.build_ranked:
-        cli.error("--prepare-only requires --build-ranked")
+    if (args.prepare_only or args.engines) and not args.build_ranked:
+        cli.error("--prepare-only and --engines require --build-ranked")
     if args.build_ranked:
         qualify_batch(args.control, args.selection, json.loads(args.build_ranked.read_bytes()), args.output, args.jobs,
-                      prepare_only=args.prepare_only)
+                      prepare_only=args.prepare_only, engines=args.engines)
     else:
         print(json.dumps(rank(args.control, args.selection), indent=2, sort_keys=True))
