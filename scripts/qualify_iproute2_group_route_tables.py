@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False, reuse_diagnostics=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False, reuse_diagnostics=False, prepare_only=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -40,7 +40,12 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     directory.mkdir(exist_ok=True)
     trial = directory / engine
     with (directory / (engine + ".lock")).open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if prepare_only else 0))
+        except BlockingIOError:
+            if prepare_only:
+                return None
+            raise
         if not trial.exists():
             build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_exports=private_exports, foreign=foreign, prefix_match=prefix_match, diagnostic_parent=diagnostic_parent)
         pilot = json.loads((trial / "pilot.json").read_bytes())
@@ -62,6 +67,8 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
             raise ValueError(f"{engine} differs from its joint compiler source replay")
+        if prepare_only:
+            return dict(archive=pilot)
         references = (("group", "test_group_names.py", "iproute2-group-names-pilot.json"),
                       ("route", "test_iproute2_route_tables.py", "iproute2-route-tables-standalone.json"))
         checks = {}

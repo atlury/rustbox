@@ -36,7 +36,7 @@ def rank(control, selection):
                 parent_occurrences=report["counts"]["all"]["after"])
 
 
-def qualify_batch(control, selection, ranking, output, jobs=1):
+def qualify_batch(control, selection, ranking, output, jobs=1, *, prepare_only=False):
     from qualify_iproute2_group_route_tables import qualify
     from promote_owned_route_engines import extends_owned_tables
     from link_rustbox_multicall import IPROUTE2_PROGRAMS
@@ -52,16 +52,24 @@ def qualify_batch(control, selection, ranking, output, jobs=1):
                  unused_layouts="route_unused_layouts", socket_layouts="route_socket_layouts",
                  private_exports="route_private_exports", foreign="route_foreign_declarations")
     keys = sorted(ranking["archives"], key=lambda k: (Path(k).name != "libip_audit.a", k))
+    if prepare_only:
+        # Start with the other retained matcher, then the engines that gain owned tables.
+        keys.sort(key=lambda k: (Path(k).name != "libss_audit.a",
+                                 "group_helper_sha256" in sources["archives"].get(k, {}).get("pilot", {})))
     def check_engine(key):
         name, = (n for n in IPROUTE2_PROGRAMS if Path(key).name == f"lib{n}_audit.a")
         prior = sources["archives"].get(key, {}).get("pilot", {})
         inherited = {flag: field in prior for flag, field in flags.items()}
-        proof = qualify(control, name, output, selection, prefix_match=True, reuse_diagnostics=True, **inherited)
+        proof = qualify(control, name, output, selection, prefix_match=True, reuse_diagnostics=True,
+                        prepare_only=prepare_only, **inherited)
+        if proof is None:
+            return "already in progress"
         receipt = proof["archive"]
         if receipt["archive"] != key or receipt["route_prefix_match"]["raw_pointer_types_removed"] != ranking["archives"][key]["gain"]:
             raise ValueError(f"{name} archive differs from the source ranking")
         if "group_helper_sha256" in prior and not extends_owned_tables(receipt, prior):
             raise ValueError(f"{name} archive lost a prior routing change")
+        return "prepared" if prepare_only else "qualified"
 
     failures = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -69,12 +77,12 @@ def qualify_batch(control, selection, ranking, output, jobs=1):
         for completed in as_completed(pending):
             name = Path(pending[completed]).name
             try:
-                completed.result()
+                status = completed.result()
             except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
                 failures.append(f"{name}: {error}")
                 print(f"failed {name}: {error}", file=sys.stderr, flush=True)
             else:
-                print(f"qualified {name}", flush=True)
+                print(f"{status} {name}", flush=True)
     if failures:
         raise RuntimeError("\n".join(failures))
 
@@ -86,12 +94,17 @@ if __name__ == "__main__":
     cli.add_argument("--build-ranked", type=Path, help="qualify a saved ranking from this selection")
     cli.add_argument("--output", type=Path, help="resumable per-engine build and comparison directory")
     cli.add_argument("--jobs", type=int, default=1, help="independent engine builds within the combined batch")
+    cli.add_argument("--prepare-only", action="store_true",
+                     help="build and replay available archives while the qualification runner checks commands")
     args = cli.parse_args()
     if args.jobs < 1:
         cli.error("--jobs must be positive")
     if bool(args.build_ranked) != bool(args.output):
         cli.error("--build-ranked and --output are required together")
+    if args.prepare_only and not args.build_ranked:
+        cli.error("--prepare-only requires --build-ranked")
     if args.build_ranked:
-        qualify_batch(args.control, args.selection, json.loads(args.build_ranked.read_bytes()), args.output, args.jobs)
+        qualify_batch(args.control, args.selection, json.loads(args.build_ranked.read_bytes()), args.output, args.jobs,
+                      prepare_only=args.prepare_only)
     else:
         print(json.dumps(rank(args.control, args.selection), indent=2, sort_keys=True))
