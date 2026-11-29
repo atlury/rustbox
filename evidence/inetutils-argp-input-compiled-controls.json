@@ -1,0 +1,35 @@
+{
+  "archives": {
+    "libftp_audit.a": {
+      "archive_sha256": "44f13229bdd9d0ab0cc55cd595880fa324ec06b61d8abbdbae3a6fef5db77037",
+      "member": "ftp_audit-3f844749f0b864fd.ftp_audit.d7f8af21b454a4dc-cgu.4.rcgu.o",
+      "member_sha256": "cc157049715d0137c571232512e4fcdde5802931e09e1d62726994a5db2222ec",
+      "text_bytes": 56,
+      "text_sha256": "b18b75ae3731ccde3dcbf406f5ee30790eb60e337fd87ea6d06e6520f8d10b94"
+    },
+    "libping6_audit.a": {
+      "archive_sha256": "d7f6873968879e719fb39af6b2d28ba1d6e31efeb771f7772a8a43c2b0c02ed9",
+      "member": "ping6_audit-ed227a6734fd3bc5.ping6_audit.4b49555867c8b0d-cgu.1.rcgu.o",
+      "member_sha256": "a098dd3937bede9a3222e5dff00f156d734e7038ac64daa031c7f6a56654ccd8",
+      "text_bytes": 56,
+      "text_sha256": "b18b75ae3731ccde3dcbf406f5ee30790eb60e337fd87ea6d06e6520f8d10b94"
+    },
+    "libtelnet_audit.a": {
+      "archive_sha256": "62d6eb4075a963b567487efca7b52f175169f54f5b8fdb86c2c2b5b3e5bdaf9a",
+      "member": "telnet_audit-b0ce348432a0e8ff.telnet_audit.5e3917d61332c1ac-cgu.5.rcgu.o",
+      "member_sha256": "29913037cf6f6030edb20e419bc5e6824aefa139eae7c0ec23f8b51def29f0bc",
+      "text_bytes": 56,
+      "text_sha256": "b18b75ae3731ccde3dcbf406f5ee30790eb60e337fd87ea6d06e6520f8d10b94"
+    }
+  },
+  "canonical_sha256": "fb95f466bccb4bc74138f720924dd3eba950ef070ed656a149faeb0d3434ceec",
+  "code_profiles": {
+    "b18b75ae3731ccde3dcbf406f5ee30790eb60e337fd87ea6d06e6520f8d10b94": {
+      "cases": 166466,
+      "executable_sha256": "4561b56185496c18929d0f2edbf864bdf8e45a4693699385649452034bd43911",
+      "memcheck": 166466
+    }
+  },
+  "comparisons": 166466,
+  "source_oracle_sha256": "e156ab632e6830aed77d0f1efdbb3ff25f48ae5de0ac86590df77bb68a1d1645"
+}

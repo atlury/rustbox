@@ -87,6 +87,7 @@ def group(control, empty, link_log, folders, output):
     records = {}
     flags = []
     with_columns, with_lookup = set(), set()
+    lookup_paths = {}
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
@@ -95,6 +96,7 @@ def group(control, empty, link_log, folders, output):
             with_columns.add(key)
             if ARGP_INPUT in order:
                 with_lookup.add(key)
+                lookup_paths[key] = (folder / Path(key).name).resolve()
         elif order != [GETOPT_EXCHANGE]:
             raise ValueError("unexpected getopt group recipe")
         if key in records or digest(folder / Path(key).name) != row["candidate_sha256"]:
@@ -145,8 +147,24 @@ def group(control, empty, link_log, folders, output):
             raise ValueError("GNU help column diagnostics differ from the canonical command control")
         evidence["columns"] = columns
     if with_lookup:
-        from test_inetutils_argp_input import checked_lookup
-        evidence["group_lookup_oracle_sha256"] = checked_lookup()
+        from test_inetutils_argp_input import CASES as LOOKUP_CASES, checked_lookup
+        oracle = checked_lookup()
+        path = output / "group-input.json"
+        if not path.is_file():
+            cmd = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--platform", "linux/amd64",
+                   "-v", f"{ROOT}:/work:ro", "-v", f"{output.resolve()}:/results", "-w", "/work",
+                   "-v", "rustbox-inetutils-2.8:/rustbox-inetutils:ro", "rustbox-e2fsprogs:2026-11-24",
+                   "python3", "-B", "scripts/test_compiled_argp_input.py", "/results/group-input.json"]
+            subprocess.run([*cmd, *(p.relative_to(ROOT) for _, p in sorted(lookup_paths.items()))], check=True)
+        machine = read(path)
+        expected = {Path(k).name: records[k] for k in with_lookup}
+        if ({k: rec["archive_sha256"] for k, rec in machine["archives"].items()} != expected
+                or machine["source_oracle_sha256"] != oracle
+                or set(machine["code_profiles"]) != {rec["text_sha256"] for rec in machine["archives"].values()}
+                or any(p["cases"] != LOOKUP_CASES or p["memcheck"] != LOOKUP_CASES for p in machine["code_profiles"].values())):
+            raise ValueError("compiler archive lookup results differ from grouped link inputs")
+        evidence["group_lookup_oracle_sha256"] = oracle
+        evidence["group_lookup_archive_comparisons"] = machine
     return evidence
 
 
