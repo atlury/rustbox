@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The glibc 2.44 static executable completed its public suite with **11,760 passes in 11,762 recorded comparisons**. 5 of 38 batches reported failures. The dispatcher passed 884 checks. [Complete totals, affected batches and executable identity](evidence/static-glibc-four-public.json).
+
 The GNU Inetutils TFTP client and server both completed their cold Linux builds with the scoped socket helper. Independent replays matched both compiler inputs and both archive hashes. The 19-archive Inetutils group continues through the remaining builds and command checks. [TFTP compiler and archive hashes](evidence/inetutils-tftp-scoped-archives.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,160** across 499 names, down **6**. [Per-archive reductions and the tested executable](evidence/grouped-public-646160.json).
