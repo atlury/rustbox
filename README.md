@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The DPLL, generic netlink and route monitor archives each passed five group-name profiles and seven routing-table profiles under Memcheck. Their checksum-verified reports also cover ancillary socket messages, attribute readers and protocol-down reasons. These are archive-level checks. [Engine, compiler-source and canonical evidence](evidence/iproute2-three-archive-checks.json).
+
 The six GNU Coreutils archives passed **11,500** canonical command comparisons. All 51 public applets with a directly compiled formatter also passed **1,632** terminal help comparisons. [Archives, canonical commands and exact executable](evidence/coreutils-option-bounds-multicall-e58f37537070e99a.json).
 
 The six util-linux archives passed **690** canonical command comparisons. [Archives, canonical commands and exact executable](evidence/util-linux-exclusive-options-multicall-e8ae5b18fcc62279.json).

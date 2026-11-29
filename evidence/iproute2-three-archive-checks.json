@@ -1,0 +1,127 @@
+{
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "engines": {
+    "dpll": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a",
+      "archive_sha256": "28878704125ba212f2571308e23c5a75f1621866e9146da13bbaa8f72b71b9ae",
+      "candidate_sources_sha256": "701c078b974ecbf73aa811cb0b6f0e2835a66dd44de0eba4b4172d72e5fa5022",
+      "checks": {
+        "attr_readers": {
+          "canonical_reference": "iproute2-attribute-reader-oracle.json",
+          "report_sha256": "e89235dd08028823197028f7d4ab2697c9a5be933dd422ac67fbefe8ec8e5279"
+        },
+        "cmsg": {
+          "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+          "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+        },
+        "foreign_declarations": {
+          "report_sha256": "bef43a3ddb6301e486dfc9ad48dae94ddae70b35858dd761f4ee836f8f8e801b"
+        },
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "615603dc9f102d4ed60d19064ae785279381660ab56fef395ac28d5742579fd5"
+        },
+        "protodown": {
+          "canonical_reference": "iproute2-protodown-standalone.json",
+          "report_sha256": "5acc2d19cd57e38312509b6a37571ab23557917ae5a58239b7754382fe43b10d"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "0e8dcedcef4bca099500af76912454c301440c099344f14da2e63677ed708308"
+        },
+        "socket_layouts": {
+          "canonical_reference": "socket-message-layout-abi.json",
+          "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+        }
+      },
+      "control_archive_sha256": "8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831",
+      "pilot_sha256": "f620cbf7ccfb9a73fb775983207e77716aa0b1431b8aeb4bbd6bd83588e2451a",
+      "report_sha256": "ec6906dbd4879137318ea0ff808bc1fe57c6714ec11a0de8eb3dc847c4784e60"
+    },
+    "genl": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a",
+      "archive_sha256": "247bb7d0a6682b84704a7c6670333db6a7d932b19f6536d1b1e6ca362ad235ee",
+      "candidate_sources_sha256": "f3aebef23ee72a09e38234159936662cd071aa642888be927f97dd767bfb9c05",
+      "checks": {
+        "attr_readers": {
+          "canonical_reference": "iproute2-attribute-reader-oracle.json",
+          "report_sha256": "e89235dd08028823197028f7d4ab2697c9a5be933dd422ac67fbefe8ec8e5279"
+        },
+        "cmsg": {
+          "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+          "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+        },
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "8814f79367d9702a3b8b659a3fb0aa51e28c77a06a33c6aabf05ac33e50a6216"
+        },
+        "protodown": {
+          "canonical_reference": "iproute2-protodown-standalone.json",
+          "report_sha256": "ae5c3946b5f6ab337cd74c6e2b54bb5dca0d71acf699cfb360bd5d23b034415e"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "0cfbfcf609d02b7f9caf4d53aa9bd69f7b13ef5d96b3590b1b27bc913a8a39fa"
+        },
+        "socket_layouts": {
+          "canonical_reference": "socket-message-layout-abi.json",
+          "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+        }
+      },
+      "control_archive_sha256": "2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7",
+      "pilot_sha256": "9855f5a4cfe4fcfa5e85e70c48f158dfc28869d2e3f0fda6e2c1a94e63145f2e",
+      "report_sha256": "7abae5fee64887210633eb2d7c7504463a76d9cc0d68c1125397e0a789161a0b"
+    },
+    "rtmon": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a",
+      "archive_sha256": "2c3d1487b9131ec6272fabfeb04429520c4fd00aaa8cf9658072f0135b38c416",
+      "candidate_sources_sha256": "a2f705cf7380d5425ddded530f157ae438f9a7d016caf1ec7c9c79e9bd9ad138",
+      "checks": {
+        "attr_readers": {
+          "canonical_reference": "iproute2-attribute-reader-oracle.json",
+          "report_sha256": "e89235dd08028823197028f7d4ab2697c9a5be933dd422ac67fbefe8ec8e5279"
+        },
+        "cmsg": {
+          "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+          "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+        },
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "8f26883c8baf2ae71ee2c3bd8d2694ede2c97179132799d25b76942bdb5da491"
+        },
+        "private_exports": {
+          "functions": 137,
+          "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+          "raw_pointer_types_removed": 506
+        },
+        "protodown": {
+          "canonical_reference": "iproute2-protodown-standalone.json",
+          "report_sha256": "1251df1887fafa03417b2b0a941cb0970132d6fbfb55abb72d58799078f48c3b"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "e273c092e3bd7094dc619587236e5613d3cf3ef17502ce54c566835f257ffe80"
+        },
+        "socket_layouts": {
+          "canonical_reference": "socket-message-layout-abi.json",
+          "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+        }
+      },
+      "control_archive_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+      "pilot_sha256": "51a208b714880c0e8a8b30262ca1949a64c4b67a2fcbcf3b77b87b6d2bcf5a2a",
+      "report_sha256": "bda309fa4d45c6afc71bca1cf00f4e40ac86c7bf625974f0fe89f3d5ab2ffbb3"
+    }
+  }
+}
