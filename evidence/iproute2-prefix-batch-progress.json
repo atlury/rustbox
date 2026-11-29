@@ -73,6 +73,44 @@
       },
       "qualification_sha256": "ded6b850d384d4f6fee8ccb8afe846dd16ca35082f6c987b1db2de37ca7737c2"
     },
+    "devlink": {
+      "archive_sha256": "3b17fe8e78449047163063f8d039d9251901c01d5f30d8803b528e853500e1d0",
+      "checks": {
+        "attr_readers": {
+          "canonical_reference": "iproute2-attribute-reader-oracle.json",
+          "report_sha256": "e89235dd08028823197028f7d4ab2697c9a5be933dd422ac67fbefe8ec8e5279"
+        },
+        "cmsg": {
+          "canonical_reference": "ffi-cmsg-glibc-oracle.json",
+          "report_sha256": "0ace7618427d54c882baf468acb647dcb523bffcb0ead817c5ec9259417718bc"
+        },
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "f5d7cae75011ec37ed07b57f4befed6a7de8bc7af0e827a99d35f8e8ce9e6a43"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "protodown": {
+          "canonical_reference": "iproute2-protodown-standalone.json",
+          "report_sha256": "75194c32dee43777f521e0b37438ed8e1b4ff18ced9dd173911475b35ffb14a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "c4a1f895d694fe8b4fcd07074d581fe62392f35a112cc328e2a9bad8834826c2"
+        },
+        "socket_layouts": {
+          "canonical_reference": "socket-message-layout-abi.json",
+          "report_sha256": "0f4c81023cf7bc1ccfca8a44b4134eef3b155ff4db6645472c5ead807a75bf5e"
+        }
+      },
+      "qualification_sha256": "b9105e39eb72fafbbb50436e3a4ee9ed8cbddc5f0f582c8fe2807e9e9e9526a8"
+    },
     "ip": {
       "archive_sha256": "e52f70cbbd91c996ca70af09063ff5eb2622a4dfd9fe6c84412b8e0c65e23705",
       "checks": {
@@ -132,6 +170,28 @@
         }
       },
       "qualification_sha256": "163e6ced2a0343d3cd807e6a7cb8578ba371b81487c30407a653a40cd7407641"
+    },
+    "nstat": {
+      "archive_sha256": "da7aaa130c7329ab1a89646a6be616d5ddeab5484f8dc5d39c6ab9f6ce2ea366",
+      "checks": {
+        "group": {
+          "canonical_reference": "iproute2-group-names-pilot.json",
+          "memcheck_runs": 5,
+          "profiles": 5,
+          "report_sha256": "bb7c69fab379a9bd949d083d429bf74c79226e4843f2099f7013fc9c721df15b"
+        },
+        "prefix_match": {
+          "canonical_reference": "iproute2-prefix-match-oracle.json",
+          "report_sha256": "63da2e69ca7da70e46400c805a80951857addf9a43d0ee1a73239a99799257a8"
+        },
+        "route": {
+          "canonical_reference": "iproute2-route-tables-standalone.json",
+          "memcheck_runs": 7,
+          "profiles": 7,
+          "report_sha256": "69bdca98d0502470fffc798c6f21614af5314a69a4e0b4032b69ea42ff1790c7"
+        }
+      },
+      "qualification_sha256": "f9588a5056c1b96cead85a8fdaff9dcc66a8bf16411dad36822bc59d749b0c4b"
     },
     "ss": {
       "archive_sha256": "57943d8f636539179421727d6fbe7daa3a5e5c5ff05aa6b308cf9e63ae7f233f",
@@ -206,6 +266,11 @@
         "cases": 5894,
         "executable_sha256": "971af4c2ef85bdc90eae564b5ae787eb81750c649aac306356311326cf72eb92",
         "input_sha256": "57943d8f636539179421727d6fbe7daa3a5e5c5ff05aa6b308cf9e63ae7f233f"
+      },
+      "libvdpa_audit.a": {
+        "cases": 5894,
+        "executable_sha256": "7a8978566d5102779eed87806276a88bf251ef6d0b08a477f163732ae946c5a5",
+        "input_sha256": "aed972a2bbe1308d8be6f47df84c91f534f1dc4144708393fe3c333629f614eb"
       }
     }
   }

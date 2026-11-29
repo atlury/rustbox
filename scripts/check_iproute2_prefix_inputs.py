@@ -120,6 +120,22 @@ def check_archives(report, ranking, engines, *, built_only=False, names=None):
     return archives
 
 
+def compare_inputs(previous, current):
+    old, new = previous["archives"], current["archives"]
+    if previous["control_sha256"] != current["control_sha256"] or not new or old.keys() != new.keys():
+        raise ValueError("routing comparisons require the same control and ranked archive set")
+    reusable = []
+    rebuild = {}
+    for key, row in new.items():
+        if old[key] == row:
+            reusable.append(key)
+        else:
+            rebuild[key] = dict(previous=old[key]["final_sources_sha256"], current=row["final_sources_sha256"],
+                                projected_removals=sum(row["gains"].values()))
+    return dict(reusable=sorted(reusable), rebuild=rebuild, previous_selection_sha256=previous["selection_sha256"],
+                current_selection_sha256=current["selection_sha256"])
+
+
 def reuse_qualified(previous, current, ranking, source, destination, names):
     if previous["control_sha256"] != current["control_sha256"] or source.resolve() == destination.resolve():
         raise ValueError("reuse requires a common compiler control and separate output directories")
@@ -229,6 +245,9 @@ if __name__ == "__main__":
         for field in ("report", "ranking", "engines"):
             parser.add_argument(field, type=Path)
     verify.add_argument("--memcheck-output", type=Path, help="run or verify memory checks on the complete archive set")
+    compare = modes.add_parser("compare", help="identify which qualified archives can carry to a new source selection")
+    for field in ("previous", "report"):
+        compare.add_argument(field, type=Path)
     reuse = modes.add_parser("reuse", help="carry completed engines with identical compiler inputs to a newer batch")
     for field in ("previous", "report", "ranking", "source", "destination"):
         reuse.add_argument(field, type=Path)
@@ -238,6 +257,9 @@ if __name__ == "__main__":
         print(json.dumps(inputs(args.control, args.selection, args.ranking), indent=2, sort_keys=True))
     elif args.mode == "progress":
         print(json.dumps(batch_progress(args.report, args.ranking, args.engines), indent=2, sort_keys=True))
+    elif args.mode == "compare":
+        result = compare_inputs(json.loads(args.previous.read_bytes()), json.loads(args.report.read_bytes()))
+        print(json.dumps(result, indent=2, sort_keys=True))
     elif args.mode == "reuse":
         reuse_qualified(json.loads(args.previous.read_bytes()), json.loads(args.report.read_bytes()),
                        args.ranking, args.source, args.destination, args.engines)

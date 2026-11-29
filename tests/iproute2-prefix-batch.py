@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from check_iproute2_prefix_inputs import check_qualification
+from check_iproute2_prefix_inputs import check_qualification, compare_inputs
 from qualify_iproute2_prefix_batch import digest, link_inputs
 
 
@@ -70,3 +70,12 @@ with TemporaryDirectory() as temp:
         rejected(lambda: check_qualification(root, "ip", pilot, partial, "control"), "canonical checks")
         (root / "ip-route.json").write_text("stale")
         rejected(lambda: check_qualification(root, "ip", pilot, receipt, "control"), "comparison results")
+
+    row = {"final_sources_sha256": "ip-final", "gains": {"prefix_match": 6}}
+    old = {"selection_sha256": "before", "control_sha256": "control", "archives": {"ip": row, "ss": row}}
+    new = dict(old, selection_sha256="after", archives={"ip": row, "ss": dict(row, final_sources_sha256="ss-new")})
+    diff = compare_inputs(old, new)
+    assert diff["reusable"] == ["ip"]
+    assert diff["rebuild"] == {"ss": {"previous": "ip-final", "current": "ss-new", "projected_removals": 6}}
+    rejected(lambda: compare_inputs(old, dict(new, archives={"ip": row})), "ranked archive set")
+    rejected(lambda: compare_inputs(old, dict(new, control_sha256="other")), "same control")
