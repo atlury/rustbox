@@ -2640,6 +2640,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **2,044 further raw-pointer type occurrences** across grep-3.12, sed-4.10. The grouped source census is **550,166**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-550166.json).
+
 The bounded GNU Inetutils option walks in ftp, ftpd, ifconfig, inetd, logger, ping6 passed **266** canonical comparisons and **48** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-f336600237ae9a9d.json).
 
 The exact archive bytes in the publicly tested multicall matched 7 additional cold archive builds. The compiler-source count is **649,104** across 499 names, down **291**. [Per-archive reductions and the tested executable](evidence/grouped-public-649104.json).
