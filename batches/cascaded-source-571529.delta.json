@@ -1,0 +1,1316 @@
+{
+  "counts": {
+    "all": {
+      "after": 571529,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 513583,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "4d9fd979fc32bbe2323e2ef22b7c598a83c097f3853c34fd520ccf14735efff1",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/literal-cold/archives/libtune2fs_audit-671b18599e76",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a",
+        "candidate_sha256": "e1c4bbe3633267235473d17399e32e0aa432a02387baf466248700ad96b99488",
+        "candidate_sources_sha256": "b79f09c7c4ca7c56d2d5c5da488f13cd66c85231af609e3d6c116247aa8cc76f",
+        "compiler_selected_sources": 88,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "legacy-c-string-literals"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a",
+          "candidate_sha256": "dde64f2c77c31eda8079c975ce225caca1dc8b9ac0dd6c3ab79c01626f342570",
+          "candidate_sources_sha256": "ee394e846a17b8ecd2dba73b42678fd6a5b12712a2221aa2cf7376ab6e651259",
+          "compiler_selected_sources": 88,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966",
+          "foreign_declarations": {
+            "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a",
+            "candidate_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966",
+            "candidate_sources_sha256": "2ffc492170dc1d7f1275cb41919c555a03b1538de577a75ce111862513e1028e",
+            "compiler_selected_sources": 88,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966",
+            "declarations_removed": 233,
+            "parent_sources_sha256": "a1ff39aa04db71e87d8e1e471149922c81763ff0738845e7c6c44b02ea1c0234",
+            "ranges": {
+              "src/work/work/normalized/e2fsprogs_1_47_4/debugfs/journal.rs": [
+                [
+                  743,
+                  923
+                ],
+                [
+                  928,
+                  975
+                ],
+                [
+                  980,
+                  1053
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/e2fsck/recovery.rs": [
+                [
+                  522,
+                  702
+                ],
+                [
+                  707,
+                  754
+                ],
+                [
+                  759,
+                  832
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/e2fsck/revoke.rs": [
+                [
+                  408,
+                  588
+                ],
+                [
+                  593,
+                  640
+                ],
+                [
+                  645,
+                  718
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/encoding.rs": [
+                [
+                  267,
+                  447
+                ],
+                [
+                  452,
+                  499
+                ],
+                [
+                  504,
+                  577
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/errcode.rs": [
+                [
+                  267,
+                  447
+                ],
+                [
+                  452,
+                  499
+                ],
+                [
+                  504,
+                  577
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/feature.rs": [
+                [
+                  627,
+                  807
+                ],
+                [
+                  812,
+                  859
+                ],
+                [
+                  864,
+                  937
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/hashstr.rs": [
+                [
+                  267,
+                  447
+                ],
+                [
+                  452,
+                  499
+                ],
+                [
+                  504,
+                  577
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ls.rs": [
+                [
+                  769,
+                  949
+                ],
+                [
+                  1044,
+                  1091
+                ],
+                [
+                  1096,
+                  1169
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/mntopts.rs": [
+                [
+                  267,
+                  447
+                ],
+                [
+                  452,
+                  499
+                ],
+                [
+                  504,
+                  577
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ostype.rs": [
+                [
+                  125,
+                  305
+                ],
+                [
+                  310,
+                  357
+                ],
+                [
+                  362,
+                  435
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/parse_num.rs": [
+                [
+                  125,
+                  305
+                ],
+                [
+                  310,
+                  357
+                ],
+                [
+                  362,
+                  435
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/pe.rs": [
+                [
+                  257,
+                  437
+                ],
+                [
+                  442,
+                  489
+                ],
+                [
+                  494,
+                  567
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ps.rs": [
+                [
+                  257,
+                  437
+                ],
+                [
+                  442,
+                  489
+                ],
+                [
+                  494,
+                  567
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/uuid.rs": [
+                [
+                  267,
+                  447
+                ],
+                [
+                  452,
+                  499
+                ],
+                [
+                  504,
+                  577
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/et/com_err.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  775,
+                  822
+                ],
+                [
+                  827,
+                  900
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/et/error_message.rs": [
+                [
+                  442,
+                  622
+                ],
+                [
+                  685,
+                  732
+                ],
+                [
+                  737,
+                  810
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/alloc.rs": [
+                [
+                  417,
+                  597
+                ],
+                [
+                  602,
+                  649
+                ],
+                [
+                  654,
+                  727
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/alloc_sb.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/alloc_stats.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/atexit.rs": [
+                [
+                  550,
+                  730
+                ],
+                [
+                  735,
+                  782
+                ],
+                [
+                  787,
+                  860
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/badblocks.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/bitmaps.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/bitops.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/blkmap64_ba.rs": [
+                [
+                  386,
+                  566
+                ],
+                [
+                  571,
+                  618
+                ],
+                [
+                  623,
+                  696
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/blkmap64_rb.rs": [
+                [
+                  386,
+                  566
+                ],
+                [
+                  571,
+                  618
+                ],
+                [
+                  623,
+                  696
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/blknum.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/block.rs": [
+                [
+                  417,
+                  597
+                ],
+                [
+                  602,
+                  649
+                ],
+                [
+                  654,
+                  727
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/bmap.rs": [
+                [
+                  253,
+                  433
+                ],
+                [
+                  438,
+                  485
+                ],
+                [
+                  490,
+                  563
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/check_desc.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/closefs.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/dir_iterate.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/dirblock.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/dirhash.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/expanddir.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/ext_attr.rs": [
+                [
+                  244,
+                  424
+                ],
+                [
+                  429,
+                  476
+                ],
+                [
+                  481,
+                  554
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/extent.rs": [
+                [
+                  191,
+                  371
+                ],
+                [
+                  376,
+                  423
+                ],
+                [
+                  428,
+                  501
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/fallocate.rs": [
+                [
+                  417,
+                  597
+                ],
+                [
+                  602,
+                  649
+                ],
+                [
+                  654,
+                  727
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/fileio.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/finddev.rs": [
+                [
+                  388,
+                  568
+                ],
+                [
+                  573,
+                  620
+                ],
+                [
+                  625,
+                  698
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/freefs.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/gen_bitmap.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/gen_bitmap64.rs": [
+                [
+                  386,
+                  566
+                ],
+                [
+                  630,
+                  677
+                ],
+                [
+                  682,
+                  755
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/get_num_dirs.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/getenv.rs": [
+                [
+                  861,
+                  1041
+                ],
+                [
+                  1046,
+                  1093
+                ],
+                [
+                  1098,
+                  1171
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/getsectsize.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/i_block.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/ind_block.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/initialize.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/inline.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/inline_data.rs": [
+                [
+                  309,
+                  489
+                ],
+                [
+                  494,
+                  541
+                ],
+                [
+                  546,
+                  619
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/inode.rs": [
+                [
+                  191,
+                  371
+                ],
+                [
+                  376,
+                  423
+                ],
+                [
+                  428,
+                  501
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/io_manager.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/ismounted.rs": [
+                [
+                  555,
+                  735
+                ],
+                [
+                  740,
+                  787
+                ],
+                [
+                  792,
+                  865
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/link.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/lookup.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/mkjournal.rs": [
+                [
+                  321,
+                  501
+                ],
+                [
+                  506,
+                  553
+                ],
+                [
+                  558,
+                  631
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/mmp.rs": [
+                [
+                  1159,
+                  1339
+                ],
+                [
+                  1344,
+                  1391
+                ],
+                [
+                  1396,
+                  1469
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/newdir.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/openfs.rs": [
+                [
+                  355,
+                  535
+                ],
+                [
+                  540,
+                  587
+                ],
+                [
+                  592,
+                  665
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/orphan.rs": [
+                [
+                  519,
+                  699
+                ],
+                [
+                  704,
+                  751
+                ],
+                [
+                  756,
+                  829
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/punch.rs": [
+                [
+                  253,
+                  433
+                ],
+                [
+                  438,
+                  485
+                ],
+                [
+                  490,
+                  563
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/read_bb.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/rw_bitmaps.rs": [
+                [
+                  355,
+                  535
+                ],
+                [
+                  540,
+                  587
+                ],
+                [
+                  592,
+                  665
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/sha512.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/symlink.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/test_io.rs": [
+                [
+                  793,
+                  973
+                ],
+                [
+                  978,
+                  1025
+                ],
+                [
+                  1030,
+                  1103
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/undo_io.rs": [
+                [
+                  220,
+                  400
+                ],
+                [
+                  405,
+                  452
+                ],
+                [
+                  457,
+                  530
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/unix_io.rs": [
+                [
+                  244,
+                  424
+                ],
+                [
+                  429,
+                  476
+                ],
+                [
+                  481,
+                  554
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/valid_blk.rs": [
+                [
+                  384,
+                  564
+                ],
+                [
+                  569,
+                  616
+                ],
+                [
+                  621,
+                  694
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/devname.rs": [
+                [
+                  663,
+                  710
+                ],
+                [
+                  715,
+                  788
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/mkquota.rs": [
+                [
+                  1356,
+                  1536
+                ],
+                [
+                  1541,
+                  1588
+                ],
+                [
+                  1593,
+                  1666
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/plausible.rs": [
+                [
+                  853,
+                  1033
+                ],
+                [
+                  1176,
+                  1223
+                ],
+                [
+                  1228,
+                  1301
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio.rs": [
+                [
+                  764,
+                  944
+                ],
+                [
+                  949,
+                  996
+                ],
+                [
+                  1001,
+                  1074
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio_tree.rs": [
+                [
+                  628,
+                  808
+                ],
+                [
+                  813,
+                  860
+                ],
+                [
+                  865,
+                  938
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio_v2.rs": [
+                [
+                  574,
+                  754
+                ],
+                [
+                  759,
+                  806
+                ],
+                [
+                  811,
+                  884
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/misc/tune2fs.rs": [
+                [
+                  1641,
+                  1821
+                ],
+                [
+                  1984,
+                  2031
+                ],
+                [
+                  2036,
+                  2109
+                ]
+              ],
+              "src/work/work/normalized/e2fsprogs_1_47_4/misc/util.rs": [
+                [
+                  1413,
+                  1593
+                ],
+                [
+                  1688,
+                  1735
+                ],
+                [
+                  1740,
+                  1813
+                ]
+              ]
+            },
+            "raw_pointer_types_removed": 464,
+            "rustc_archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/tune2fs/libtune2fs_audit.a",
+            "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+            "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+          },
+          "parent_sources_sha256": "a1ff39aa04db71e87d8e1e471149922c81763ff0738845e7c6c44b02ea1c0234",
+          "raw_pointer_types_removed": 654,
+          "rustc_archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/tune2fs/libtune2fs_audit.a",
+          "unused_after_foreign": {
+            "changed_modules": 79,
+            "raw_pointer_types_removed": 190,
+            "removed_declarations": {
+              "struct": 83,
+              "type": 11
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          }
+        },
+        "ffi_passes": {
+          "legacy-c-string-literals": {
+            "after": "b79f09c7c4ca7c56d2d5c5da488f13cd66c85231af609e3d6c116247aa8cc76f",
+            "before": "bb8652900647c5492e2e093ab9011eba291dfd5d1f9aff9bc4ca3acde946978b",
+            "facts": {
+              "c_string_literals": 919,
+              "legacy_compiler": "nightly-2023-04-15",
+              "modules": {
+                "src/work/work/normalized/e2fsprogs_1_47_4/debugfs/journal.rs": 29,
+                "src/work/work/normalized/e2fsprogs_1_47_4/e2fsck/recovery.rs": 67,
+                "src/work/work/normalized/e2fsprogs_1_47_4/e2fsck/revoke.rs": 17,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/encoding.rs": 4,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/errcode.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/feature.rs": 6,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/hashstr.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ls.rs": 136,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/mntopts.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ostype.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/pe.rs": 4,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ps.rs": 3,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/uuid.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/et/com_err.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/et/error_message.rs": 11,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/alloc_stats.rs": 6,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/bitops.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/blkmap64_ba.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/blkmap64_rb.rs": 5,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/check_desc.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/ext_attr.rs": 6,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/fallocate.rs": 10,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/finddev.rs": 4,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/gen_bitmap.rs": 14,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/gen_bitmap64.rs": 11,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/initialize.rs": 4,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/inline_data.rs": 3,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/ismounted.rs": 17,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/mkjournal.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/openfs.rs": 2,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/rw_bitmaps.rs": 4,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/test_io.rs": 35,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/undo_io.rs": 6,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/unix_io.rs": 9,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/devname.rs": 1,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/mkquota.rs": 18,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/plausible.rs": 26,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio.rs": 44,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio_tree.rs": 39,
+                "src/work/work/normalized/e2fsprogs_1_47_4/lib/support/quotaio_v2.rs": 15,
+                "src/work/work/normalized/e2fsprogs_1_47_4/misc/tune2fs.rs": 320,
+                "src/work/work/normalized/e2fsprogs_1_47_4/misc/util.rs": 28
+              },
+              "raw_ffi_pointer_extractions": 919,
+              "raw_pointer_types_removed": 1838,
+              "syntax_source_sha256": "f5c3fa0e04d87e60eabe9d81a02f05ff41e8d208eda718cf6670c6a3b4a39ead"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "bb8652900647c5492e2e093ab9011eba291dfd5d1f9aff9bc4ca3acde946978b",
+            "before": "ee394e846a17b8ecd2dba73b42678fd6a5b12712a2221aa2cf7376ab6e651259",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 17,
+              "scalar_ffi": {
+                "ctime": {
+                  "copies": 4,
+                  "provider": "src/work/work/normalized/e2fsprogs_1_47_4/lib/e2p/ls.rs",
+                  "signature": "fn ctime(a0: *const ::core::ffi::c_long) -> *mut ::core::ffi::c_char;"
+                },
+                "ext2fs_open_file": {
+                  "copies": 3,
+                  "provider": "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/getsectsize.rs",
+                  "signature": "fn ext2fs_open_file(a0: *const ::core::ffi::c_char, a1: ::core::ffi::c_int, a2: ::core::ffi::c_uint) -> ::core::ffi::c_int;"
+                },
+                "read": {
+                  "copies": 2,
+                  "provider": "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/mmp.rs",
+                  "signature": "fn read(a0: ::core::ffi::c_int, a1: *mut ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                },
+                "time": {
+                  "copies": 8,
+                  "provider": "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/closefs.rs",
+                  "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                },
+                "write": {
+                  "copies": 2,
+                  "provider": "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/mkjournal.rs",
+                  "signature": "fn write(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "a1ff39aa04db71e87d8e1e471149922c81763ff0738845e7c6c44b02ea1c0234",
+        "raw_pointer_types_removed": 2509,
+        "rustc_archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/tune2fs/libtune2fs_audit.a"
+      }
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "directory": "work/analysis/combined-ffi-progress/literal-cold/archives/libutil_linux_small_14_normalized_reachable-68a70e6e1304",
+      "pilot": {
+        "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a",
+        "candidate_sha256": "0f77af36619a17623e7eb33ebf620c5949c1f8d2b5ca5873bf59b0cb1dc87145",
+        "candidate_sources_sha256": "d42cea3568d913d4d4f89b96b1e25397c47fadc3ea5912b7b1ded74f943540b0",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5c6587cf76610e5bd220c38c10896e1eb6d021ed6e85e4cebe75057d48e4aab3",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics",
+          "c-string-literals"
+        ],
+        "ffi_passes": {
+          "c-string-literals": {
+            "after": "d42cea3568d913d4d4f89b96b1e25397c47fadc3ea5912b7b1ded74f943540b0",
+            "before": "425bf74d43a0ad9906a67da1b9984b2414907ef6e30ccb096d552419aa99206e",
+            "facts": {
+              "c_string_literals": 755,
+              "modules": {
+                "src/disk_utils/cfdisk.rs": 481,
+                "src/disk_utils/fdisk.rs": 274
+              },
+              "raw_ffi_pointer_extractions": 755,
+              "raw_pointer_types_removed": 1510,
+              "syntax_source_sha256": "f5c3fa0e04d87e60eabe9d81a02f05ff41e8d208eda718cf6670c6a3b4a39ead"
+            }
+          },
+          "foreign-pointer-statics": {
+            "after": "425bf74d43a0ad9906a67da1b9984b2414907ef6e30ccb096d552419aa99206e",
+            "before": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 17,
+              "scalar_ffi": {
+                "optarg": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/cfdisk.rs",
+                  "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 10,
+                  "provider": "src/disk_utils/cfdisk.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "before": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "raw_pointer_types_removed": 0
+            }
+          }
+        },
+        "parent_sources_sha256": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+        "raw_pointer_types_removed": 1527
+      }
+    }
+  },
+  "selection_sha256": "6c60d3ca30977507f7e5c45cb6cb80b4b8914c15d4d8d866a30903a77f1d963b"
+}
