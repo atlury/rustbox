@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The combined GNU tar, Flex, Kmod, Shadow and LZ4 archives passed **332** canonical multicall comparisons. [Per-archive transformations, ELF and command hashes](evidence/private-package-socket-multicall.json).
+
 The independently reproduced glibc 2.44 static multicall passed all **1,680** GNU Coreutils comparisons for the four substituted archives. Both canonical compilers and both public dispatch modes were checked. [Per-batch counts and executable identity](evidence/static-glibc-four-coreutils-commands.json).
 
 Cold E2fsprogs archives with bounded directory walks and shared layouts removed **341** more pointer type occurrences. The full compiler count is **530,024** across 499 names. [Archive and compiler-source receipts](evidence/cascaded-source-530024.json).
