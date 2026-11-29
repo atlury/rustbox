@@ -193,6 +193,29 @@ def check_reads(archives, output=None):
         write_result(output, result)
 
 
+def batch_progress(source_report, ranking, engines):
+    report = json.loads(source_report.read_bytes())
+    built = check_archives(report, ranking, engines, built_only=True)
+    qualified = {}
+    profiles = {}
+    memory = {}
+    for archive, checksum in built.items():
+        name = archive.parent.name
+        path = engines / (name + ".json")
+        if path.exists():
+            receipt = json.loads(path.read_bytes())
+            check_qualification(engines, name, json.loads((archive.parent / "pilot.json").read_bytes()),
+                                receipt, report["control_sha256"])
+            qualified[name] = dict(archive_sha256=checksum, checks=receipt["checks"], qualification_sha256=digest(path))
+        path = archive.parent / "prefix-read-bounds.json"
+        if path.exists():
+            memory = json.loads(path.read_bytes())
+            verify_reads({archive: checksum}, memory)
+            profiles.update(memory["profiles"])
+    return dict(compiler_inputs_sha256=digest(source_report), qualified_engines=qualified,
+                read_bounds=dict(memory, profiles=profiles))
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
@@ -201,7 +224,8 @@ if __name__ == "__main__":
         preview.add_argument(field, type=Path)
     verify = modes.add_parser("check")
     early = modes.add_parser("check-built", help="run memory checks on available cold archives while command tests continue")
-    for parser in (verify, early):
+    progress = modes.add_parser("progress", help="print a verified checkpoint from the available engine and read checks")
+    for parser in (verify, early, progress):
         for field in ("report", "ranking", "engines"):
             parser.add_argument(field, type=Path)
     verify.add_argument("--memcheck-output", type=Path, help="run or verify memory checks on the complete archive set")
@@ -212,6 +236,8 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if args.mode == "preview":
         print(json.dumps(inputs(args.control, args.selection, args.ranking), indent=2, sort_keys=True))
+    elif args.mode == "progress":
+        print(json.dumps(batch_progress(args.report, args.ranking, args.engines), indent=2, sort_keys=True))
     elif args.mode == "reuse":
         reuse_qualified(json.loads(args.previous.read_bytes()), json.loads(args.report.read_bytes()),
                        args.ranking, args.source, args.destination, args.engines)
