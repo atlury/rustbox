@@ -65,7 +65,7 @@ def supports_replay(row):
 def traversal_facts(row):
     """Recover the bounded implementations from the compiler recipes behind a cold archive."""
     owned = {BOUNDED_CMSG, E2FS_ACL, E2FS_DIRENT_TAIL, E2FS_OS_NAMES, E2FS_XATTR_ENTRIES,
-             EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS}
+             EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS, "e2fs-dx-countlimit"}
     facts = {}
     for row in compiler_layers(row):
         for name, record in row.get("ffi_passes", {}).items():

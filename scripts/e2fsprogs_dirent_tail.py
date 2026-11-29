@@ -15,7 +15,15 @@ FUNCTION = "__get_dirent_tail"
 GENERATED_SHA256 = "512f5c6e49b3f5b83d02f049b3ac7d95a86e1586a6bfb5034049c912e0b5fa4e"
 
 
-def substitute(crate, sources):
+def substitute(crate, sources, *, dx_countlimit=False):
+    function, original, abi, implementation = FUNCTION, GENERATED_SHA256, ABI, HELPER
+    reserved = (b"DirentTailError", b"dirent_tail_offset")
+    if dx_countlimit:
+        function = "__get_dx_countlimit"
+        original = "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222"
+        abi = ABI.with_name("dx_countlimit_abi.rs")
+        implementation = HELPER.with_name("dx_countlimit.rs")
+        reserved = (b"DxCountError", b"dx_countlimit_offset")
     if digest(SOURCE) != SOURCE_SHA256:
         raise ValueError("unexpected E2fsprogs checksum implementation")
     modules = [name for name in sources if Path(name).name == "csum.rs"]
@@ -35,17 +43,17 @@ def substitute(crate, sources):
             scanned = json.loads(subprocess.check_output([scanner, root], input=json.dumps(sorted(hashes)).encode()))
         if scanned.keys() != hashes:
             raise ValueError("incomplete directory-walker syntax scan")
-        wrapper = ABI.read_bytes().split(b"\n", 1)[1].rstrip()
-        helper = HELPER.read_bytes()
+        wrapper = abi.read_bytes().split(b"\n", 1)[1].rstrip()
+        helper = implementation.read_bytes()
         for module, data in originals.items():
-            sites = [(left, right) for name, left, right, *_ in scanned[sources[module]] if name == FUNCTION]
+            sites = [(left, right) for name, left, right, *_ in scanned[sources[module]] if name == function]
             if len(sites) != 1:
                 continue
             left, right = sites[0]
             body = data[left:right]
-            if sha256(body).hexdigest() != GENERATED_SHA256:
+            if sha256(body).hexdigest() != original:
                 continue
-            if b"DirentTailError" in data or b"dirent_tail_offset" in data:
+            if any(name in data for name in reserved):
                 raise ValueError("directory helper name already exists")
             padding = body.count(b"\n") - wrapper.count(b"\n")
             if padding < 0:
@@ -55,6 +63,6 @@ def substitute(crate, sources):
             if gain <= 0:
                 raise ValueError("expected a smaller directory-walk pointer count")
             changed[module] = candidate
-            rows[module] = dict(generated_sha256=GENERATED_SHA256, raw_pointer_types_removed=gain)
-    return changed, dict(modules=rows, canonical_sha256=SOURCE_SHA256, helper_sha256=digest(HELPER),
-                         abi_sha256=digest(ABI), raw_pointer_types_removed=sum(r["raw_pointer_types_removed"] for r in rows.values()))
+            rows[module] = dict(generated_sha256=original, raw_pointer_types_removed=gain)
+    return changed, dict(modules=rows, canonical_sha256=SOURCE_SHA256, helper_sha256=digest(implementation),
+                         abi_sha256=digest(abi), raw_pointer_types_removed=sum(r["raw_pointer_types_removed"] for r in rows.values()))

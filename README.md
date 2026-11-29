@@ -2675,6 +2675,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+E2fsprogs 1.47.4’s ext4 directory-index reader now calculates bounded byte offsets. The C ABI adapter still reads the supplied block and returns the upstream pointer when requested. Two independent compiler-source replays found the same nine raw-pointer type occurrences removed per engine, **117 across 13 engines**. The rolling census awaits the grouped rebuild. GCC and Clang agreed with the Rust reader on 22,400 cases per C/Rust compiler pair, **89,600 comparisons** across four pairs, all repeated under Memcheck. The multicall control also matched canonical e2fsck and debugfs on a 1,200-entry indexed directory in both dispatch modes. [Source replay](evidence/e2fsprogs-dx-countlimit-source.json) · [Function comparisons](evidence/e2fsprogs-dx-countlimit-oracle.json) · [Control image comparisons](evidence/e2fsprogs-dx-countlimit-control-images.json)
+
+Reproduce the function comparisons with `scripts/test_e2fs_dirent_tail.py OUTPUT --dx-countlimit` in the E2fsprogs oracle environment. Use `scripts/qualify_e2fs_dirent_tail.py rank CONTROL SELECTION OUTPUT --dx-countlimit` to replay the sources and `dx-cold CONTROL PARENT_ARCHIVE_DIRECTORY STORE` to build on a verified archive. After linking the group, run `scripts/test_e2fs_dx_images.py CONTROL --group GROUP OUTPUT` against its executable.
+
 The 499-name compiler selection now contains **534,929 raw-pointer occurrences**. Another 1 cold archives account for 79 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-534929.json).
 
 The Linux link cache audit found one incorrect object among 207. The mismatched util-linux archive caused the 549,566-source link to fail qualification. Rustbox restored its 23,661,504 bytes from the pinned host archive and rechecked all 184 cache inputs needed by that link. Both the host and Linux volume mounts now reproduce the selected compiler hash. [Cache audit, rejected link and restored reads](evidence/grouped-archive-cache-recovery.json).

@@ -28,6 +28,7 @@ STDIO_LAYOUT = "shared-stdio-layout"
 LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
 E2FS_DIRENT_TAIL = "e2fs-dirent-tail"
+E2FS_DX_COUNTLIMIT = "e2fs-dx-countlimit"
 E2FS_ACL = "e2fs-acl-bytes"
 E2FS_XATTR_ENTRIES = "e2fs-xattr-entries"
 INETUTILS_USAGE = "inetutils-argp-usage"
@@ -101,6 +102,9 @@ def run_pass(view, hashes, name):
     if name == E2FS_ACL:
         from e2fsprogs_acl_bytes import substitute
         return substitute(view, hashes)
+    if name == E2FS_DX_COUNTLIMIT:
+        from e2fsprogs_dirent_tail import substitute
+        return substitute(view, hashes, dx_countlimit=True)
     if name == E2FS_DIRENT_TAIL:
         from e2fsprogs_dirent_tail import substitute
         return substitute(view, hashes)
@@ -142,7 +146,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -233,6 +237,8 @@ def build(link, key, parent, order, output=None, *, reuse=()):
         raise ValueError("the bounded attribute walker requires E2fsprogs")
     if E2FS_ACL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
         raise ValueError("ACL byte codecs require an E2fsprogs archive")
+    if E2FS_DX_COUNTLIMIT in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
+        raise ValueError("bounded directory-index counts require E2fsprogs")
     if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
         raise ValueError("bounded directory walks require an E2fsprogs archive")
     if EXCLUSIVE_OPTIONS in order and Path(key).parts[2] != "util-linux-2.42.4":
@@ -318,6 +324,7 @@ if __name__ == "__main__":
     parser.add_argument("--shared-socket-layouts", action="store_true", help="share matching Linux socket message and vector layouts")
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
+    parser.add_argument("--e2fs-dx-countlimit", action="store_true", help="bound the ext directory index count and limit reads")
     parser.add_argument("--e2fs-dirent-tail", action="store_true", help="bound E2fsprogs directory-record traversal")
     parser.add_argument("--e2fs-os-names", action="store_true", help="use the bounded E2fsprogs OS-name catalogue")
     parser.add_argument("--bounded-cmsg", action="store_true", help="use the bounded glibc ancillary-message iterator")
@@ -337,7 +344,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.package_private_exports or args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.e2fs_acl_bytes or args.bounded_cmsg or args.shared_socket_layouts or args.curl_form_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
+        if args.package_private_exports or args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.e2fs_dx_countlimit or args.e2fs_acl_bytes or args.e2fs_xattr_entries or args.bounded_cmsg or args.shared_socket_layouts or args.curl_form_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.package_private_exports:
@@ -352,6 +359,8 @@ if __name__ == "__main__":
             passes.append(E2FS_OS_NAMES)
         if args.e2fs_dirent_tail:
             passes.append(E2FS_DIRENT_TAIL)
+        if args.e2fs_dx_countlimit:
+            passes.append(E2FS_DX_COUNTLIMIT)
         if args.e2fs_acl_bytes:
             passes.append(E2FS_ACL)
         if args.e2fs_xattr_entries:

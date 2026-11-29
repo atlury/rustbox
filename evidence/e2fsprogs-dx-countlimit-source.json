@@ -1,0 +1,203 @@
+{
+  "archives": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "0b196fd27a89630e88db428c7d81114544729595b45473b946f047faa4de25e3",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "badblocks",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "15618b7edbe7a122c89d6185270b6de857c12e9819729ae190e0bf5e6feedda3",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "e34c758f566dd92d8335e2b4f498caece687844616741ac19ce68b0291d02f5c",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "debugfs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "f08fd6a0ac7b7d3ccbf8a01d909c2ea66b3e5b9da26a098bbb4be19282324d32",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/dumpe2fs/0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f/libdumpe2fs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "6fdf43f38e91e6a0a833bff24ac28827817d85a3d0cca39bfd86f3915332b767",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "dumpe2fs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "d5bdaa600c0fe5cb5eac21b61358e3cbdb6755e8108fb3b5189467b1538c565a",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2freefrag/dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5/libe2freefrag_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "8e6990f8fa6c4cdc7c422dd9f31079304a300943367b2cdfe8c77a8a3a5b8747",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e2freefrag",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "072fc60d293c0c9cde5d8e7f8d5f58344c14c5fb10a6a6a7d85221e255b9e93d",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "9550e9e73856918c64493850030e9f886b4d8913e4bb65c0da6553e1b13d8d71",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e2fsck",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "c6c177e38ae17586f63e46f944511e0b5ac1791bf9aadca7fc99a405b5cd44a8",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "185200fbaf148c6d0f7288bcca8dd1fb9467c1330c6d97e0a0365e23995be05c",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e2image",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "f335375fc58aa16ad7eaf67e6abc5a741908c1e94a68b482b71f716eeee7f401",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2initrd_helper/6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab/libe2initrd_helper_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "fd8b8c6737aa3cb18edde39a238a7b6b3f5449b411c8056a2d3ec45be7f8c661",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e2initrd_helper",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "77535e3aff77a5c22321bcbd13b636986c604b284e77e7ec89ff4806a20919aa",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "efb7f565c1b3b315f33cfe06ee2d9decb22a73a9b9eec217930833548049e746",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e2undo",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "1becdebb701371a1c53d6d0538c725c9f307df641dc0f54a6ae9515f028cf87c",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "ac75426c652b668682011f7308e56c976c4d2a003c2f9a3ae640f534b8b0bea1",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "e4defrag",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "182ef233793d51eafea8ed26210e0558bea5ca22d16b921c760b22a4287ba907",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "6afa29e566aceceba24189d6f2a7f4759325747f54ec60a7653c2574b0e88e5a",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "fuse2fs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "2d564166c8949e24263dca7fa7c3f3b26495e02fa05faca1f05440c2b5ea7878",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "bfa97c019c0fef6ca89517dba2e6deac28a48e52c2cb2a8b98a35e8b0450a06d",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "mke2fs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "412e028b2dd05995ed24a6568c00a463ad841d5e955b278ac49199fd8af9c775",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/resize2fs/b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005/libresize2fs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "f0e0c1a9b351a05f170b67319d20f2adf53b96d8a51e68288561e425f83b491c",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "resize2fs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "93623edd2c56cf6d1d3077a5c38b5db0e7abae88e4ddd9f459b608ec6202a3ed",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": {
+      "abi_sha256": "e38f11390d98683d4a14b98c6d74422aa46814ee628200c1baba626c44955b7e",
+      "candidate_sources_sha256": "18829d051c2b72a00ad812c77d57975b75513c840ffeb658c863e93b6681df01",
+      "canonical_sha256": "ac0bce4c789ed25f380f11eef9086b9afcbb9b00b77d8fb2552da966f22fe0f1",
+      "engine": "tune2fs",
+      "helper_sha256": "21bc071d4bec773524141b6097ea0652a2ed5e64d41093d20d90804101595f09",
+      "modules": {
+        "src/work/work/normalized/e2fsprogs_1_47_4/lib/ext2fs/csum.rs": {
+          "generated_sha256": "91f246693c4905e2ba3bee2783d209cadc77f3d4c923c9aa2245fe360b5d3222",
+          "raw_pointer_types_removed": 9
+        }
+      },
+      "parent_sources_sha256": "b79f09c7c4ca7c56d2d5c5da488f13cd66c85231af609e3d6c116247aa8cc76f",
+      "raw_pointer_types_removed": 9
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "matching_modules": 13,
+  "pointer_types": 117,
+  "selection_sha256": "da6e833f81ca24e2679593bbe83bfc01d39046ff8260268eca6220844afb9d43"
+}
