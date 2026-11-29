@@ -10,7 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from audit_package_pointer_wave import profiles
 
 
+from verify_package_pointer_wave import wave_inputs
+
+
 class Wave(unittest.TestCase):
+    def test_identical_and_changed_wave_slots(self):
+        def item(k, before, after):
+            return dict(pilot=dict(archive=k, control_sha256=before, candidate_sha256=after))
+        originals = {"a": "orig-a", "b": "orig-b", "c": "orig-c"}
+        selection = {"a": item("a", "orig-a", "new"), "b": item("b", "orig-b", "orig-b")}
+        linked = {"a": selection["a"], "c": item("c", "orig-c", "unrelated")}
+        self.assertEqual(wave_inputs(("a", "b"), originals, selection, linked), {"a": "new", "b": "orig-b"})
+        for wrong in ({}, {"a": item("a", "old", "new")}, {"a": item("a", "orig-a", "another")}):
+            with self.assertRaises(ValueError):
+                wave_inputs(("a",), originals, selection, wrong)
+
+
     def test_boundaries_and_walks(self):
         src = b'''extern "C" { fn consume(p: *const u8); }
 pub struct Node { next: *mut Node }
