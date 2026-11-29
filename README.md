@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The current compiler sources for dpll, genl, ifstat, lnstat, vdpa passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 3,145 further raw-pointer type occurrences and the grouped source census is **530,749**. [Compiler and archive test receipts](evidence/cascaded-source-530749.json).
+
 Two compiler-source replays found the GNU option-permutation loop in 26 Inetutils archives, GNU tar and Gawk. A bounded Rust slice rotation preserves the order of both adjacent argument groups. Across the 28 copies it removes 54 raw-pointer type occurrences, 420 explicit dereference expressions and 196 pointer-offset calls. The C ABI still receives the argument vector and parser state through raw pointers. In the GNU Inetutils fixture, both Rust compilers matched both canonical C compilers on 628,864 comparisons, repeated under Memcheck, including aliases, null argument values and empty ranges. These are source projections pending multicall qualification. [Per-archive source changes](evidence/gnulib-getopt-exchange-source.json) · [GNU Inetutils comparisons](evidence/inetutils-getopt-exchange-oracle.json).
 
 Fresh compiler diagnostics confirmed 13 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **21** to **533,894** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-533894.json).
