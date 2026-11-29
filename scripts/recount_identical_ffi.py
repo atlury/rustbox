@@ -10,6 +10,7 @@ from audit_linked_pointers import measure
 from build_ffi_cohort import (BOUNDED_CMSG, E2FS_ACL, E2FS_DIRENT_TAIL, E2FS_OS_NAMES, E2FS_XATTR_ENTRIES,
                               EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS)
 from build_scalar_alias_chains import receipt_scanner
+from cargo_source_parent import compiler_layers
 from check_e2fsprogs_dirhash_arrays import source_list_digest
 from qualify_projected_archives import checked_executable
 from qualify_unused_type_batch import plan
@@ -66,7 +67,7 @@ def traversal_facts(row):
     owned = {BOUNDED_CMSG, E2FS_ACL, E2FS_DIRENT_TAIL, E2FS_OS_NAMES, E2FS_XATTR_ENTRIES,
              EXCLUSIVE_OPTIONS, HELP_NODES, INETUTILS_USAGE, OPTION_BOUNDS}
     facts = {}
-    while row:
+    for row in compiler_layers(row):
         for name, record in row.get("ffi_passes", {}).items():
             if name in owned and record["before"] != record["after"]:
                 facts.setdefault(name, record["facts"])
@@ -76,8 +77,6 @@ def traversal_facts(row):
                 facts.setdefault(field, row[field])
         if "group_helper_sha256" in row and "helper_sha256" in row:
             facts.setdefault("route_table_helper", row["helper_sha256"])
-        row = (row.get("ffi_parent") or row.get("closed_inline_parent") or row.get("foreign_declaration_parent")
-               or row.get("private_engine_exports", {}).get("compiler_parent") or row.get("route_declaration_parent"))
     return facts
 
 

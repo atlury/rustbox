@@ -22,6 +22,7 @@ def mounted(path):
 
 def stronger_archives(previous, roots, explicit):
     """Choose cold builds that improve a pinned archive on exactly its original compiler inputs."""
+    from recount_identical_ffi import preserves_traversals
     pinned = read(previous)["archives"]
     best = {}
     forced = {read(folder / "pilot.json")["archive"] for folder in explicit}
@@ -40,7 +41,7 @@ def stronger_archives(previous, roots, explicit):
                     or not (Path(key).parts[2] in PACKAGES or e2fs_engine(key, row) or routing_engine(key, row) or batch_name(key))):
                 continue
             previous_count = best[key][0] if key in best else parent["raw_pointer_types_removed"]
-            if row["raw_pointer_types_removed"] > previous_count:
+            if row["raw_pointer_types_removed"] > previous_count and preserves_traversals(parent, row):
                 best[key] = row["raw_pointer_types_removed"], path.parent
     return [*explicit, *(best[key][1] for key in sorted(best))]
 
@@ -68,6 +69,11 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
             raise ValueError(f"byte-identical override differs from the pinned candidate for {key}")
         override[key] = path
         same_overrides.add(key)
+    from recount_identical_ffi import preserves_traversals
+    for key, path in override.items():
+        prior = original["archives"].get(key, {}).get("pilot")
+        if prior and not preserves_traversals(prior, read(path / "pilot.json")):
+            raise ValueError(f"package override drops a bounded implementation for {key}")
     archives.update(override)
     selection = output / "selection.json"
     identical = {key for key, row in original["archives"].items()

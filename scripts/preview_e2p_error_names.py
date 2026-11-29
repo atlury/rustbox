@@ -33,15 +33,15 @@ def check_engine_symbols(expected, observed, debugfs=None, archive=None):
 
 def acl_iterator_symbols(expected, observed, selected):
     """Account for the two measured core::iter::Zip instantiations from the ACL codec."""
+    from cargo_source_parent import compiler_layers
     adjusted, additions = expected.copy(), {}
     pin = json.loads((ROOT / "batches/e2fsprogs-acl-iterator-symbols.json").read_bytes())
     for engine, receipt in selected.items():
         added = (set(observed[engine]) - set(expected[engine])) & set(pin["added"])
         if not added:
             continue
-        row = receipt
-        while row and "e2fs-acl-bytes" not in row.get("ffi_passes", {}):
-            row = row.get("ffi_parent")
+        row = next((layer for layer in compiler_layers(receipt)
+                    if "e2fs-acl-bytes" in layer.get("ffi_passes", {})), None)
         if not row or Path(row["archive"]).name != f"lib{engine}_audit.a":
             raise ValueError(f"{engine} has an ACL iterator without its compiler input")
         facts = row["ffi_passes"]["e2fs-acl-bytes"]["facts"]

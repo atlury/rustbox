@@ -3,6 +3,14 @@
 from pathlib import Path
 
 
+def compiler_layers(row):
+    """Visit the selected cold compiler receipt and its recorded source parents."""
+    while row:
+        yield row
+        row = (row.get("ffi_parent") or row.get("closed_inline_parent") or row.get("foreign_declaration_parent")
+               or row.get("private_engine_exports", {}).get("compiler_parent") or row.get("route_declaration_parent"))
+
+
 def cargo_origin(link, key):
     from curl_manual_archive import KEY, candidate_path
     from iproute2_route_name_archives import netlink_path

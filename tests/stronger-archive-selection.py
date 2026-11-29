@@ -10,6 +10,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import grouped_owned_routes as routes
 from qualify_package_rebuilds import qualify, stronger_archives
+from qualify_ffi_cohort import compatible_selection
+from preview_e2p_error_names import acl_iterator_symbols
 from qualify_iproute2_combined_names import write_result
 from verify_unused_type_rebase import digest, read
 
@@ -60,6 +62,48 @@ class Selection(unittest.TestCase):
                 write_result(root / "commands.json", commands)
                 qualify(control, previous, root / "unused", root, [], "unused")
                 self.assertEqual(read(root / "verified.json")["commands"], commands)
+
+    def test_acl_namespace_survives_private_helper_removal(self):
+        pin = read(routes.ROOT / "batches/e2fsprogs-acl-iterator-symbols.json")
+        row = dict(archive="libdebugfs_audit.a", ffi_passes={"e2fs-acl-bytes": {"facts": pin}})
+        expected, observed = {"debugfs": ["existing"]}, {"debugfs": ["existing", *pin["added"]]}
+        adjusted, extra = acl_iterator_symbols(expected, observed, {"debugfs": {"closed_inline_parent": row}})
+        self.assertEqual(adjusted["debugfs"], sorted(observed["debugfs"]))
+        self.assertEqual(extra["debugfs"], sorted(pin["added"]))
+        with self.assertRaisesRegex(ValueError, "without its compiler input"):
+            acl_iterator_symbols(expected, observed, {"debugfs": {"archive": row["archive"]}})
+
+    def test_changed_archives_preserve_nested_bounded_implementations(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/debugfs/release/libdebugfs_audit.a"
+            control, base, candidate = (root / name for name in ("control", "base", "candidate"))
+            write_result(control, dict(source_library_sha256={key: "original"}))
+            walk = dict(before="old", after="safe", facts=dict(helper_sha256="acl", raw_pointer_types_removed=26))
+            prior = dict(archive=key, control_sha256="original", candidate_sha256="prior",
+                         parent_sources_sha256="upstream", raw_pointer_types_removed=50,
+                         rustc_archive=True, ffi_passes={"e2fs-acl-bytes": walk})
+            def manifest(row, remaining):
+                return dict(parent_link_sha256=digest(control), parent_binary_sha256="release",
+                            archives={key: dict(pilot=row, directory="source")}, counts={"all": {"after": remaining}})
+            write_result(base, manifest(prior, 500))
+            builds = root / "cold"
+            valid, stale = builds / "valid", builds / "stale"
+            for path in (valid, stale):
+                path.mkdir(parents=True)
+            changed = dict(prior, candidate_sha256="new", raw_pointer_types_removed=65,
+                           ffi_passes={}, ffi_parent=prior)
+            lost = dict(changed, ffi_parent=None, candidate_sha256="stale", raw_pointer_types_removed=100)
+            write_result(valid / "pilot.json", changed)
+            write_result(stale / "pilot.json", lost)
+            self.assertEqual(stronger_archives(base, [builds], []), [valid])
+            write_result(candidate, manifest(changed, 485))
+            self.assertEqual(compatible_selection(control, base, candidate, allow_changed=True), read(candidate))
+            write_result(candidate, manifest(lost, 450))
+            with self.assertRaisesRegex(ValueError, "loses an accepted reduction"):
+                compatible_selection(control, base, candidate, allow_changed=True)
+            with self.assertRaisesRegex(ValueError, "drops a bounded implementation"):
+                qualify(control, base, root / "log", root / "out", [stale], "unused")
 
     def test_stale_input_identical_output_and_explicit_override(self):
         with TemporaryDirectory() as tmp:

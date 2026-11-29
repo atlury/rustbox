@@ -13,6 +13,7 @@ import time
 
 from build_ffi_cohort import NoReduction, build, ranked_inputs, read
 from build_scalar_alias_chains import receipt_scanner
+from cargo_source_parent import compiler_layers
 from check_cargo_private_inlines import ROOT, digest
 from qualify_package_rebuilds import qualify
 from grouped_inetutils_control import CONTROL_VOLUME
@@ -27,12 +28,10 @@ def namespace_available(key, row):
 
 def remaining_passes(parent, ranked):
     applied = set()
-    while parent:
+    for parent in compiler_layers(parent):
         applied.update(parent.get("ffi_order", []))
         applied.update(parent.get("private_engine_passes", {}))
         applied.add(receipt_scanner(parent))
-        parent = (parent.get("ffi_parent") or parent.get("closed_inline_parent") or parent.get("foreign_declaration_parent")
-                  or parent.get("private_engine_exports", {}).get("compiler_parent"))
     return [name for name in ranked if name not in applied]
 
 
@@ -180,7 +179,7 @@ def compatible_selection(control, original, extra, *, allow_changed=False):
         old = parent["pilot"] if parent else {}
         gain = row["raw_pointer_types_removed"] - old.get("raw_pointer_types_removed", 0)
         different = row["candidate_sha256"] != old.get("candidate_sha256", expected)
-        if (gain <= 0 or row["control_sha256"] != expected or (not different and not preserves_traversals(old, row))
+        if (gain <= 0 or row["control_sha256"] != expected or not preserves_traversals(old, row)
                 or (different and (not allow_changed or row["candidate_sha256"] == expected or not namespace_available(key, row)))
                 or (parent and row["parent_sources_sha256"] != old["parent_sources_sha256"])
                 or any(field in old and old[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256"))):
@@ -192,6 +191,7 @@ def compatible_selection(control, original, extra, *, allow_changed=False):
 
 
 def link_cohort(control, original, link_log, directory, through, output, volume, extra=None, *, allow_changed=False, linux_archive_cache=False):
+    from recount_identical_ffi import preserves_traversals
     base = read(original)
     effective = compatible_selection(control, original, extra, allow_changed=allow_changed)
     schedule = read(directory / "schedule.json")
@@ -226,7 +226,9 @@ def link_cohort(control, original, link_log, directory, through, output, volume,
             previous_row = effective["archives"].get(key, {}).get("pilot", {})
             if row["raw_pointer_types_removed"] <= previous_row.get("raw_pointer_types_removed", 0):
                 continue
-            if any(field in previous_row and previous_row[field] != row.get(field) for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256")):
+            if (not preserves_traversals(previous_row, row)
+                    or any(field in previous_row and previous_row[field] != row.get(field)
+                           for field in ("bounded_parser", "bounded_cmp", "group_helper_sha256"))):
                 deferred[key] = "retain the selected algorithm pending a combined archive"
             elif row["candidate_sha256"] == row["control_sha256"]:
                 if previous_row.get("candidate_sha256", row["control_sha256"]) == row["control_sha256"]:
