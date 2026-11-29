@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded GNU option permutation linked into one executable with all 28 rebuilt archives. It matched upstream in **354** package commands and **112** argument-order comparisons. [Inputs and executable checks](evidence/gnulib-getopt-permutation-multicall.json).
+
 Fresh compiler diagnostics confirmed 26 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **30** to **519,319** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-519319.json).
 
 The first 100 public GNU Coreutils names passed **24,160** canonical comparisons on one executable. All 18 package archives match the audited source selection. This verification reused 17,380 previously fingerprinted comparisons. The baseline still contains raw-pointer types. [Executable, package inputs and GNU checks](evidence/coreutils-wave-100-canonical-60de4c1ead3e.json).
