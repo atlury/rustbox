@@ -2667,6 +2667,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Replaying 23 more byte-identical archives lowered the 499-name compiler-source census from **549,566 to 548,233**. All earlier FFI pass results on the replaced archives are preserved. The physical link uses the same archive bytes. [Source gains and hashes](evidence/identical-source-548233.json).
+
 The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **647,698** across 499 names, down **179**. [Per-archive reductions and the tested executable](evidence/grouped-public-647698.json).
 
 The bounded ACL converters in debugfs passed **168** canonical multicall comparisons. [Compiler, executable and ACL evidence](evidence/e2fsprogs-acl-bytes-690656e1c1513c6.json).
