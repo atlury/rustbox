@@ -5,9 +5,12 @@ import argparse
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_package_pointer_wave import build_wave, wave_plan
+from package_pointer_batches import compiler_keys
+from run_package_pointer_wave import qualify_inputs
 from verify_unused_type_rebase import ROOT, digest, read, write_result
 
 
@@ -20,6 +23,27 @@ def check(control, source):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         original = read(source)
+        empty = root / "empty.json"
+        write_result(empty, dict(original, archives={}))
+        # The forced cache miss must send only this wave's actual cold archives
+        # to the linker and then validate that exact new physical executable.
+        keys = compiler_keys(control, read(queue)[0])
+        changes, identical = [], []
+        for k in keys:
+            if k in original["archives"]:
+                item = original["archives"][k]
+                row = item["pilot"]
+                dest = identical if row["candidate_sha256"] == row["control_sha256"] else changes
+                dest.append(ROOT / item["directory"])
+        assert changes
+        groups = [root / "unrelated"]
+        match = {"group": str(root / "physical")}
+        with patch("run_package_pointer_wave.select", side_effect=[None, match]) as lookup, \
+                patch("run_package_pointer_wave.qualify") as link:
+            assert qualify_inputs(control, source, queue, 1, empty, root / "log", root, groups) == match
+            assert lookup.call_args.args[-1] == [root / "physical"]
+            assert link.call_args.args[:5] == (control, empty, root / "log", root / "physical", changes)
+            assert link.call_args.kwargs == dict(extra_identical=identical, linux_archive_cache=True)
         key = next(k for k,v in plans[0]["archives"].items() if v == "applied")
         for name in ("archive", "control_sha256"):
             row = original["archives"][key]["pilot"].copy()
