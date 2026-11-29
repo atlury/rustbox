@@ -1,0 +1,91 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 649399,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 584671,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a": {
+      "archive_sha256": "792453617849142c1381c1809cfa11216f0e7ab5dcf0c788da7b56f708c6b2b6",
+      "gain": 95,
+      "pilot_sha256": "892a799c53fabd2d5db375480d47d1d7d988f7d631bc02694fe5c397c1e4e46b"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": {
+      "archive_sha256": "1f34344280edac03d781ebc7c4a5fde0874e989cf313dce98b8e631385cde697",
+      "gain": 12,
+      "pilot_sha256": "992ace6c564828e7d518d2f50b1b2def9f60fce980168ed7e816484742ce556a"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": {
+      "archive_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "gain": 2,
+      "pilot_sha256": "e404a9231963fbccab52a1bc946afc52dc47c91e1bfcc7b9d7b372eec62baebb"
+    },
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "archive_sha256": "d1299edd5085a1d3ab93e89f4724e097ccf2e398e7554d3fef8592c017b0c370",
+      "gain": 5,
+      "pilot_sha256": "254f7122e7f665f51f3dae2c50646a34fbdee3567bd0dc650c3153bfc023b6ee"
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "archive_sha256": "9df15344fbc56db3f972c06ce252118bbc178fa23be4f60033efbbbd183fe44b",
+      "gain": 51,
+      "pilot_sha256": "23a3b9ce90795c54c19bfc981731c3cc7f3e8226165fe628c83f8b6e880b1edd"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "archive_sha256": "b7adbf754257113cca235f26353f9c63cacd2d9c085b0ab516ca237eeafdf7a4",
+      "gain": 5,
+      "pilot_sha256": "44d0a5d9d79c1df2fbe99d636079c832d7c807967548296c6344217146bfb9eb"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "archive_sha256": "5c219faa12346f5e32f37bd22174f8439f11a326a48dc8402517039bee45aeca",
+      "gain": 321,
+      "pilot_sha256": "d2604d5ed8b78df4ac7ec8e04e84a8d366c5b296e4756fb959af1def93ca0f95"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "archive_sha256": "157fd60cf3d9ee54d42b46cd3623b03215e3afec0c997cdfe3b29b71f030609d",
+      "gain": 5,
+      "pilot_sha256": "be706e7176e54a1c3d5c6a7bfbecf868b43cbd3c166f83077b8ab2c1c4a78ed1"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "archive_sha256": "807db5c35371e1dfd3a0dbba4ecd823b62ac53ec99fca9c223b61073cd25760e",
+      "gain": 4,
+      "pilot_sha256": "d91075188516e9551e65b6a406337edac2b66690a716193313d79c36f4639674"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a": {
+      "archive_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+      "gain": 110,
+      "pilot_sha256": "720b2112cbfda0a6d2bb807f49570114f5718b4ebe03aefa0bc22056767fcd33"
+    },
+    "work/analysis/m4-1.4.21/translations/c2rust-0.22.1/m4-1.4.21-stable/target/release/libm4_1_4_21_normalized_audit.a": {
+      "archive_sha256": "f0fe9dedd83bae2870b6120bc94c75ba298f5c21e8ba8a21284e5209656708e4",
+      "gain": 6,
+      "pilot_sha256": "a0e6441d753094bf973f960f081d28412f0a3bbcc27c38f354ed7f6c5e43079a"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "76a703200a3b24b285aaed1e52f2ea253726668834243d577c6bcd09164d0ce2",
+  "previous_selection_sha256": "69da2e3751169a0aa0bf10474a687f063a8385b88214a421b2ee27d97d0cbf95",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "897a5993def8fc6b2b73b525b6117ed14c4fb1eb16c5788c9b8da130fd881ea5",
+  "selection_sha256": "6bc9de0735d3ddbd4997eb0de82aa0a55f22a6ff19596ba8c5ffa09ae7ba538c",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}
