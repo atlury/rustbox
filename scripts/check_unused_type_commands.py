@@ -266,21 +266,45 @@ def verify_private_filesystem(result, elf_hash):
         raise ValueError("E2fsprogs filesystem comparisons differ from the verified control coverage")
 
 
+def static_link_checksum(report, selected, side):
+    static = ROOT / "evidence/static-multicall-production-coreutils.json"
+    reference = json.loads(static.read_bytes())["link"]
+    link = report[side]["link"]
+    if (report["static_control_evidence_sha256"] != digest(static)
+            or report["parent"]["link"]["sha256"] != reference["elf_sha256"]
+            or link["coreutils_support"] != reference["coreutils_support"]
+            or any(report[name]["archive_sha256"] != {k: item["pilot"][field] for k, item in selected["archives"].items()}
+                   for name, field in (("parent", "control_sha256"), ("candidate", "candidate_sha256")))
+            or link["returncode"] or link["interpreter"] or link["direct_needed"]):
+        raise ValueError("unqualified static control or executable")
+    return link["sha256"]
+
+
 def check(elf, selection, comparison, *, side="candidate", changed_only=False, checkpoints=None):
     report = json.loads(comparison.read_bytes())
     selected = json.loads(selection.read_bytes())
-    if "static_control_evidence_sha256" in report:
-        static = ROOT / "evidence/static-multicall-production-coreutils.json"
-        reference = json.loads(static.read_bytes())["link"]
+    if "glibc_baseline" in report:
+        from prepare_static_glibc_sysroot import MANIFEST
+        if side != "candidate":
+            raise ValueError("select the original static receipt to check its parent")
+        baseline = report["glibc_baseline"]
+        baseline_sha = static_link_checksum(baseline, selected, "candidate")
         link = report[side]["link"]
-        if (report["static_control_evidence_sha256"] != digest(static)
-                or report["parent"]["link"]["sha256"] != reference["elf_sha256"]
-                or link["coreutils_support"] != reference["coreutils_support"]
-                or any(report[name]["archive_sha256"] != {k: item["pilot"][field] for k, item in selected["archives"].items()}
-                       for name, field in (("parent", "control_sha256"), ("candidate", "candidate_sha256")))
+        pins = json.loads(MANIFEST.read_bytes())
+        gss = ROOT / "evidence/static-glibc-sysroot-gss.json"
+        if (baseline_sha != report["old_static_sha256"]
+                or baseline["selection_sha256"] != report["selection_sha256"]
+                or report[side]["archive_sha256"] != baseline[side]["archive_sha256"]
+                or link["coreutils_support"] != baseline[side]["link"]["coreutils_support"]
+                or link["kerberos_inputs"] != baseline[side]["link"]["kerberos_inputs"]
+                or link["glibc_manifest_sha256"] != digest(MANIFEST) or link["gss_comparisons_sha256"] != digest(gss)
+                or link["glibc_map"]["libc.a"] != pins["prepared_libc_sha256"]
+                or link["glibc_map"]["libresolv.a"] != pins["glibc"]["libresolv.a"]
                 or link["returncode"] or link["interpreter"] or link["direct_needed"]):
-            raise ValueError("unqualified static control or executable")
+            raise ValueError("static libc variant differs from its qualified compiler or linker inputs")
         checksum = link["sha256"]
+    elif "static_control_evidence_sha256" in report:
+        checksum = static_link_checksum(report, selected, side)
     else:
         checksum = report[side]["sha256"]
     if report["selection_sha256"] != digest(selection) or checksum != digest(elf):
