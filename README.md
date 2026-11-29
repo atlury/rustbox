@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+GNU Inetutils validates six help-format columns by reading integers at byte offsets. Its Rust replacement borrows the caller’s initialized settings and compares the six named fields in GNU’s diagnostic order. Across 26 compiler-selected copies, this projects **182 fewer raw-pointer type occurrences**. The first-error name and settings after success or rejection matched GNU in **34,992 comparisons**, repeated under Memcheck. Three public commands matched all **108** formatting checks on the static control. The Inetutils build combines the column and argument-permutation changes in one archive build per engine. [Compiler-source replay](evidence/inetutils-help-columns-source.json) · [State and diagnostic checks](evidence/inetutils-help-columns-oracle.json) · [Public reference cases](evidence/inetutils-help-column-command-control.json).
+
 The 499-name compiler selection now contains **530,365 raw-pointer occurrences**. Another 2 cold archives account for 96 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-530365.json).
 
 The IPRoute2 archives for nstat, rtacct, vdpa removed **1,532** pointer types in private functions discarded by the linker. Their grouped executable passed **288** canonical comparisons and the routing-table checks. [Archive, executable and command hashes](evidence/iproute2-private-exports-nstat-rtacct-vdpa.json).

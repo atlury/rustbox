@@ -1,0 +1,371 @@
+{
+  "archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "after": "4dfe82312f8e1f35bb6f960749e13f3d3022b486c0660c6af58ab938caf9ee35",
+      "before": "0d47c4774aa621871bcb6ecb9f7491eb1fd1a83ebb84da05d8d406c443ddfce7",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "after": "b88c8d64aaa32086fb603f834ed0c5efbb099e19943016907f4d157497e3ddb3",
+      "before": "59bbfa03a94385f9f2fa6711b7544acb7352fc1a74529541b29fddfee5d100ec",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "after": "cb3f684d36168f3b472fb2459de26f4cc635fd3024d38c769a8f3d932610d990",
+      "before": "a00eff9be968e8d034844d4e6687e73100505b35779795da47884a74483dc331",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "after": "45aeb89bcc9cbd555ff5c27be493dd743682c12e34792211b7f2f12d64ba1585",
+      "before": "1e28b127ec585bbba5faaa28c32a9ce57f5b7750c2d987eadb53a49e46d12215",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "after": "b492d0f06f283a1a7bfe27537f2e4e506c66b9da15f6ad4f5b29fdce8635c663",
+      "before": "33ed0fa7a67efc2c07b242471374e1218b5f2d329800a3db49c21992e16c7d02",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "after": "d6f5d8972486b4eb992d99794ca8c02499eef31a86f033a4897b396439ca59f4",
+      "before": "10b6fea2496883070c0e289fc8cca632b021a30c6913430274b24d12cb000e06",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "after": "5e9c6778d5783b795ba3d80412562ccc111da77605a60cd5cf348efec8ae6a4c",
+      "before": "e02bcbf0c95e524225e7479a605ec655c15c27812d444c9b9630b6df296ac08a",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "after": "42d052e02f19805f38f1b5deee0fab06df79d6348e94daeecaaed8a2d1a2aa19",
+      "before": "bf269cd629142077c62fd51a9e8b3ce1a4a02d04cf4f4c88963dda5cbfea17fc",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "after": "9a309b21ad64cf3a22d617da7c5afa1df1e39a32dc65d32ca1f3b9d41d56f91c",
+      "before": "45da155401b00b6393ef86b9389deeca4fb951ef747fee00113ba4d241fb8a51",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "after": "3de7d179050f57642555c8e19a47f0de3794e19acec9690875d7f4d0b0b8d585",
+      "before": "c5b8b263541ebe43f362e70b9a6ddfd902ce3fe6225d39684161817c713d8dab",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "after": "b1bb1eaecfedfabf692efa31c7154822b18df1fc13bc20cc794322329afa4867",
+      "before": "8c41e6d98e5071ad9d2402f3a7053aa28b7657083a52f773c8d2aba380baf003",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "after": "3effba1fa92eaec668758b37aa8af29b8b97731470d30198e72eb773beb5c8b9",
+      "before": "856495de173f72d5cc10d64ef1c9bc73fdd4de2174df6722432ff3a3b62fa580",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "after": "5e50ef8235a875a7a9bfaee50f9233505f3edcdf4e105a9850876a7f122dfaa5",
+      "before": "e766bc2353f117a029c4d21db5fe2527bdd14f3649817ab6882509ea2d0f927a",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "after": "32d67e923cc61d55b432ac37f5248b9c6b2c69fa471b7466f79a8aec04c28c6b",
+      "before": "7c122bfc0054e8f0099179bd9b1da779d6e6deed4c9121c9ec0414be2c0604b4",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "after": "b9d376e3ee66de700c5990db0dabe6f47f8f9159fab2df9ffcfd3aeb9e76baa6",
+      "before": "f1460bcb5e089d6b20fa6b1462cb1e4a540fef57173a340afb7d64078e68ed1c",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "after": "b7dab83917b833d3771740b8f5a910965290cd2989fd98952f105385cf5a2bb2",
+      "before": "4ea5a9f932f2fbe6feee212e6d4cf92dffad7949ffabb107232fb9915f93397d",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "after": "8d0ba96a09f8ac47124022fb33749eafc254dfb8ecdabdfcd295ffd3544e8ea4",
+      "before": "0fe9c2eb0b4cbe58f6131598d315c148dbed008f8d47c94ec953976bd05d8eab",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "after": "fa73fae464753802efac0621ff7393ea7e811603760764a19608a5782aefac45",
+      "before": "378128b90d9bfbbc3c3f528743c374e02cee836704d3691e6a41e45f35153169",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "after": "bed36474966cd37caa5e2da164ef4afe17748edc381928045feb47de2b101be7",
+      "before": "c4aa85f7baf24aacaf370941238ed0f63089532633b017e6d180b877888920e9",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "after": "bc67677ee6fe9324e0468269f2169f42176711102ef2155392502bec065d2e8d",
+      "before": "7e11b49ef63e8b4388d62f9aa397e5d83cd44a1d0f53f2940d78bd4079406193",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "after": "e2d39fa1e2ae3e7a62b766b44ae2d09e471d611ce81672de2443ee092a87c655",
+      "before": "fb85193fc8e37a2c932eecf231f2d002d4d248b4c63f6c22d10e2d6262753860",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "after": "b12c0e20ae51fe03334ae2fe5bbb04fc408a66bf58adfcdf9a387e05ce93c9c3",
+      "before": "4a2ed47f3591616fd98724656b31e4fcb02666cfb4fb4da2e8e41e77c4441982",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "after": "16087245b4ae2dd7e46fffffa6c24f943ac77a8833dfa0fafab3ae1d065512b8",
+      "before": "b2b0a766365cc54e3ae5099bfd992eeb2862f64a65c20cee2950651ef8e67e94",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "after": "8444b4e7c2423808a8069fe63f3b4a6aee0e16b36acc40b736e58696f0390984",
+      "before": "92e3596ae524bdbb8b32100de5d62571412abe494365bb4506193694f7f97e65",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "after": "349b44cba5226c683724aae46cf756e2eb0fa37a6dc88699490c8ba9a2216b37",
+      "before": "99c854abc40a6ec1826b0b5675afa6b341bb6d0015669b59247a7dd9f1daced3",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "after": "7f37f2a39cc7c8806391591551881b620a2a229e286780ca4be7f908d0551931",
+      "before": "18ef2ce1ef2308aef6d633a799aa9e495ae281bee8f7d3b64a5f595c86b762d8",
+      "facts": {
+        "canonical_sha256": "b7ca5bff33e51a89a7f4b4879b32afc47027f21914ba06052dfca00e20986ac1",
+        "descriptor_table_sha256": "e542be36a773c69044b35116239e41d1df54345c1588f31bb10aab03b6eb5408",
+        "generated_sha256": "490f42781f4e5676733a939762133dff2ff3a2da5a1510de258efcae0137a124",
+        "helper_sha256": "ed277793b2d2b5ca7b87346527fdb306a61c888b8201fe10fc1a300a5f7c3346",
+        "modules": {
+          "src/lib/argp_help.rs": 7
+        },
+        "raw_pointer_types_removed": 7
+      }
+    }
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "pointer_types": 182,
+  "selection_sha256": "86fcabf802957c02bf645d3bd5a4d0ae44f345407bbd4cbd7a574417779df2a5"
+}

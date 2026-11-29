@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from build_ffi_cohort import GETOPT_EXCHANGE, build
+from build_ffi_cohort import ARGP_COLUMNS, GETOPT_EXCHANGE, build
 from gnulib_getopt_exchange import GENERATED
 from qualify_projected_archives import checked_executable
 from recount_identical_ffi import preserves_traversals
@@ -39,7 +39,7 @@ def check_oracles():
 
 
 @census_scanners()
-def cold(control, parent_folder, store):
+def cold(control, parent_folder, store, *, permutation_only=False):
     check_oracles()
     parent = read(parent_folder / "pilot.json")
     key = parent["archive"]
@@ -47,7 +47,16 @@ def cold(control, parent_folder, store):
         raise ValueError("invalid getopt compiler parent")
     package = Path(key).parts[2]
     order = [GETOPT_EXCHANGE]
+    columns = package == "inetutils-2.8" and not permutation_only
+    if columns:
+        from test_inetutils_help_columns import checked_columns
+        checked_columns()
+        order.append(ARGP_COLUMNS)
     expected = build(control, key, parent, order)
+    if columns:
+        facts = expected["ffi_passes"][ARGP_COLUMNS]["facts"]
+        if len(facts["modules"]) != 1 or facts["raw_pointer_types_removed"] != 7:
+            raise ValueError("expected the typed six-column validator in the cold Inetutils archive")
     stage = expected["ffi_passes"][GETOPT_EXCHANGE]
     modules = stage["facts"]["modules"]
     if len(modules) != 1 or not preserves_traversals(parent, expected):
@@ -72,15 +81,23 @@ def group(control, empty, link_log, folders, output):
     oracle_sha = check_oracles()
     records = {}
     flags = []
+    with_columns = set()
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
-        if key in records or digest(folder / Path(key).name) != row["candidate_sha256"] or row["ffi_order"] != [GETOPT_EXCHANGE]:
+        order = row["ffi_order"]
+        if Path(key).parts[2] == "inetutils-2.8" and order == [GETOPT_EXCHANGE, ARGP_COLUMNS]:
+            with_columns.add(key)
+        elif order != [GETOPT_EXCHANGE]:
+            raise ValueError("unexpected getopt group recipe")
+        if key in records or digest(folder / Path(key).name) != row["candidate_sha256"]:
             raise ValueError("unexpected or repeated getopt archive")
         records[key] = row["candidate_sha256"]
         flags.extend(["--identical" if row["control_sha256"] == row["candidate_sha256"] else "--replace", folder])
     if len(records) != 28 or {Path(k).parts[2] for k in records} != PACKAGES.keys() or read(empty)["archives"]:
         raise ValueError("getopt group requires all 28 cold archives and the original link")
+    if with_columns and len(with_columns) != 26:
+        raise ValueError("incomplete set of Inetutils help-column substitutions")
     subprocess.run([sys.executable, "-B", ROOT / "scripts/qualify_package_rebuilds.py", control, empty, link_log,
                     output, "--linux-archive-cache", *flags], check=True)
     elf = output / "linked/rustbox"
@@ -98,14 +115,34 @@ def group(control, empty, link_log, folders, output):
     if (result != dict(baseline, binary_sha256=digest(elf)) or result["comparisons"] != 8 * sum(map(len, CASES.values()))
             or result["driver_sha256"] != digest(ROOT / "scripts/test_getopt_permutation_commands.py")):
         raise ValueError("public GNU permutation results differ from the command control")
-    return dict(binary_sha256=digest(elf), oracle_sha256=oracle_sha, archives=records, commands=commands,
-                permutation=result, linked_sha256=digest(output / "verified.json"))
+    evidence = dict(binary_sha256=digest(elf), oracle_sha256=oracle_sha, archives=records, commands=commands,
+                    permutation=result, linked_sha256=digest(output / "verified.json"))
+    if with_columns:
+        from test_inetutils_help_columns import checked_columns
+        from test_inetutils_column_commands import PROFILES, TOOLS
+        evidence["columns_oracle_sha256"] = checked_columns()
+        path = output / "columns.json"
+        if not path.is_file():
+            subprocess.run(["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
+                            "-v", f"{ROOT}:/work:ro", "-v", f"{output.resolve()}:/results", "-w", "/work",
+                            "-v", "rustbox-inetutils-2.8:/rustbox-inetutils:ro", "rustbox-e2fsprogs:2026-11-24",
+                            "python3", "-B", "scripts/test_inetutils_column_commands.py", "/results/linked/rustbox",
+                            commands["binary_sha256"], "/results/columns.json"], check=True)
+        columns = read(path)
+        baseline = read(ROOT / "evidence/inetutils-help-column-command-control.json")
+        if (columns != dict(baseline, binary_sha256=digest(elf))
+                or columns["comparisons"] != len(PROFILES) * len(TOOLS) * 4
+                or columns["driver_sha256"] != digest(ROOT / "scripts/test_inetutils_column_commands.py")):
+            raise ValueError("GNU help column diagnostics differ from the canonical command control")
+        evidence["columns"] = columns
+    return evidence
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
     one = modes.add_parser("cold")
+    one.add_argument("--permutation-only", action="store_true")
     for name in ("control", "parent_folder", "store"):
         one.add_argument(name, type=Path)
     all_tools = modes.add_parser("group")
@@ -114,6 +151,6 @@ if __name__ == "__main__":
     all_tools.add_argument("folders", nargs="+", type=Path)
     args = cli.parse_args()
     if args.mode == "cold":
-        print(cold(args.control, args.parent_folder, args.store))
+        print(cold(args.control, args.parent_folder, args.store, permutation_only=args.permutation_only))
     else:
         write_result(args.output / "getopt.json", group(args.control, args.empty, args.link_log, args.folders, args.output))
