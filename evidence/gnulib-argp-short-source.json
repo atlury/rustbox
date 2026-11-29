@@ -1,0 +1,1222 @@
+{
+  "archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "8a1564db36458d947525a6241953fdc0ea82c1f0b669e1e8e39bc4e8337bf352",
+        "before": "707d8ef483e90ea53122d18c6b37122b273017ae23f961cbf7551e6750f3be7d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "c4d9fdb0783a05c9dafe157fb63bb6400d6142001a814105be58f468fc987d09",
+        "before": "f7d5bab8cbc98f617474fec5b12eb32d893a0ee808afbdbf88aaafa8c8be1416",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "18b4a208b1ec2a5e67d77620db00d7ee8e531609a0a795e04a1be4dc69393178",
+        "before": "421406f1985530885db546fb28863dd8d94f9b67472e0c768aafd28f6c587b74",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "06a49b4a6ecaad0e18c1091c85648a52024f6e0eaf43fdff9cfeaf32a9512b6b",
+        "before": "2af0042cf4215c7766656be947d5d6cf90e265387f21da6359190b8f3e9213c9",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "529a02b16a275dad96ea788fd970bb1472b0c35c1b6ebf9849bd2b18b21b1a4b",
+        "before": "632e33b6c77fbcd9cdd3e58cfdebc489c1dc6e87a0f964d3ede03f7eea7a1058",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "21ac2b68c100590ac3bec2eef26fe1bae4bf9ec1aff8d3940dec2fbd43735338",
+        "before": "4ec3e981e3b667c1cfcf57221d59ae213111abf6f2b96801778deb400cbce2f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "7b3e324cf4ce675672b17719b1b790fa75386c4a7830866eed466020ce1cc8f1",
+        "before": "569707d4cbbc7a1141e9e3a83263e00af65b74cbdb54fb61fbdec6fa6b2bb71a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/dnsdomainname.rs": {
+        "after": "a57a8d53fe1705cf22c2c4ec1f93aa02935b725fe4eaba25edb5d924862f098f",
+        "before": "49a386800f3c7664e68e2a2e7721a384ef84ffbc07a7c1975a0b8c8a2b360e80",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "src/ftp/main.rs": {
+        "after": "b357decb993298698c6f0adbd0a1a4354a67aebfc80dcb412c2f6150fbf97af1",
+        "before": "e3c7d2f91b6aa4f368c0ad33a21751961347f8ba232569ec48b0cc1976504152",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_ba.rs": {
+        "after": "dd1b875a42f404bcff4ec25bc5183d388f493473c2163aa9f75c359fce87b746",
+        "before": "35a57c513c9b467645175d491a7e8ef657d658374e0c90fa204c985a7e5c7048",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "67477d17821448185b71964240a999acf49f568d7706a6332e8164bd1a8300f4",
+        "before": "9069313e65c6d65bed6b152409a429b13f0e8ffba09373a909a6a2f9dc09f53d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "81fb12b7380ee53008befdc31bc6eac1c25ed5b7f41e01fdb11df59bb7416802",
+        "before": "90da5d4efbda4ee9aff898dbaacc24a0923536952bfed1fdca3e93731ea452dd",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "310032c6e9b4bf69d24a6c4fecfb19d2161f8aea3a136f62ace5fed588f27cc0",
+        "before": "26fde2deaa742e37eed416af0e4c3d5300ad74f84e0cc7b081e23340e3d623cd",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "2cde4efea6ed644de03245fb4c9baf7c3cb5e6efa56365b4ae792083fd7f5283",
+        "before": "787f941bf36185bba51194a66988fd95c87f3fa252f82aed54bbe8844189eb2c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "1880f34e29a635245206a36b565aad5efb760a18f22379cb574552aa718b15c9",
+        "before": "b411f7ec668d9b0b49dacbb8eb8f08e86b7d739bfac272674f7e6bd91916428a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "2a23448695a2b1ab9b0ba05043c14672ed29a040652e9c81f55fd0fcc7556d81",
+        "before": "03a135d52ba19d2758bad8326fa8160a955905771ba5171baf04a549ad4c64a6",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "src/lib/argp_help.rs": {
+        "after": "0c02ce49e4153f4d664e36f2214795e94a80a0ae10e91e6f1bd6713140ba0c8a",
+        "before": "4ada2cb6f74e6cdfb5518fba414ae42424dcf6ecd9fed52b5490adada5d9d0af",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "5e6c2ab23fd6d7586c18cad18557d28dd144ffcf81bb317b162e5c5468269feb",
+        "before": "f4122a3660cd5e7409ab501125eb9cb35f284ca98768117633332807ae6752fd",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "8a1564db36458d947525a6241953fdc0ea82c1f0b669e1e8e39bc4e8337bf352",
+        "before": "707d8ef483e90ea53122d18c6b37122b273017ae23f961cbf7551e6750f3be7d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "c4d9fdb0783a05c9dafe157fb63bb6400d6142001a814105be58f468fc987d09",
+        "before": "f7d5bab8cbc98f617474fec5b12eb32d893a0ee808afbdbf88aaafa8c8be1416",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "4df00590cfea9aa829799ba5b3b40a428f0a57888cbd2b1b99021d1d8e88ffbb",
+        "before": "c0b14cda72167d763ad2191f0ef3dbf210726df7bb71f7042b9dd1b13b936d0b",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "06a49b4a6ecaad0e18c1091c85648a52024f6e0eaf43fdff9cfeaf32a9512b6b",
+        "before": "2af0042cf4215c7766656be947d5d6cf90e265387f21da6359190b8f3e9213c9",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "529a02b16a275dad96ea788fd970bb1472b0c35c1b6ebf9849bd2b18b21b1a4b",
+        "before": "632e33b6c77fbcd9cdd3e58cfdebc489c1dc6e87a0f964d3ede03f7eea7a1058",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "21ac2b68c100590ac3bec2eef26fe1bae4bf9ec1aff8d3940dec2fbd43735338",
+        "before": "4ec3e981e3b667c1cfcf57221d59ae213111abf6f2b96801778deb400cbce2f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "7b3e324cf4ce675672b17719b1b790fa75386c4a7830866eed466020ce1cc8f1",
+        "before": "569707d4cbbc7a1141e9e3a83263e00af65b74cbdb54fb61fbdec6fa6b2bb71a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/hostname.rs": {
+        "after": "3ce3e8c9c49b5b46b708ae1c87d898bc28be640ee977529e964cca75f81049a6",
+        "before": "94df99016e942aa64d74b911d5dd32d5f47817db05daaae4b00d56f56a34ca71",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "src/ifconfig/changeif.rs": {
+        "after": "cc09578c83f7872ea0f9d299c1f85dcae124a069fa8e0bf2e56008d3a2c3b88a",
+        "before": "c33f7847a27c443d44f2731f7760c91a076581bd0f794ce08e04a76bc837b7ee",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/ifconfig/flags.rs": {
+        "after": "e30ea1670d5b091ad62fb019b171152815bb59b9ec4f1625a9a3cbae421d8141",
+        "before": "d1017bc929049409beb75a9ac9b5fbb57c7ca4df2785ec5d744d70d52f7362c7",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/ifconfig/ifconfig.rs": {
+        "after": "6fd4028d636bde20b29470884a7b19f543ead1d9607738fb3d37b50c6667e340",
+        "before": "0feb48d93eaf515432c40eff7ebef07d6626fbd0ce0c8419bbcde56199a0d686",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/ifconfig/options.rs": {
+        "after": "e6744536c024c862ba00afc268e031f3d71e9004939ce0b0f801631a4058e954",
+        "before": "d8a0f45357c730b4e21f2ead8de5665e30ec47c49bf2a14751fcfb4c75bb5e9d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/ifconfig/printif.rs": {
+        "after": "f54badaca46c46092c0beea16e8964aee8c26ddc144c4d69da6db0a8b22010fc",
+        "before": "a1b15e01799e75f4c48ddff71984cdd7127ca64b2461f658044fa111e840660e",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/ifconfig/system.rs": {
+        "after": "b50dba26431f6585a3bd7d7367f08c1cc60761ddf196efe5507ea6d9191a34f3",
+        "before": "cb811f48fb71c6eaae16df05b1cdcf5ffe655c54841e2cb7a7c3d4f554c5c523",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_ba.rs": {
+        "after": "25f6d027ba57c73792c373e98563328cdbcce635797e7af6e32e14239a6bfdae",
+        "before": "30d4ffc35389a2ac834e6ec021b5c084759829a2d87c1775fd5032218f008346",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "814df929311886c5d685dde90f0a8f8d024447c0f2c624d0ddd4381fe2a591ac",
+        "before": "0f891f3cb45ac462eb9087c29438156121939e63c970225c599021d12f689170",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "090c285b5f70577348d4a8571e413821906e981b8dbb80a369a7df6874d449af",
+        "before": "8b86333ba610af0fc4f5cd5b10780e2b50667de7858dcfd5db6dff131da551e3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "0442df21eb6168dc57c7ad23058cf7e46e6a524afd920f5c227beeb65cedd274",
+        "before": "d1825c5574f5890f1e233b7f2b45a9edfe281d6674638af751cd390da8cd07d0",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "36b63382d5f9cdf83de6cfe78d57c0218dc9f3fb638dc1cd417ccb94fef1562c",
+        "before": "0ca2f6c9e4a580a16f15b177e532a8f13b1e1c1f4aaf0fd28ec7181e7c6e9688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "5f3ecb2d89b0ab72a7bd535c19829dfb6c8dbbde6945fac530937df89ae41f15",
+        "before": "4907b260e27e7448f5095c7a58fd90e2595edbdbba089ea6ab581e7c0d914699",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "b7f44eb2b4bae84c0c56cc7c3562561934eff28ac5e6f5c112fe9e20980feab5",
+        "before": "c7b3f3b86fa5a434a592dcb42ed2254dc6341ab61d15fa50a72bab4b1618914a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "8a1564db36458d947525a6241953fdc0ea82c1f0b669e1e8e39bc4e8337bf352",
+        "before": "707d8ef483e90ea53122d18c6b37122b273017ae23f961cbf7551e6750f3be7d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "c4d9fdb0783a05c9dafe157fb63bb6400d6142001a814105be58f468fc987d09",
+        "before": "f7d5bab8cbc98f617474fec5b12eb32d893a0ee808afbdbf88aaafa8c8be1416",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "25f31b90e19302e777c803b0a008680adf6dccf14742ac99226f77158b434fcc",
+        "before": "cf7b0b9ac19ef4b6c7af16ef178cecb64bd2d4f00bc0975acb275863ebf52b81",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "06a49b4a6ecaad0e18c1091c85648a52024f6e0eaf43fdff9cfeaf32a9512b6b",
+        "before": "2af0042cf4215c7766656be947d5d6cf90e265387f21da6359190b8f3e9213c9",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "529a02b16a275dad96ea788fd970bb1472b0c35c1b6ebf9849bd2b18b21b1a4b",
+        "before": "632e33b6c77fbcd9cdd3e58cfdebc489c1dc6e87a0f964d3ede03f7eea7a1058",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "21ac2b68c100590ac3bec2eef26fe1bae4bf9ec1aff8d3940dec2fbd43735338",
+        "before": "4ec3e981e3b667c1cfcf57221d59ae213111abf6f2b96801778deb400cbce2f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "7b3e324cf4ce675672b17719b1b790fa75386c4a7830866eed466020ce1cc8f1",
+        "before": "569707d4cbbc7a1141e9e3a83263e00af65b74cbdb54fb61fbdec6fa6b2bb71a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/inetd.rs": {
+        "after": "f5bd18bb884ad5e8ce04983741f8f99d6c9536d0a8714388c77b17bf08e644c8",
+        "before": "7fdc7b5798c3ff16a9aa774495abf5d5ea462e343454930332296c9e6ecbd397",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "8a1564db36458d947525a6241953fdc0ea82c1f0b669e1e8e39bc4e8337bf352",
+        "before": "707d8ef483e90ea53122d18c6b37122b273017ae23f961cbf7551e6750f3be7d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "c4d9fdb0783a05c9dafe157fb63bb6400d6142001a814105be58f468fc987d09",
+        "before": "f7d5bab8cbc98f617474fec5b12eb32d893a0ee808afbdbf88aaafa8c8be1416",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "21f989387c8535fd40653c6ac6129a74e0990680c854e296725095af50945564",
+        "before": "e7290614cd3d373a4310bd3f1a5e731d5e619c07a01baa6b38d20331913a44a4",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "06a49b4a6ecaad0e18c1091c85648a52024f6e0eaf43fdff9cfeaf32a9512b6b",
+        "before": "2af0042cf4215c7766656be947d5d6cf90e265387f21da6359190b8f3e9213c9",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "529a02b16a275dad96ea788fd970bb1472b0c35c1b6ebf9849bd2b18b21b1a4b",
+        "before": "632e33b6c77fbcd9cdd3e58cfdebc489c1dc6e87a0f964d3ede03f7eea7a1058",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "21ac2b68c100590ac3bec2eef26fe1bae4bf9ec1aff8d3940dec2fbd43735338",
+        "before": "4ec3e981e3b667c1cfcf57221d59ae213111abf6f2b96801778deb400cbce2f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "7b3e324cf4ce675672b17719b1b790fa75386c4a7830866eed466020ce1cc8f1",
+        "before": "569707d4cbbc7a1141e9e3a83263e00af65b74cbdb54fb61fbdec6fa6b2bb71a",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/logger.rs": {
+        "after": "0a0725eda46d1fa8af9af3509584192f42620a2877b7de54253adbe3a6f6697b",
+        "before": "08cc7ae2da47ec9640d7e230c9a395deb4a524fc546eaeeadaa2090cdb663849",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "src/lib/argp_help.rs": {
+        "after": "ac1548a6b98b49940025a19ded862a7a54bcd53ae0eee61507de6560ebe86b9f",
+        "before": "017ba0b1a85d139b36bdff4bfc03506a1faf880f90737fa7106c2464c06d2bbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "dea279427bfe1c217f9e3445b3a842d3ea4299011561cfff4609ad7a8d89cf5f",
+        "before": "c9d5d85bd5d33743d53f39a96d3cfa11f46fb95f73ae04ffa96e26fda6b5327e",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "src/lib/argp_help.rs": {
+        "after": "aa707f540f5d7f30a204e4320c385351b6f40a35d4b0dd7f810bba33bab642cb",
+        "before": "cc4ea80b5ed9a75d14af54b17c70805724fe636edaf25f26bfcecda881c01367",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "ddfb61d2be372e1358f4ced6273d7bdaa67f2efd6c6cba238d247a435a1557f4",
+        "before": "f7ee607106941471e4433562aaaf30323a24c5dc266bd9155128c5620db68386",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "10a39236a85689e455dba3670713472d7d740f9b611bc1bb8abe646c5c6d9f3f",
+        "before": "88c86038a4bd239bb532ea789490ccfa9f93574bae2d4d0efcdb53c58aa887b3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rcp.rs": {
+        "after": "3bcdd5d1c228567224880c2342fa5cf4c53c9a5bd31952ec08bddea2ce10c2d1",
+        "before": "8535959a66d45e9ff4851fe6a749d404621e05352eb2eabc386e8513a44ad746",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "eb69b14d6bdf9970abdd2026369a2739b404a0c34418da98b8256f07aece4c20",
+        "before": "6623cdb1fdb137e309faa2cfaa510b4ba42c684834f1cc93ce084a8beeb53de7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rexec.rs": {
+        "after": "6e347250575abed86dc3663fac393adbde3fe404a40c4b7863048c4e9af6601c",
+        "before": "2b3a18b3e81620d363283ce6447cbcf67474c22543fd1f43b71a5d59ec9035c2",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "eb69b14d6bdf9970abdd2026369a2739b404a0c34418da98b8256f07aece4c20",
+        "before": "6623cdb1fdb137e309faa2cfaa510b4ba42c684834f1cc93ce084a8beeb53de7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rexecd.rs": {
+        "after": "eedd89e0c776f7dff751a8969a0803d078b554351add5ed7277db18993b9a9c4",
+        "before": "40fe8259be8424cf7575ff64a92b2ebc11fe70dc947d339ed7355b1c0ae3d9fb",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "2b67397cd794562a7e78c03c6098bf0050638cc975534e742d67edf3fd2081d8",
+        "before": "b0ec70e826fc9270d8a0ddedcc58e14531a05f4ff169ff4e2c1f2e282227b6e7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rlogin.rs": {
+        "after": "65c980a624083de7c6b3b558b682d05c5d165069acd89186eb430ed09d978e98",
+        "before": "fd73e930f9428fd0cf950d0aed1f44154099fd5f283c66d714b2f03c054b73ce",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "bc7978570cecc38534cd30a79f517675bfb542a5994d5d490aa9033683dca8db",
+        "before": "68806c36071d559ea4a5f182867619c82c8f1773c130617e3908b45bdd97286e",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rlogind.rs": {
+        "after": "4ba24b8ab62a15704b02c9dcb6566038654262db05b8de169a489976ed84e994",
+        "before": "29fd523233de75dc46e5c1c5d3a45ed55c78ac6cd8e4c9559be0b7013b817054",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "2b67397cd794562a7e78c03c6098bf0050638cc975534e742d67edf3fd2081d8",
+        "before": "b0ec70e826fc9270d8a0ddedcc58e14531a05f4ff169ff4e2c1f2e282227b6e7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rsh.rs": {
+        "after": "597105da5e67b5828766f282910db28cc4be54ad88de82e8828d07482bf0b153",
+        "before": "e9c7b1021fb6c555d4d80bc27baec01d82eae7f404bddb1382c69e6272ff6b3b",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "a86418309fadd829ed9d4921373d96fbce6be1cb6527d05056ef2d6595a3f0d7",
+        "before": "be4c7e5bf56a0cd2c1f7cbc031595c58cffa0b60783e5f1a90849cdcb9e18b00",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/rshd.rs": {
+        "after": "7a53ee213aba907818bd43fea35b277c9af8007983116c0f8c9ef2635505498e",
+        "before": "e61e89e0b08439e8a7b5fbd5254c9aab2bcca5240c495fe1efc63a596d692648",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "bc7978570cecc38534cd30a79f517675bfb542a5994d5d490aa9033683dca8db",
+        "before": "68806c36071d559ea4a5f182867619c82c8f1773c130617e3908b45bdd97286e",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/syslogd.rs": {
+        "after": "adaa01c727db18ed2a46de78d414a7e4159421a3e369440673261bcab5715662",
+        "before": "2d70eed958d6b7e5bea61603434bb65891c53ccb6b87efcf42cfeda4d36b7026",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "10a39236a85689e455dba3670713472d7d740f9b611bc1bb8abe646c5c6d9f3f",
+        "before": "88c86038a4bd239bb532ea789490ccfa9f93574bae2d4d0efcdb53c58aa887b3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/talk/talk.rs": {
+        "after": "355d9413cc8a72723f10be2ebac3bc899eaddcfaf822770347950397989b4967",
+        "before": "4d13a4db711eba3bfd7fdc9187878218e1bca3156a724baa00006e339e83743e",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "src/lib/argp_help.rs": {
+        "after": "1ec6f388323f390f237a35d27f1a2f145e03c78beb15a18af1a58080c94b76ff",
+        "before": "26c8678b11e36de6e4b67c9df8917802cd96120f6e1868fb8a2471864ccb7144",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "7f0b07bf5b981b9c87d9e68e04bb933260413bd524c8a60747040e8b73b7cd88",
+        "before": "cbcb0b3ddf556de4c833dd7e2d1cba01ea7c32666a5d42ba8b8a4e7d50e4c7ce",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "06f83c2aa5d7f7479ca55317b6913ac96a8b2698047e944c0b50a4238686fbc9",
+        "before": "a163e629298b23194b591cd2ea9a3c6a43b8e7ca09ad5825ec6c493319c8fcd2",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e7aae92073b32c7347b1d872229c98dc7f06d225fe05f8516dd4f1fc004eb2be",
+        "before": "5a6deae02ce0838d1e67d26ce66c981b961b7541cdf09b6211a9ff31539dcc9b",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "10a39236a85689e455dba3670713472d7d740f9b611bc1bb8abe646c5c6d9f3f",
+        "before": "88c86038a4bd239bb532ea789490ccfa9f93574bae2d4d0efcdb53c58aa887b3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "b658c92f63a26037e5360ac2d3c8e519241a1e574aeab46cabe006ce86e142d0",
+        "before": "9f89451624216ef8682e5295eda1d5bce6bc40c1ef89744d54f3dd91c02f1cbc",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/telnet/main.rs": {
+        "after": "e48cd02ef35fc617da1e8d3f7131d075c2239aaea0492a02c33ba0fabd251118",
+        "before": "0ccfb06a9ded55ea5350b26400aa729d573829a0f0592b26a7e1962c1dee5780",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e0cddd9c27eed52b4bbb25045bd2698500be9d1cd5cc22528af07e26c85da690",
+        "before": "c3f101cdebb4f50a6336fdf209a99cf2e59392a378411ea462847fae8c5565e5",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "1ec6f388323f390f237a35d27f1a2f145e03c78beb15a18af1a58080c94b76ff",
+        "before": "26c8678b11e36de6e4b67c9df8917802cd96120f6e1868fb8a2471864ccb7144",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "7f0b07bf5b981b9c87d9e68e04bb933260413bd524c8a60747040e8b73b7cd88",
+        "before": "cbcb0b3ddf556de4c833dd7e2d1cba01ea7c32666a5d42ba8b8a4e7d50e4c7ce",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "ebba122a1ff5535cca54eb454d6ac9e260b511f63c6620225273afc18c8e1802",
+        "before": "2edbaae47e33a9f2edc868289626f17c2d8ad8c928f176e446e3df3e19a3aee0",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "07d9ab4972772a873c24e9b617cfbd49c973e1ae4e0cea9883e01754355d95cb",
+        "before": "5dce4b97d655e6b38b80c0a8d321b8c89f3c8687fe1a67633d7bc3f12a836051",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "2ca06f8f63d121330cb3f32c44e36118f126908e4dcc30ec456eb4aaebd0ec64",
+        "before": "6157d0dee36bce4de89fe6be876644776621405573e6232b4b790b5aeb8987f6",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/telnetd/telnetd.rs": {
+        "after": "25bd4c07ecb6316658ebc0e17e786be63c7da3d058989cb102ffb7bcd2b62c91",
+        "before": "be86522ba2932cbe948c460fb32004c2371e2411465a45d4123278d52f12dfa6",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "10a39236a85689e455dba3670713472d7d740f9b611bc1bb8abe646c5c6d9f3f",
+        "before": "88c86038a4bd239bb532ea789490ccfa9f93574bae2d4d0efcdb53c58aa887b3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/tftp.rs": {
+        "after": "fe3dc335e8e77094d89f16d460c82e3ba8fc1bb883c31d9928832104f6987ed4",
+        "before": "ff674f85a3ce931c51a5b85c33031ed965d61a969f9613cab6769a2686050564",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "10a39236a85689e455dba3670713472d7d740f9b611bc1bb8abe646c5c6d9f3f",
+        "before": "88c86038a4bd239bb532ea789490ccfa9f93574bae2d4d0efcdb53c58aa887b3",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/tftpd.rs": {
+        "after": "8320fd35a1f5527618555a12ef006e03a894806ecf7574e5d343b8c0b806519e",
+        "before": "1316824f037f35ff1f566009d8bb1300533ba61c2f85b2ae72f0c09e98d433f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "eb69b14d6bdf9970abdd2026369a2739b404a0c34418da98b8256f07aece4c20",
+        "before": "6623cdb1fdb137e309faa2cfaa510b4ba42c684834f1cc93ce084a8beeb53de7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/traceroute.rs": {
+        "after": "ef67760e240bf92f0cc5a7d94d782e93a3d449a8cb345a3e94e9210c9a3613f3",
+        "before": "028f908dca091f50e0f2782cedf1d7b7fa57f84557d752538a9637a9419f1c2d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "src/lib/argp_ba.rs": {
+        "after": "d7769169fd82ba67b1a207206950ba584b2f558b0a655c012331637d744025d0",
+        "before": "01ee60c6aa4df7549f7e4ad817c252d59d1e4c59af50926a49028c4371d929e4",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_eexst.rs": {
+        "after": "e3c60276d7b9a43b24e51bf78a438966d3cdd9b6bde12bd6191e167e5a8ad913",
+        "before": "90168e2487ce1f0274d02ca162f3cfdc1dc8c6e3d9aa5b2517a5d5df8bfb947f",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_help.rs": {
+        "after": "2b67397cd794562a7e78c03c6098bf0050638cc975534e742d67edf3fd2081d8",
+        "before": "b0ec70e826fc9270d8a0ddedcc58e14531a05f4ff169ff4e2c1f2e282227b6e7",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "44b2d69d462c7fe41cc6cf92fc859f1374d2971649850cc8573f121ce29ef956",
+        "before": "d9d6e32d69e8af1bfecf977b96948c270268ab21e40ef08dc68a7f13dde5cdbf",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_pv.rs": {
+        "after": "c5c8e984d6618af312623e950fed2e6a4e5631fd300f5b22e4bd3e524ab607a5",
+        "before": "d9d53fc70183c40dd2696e1a23b13a4ece419e5b9f4b2616a25b36c55626ad6c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_pvh.rs": {
+        "after": "fd523445747e4fb9525164f9e2cefa7518d75464f25881ee34f60190bce1b2b7",
+        "before": "e1dad04d963c2a1323afce84e6273fd6aa988ebc5e8710d6f1554884419a57f3",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/lib/argp_version_etc.rs": {
+        "after": "ec4f76d9580daaa97be68fba1db49dcd90e9a37c46b515d544e725c07398a08c",
+        "before": "a611d6b977f00585a9bbcc493c6594c915b848eddf8126e73bf406cdc4ea6688",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/uucpd.rs": {
+        "after": "a75119534236b2585e83c0a54845986cfd6e15cf3f6d767dfed318eec075809b",
+        "before": "285b37d5c0d0f9ebe1e4878019cc41faa4d728d9df363772931437da6cec4847",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "src/lib/argp_help.rs": {
+        "after": "cc46451073601f36a05c45a658535a5beb8b0c3b817c86c4cfbd85a3e208afe6",
+        "before": "2a2d2615cda51f65cfa5da34066d8ab0e066066c87ccb233a3b3c4ad1e7bf688",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/lib/argp_parse.rs": {
+        "after": "ddfb61d2be372e1358f4ced6273d7bdaa67f2efd6c6cba238d247a435a1557f4",
+        "before": "f7ee607106941471e4433562aaaf30323a24c5dc266bd9155128c5620db68386",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      }
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "src/gnu/argp_eexst.rs": {
+        "after": "a8c575a4c76ef2724e9b4cafa6a532fca44f2523f823b86f7bdac37b90279051",
+        "before": "5ab1b2c63c3a8ad30e77f84c321f4f84ab1411e7064978ed11e5f087e6968f26",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/gnu/argp_help.rs": {
+        "after": "811169a888992f447c04a6d7e8caa0e2f0b223dd0df70d90b624afe458bdf971",
+        "before": "572b99d18f6b5265b92b1be08cf09b19868fd3cd0b1bfa51296a12ba4e75b95b",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/gnu/argp_parse.rs": {
+        "after": "cfd70ad1300236aa14571f6ef31a8dbe02031aefe224013bb9492de5bdd62873",
+        "before": "835935ca5b72200def907cf742dfc49ffbd39d8bc68120988364174c83d117d5",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/gnu/argp_pvh.rs": {
+        "after": "74a77aa6f315de16603118cba8db84228669cf4fcf81ad1e94b29a3b92d6a6dc",
+        "before": "626b30a458a5159d40d13b690e287bdeea82709e1cad0b4d6dc85e98f2e3d5da",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/gnu/argp_version_etc.rs": {
+        "after": "838839dd2ce6730b8d4a50c7064e22b4568b943ca3ae518d29922604842ffd85",
+        "before": "a5926e10982db6b37a5403dbd6ac8e1536281577f305e5ec7850eac298069181",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/gnu/argp_xinl.rs": {
+        "after": "8eb0c0429dbf3e3b5ff5e5d0e7a9c9bbd6b03d701ad9a26327f85ec3908af6ae",
+        "before": "bcd9b29f4def7994075f2a07c9a1adce61299e56e81a4528fa2f892627bb1ba9",
+        "raw_pointer_types_removed": 0,
+        "treatment": "scalar_classifier"
+      },
+      "src/rmt/rmt.rs": {
+        "after": "f9ba45633fca491551859f7d9b0d775a57b5c2e5108385ebeef71b12465581fc",
+        "before": "6d934cc7e4f8d5c760febb69059ab0d51a64e51e239879c5eb1dc02ff9f2750d",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/names.rs": {
+        "after": "bb49e350c2bdcfeb0423a2a6cf2f61dbc45b83de5d1c895d394fc12a2233c902",
+        "before": "e7ef6a4db14dbbd2b155caf35eb16e7228f9ed374eb241e6d38c85c15487b189",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      },
+      "src/src/tar.rs": {
+        "after": "d4cf463e03129adfe31d9ddf166771d719da36d12ee1db033d380b866eb2d98a",
+        "before": "8249d42de13f8b930e2807ee29b77c7eec68f319e506cd797a460bc54ebc5b1c",
+        "raw_pointer_types_removed": 1,
+        "treatment": "unused_private_definition"
+      }
+    }
+  },
+  "canonical_sha256": {
+    "inetutils-2.8/lib/argp.h": "432c3696d39b3b10648075eb5bb678756b5cadf68c82be158fb1e09a7e90f62b",
+    "tar-1.35/gnu/argp.h": "432c3696d39b3b10648075eb5bb678756b5cadf68c82be158fb1e09a7e90f62b"
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "helper_sha256": "12a1f673a2cb72754037eeef0f7405556ad18fc5c6fb346c886e94807e3b4d26",
+  "raw_pointer_types_removed": 137,
+  "selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d",
+  "treatments": {
+    "scalar_classifier": 55,
+    "unused_private_definition": 137
+  }
+}

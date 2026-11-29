@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, BASENAME, GETOPT_EXCHANGE, build
+from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, ARGP_SHORT, BASENAME, GETOPT_EXCHANGE, build
 from qualify_projected_archives import checked_executable
 from recount_identical_ffi import preserves_traversals, traversal_facts
 from test_getopt_permutation_commands import CASES
@@ -63,7 +63,7 @@ def verified_stages(row):
 
 
 @census_scanners()
-def cold(control, parent_folder, store, *, permutation_only=False, include_paths=True):
+def cold(control, parent_folder, store, *, permutation_only=False, include_paths=True, include_short=True):
     check_oracles()
     parent = read(parent_folder / "pilot.json")
     key = parent["archive"]
@@ -92,13 +92,31 @@ def cold(control, parent_folder, store, *, permutation_only=False, include_paths
             if prior != path_facts:
                 raise ValueError("unrecognized GNU path traversal in compiler parent")
             inherited.append(BASENAME)
+    short_facts = None
+    if (include_short and include_paths and not permutation_only and package in ("inetutils-2.8", "tar-1.35")):
+        from gnulib_argp_short import ranked_facts
+        from test_gnulib_argp_short import checked
+        checked(ROOT / "evidence/gnulib-argp-short-oracle.json")
+        short_facts = ranked_facts(key)
+        prior = traversal_facts(parent).get(ARGP_SHORT)
+        if prior is not None:
+            if prior != short_facts:
+                raise ValueError("unrecognized short-option predicate in compiler parent")
+            inherited.append(ARGP_SHORT)
+        if short_facts["raw_pointer_types_removed"] or set(order) - set(inherited) or prior is not None:
+            order.append(ARGP_SHORT)
+        else:
+            # This input has only live predicates. Bundle it with the next type reduction.
+            short_facts = None
     missing = [stage for stage in order if stage not in inherited]
     if not missing:
         return parent_folder
     expected = build(control, key, parent, missing)
     if path_facts is not None and traversal_facts(expected).get(BASENAME) != path_facts:
         raise ValueError("grouped GNU path replacement differs from independently ranked compiler source")
-    if not (set(order) - {BASENAME}).issubset(verified_stages(expected)) or not preserves_traversals(parent, expected):
+    if short_facts is not None and traversal_facts(expected).get(ARGP_SHORT) != short_facts:
+        raise ValueError("combined GNU short-option substitutions differ from the reviewed compiler sources")
+    if not (set(order) - {BASENAME, ARGP_SHORT}).issubset(verified_stages(expected)) or not preserves_traversals(parent, expected):
         raise ValueError("GNU traversal replacements or inherited implementations changed")
     store.mkdir(parents=True, exist_ok=True)
     folder = store / (Path(key).stem + "-" + expected["candidate_sources_sha256"][:16])
@@ -118,6 +136,7 @@ def group(control, empty, link_log, folders, output):
     with_columns, with_lookup = set(), set()
     lookup_paths = {}
     basename_archives = {}
+    short_archives = {}
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
@@ -136,6 +155,11 @@ def group(control, empty, link_log, folders, output):
             if traversal_facts(row)[BASENAME] != read(RANK)["archives"][key]["facts"]:
                 raise ValueError("linked input differs from its bounded GNU path source")
             basename_archives[key] = row["candidate_sha256"]
+        if ARGP_SHORT in traversal_facts(row):
+            from gnulib_argp_short import ranked_facts
+            if traversal_facts(row)[ARGP_SHORT] != ranked_facts(key):
+                raise ValueError("linked archive differs from its reviewed short-option substitution")
+            short_archives[key] = row["candidate_sha256"]
         records[key] = row["candidate_sha256"]
         flags.extend(["--identical" if row["control_sha256"] == row["candidate_sha256"] else "--replace", folder])
     if set(records) != set(expected_stages()[GETOPT_EXCHANGE]) or len(records) != 28 or read(empty)["archives"]:
@@ -163,6 +187,10 @@ def group(control, empty, link_log, folders, output):
         raise ValueError("public GNU permutation results differ from the command control")
     evidence = dict(binary_sha256=digest(elf), oracle_sha256=oracle_sha, archives=records, commands=commands,
                     permutation=result, linked_sha256=digest(output / "verified.json"))
+    if short_archives:
+        from test_gnulib_argp_short import checked
+        evidence["short_option_oracle_sha256"] = checked(ROOT / "evidence/gnulib-argp-short-oracle.json")
+        evidence["short_option_archives"] = short_archives
     if basename_archives:
         from gnulib_basename import checked_oracle
         from qualify_gnulib_basename import ORACLE
@@ -265,6 +293,7 @@ if __name__ == "__main__":
     modes = cli.add_subparsers(dest="mode", required=True)
     one = modes.add_parser("cold")
     one.add_argument("--permutation-only", action="store_true")
+    one.add_argument("--without-short-options", action="store_true", help="reproduce the earlier parser and basename profile")
     one.add_argument("--parser-only", action="store_true", help="reproduce the preceding Inetutils parser-only profile")
     for name in ("control", "parent_folder", "store"):
         one.add_argument(name, type=Path)
@@ -277,7 +306,8 @@ if __name__ == "__main__":
         resume.add_argument(name, type=Path)
     args = cli.parse_args()
     if args.mode == "cold":
-        print(cold(args.control, args.parent_folder, args.store, permutation_only=args.permutation_only, include_paths=not args.parser_only))
+        print(cold(args.control, args.parent_folder, args.store, permutation_only=args.permutation_only, include_paths=not args.parser_only,
+                   include_short=not args.without_short_options))
     elif args.mode == "rebase":
         args.output.mkdir(parents=True, exist_ok=True)
         with census_scanners():

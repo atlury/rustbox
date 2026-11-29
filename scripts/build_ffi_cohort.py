@@ -43,6 +43,7 @@ EXCLUSIVE_OPTIONS = "util-linux-exclusive-options"
 ARGP_COLUMNS = "inetutils-help-columns"
 ARGP_INPUT = "inetutils-argp-input"
 BASENAME = "gnulib-basename"
+ARGP_SHORT = "gnulib-argp-short"
 LONGOPT = "util-linux-bounded-longopt"
 GETOPT_EXCHANGE = "gnulib-getopt-exchange"
 ASCII_CASE = "util-linux-ascii-case"
@@ -77,6 +78,9 @@ def run_pass(view, hashes, name):
         return substitute(view, hashes)
     if name == LONGOPT:
         from util_linux_longopt import substitute
+        return substitute(view, hashes)
+    if name == ARGP_SHORT:
+        from gnulib_argp_short import substitute
         return substitute(view, hashes)
     if name == BASENAME:
         from gnulib_basename import substitute
@@ -170,7 +174,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_DX_COUNTLIMIT, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, ASCII_CASE, LONGOPT, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT, BASENAME, ARGP_SHORT, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -265,6 +269,10 @@ def build(link, key, parent, order, output=None, *, reuse=()):
         raise ValueError("bounded directory-index counts require E2fsprogs")
     if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
         raise ValueError("bounded directory walks require an E2fsprogs archive")
+    if ARGP_SHORT in order:
+        from gnulib_argp_short import PACKAGES
+        if Path(key).parts[2] not in PACKAGES:
+            raise ValueError("GNU short-option checks require a reviewed argp header")
     if BASENAME in order:
         from test_gnulib_basename import PACKAGES
         if Path(key).parts[2] not in PACKAGES:
