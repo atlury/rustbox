@@ -1,0 +1,359 @@
+{
+  "counts": {
+    "all": {
+      "after": 646096,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583759,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "e2e2adb3dd72a28d953ba010c0b2a4d4eb99f1bc9b1e682506699588ae066057",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a": {
+      "directory": "work/analysis/foreign-declarations-691644/libvdpa_audit-101daef0beb6",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a",
+        "candidate_sha256": "5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11",
+        "candidate_sources_sha256": "d013be0a7bff2920d0368d41f88c8c5cedb2ee884d3d5a514753dcfe9243c3e9",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/release/libvdpa_audit.a",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11",
+        "declarations_removed": 75,
+        "parent_sources_sha256": "7dbdb56fe9c9bc9e1aa3530c5a8d96ad881feb48dac147a5dd74b9623cb8cdd6",
+        "ranges": {
+          "src/lib/color.rs": [
+            [
+              539,
+              719
+            ],
+            [
+              782,
+              829
+            ],
+            [
+              834,
+              907
+            ],
+            [
+              2088,
+              2142
+            ],
+            [
+              2147,
+              2183
+            ],
+            [
+              2188,
+              2247
+            ],
+            [
+              2252,
+              2293
+            ]
+          ],
+          "src/lib/json_print.rs": [
+            [
+              730,
+              910
+            ],
+            [
+              974,
+              1021
+            ],
+            [
+              1026,
+              1099
+            ],
+            [
+              4655,
+              4709
+            ],
+            [
+              4714,
+              4750
+            ],
+            [
+              4755,
+              4814
+            ],
+            [
+              4819,
+              4860
+            ]
+          ],
+          "src/lib/json_writer.rs": [
+            [
+              639,
+              819
+            ],
+            [
+              914,
+              961
+            ],
+            [
+              966,
+              1039
+            ]
+          ],
+          "src/lib/libnetlink.rs": [
+            [
+              1102,
+              1282
+            ],
+            [
+              1825,
+              1872
+            ],
+            [
+              1877,
+              1950
+            ],
+            [
+              4423,
+              4477
+            ],
+            [
+              4482,
+              4518
+            ],
+            [
+              4523,
+              4582
+            ],
+            [
+              4587,
+              4628
+            ]
+          ],
+          "src/lib/ll_addr.rs": [
+            [
+              650,
+              830
+            ],
+            [
+              835,
+              882
+            ],
+            [
+              887,
+              960
+            ],
+            [
+              2242,
+              2296
+            ],
+            [
+              2301,
+              2337
+            ],
+            [
+              2342,
+              2401
+            ],
+            [
+              2406,
+              2447
+            ]
+          ],
+          "src/lib/ll_map.rs": [
+            [
+              708,
+              888
+            ],
+            [
+              941,
+              988
+            ],
+            [
+              993,
+              1066
+            ],
+            [
+              3365,
+              3419
+            ],
+            [
+              3424,
+              3460
+            ],
+            [
+              3465,
+              3524
+            ],
+            [
+              3529,
+              3570
+            ]
+          ],
+          "src/lib/mnl_utils.rs": [
+            [
+              810,
+              990
+            ],
+            [
+              1043,
+              1090
+            ],
+            [
+              1095,
+              1168
+            ],
+            [
+              4682,
+              4736
+            ],
+            [
+              4741,
+              4777
+            ],
+            [
+              4782,
+              4841
+            ],
+            [
+              4846,
+              4887
+            ]
+          ],
+          "src/lib/mpls_ntop.rs": [
+            [
+              561,
+              741
+            ],
+            [
+              746,
+              793
+            ],
+            [
+              798,
+              871
+            ],
+            [
+              1117,
+              1171
+            ],
+            [
+              1176,
+              1212
+            ],
+            [
+              1217,
+              1276
+            ],
+            [
+              1281,
+              1322
+            ]
+          ],
+          "src/lib/mpls_pton.rs": [
+            [
+              544,
+              724
+            ],
+            [
+              729,
+              776
+            ],
+            [
+              781,
+              854
+            ],
+            [
+              1276,
+              1330
+            ],
+            [
+              1335,
+              1371
+            ],
+            [
+              1376,
+              1435
+            ],
+            [
+              1440,
+              1481
+            ]
+          ],
+          "src/lib/rt_names.rs": [
+            [
+              1104,
+              1284
+            ],
+            [
+              1289,
+              1336
+            ],
+            [
+              1341,
+              1414
+            ],
+            [
+              2958,
+              3012
+            ],
+            [
+              3017,
+              3053
+            ],
+            [
+              3058,
+              3117
+            ],
+            [
+              3122,
+              3163
+            ]
+          ],
+          "src/lib/utils.rs": [
+            [
+              1869,
+              1916
+            ],
+            [
+              1921,
+              1994
+            ]
+          ],
+          "src/vdpa/vdpa.rs": [
+            [
+              678,
+              858
+            ],
+            [
+              863,
+              910
+            ],
+            [
+              915,
+              988
+            ],
+            [
+              6726,
+              6780
+            ],
+            [
+              6785,
+              6821
+            ],
+            [
+              6826,
+              6885
+            ],
+            [
+              6890,
+              6931
+            ]
+          ]
+        },
+        "raw_pointer_types_removed": 68,
+        "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+        "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+      }
+    }
+  },
+  "selection_sha256": "a02ccd87b0ccdb24b5c7b146e4c49e7389f1e083060cfa0344345621d6778dde"
+}

@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,096** across 499 names, down **64**. [Per-archive reductions and the tested executable](evidence/grouped-public-646096.json).
+
 The glibc 2.44 static executable looked for the French and Japanese character-conversion modules under `/usr/lib/gconv`, which is absent in the Ubuntu test root. The canonical shared GNU executable opened the installed multiarch module cache and converters. Pointing the static trial at the Ubuntu modules triggered a glibc loader assertion in seven command cases. This diagnostic run records 48 results and six file-access traces. [Module paths, hashes and command results](evidence/static-locale-module-probes.json).
 
 The bounded GNU basename functions matched all nine canonical releases under both Rust compilers, GCC and Clang. The 36 package/compiler combinations produced six distinct executables. Each passed **18,957** guarded-buffer comparisons and repeated them under Memcheck (**113,742** comparisons per run). The harness also checked the exact selected gzip control archive and reused its verified result on a second run. [Canonical tests](evidence/gnulib-basename-oracles.json) · [Compiled gzip archive](evidence/gnulib-basename-gzip-archive-control.json).
