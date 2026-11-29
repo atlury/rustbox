@@ -7,3 +7,5 @@ import RustboxCore.Sleep
 import RustboxCore.Mode
 import RustboxCore.Base64
 import RustboxCore.Factor
+import RustboxCore.Base32
+import RustboxCore.Sum

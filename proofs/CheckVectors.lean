@@ -9,6 +9,8 @@ open RustboxCore.Sleep
 open RustboxCore.Mode
 open RustboxCore.Base64
 open RustboxCore.Factor
+open RustboxCore.Base32
+open RustboxCore.Sum
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -114,3 +116,14 @@ def main : IO Unit := do
   for n in facNums do
     let fs := String.intercalate "," ((trialFactorize n).map toString)
     IO.println s!"factor:{n}:{fs}"
+
+  let b32Blocks : List (UInt8 × UInt8 × UInt8 × UInt8 × UInt8) :=
+    [(0x61, 0x62, 0x63, 0x64, 0x65), (0x00, 0xff, 0x80, 0x7f, 0x01)]
+  for (b0, b1, b2, b3, b4) in b32Blocks do
+    let enc := encodeBlock5 b0 b1 b2 b3 b4
+    let dec := decodeBlock8 enc
+    IO.println s!"b32:{b0.toNat}:{b1.toNat}:{b2.toNat}:{b3.toNat}:{b4.toNat}:{enc.toNat}:{dec.toNat}"
+
+  let sumInputs : List (List UInt8) := [[], strBytes "abc\n", [0, 255, 100, 97, 116, 97]]
+  for xs in sumInputs do
+    IO.println s!"sum:{toHex xs}:{(bsdSum xs).toNat}:{(sysvSum xs).toNat}"
