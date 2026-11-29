@@ -1,0 +1,911 @@
+{
+  "counts": {
+    "all": {
+      "after": 526210,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 486840,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "67a27fc8209e345f3582270cf208dd8bd1f11337f409807b6861161e072bc9be",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a": {
+      "directory": "work/analysis/protodown/combined/ss",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a",
+        "candidate_module_sha256": "791075b61c0ff4316970fa768cd6628c8a7c4558a50af6b0f5df045093e10020",
+        "candidate_sha256": "766b4e24ba47ff452cbffcd2eddc32ede4b8db634ed7e3c3a762b463ab953703",
+        "candidate_sources_sha256": "7ffd0bb09d0e796421957091cd5b6999f682122aeaa950dac5a90d18347831ca",
+        "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/release/libss_audit.a",
+        "compiler_selected_sources": 22,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_module_sha256": "ccd82a2ab2f1f40afe029adde854eb0dc30b33844e1829995dfd3e13d919ac90",
+        "control_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+        "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+        "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+        "module": "src/lib/rt_names.rs",
+        "parent_sources_sha256": "7e3b96018b1a14f7a3e829cba92d66812734145ca407b3d8d01d915458893220",
+        "protodown_helper_sha256": "b5579763dafad0eb8f0343a5a7b76fdab3c7af019a3d9c22f9094c5174a4ae74",
+        "protodown_pointer_types_removed": 8,
+        "raw_pointer_types_removed": 1826,
+        "route_attr_readers": {
+          "canonical_header_sha256": "145a7a5a984b539acc2e33a79651e9f449fbb9e1c7d7a38cd0804536f333ad4d",
+          "modules": {
+            "src/lib/utils.rs": [
+              "rta_getattr_u32"
+            ],
+            "src/misc/ss.rs": [
+              "rta_getattr_u16",
+              "rta_getattr_u32",
+              "rta_getattr_u64",
+              "rta_getattr_u8"
+            ]
+          },
+          "originals_sha256": {
+            "rta_getattr_u16": "f21df5dcfe8f31de70125cc1f4f97080c819f31491241e55ea7b167ec8f9914c",
+            "rta_getattr_u32": "0f3b678405ee1aa55c2f0e06d0401197549e48d9b9221f8ccea25c3c5b1590a7",
+            "rta_getattr_u64": "dccb4c3e9dd89e20822bf5449f39f6328f33f6c7a1997f8f40fa86c42ac63c6c",
+            "rta_getattr_u8": "b0b57b1425d2c39c40076c0bb08012c1fe03ed4dac0045d45ede42f1b70ea060"
+          },
+          "parent_sources_sha256": "0bf998a8c946ab510d1d89cb75ff3416e7fbc5886d1232485cbba87e30bba0ef",
+          "raw_pointer_types_removed": 15,
+          "template_sha256": "eb719d0328f5b2b34ca54533da6e54086b04146d459d3851a3e6f2dda2c7081c"
+        },
+        "route_closed_inlines": {
+          "diagnostic_sources_sha256": "53dca18e7372a70f61b7c931a3473301d2e5cc30fd057be9e7a2e5dedced59ad",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 68,
+            "rename_map_sha256": "84ea55dcb0b0fbac342f1f1970664f0f01c2bd2c4ed362f714673125f430c671",
+            "source_sha256": "c95f13a36a6d03e18c927b08e7c9db10004cd07ff101751b6e3adc009d81c855"
+          },
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/cg_map.rs": {
+                "__cmsg_nxthdr": 12565,
+                "__jiffies_to_tv": 14980,
+                "__list_add": 11669,
+                "__list_del": 11911,
+                "__tv_to_jiffies": 14568
+              },
+              "src/lib/color.rs": {
+                "__cmsg_nxthdr": 9851,
+                "__jiffies_to_tv": 12266,
+                "__tv_to_jiffies": 11854
+              },
+              "src/lib/escape.rs": {
+                "__cmsg_nxthdr": 27168,
+                "__jiffies_to_tv": 29746,
+                "__tv_to_jiffies": 29334
+              },
+              "src/lib/fs.rs": {
+                "__cmsg_nxthdr": 11174,
+                "__jiffies_to_tv": 14592,
+                "__tv_to_jiffies": 14180
+              },
+              "src/lib/inet_proto.rs": {
+                "__cmsg_nxthdr": 8148,
+                "__jiffies_to_tv": 10563,
+                "__tv_to_jiffies": 10151
+              },
+              "src/lib/json_print.rs": {
+                "__cmsg_nxthdr": 10672,
+                "__jiffies_to_tv": 14091,
+                "__tv_to_jiffies": 13679
+              },
+              "src/lib/libnetlink.rs": {
+                "__jiffies_to_tv": 38076,
+                "__tv_to_jiffies": 37664
+              },
+              "src/lib/ll_addr.rs": {
+                "__cmsg_nxthdr": 9419,
+                "__jiffies_to_tv": 19612,
+                "__swab16s": 16153,
+                "__swahb32s": 16519,
+                "__swahw32s": 16430,
+                "__tv_to_jiffies": 19200
+              },
+              "src/lib/ll_map.rs": {
+                "__cmsg_nxthdr": 18959,
+                "__jiffies_to_tv": 24276,
+                "__tv_to_jiffies": 23864
+              },
+              "src/lib/ll_proto.rs": {
+                "__cmsg_nxthdr": 7618,
+                "__jiffies_to_tv": 21252,
+                "__swab16s": 18155,
+                "__swahb32s": 18521,
+                "__swahw32s": 18432,
+                "__tv_to_jiffies": 20840
+              },
+              "src/lib/mpls_ntop.rs": {
+                "__cmsg_nxthdr": 7270,
+                "__jiffies_to_tv": 17861,
+                "__swab16s": 13998,
+                "__swahb32s": 14364,
+                "__swahw32s": 14275,
+                "__tv_to_jiffies": 17449
+              },
+              "src/lib/mpls_pton.rs": {
+                "__cmsg_nxthdr": 7373,
+                "__jiffies_to_tv": 17623,
+                "__swab16s": 14101,
+                "__swahb32s": 14467,
+                "__swahw32s": 14378,
+                "__tv_to_jiffies": 17211
+              },
+              "src/lib/namespace.rs": {
+                "__cmsg_nxthdr": 18940,
+                "__jiffies_to_tv": 22440,
+                "__tv_to_jiffies": 22028
+              },
+              "src/lib/rt_names.rs": {
+                "__cmsg_nxthdr": 11603,
+                "__jiffies_to_tv": 14211,
+                "__tv_to_jiffies": 13799
+              },
+              "src/lib/utils.rs": {
+                "__cmsg_nxthdr": 41804,
+                "__jiffies_to_tv": 54760,
+                "__swab16s": 47856,
+                "__swahb32s": 48222,
+                "__swahw32s": 48133,
+                "__tv_to_jiffies": 54348
+              },
+              "src/misc/ss.rs": {
+                "__cmsg_nxthdr": 79065,
+                "__jiffies_to_tv": 87392,
+                "__swab16s": 93647,
+                "__swahb32s": 94013,
+                "__swahw32s": 93924,
+                "__tv_to_jiffies": 86980,
+                "btf_is_enum": 101313,
+                "btf_is_enum64": 101477,
+                "btf_kind": 101121
+              },
+              "src/misc/ssfilter_check.rs": {
+                "__cmsg_nxthdr": 12160
+              }
+            },
+            "private_helpers_removed": 71,
+            "raw_pointer_types_removed": 106,
+            "referenced_helpers_removed": 1,
+            "referenced_pointer_types_removed": 1,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "route_cmsg": {
+          "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+          "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+          "modules": {
+            "src/lib/cg_map.rs": 6,
+            "src/lib/color.rs": 6,
+            "src/lib/escape.rs": 6,
+            "src/lib/fs.rs": 6,
+            "src/lib/inet_proto.rs": 6,
+            "src/lib/json_print.rs": 6,
+            "src/lib/libnetlink.rs": 6,
+            "src/lib/ll_addr.rs": 6,
+            "src/lib/ll_map.rs": 6,
+            "src/lib/ll_proto.rs": 6,
+            "src/lib/mpls_ntop.rs": 6,
+            "src/lib/mpls_pton.rs": 6,
+            "src/lib/namespace.rs": 6,
+            "src/lib/rt_names.rs": 6,
+            "src/lib/utils.rs": 6,
+            "src/misc/ss.rs": 6,
+            "src/misc/ssfilter_check.rs": 6
+          },
+          "parent_sources_sha256": "56e4d11731e60a85783ef5824fc10af3ba13a5e4ade6d45ff24bc96c2cf20d3e",
+          "raw_pointer_types_removed": 102
+        },
+        "route_declaration_parent": {
+          "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a",
+          "candidate_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+          "candidate_sources_sha256": "b3899eb9c656a4735915b80cc8fdffd6862190b700366f37833ce731e0c06dd3",
+          "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/release/libss_audit.a",
+          "compiler_selected_sources": 22,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+          "diagnostic_sources_sha256": "7e3b96018b1a14f7a3e829cba92d66812734145ca407b3d8d01d915458893220",
+          "foreign_declaration_parent": null,
+          "parent_sources_sha256": "7e3b96018b1a14f7a3e829cba92d66812734145ca407b3d8d01d915458893220",
+          "raw_pointer_types_removed": 110,
+          "selected_foreign_declarations": {
+            "declarations_removed": 114,
+            "ranges": {
+              "src/lib/cg_map.rs": [
+                [
+                  947,
+                  1127
+                ],
+                [
+                  1132,
+                  1179
+                ],
+                [
+                  1184,
+                  1257
+                ],
+                [
+                  1667,
+                  1721
+                ],
+                [
+                  1726,
+                  1762
+                ],
+                [
+                  1767,
+                  1826
+                ],
+                [
+                  1831,
+                  1872
+                ]
+              ],
+              "src/lib/color.rs": [
+                [
+                  539,
+                  719
+                ],
+                [
+                  782,
+                  829
+                ],
+                [
+                  834,
+                  907
+                ],
+                [
+                  2066,
+                  2120
+                ],
+                [
+                  2125,
+                  2161
+                ],
+                [
+                  2166,
+                  2225
+                ],
+                [
+                  2230,
+                  2271
+                ]
+              ],
+              "src/lib/escape.rs": [
+                [
+                  244,
+                  424
+                ],
+                [
+                  429,
+                  476
+                ],
+                [
+                  481,
+                  554
+                ],
+                [
+                  1167,
+                  1221
+                ],
+                [
+                  1226,
+                  1262
+                ],
+                [
+                  1267,
+                  1326
+                ],
+                [
+                  1331,
+                  1372
+                ]
+              ],
+              "src/lib/fs.rs": [
+                [
+                  2159,
+                  2339
+                ],
+                [
+                  2344,
+                  2391
+                ],
+                [
+                  2396,
+                  2469
+                ],
+                [
+                  4120,
+                  4174
+                ],
+                [
+                  4179,
+                  4215
+                ],
+                [
+                  4220,
+                  4279
+                ],
+                [
+                  4284,
+                  4325
+                ]
+              ],
+              "src/lib/inet_proto.rs": [
+                [
+                  413,
+                  593
+                ],
+                [
+                  598,
+                  645
+                ],
+                [
+                  650,
+                  723
+                ],
+                [
+                  1701,
+                  1755
+                ],
+                [
+                  1760,
+                  1796
+                ],
+                [
+                  1801,
+                  1860
+                ],
+                [
+                  1865,
+                  1906
+                ]
+              ],
+              "src/lib/json_print.rs": [
+                [
+                  730,
+                  910
+                ],
+                [
+                  974,
+                  1021
+                ],
+                [
+                  1026,
+                  1099
+                ],
+                [
+                  4644,
+                  4698
+                ],
+                [
+                  4703,
+                  4739
+                ],
+                [
+                  4744,
+                  4803
+                ],
+                [
+                  4808,
+                  4849
+                ]
+              ],
+              "src/lib/json_writer.rs": [
+                [
+                  639,
+                  819
+                ],
+                [
+                  914,
+                  961
+                ],
+                [
+                  966,
+                  1039
+                ]
+              ],
+              "src/lib/libnetlink.rs": [
+                [
+                  1102,
+                  1282
+                ],
+                [
+                  1825,
+                  1872
+                ],
+                [
+                  1877,
+                  1950
+                ],
+                [
+                  4390,
+                  4444
+                ],
+                [
+                  4449,
+                  4485
+                ],
+                [
+                  4490,
+                  4549
+                ],
+                [
+                  4554,
+                  4595
+                ]
+              ],
+              "src/lib/ll_addr.rs": [
+                [
+                  650,
+                  830
+                ],
+                [
+                  835,
+                  882
+                ],
+                [
+                  887,
+                  960
+                ],
+                [
+                  2198,
+                  2252
+                ],
+                [
+                  2257,
+                  2293
+                ],
+                [
+                  2298,
+                  2357
+                ],
+                [
+                  2362,
+                  2403
+                ]
+              ],
+              "src/lib/ll_map.rs": [
+                [
+                  708,
+                  888
+                ],
+                [
+                  941,
+                  988
+                ],
+                [
+                  993,
+                  1066
+                ],
+                [
+                  3354,
+                  3408
+                ],
+                [
+                  3413,
+                  3449
+                ],
+                [
+                  3454,
+                  3513
+                ],
+                [
+                  3518,
+                  3559
+                ]
+              ],
+              "src/lib/ll_proto.rs": [
+                [
+                  329,
+                  509
+                ],
+                [
+                  514,
+                  561
+                ],
+                [
+                  566,
+                  639
+                ],
+                [
+                  894,
+                  948
+                ],
+                [
+                  953,
+                  989
+                ],
+                [
+                  994,
+                  1053
+                ],
+                [
+                  1058,
+                  1099
+                ]
+              ],
+              "src/lib/mpls_ntop.rs": [
+                [
+                  561,
+                  741
+                ],
+                [
+                  746,
+                  793
+                ],
+                [
+                  798,
+                  871
+                ],
+                [
+                  1117,
+                  1171
+                ],
+                [
+                  1176,
+                  1212
+                ],
+                [
+                  1217,
+                  1276
+                ],
+                [
+                  1281,
+                  1322
+                ]
+              ],
+              "src/lib/mpls_pton.rs": [
+                [
+                  544,
+                  724
+                ],
+                [
+                  729,
+                  776
+                ],
+                [
+                  781,
+                  854
+                ],
+                [
+                  1276,
+                  1330
+                ],
+                [
+                  1335,
+                  1371
+                ],
+                [
+                  1376,
+                  1435
+                ],
+                [
+                  1440,
+                  1481
+                ]
+              ],
+              "src/lib/namespace.rs": [
+                [
+                  1111,
+                  1291
+                ],
+                [
+                  1296,
+                  1343
+                ],
+                [
+                  1348,
+                  1421
+                ],
+                [
+                  2988,
+                  3042
+                ],
+                [
+                  3047,
+                  3083
+                ],
+                [
+                  3088,
+                  3147
+                ],
+                [
+                  3152,
+                  3193
+                ]
+              ],
+              "src/lib/rt_names.rs": [
+                [
+                  1104,
+                  1284
+                ],
+                [
+                  1289,
+                  1336
+                ],
+                [
+                  1341,
+                  1414
+                ],
+                [
+                  2947,
+                  3001
+                ],
+                [
+                  3006,
+                  3042
+                ],
+                [
+                  3047,
+                  3106
+                ],
+                [
+                  3111,
+                  3152
+                ]
+              ],
+              "src/lib/utils.rs": [
+                [
+                  1869,
+                  1916
+                ],
+                [
+                  1921,
+                  1994
+                ]
+              ],
+              "src/misc/ss.rs": [
+                [
+                  2074,
+                  2254
+                ],
+                [
+                  2739,
+                  2786
+                ],
+                [
+                  2791,
+                  2864
+                ],
+                [
+                  10499,
+                  10553
+                ],
+                [
+                  10558,
+                  10594
+                ]
+              ],
+              "src/misc/ssfilter_check.rs": [
+                [
+                  254,
+                  434
+                ],
+                [
+                  439,
+                  486
+                ],
+                [
+                  491,
+                  564
+                ]
+              ],
+              "src/misc/ssfilter_tab.rs": [
+                [
+                  558,
+                  738
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ]
+              ]
+            },
+            "raw_pointer_types_removed": 110,
+            "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+            "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+          }
+        },
+        "route_private_exports": {
+          "engine": "ss",
+          "functions": {
+            "__parse_rtattr_nested_compat": "bd27de6105de3327ed2ee51d57cb9a50d5690c59014ce33ca7a442dafe6b9c79",
+            "addattr": "2cf7235097e4a8417b8236436e74e556874fe1c2381121b73d199babd4f907fb",
+            "addattr16": "e9de9bfbe5e71c9f99d650cae4431cf98e93eccd42654a9b9e8b33229f7a1632",
+            "addattr64": "818890f43d1deb9c9d5038bd832b7f37c37b3bc1304fad8eb213d3ff62fb93ef",
+            "addattr8": "32330fb85d1e673b65fbc529c70c55073c3f6c4887b9b66a6a5c207921b7828f",
+            "addattr_nest": "32ee39edf48d6ef06dece1a06570a92835468f98a24531b1be4676d0ef82b680",
+            "addattr_nest_compat": "836bfb327573338e5ebfc6fa418e83fff11d1ffadc5685434ea6fdb8d4a67776",
+            "addattr_nest_compat_end": "d03337faa1c349ffd7c526217e675c53662a944f5bb1a69c51763e563c51823c",
+            "addattr_nest_end": "51705ee9befa0d4056188dea3f07e2e22176c4faea1f2df7c10366c8bd59de10",
+            "addattrstrz": "a043865a8eea5241958d50f8abfe97f981761967f4e001aabe75c16facc3ec3e",
+            "addr64_n2a": "29a3cdc99d0fa395860717bf4f203c8e87959d8daa58dac13cd849754562d1dc",
+            "addraw_l": "b77f0e0615429f67beda724cfb5b3b68b35a0505f3d5b38cc6d18447a76e4552",
+            "alloc_indent_mem": "46ed04427f4d4d371de94f0df78ba2d295ebcfb999362a403ecf912ff92774a3",
+            "check_altifname": "cf5f31e8950ade12afece929857d4595137355433a497cabf4ed476373ea47e8",
+            "close_json_array": "bcefa9ef7f0d4cec91aa5b051ada87c99108cf5ce271a73f9fd14635d608c7dd",
+            "dec_indent": "8b5a12fce3f20b38f2c904aebd805fdcb7204283ac909a47ade4f49e8122b467",
+            "default_color_opt": "fc864c6cd555a6f468501c6e381c88a11d12569c4aaaf75259329520509c609c",
+            "drop_cap": "0923f0b1afbf9720c57f7412dfcce0dea5e5efeaaf2d059b18cd2870de761472",
+            "free_indent_mem": "af36a851f900f4e7d8c4752916c310e51f5ca71ccbf1e6db06debc70d308bea1",
+            "get_addr": "adbd993b7ad574ec5091f8ea92a7d9f6e26755847e82fa68c904620e19bb6739",
+            "get_addr32": "77c4878ed9ac451d3c00ef367db084a54b6f202d16852084db85efd172d0ca3d",
+            "get_addr64": "7cc82ec3c726be7909f8c0e76131d696527e8af25945a193816b1d09c792c8e0",
+            "get_addr_rta": "d35d67a4b8ad2479a5e8c32fe42aee78efe1b2314e8a121b9f382045cca6d5ae",
+            "get_be32": "2575c6a4ffe15cb2f86791c1e8a0d6551f5cadbaae5c84f71c35ed9d9205f32b",
+            "get_be64": "3d112150bc01cb1597a02734c66d2437e7c7e3f63727b1305be5e9cb27129b00",
+            "get_command_name": "2250aeb4d02a9ed512d50b9f28dd20d2cdb153d149ee4e4c63f16c39d015946a",
+            "get_float": "d10b2f79dda897b0572895f7345151660b1843d303288043f019ff0e30fa409e",
+            "get_float_min_max": "4105708888f2cd3154c936a3bd37c56aa4aed0324686ba44cad486432aa336eb",
+            "get_guid": "a43ff4cf743819d6c71cc791c20661de8443dcc13d44dfed15f3f414c1d0eb4d",
+            "get_ifname": "3713cb38844f9b14884c85e9f0c6a5f65d24c229795750445b5e792fe03b71ac",
+            "get_ifname_rta": "0bc5c561f77cdf15f36223e0d221a02ea729bb99446e4558030a72ba74670d3b",
+            "get_json_writer": "7b0f282f6616da7d573f825ed43ca15af56687dbb82ae7b053073165f70ebc74",
+            "get_prefix": "6dba2699bf661cd4c96e85f7a36251a8d08553fc36956ac1092dfa7fae59f9be",
+            "get_s32": "0dddf625027488a224fb2c98d734835a53bc9ff68ad0d2518dedf0860a5cb040",
+            "get_s64": "26a4a6dc056f4d0ed63fe2fbc41856c75c9d9c2199bb885283354d5a889693b6",
+            "get_str_char_count": "c23fd79ab98883033dfbd1992a77883e54714bf38b83bf06973314e6c9691f2a",
+            "get_task_name": "27a8b684b1c04fcc57f0f81f58232e73fd6a28b05f880b567e905a46bea32d02",
+            "get_time": "b8fc7136f55a7bbf25ef15ad960faa5708553943ff6a31999f807cc422f63af8",
+            "get_time64": "d4732eed8674a6e8f2fcf937c07351f1ab44988841b56dc75c9112666eb93a6e",
+            "get_time_rtt": "e7408345a642db905fcb4992642c6df599ecbf1fd77db7adde38523433a50b6b",
+            "get_u64": "79840c8671e95a5b46c4db5f6ff403462ede875ab2d438fca191cb4649857960",
+            "hex2mem": "c0355fbc2020fdddff42a4e8583b4091a70f4c6042cc5e61f3ded2d6319efd25",
+            "hexstring_a2n": "230e721f8ba98248f45297267167bd5e4dc40cebea5c98e4b5b12519f11869a3",
+            "inc_indent": "c50459595db44f573b612d09981f9a14e73b38a80dc84d956f79810001802131",
+            "inet_addr_match_rta": "6a97c64cade9ebec0233ba0dfd03704b7664220cdd554698d221ab2bed82da7a",
+            "jsonw_xint": "85d6b66eed8e678f503e07755e07b8488fe5099f688c14e4ad04de8466a38d6f",
+            "jsonw_xint_field": "5701b29e7ea93209484e2eaaa117c90d4265ed549e6506f6fcdfd1305754aca2",
+            "ll_drop_by_index": "e1b677ba4185cfb379fca02a6c948617277336be9e6badf6c105411dbd41476f",
+            "ll_index_to_type": "9d06236526019b62565f34501b3688187b94248c5eb2f0ece23a778cf67a7886",
+            "matches_color": "24256535474daa8bf477cc2c77b1c060d70da99058de331a156cc30848cbf618",
+            "netns_foreach": "1141bbe384ecc4113150d1874268d422d3d873e5059cb117b249dfaa5d779739",
+            "netns_name_from_id": "e99d9042826fafee52a6827e5ee8ee6907cfb1adb65f0bb40b9e19e3280767d1",
+            "open_json_array": "499ecf4ae7a3426c7644c8bb4c9819d4b794a3efb8e869e64da66c8f81dffe6c",
+            "parse_mapping": "9b0d32ad9d172b0803028d30e52953ecb55f2a10552b82d4f5538debd4d24628",
+            "parse_mapping_gen": "fcb19af7df3c3b26711f2f6c43ac5e975b9d50f90d9591c435a9aa33c9f90fda",
+            "parse_mapping_num_all": "98288fad59ca26ed2008cf6ebb5da4faf7e46a22304502a215e3d37174836e0b",
+            "parse_one_of_deprecated": "605bc8e489df990322180ee4c6bbc0970c45220065cc852fb48a885a50272524",
+            "parse_rtattr_one": "e1ad889f843b71b80d2eaa31e7be9c3f1924fd1b119ed571d4dec0f42f24f59b",
+            "print_color_0xhex": "61d86417c83dfdc9d029d2cbfb11fae0a75b3eee3cc05de3556a7b451135c5a0",
+            "print_color_bool": "4f2a8d09fa787113f593a18da1d93ac2b35e4287ce65bdc801af847733fdbda4",
+            "print_color_bool_opt": "b5c3f2f44588804b1209961659a761b95ace384804d2296133f2669638064bde",
+            "print_color_float": "d4cfeebd79fbf4d3411ff045c6e59393c0325305b17eddee12592f8a5fe3cf11",
+            "print_color_hex": "1eaaa8f9aa3d751ec37af4202ca5c34ff6144de1be93b556e09d3fc03a8b7e76",
+            "print_color_hhu": "8543d75bfb6183cb24b2673b806291c446185b0c49fb18cc2403636b6dcd74a3",
+            "print_color_hu": "c95aa5479ba6e9aaeba314eb72bdd8f89b205f2f5c0d047960f3fca3e5b4cd9f",
+            "print_color_luint": "a6553e349bfc4cb3902e0eced170058af4f1006e03c42c9ccdd9f39d83cb1947",
+            "print_color_on_off": "f402e27bfbfc3cff40d3965822f6c7e1a7d0efd5f6c706e935694ab61988dd67",
+            "print_color_s64": "0834516901ac96073914f522d8619df1637c148cf55ea6cfdc2f53910f209443",
+            "print_color_tv": "1da74c31b24a455241cfdc2c0b9642970820884bce78f8bdc73f2a66ca69ac0e",
+            "print_escape_buf": "b8c2feabaed9b596e36393681cbae03dee02097e6882ad62bfc8b1d70eeb2694",
+            "print_hexstring": "dfa1413e475ded11246f27d5f7fe6dcca3d7568a7841546641ecbf612492e7b6",
+            "print_indent": "e9e402f56818419b3b9b6bf06421ae172612536efdbc140bfd28c84f22dfb766",
+            "print_nlmsg_timestamp": "26ecc02ecea7dc980be87af5bc066d0184e1cc7dc7a7551f89d19f39b0df41bd",
+            "print_num": "90583ba47689c18b1bab866812df009d46fbaecb8662c08ff440cb3196609ccf",
+            "print_range": "2b0488e754676fbd58b89a75fcab85cb08c0006f5106493e9036caa708983e91",
+            "print_string_name_value": "d990ade67078416773dd72aee6ef1763ca7901b72dce632c3f6362ce56a67550",
+            "print_timestamp": "b6f1132e22ebbaa84348facb3edad242152334068a4156f873ff19a5710da516",
+            "print_uint_name_value": "5b9947b5257085d274636f6a4d17e6ae5682f14181507e159bfec096b8dc89ab",
+            "read_family": "51b0d7920e918de87c0c7f6a44e2cc61b89ecc1a8989c1058cb6fdf27ead6f65",
+            "read_prop": "0b133b47891c8455cbff04d957e5229bd00f011ce90a3f7aa62a4cc8eabf741e",
+            "rt_addr_n2a": "7888b2514d1d2438613563a81a45652a2715d1daef2e959913c11f1ed0441bfd",
+            "rta_addattr16": "a0e9312f800a33ebbbe28f7e1d6613201efc7430c106b74c54216a30951b3e9c",
+            "rta_addattr32": "bef9d403237c26bc5753207678033578f2f058e8667ade8b161621352326133e",
+            "rta_addattr64": "5304f7bcc3b09eb6a7cb42caf449b262d84628c960ce200dbe6ec2510c3c7513",
+            "rta_addattr8": "db60afb291b43aeed05cdbff322c8069efae5ac07eafa62e807530adcc31a1e5",
+            "rta_addattr_l": "fcf7c0d797d12aa87f42a6543f3dd613c11d6080c5bdda37b231d352e50b2ce4",
+            "rta_nest": "a4ee6efe1d0186ba6cc0c51a56578a611239a6f06ae6fedd3f6c5fab227f84e1",
+            "rta_nest_end": "fe8e3ab9276061454f2031306e1bceeef1d17adf090c1f358740fc676c4d8da1",
+            "rtnl_add_nl_group": "d8959704f38c8fd1e01b4e3b6a545b0723b276b1aacf5dd0dc5374888da7a297",
+            "rtnl_addrdump_req": "ac43070cf40fa03032a2e52226ceec1213ad1efe48f4ea88b62679463e7fd097",
+            "rtnl_addrlbldump_req": "f5ef7ff8f0eb5ff68e2d3f23e9ab9e1d973b3427a83c6dc6a3ba1017b1a232de",
+            "rtnl_brvlandump_req": "97ac35707f67b7c413d69ebab6c3afbc469b0dda3d9a6ab2970132bc28f438c2",
+            "rtnl_dump_filter_errhndlr_nc": "2dc0db88aa02bbbbd4fbe51ee9c057e6bc9c11012c71604a3ae047b97e6cebac",
+            "rtnl_dump_request": "7428474cec188d73eb827b8aa0c660af316edd2b384a3f281deb2e91ce4cfc87",
+            "rtnl_dump_request_n": "4ca964b48817bf5aece64c14112d5b7f59ce3f77c0443caaf27e1938d37338e7",
+            "rtnl_echo_talk": "06ce03955e994b595fbe9fb33750ab894275973de4c597b637b4701d81d80cea",
+            "rtnl_fdb_linkdump_req_filter_fn": "a0550b47c806ff71383de88dac5d3af921c686bd140eef78e7e9068618f231c8",
+            "rtnl_from_file": "c43b20f37ca5ea095047043383abe5fb0b9789c6843154c7e966b699561c771a",
+            "rtnl_linkdump_req": "3f8c48ee0fe21b81373c036aa8a83184222595afc7add0e8abce4054e5e16ec7",
+            "rtnl_linkdump_req_filter_fn": "28095295f381d3fd960ac9bf600c78b4a582b4100ccafc8dd7c30f235963c603",
+            "rtnl_listen": "4562102da52f0b80de3406a207376017e73044f059476acb30afe6039f0ade55",
+            "rtnl_listen_all_nsid": "c094c5e29d1be8f2ead9be3675fc641f266e17fc58579edb3bedc05f9e02753d",
+            "rtnl_mcaddrdump_req": "5d3f177fb754d7cc6880882b024d50584d73596d376ddcbdbcacd719bb68b474",
+            "rtnl_mdbdump_req": "46487e08b0322f4c6b847218b4af34d5d986411fa3408b7012f27449b9c5516e",
+            "rtnl_neighdump_req": "ca575af755d3f1d31b2c496325299f49d7dca258362e136bb73b2ac74f3004b8",
+            "rtnl_neightbldump_req": "906e377233b1a5d9df588a3d1c6f046d357d4ba1750070ebcc4f95ea39fc8bc2",
+            "rtnl_netconfdump_req": "146eaca465a30840707ebb1ca5ab3a17ce120beec68e07f3a96f5375c0b3941e",
+            "rtnl_nexthop_bucket_dump_req": "9d1274d191b3e6b7b245e93725be3b28b96dc2cf3dca40bb8a908e841285d595",
+            "rtnl_nexthopdump_req": "ba07467d05a363c237fbf6a56b3c5fbd72f968f7e86a6b6bd722027151c5aec5",
+            "rtnl_nsiddump_req_filter_fn": "04bfde03071ccc94f5296a191510840d89c5f178d033d6ad5ef973b2d51ddd16",
+            "rtnl_routedump_req": "b35fb80b540d6258160642d0a6f93f870a46bbe773b9c7ff8f33c7edb2867d61",
+            "rtnl_ruledump_req": "fb58fefd0aece53675d9761e4d82658c3bd71bc33349290b44f992a3bfd75150",
+            "rtnl_send_check": "21b82dd9236a7b8ae1b0f6d1cf9027377c9348ea77e5011173af525934ef8e12",
+            "rtnl_set_strict_dump": "1cfdc93e6c1e3ba5d494e32fbf850d8a00385efac31af1d01f804b2e76b6418d",
+            "rtnl_statsdump_req_filter": "3251d274666d20e95d8e454550f5c2680f055e39bf7c35507f890274b4451f73",
+            "rtnl_tunneldump_req": "16f2114e0af317c1b51ab7ec145f30c156cb3a98ca4fa88553365ea14b12666d",
+            "set_netns_id_from_name": "d378f2d8cc00a88639f4c2916a81beab3a7c75b7cd7da67db014b264ad93198f",
+            "setexecfilecon": "ffe1158c5859a21367c9221631492d1e9ad3a480c568c54c74ac9a56cb6bd035",
+            "sprint_time": "e89fc31f14edc606fdd4814a7f5a875837561b6d919266a41ad528550cd3689e",
+            "sprint_time64": "5447a78eaf8ef5e8863c2ca55bbfff689f4db8424f828c014096dbfed13604e4",
+            "str_map_lookup_str": "059a616c5444ec04c7bb9a0e62495f3b36e57d401aae3dc426777440b66f9fb0",
+            "str_map_lookup_u16": "ca384e03b977f238f81abb41a2e9fcdc231dec58d411bbdadfd708926f4f00e1",
+            "str_map_lookup_u8": "6fba170f70c36f316f778ccbe638488e15a738f27520c4f01519ab796a1234ad",
+            "str_map_lookup_uint": "7101b7c6ea2ac12ff4664e972c8c8071c4f6e84e8e26234ec1875155c4176a44",
+            "str_split_by_char": "9368a169a754e3606ea16ffdbacc195585a881aa32b069ce5ce3f5d2e18ade7d"
+          },
+          "inventory_sha256": "95368d6becc451e244f7771ca6bed995ad12b144beba2727e51a52244fcfdfa9",
+          "parent_sources_sha256": "c39bbc876d9a03df1a8dcbc3294f3fa7b67f20b6472a4738f0a18d36594dfffb",
+          "raw_pointer_types_removed": 481
+        },
+        "route_socket_layouts": {
+          "declaration_sha256": {
+            "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+            "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+          },
+          "groups": [
+            {
+              "header_provider": "src/lib/libnetlink.rs",
+              "modules": [
+                "src/lib/libnetlink.rs",
+                "src/misc/ss.rs",
+                "src/misc/ssfilter_check.rs"
+              ],
+              "pointer_types_removed": 8,
+              "vector_provider": "src/lib/libnetlink.rs"
+            }
+          ],
+          "parent_sources_sha256": "4a8436240779feb157d304a437f117ebb76d1149c12bbe7d6c8689b04e4b28f4",
+          "raw_pointer_types_removed": 8
+        },
+        "route_stdio": {
+          "parent_sources_sha256": "bb357edba6c3460e67539673432b56d5e428e6af7d322ec79261a347e6659990",
+          "provider": "src/lib/cg_map.rs",
+          "raw_pointer_types_removed": 324,
+          "reexporting_modules": [
+            "src/lib/color.rs",
+            "src/lib/escape.rs",
+            "src/lib/fs.rs",
+            "src/lib/inet_proto.rs",
+            "src/lib/json_print.rs",
+            "src/lib/json_writer.rs",
+            "src/lib/libnetlink.rs",
+            "src/lib/ll_addr.rs",
+            "src/lib/ll_map.rs",
+            "src/lib/ll_proto.rs",
+            "src/lib/mpls_ntop.rs",
+            "src/lib/mpls_pton.rs",
+            "src/lib/namespace.rs",
+            "src/lib/rt_names.rs",
+            "src/lib/utils.rs",
+            "src/misc/ss.rs",
+            "src/misc/ssfilter_check.rs",
+            "src/misc/ssfilter_tab.rs"
+          ]
+        },
+        "route_unused_layouts": {
+          "changed_modules": 20,
+          "parent_sources_sha256": "6a9b5e0c146e98348c2b262d4f8bf2286f709b5b7428cd4e30cfc793de856369",
+          "raw_pointer_types_removed": 134,
+          "removed_declarations": {
+            "struct": 48,
+            "type": 28
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        }
+      }
+    }
+  },
+  "selection_sha256": "b4533c758567b7b6717c4c634667e5dc5306b638983410b5c0dd298266e0ce62"
+}
