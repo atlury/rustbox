@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **645,555** across 499 names, down **8**. [Per-archive reductions and the tested executable](evidence/grouped-public-645555.json).
+
 The 499-name compiler selection now contains **523,820 raw-pointer occurrences**. Another 1 cold archives account for 2 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-523820.json).
 
 Fresh compiler diagnostics confirmed 251 unused private inline helpers in curl-8.23.0. Removing them reduced the selected source count by **726** to **523,822** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-523822.json).
