@@ -2679,6 +2679,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded GNU basename functions matched all nine canonical releases under both Rust compilers, GCC and Clang. The 36 package/compiler combinations produced six distinct executables. Each passed **18,957** guarded-buffer comparisons and repeated them under Memcheck (**113,742** comparisons per run). The harness also checked the exact selected gzip control archive and reused its verified result on a second run. [Canonical tests](evidence/gnulib-basename-oracles.json) · [Compiled gzip archive](evidence/gnulib-basename-gzip-archive-control.json).
+
+New Inetutils builds can apply the GNU option permutation, help columns, parser-group lookup and basename changes together. A single source replay matched the independently reviewed changes in four distinct modules in each of **26 archives**. The combined projection removes **390 raw-pointer type occurrences**, including 78 for basename. The grouped build checks the actual compiled path functions and preserves completed archives from the earlier profile. [Combined source inputs](evidence/inetutils-bounded-parser-paths-source.json).
+
 The 499-name compiler selection now contains **524,568 raw-pointer occurrences**. Another 2 cold archives account for 1,642 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-524568.json).
 
 The **566,892** compiler-source selection passed all **884 dispatch checks** and **14,022 public comparisons** on the same Linux executable. [Public suite and executable checksums](evidence/ffi-physical-public-566892-6365e3945367be68.json).
