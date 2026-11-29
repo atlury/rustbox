@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 358 unused private inline helpers in e2fsprogs-1.47.4, flex-2.6.4, inetutils-2.8. Removing them reduced the selected source count by **1,073** to **566,892** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-566892.json).
+
 On the selected Kmod sources, rustc identified 76 unused private C declarations with **154** pointer occurrences. The rebuilt archive matched its selected parent byte for byte. The independent XZ replay confirmed 60 declarations and **112** occurrences. [Compiler inputs and archive hashes for both packages](evidence/selected-foreign-declaration-archive-builds.json).
 
 The XZ declaration cleanup removed **112** more pointer occurrences while reproducing the archive bytes, bringing the 499-name source count to **567,965**. [Exact sources and archive](evidence/cascaded-source-567965.json).
