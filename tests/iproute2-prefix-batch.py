@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from advance_iproute2_prefix_inputs import advance
 from iproute2_prefix_match import ORIGINAL
-from check_iproute2_prefix_inputs import check_qualification, compare_inputs
+from check_iproute2_prefix_inputs import check_qualification, compare_inputs, reuse_qualified
 from qualify_iproute2_prefix_batch import digest, link_inputs, qualify
 
 
@@ -107,6 +107,14 @@ with TemporaryDirectory() as temp:
     assert larger["rebuild"]["dcb"]["previous"] is None
     assert compare_inputs(old, dict(new, archives={}))["absent_from_current_rank"] == ["ip", "ss"]
     rejected(lambda: compare_inputs(old, dict(new, control_sha256="other")), "same control")
+
+    old = dict(old, archives={"libip_audit.a": row, "libss_audit.a": row, "libtc_audit.a": row})
+    new = dict(old, archives={**old["archives"], "libss_audit.a": dict(row, final_sources_sha256="ss-new")})
+    (root / "ip.json").write_text("{}")
+    (root / "ss.json").write_text("{}")
+    with patch("check_iproute2_prefix_inputs.check_archives", return_value={}) as validate:
+        reuse_qualified(old, new, rank, root, root / "collection", None)
+        validate.assert_called_once_with(new, rank, root, names=["ip"])
 
     key = "work/analysis/iproute2-7.3.0/libip.a"
     control.write_text(json.dumps({"source_library_sha256": {key: "archive"}}))

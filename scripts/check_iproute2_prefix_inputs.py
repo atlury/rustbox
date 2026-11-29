@@ -140,6 +140,10 @@ def compare_inputs(previous, current):
 def reuse_qualified(previous, current, ranking, source, destination, names):
     if previous["control_sha256"] != current["control_sha256"] or source.resolve() == destination.resolve():
         raise ValueError("reuse requires a common compiler control and separate output directories")
+    if names is None:
+        matching = compare_inputs(previous, current)["reusable"]
+        engines = [Path(key).name.removeprefix("lib").removesuffix("_audit.a") for key in matching]
+        names = [name for name in engines if (source / (name + ".json")).is_file()]
     archives = check_archives(current, ranking, source, names=names)
     links = []
     for archive in archives:
@@ -252,7 +256,7 @@ if __name__ == "__main__":
     reuse = modes.add_parser("reuse", help="carry completed engines with identical compiler inputs to a newer batch")
     for field in ("previous", "report", "ranking", "source", "destination"):
         reuse.add_argument(field, type=Path)
-    reuse.add_argument("engines", nargs="+")
+    reuse.add_argument("engines", nargs="*", help="default: all completed engines with identical compiler inputs")
     args = cli.parse_args()
     if args.mode == "preview":
         print(json.dumps(inputs(args.control, args.selection, args.ranking), indent=2, sort_keys=True))
@@ -263,7 +267,7 @@ if __name__ == "__main__":
         print(json.dumps(result, indent=2, sort_keys=True))
     elif args.mode == "reuse":
         reuse_qualified(json.loads(args.previous.read_bytes()), json.loads(args.report.read_bytes()),
-                       args.ranking, args.source, args.destination, args.engines)
+                       args.ranking, args.source, args.destination, args.engines or None)
     else:
         report = json.loads(args.report.read_bytes())
         archives = check_archives(report, args.ranking, args.engines, built_only=args.mode == "check-built")
