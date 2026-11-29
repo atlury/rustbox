@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Compiler-checked C strings and their selected declaration passes removed **321 further raw-pointer type occurrences** across coreutils-9.12. The grouped source census is **535,181**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-535181.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,338** across 499 names, down **28**. [Per-archive reductions and the tested executable](evidence/grouped-public-646338.json).
 
 Libcurl's six verified passes brought the 499-name compiler-source count to **535,502**. [Replayed compiler selection](evidence/cascaded-source-535502.json).
