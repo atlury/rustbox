@@ -1,0 +1,52 @@
+{
+  "counts": {
+    "all": {
+      "after": 649101,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586190,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "061c4dd90880359773b4c0715b235dd10c79cdb581971b994bb206f4655c4928",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/librtmon_audit-cf39c45298cd",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a",
+        "candidate_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+        "candidate_sources_sha256": "55537cd874cd0f134685688f9db550bd5016c78b646486bba17218c1d843e4e8",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/release/librtmon_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+        "ffi_order": [
+          "scalar-alias-chains"
+        ],
+        "ffi_passes": {
+          "scalar-alias-chains": {
+            "after": "55537cd874cd0f134685688f9db550bd5016c78b646486bba17218c1d843e4e8",
+            "before": "b8ece2209cc76d1bd9562bd6867c37a22ba55dea9d6b745f830f0db510559b76",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 3,
+              "scalar_ffi": {
+                "inet_ntop": {
+                  "copies": 2,
+                  "provider": "src/lib/ll_addr.rs",
+                  "signature": "fn inet_ntop(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: *mut ::core::ffi::c_char, a3: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "b8ece2209cc76d1bd9562bd6867c37a22ba55dea9d6b745f830f0db510559b76",
+        "raw_pointer_types_removed": 3
+      }
+    }
+  },
+  "selection_sha256": "fc081688a5d7e232ddac651275985e8d0aad8e2f387e704d30ce6100a056eafa"
+}
