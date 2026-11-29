@@ -5,7 +5,7 @@ import argparse
 import fcntl
 from pathlib import Path
 
-from build_ffi_cohort import EXCLUSIVE_OPTIONS, OPTION_BOUNDS
+from build_ffi_cohort import ASCII_CASE, EXCLUSIVE_OPTIONS, OPTION_BOUNDS, NoReduction, build
 from package_pointer_batches import compiler_keys, package_groups
 from qualify_ffi_cohort import remaining_passes
 from recount_identical_ffi import traversal_facts
@@ -15,7 +15,10 @@ CORE_RANK = ROOT / "evidence/coreutils-option-bounds-ranked-600571.json"
 UTIL_RANK = ROOT / "evidence/util-linux-exclusive-options-ranked.json"
 
 
-def wave_plan(control, source, queue, index):
+UTIL_CASE_RANK = ROOT / "evidence/util-linux-ascii-case-ranked.json"
+
+
+def wave_plan(control, source, queue, index, *, include_ascii=True):
     groups = read(queue)
     if groups != package_groups() or not 1 <= index <= len(groups):
         raise ValueError("unknown package wave or stale public manifest")
@@ -31,21 +34,44 @@ def wave_plan(control, source, queue, index):
     target = OPTION_BOUNDS if coreutils else EXCLUSIVE_OPTIONS
     ranked = read(ranking)["archives"]
     states = {}
+    ascii_rank = read(UTIL_CASE_RANK) if include_ascii and not coreutils else None
+    if ascii_rank and ascii_rank["control_sha256"] != digest(control):
+        raise ValueError("util-linux byte-comparison ranking belongs to a different control")
+    pending_passes = {}
     for key in compiler_keys(control, group):
         parent = selected["archives"].get(key, {}).get("pilot")
         if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
             raise ValueError(f"wave archive belongs to a different compiler release: {key}")
-        if key not in ranked:
-            states[key] = "outside-ranking"
-        elif remaining_passes(parent, [target]):
+        eligible = [target] if key in ranked else []
+        if ascii_rank and key in ascii_rank["archives"]:
+            reference = ascii_rank["archives"][key]
+            # Earlier pointer work can remove an entire private comparator.
+            # Recheck the compiler source if the package wave has a newer parent.
+            if (remaining_passes(parent, [ASCII_CASE]) and parent is not None
+                    and parent["candidate_sources_sha256"] != reference["before"]):
+                try:
+                    build(control, key, parent, [ASCII_CASE])
+                except NoReduction:
+                    reference = None
+            if reference:
+                eligible.append(ASCII_CASE)
+        pending = remaining_passes(parent, eligible)
+        if pending:
             states[key] = "pending"
-        elif traversal_facts(parent).get(target, {}).get("raw_pointer_types_removed", 0) > 0:
+            pending_passes[key] = pending
+        elif eligible:
+            recorded = traversal_facts(parent)
+            if any(recorded.get(t, {}).get("raw_pointer_types_removed", 0) <= 0 for t in eligible):
+                raise ValueError(f"ranked archive recorded an empty bounded implementation: {key}")
             states[key] = "applied"
         else:
-            raise ValueError(f"ranked archive recorded an empty bounded implementation: {key}")
-    return dict(wave=index, package=group["package"], public_names=group["public_names"],
+            states[key] = "outside-ranking"
+    plan = dict(wave=index, package=group["package"], public_names=group["public_names"],
                 control_sha256=digest(control), source_sha256=digest(source), queue_sha256=digest(queue),
                 ranking_sha256=digest(ranking), target=target, archives=states)
+    if ascii_rank:
+        plan.update(ascii_ranking_sha256=digest(UTIL_CASE_RANK), pending_passes=pending_passes)
+    return plan
 
 
 def build_wave(control, source, queue, index, output):
@@ -54,8 +80,9 @@ def build_wave(control, source, queue, index, output):
     output.mkdir(parents=True, exist_ok=True)
     with (output / "build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        plan = wave_plan(control, source, queue, index)
         plan_path = output / "plan.json"
+        existing = read(plan_path) if plan_path.exists() else None
+        plan = wave_plan(control, source, queue, index, include_ascii=existing is None or "ascii_ranking_sha256" in existing)
         if plan_path.exists() and read(plan_path) != plan:
             raise ValueError("build directory belongs to another wave or compiler selection")
         write_result(plan_path, plan)
@@ -68,7 +95,8 @@ def build_wave(control, source, queue, index, output):
             ok = coreutils_batch(control, source, keys, work / "coreutils-option-bounds/cold", ledger, option_bounds=True)
             select = coreutils_select
         else:
-            ok = util_linux_batch(control, source, work / "util-linux-exclusive/cold", ledger, keys)
+            ok = util_linux_batch(control, source, work / "util-linux-exclusive/cold", ledger, keys,
+                                  targets=plan.get("pending_passes"))
             select = util_linux_select
         builds = read(ledger)
         if not ok or builds["failures"] or set(builds["verified"]) != set(keys):

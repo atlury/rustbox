@@ -2675,6 +2675,10 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The util-linux 100-name and 55-name waves include the C-locale byte comparators in their archive builds. Both original functions advance two raw cursors. The replacements read corresponding bytes by index and stop at the first difference, NUL or length limit. The two C input pointers remain at each ABI boundary. Two source replays agreed on 32 functions in ten archives, **128 fewer raw-pointer type occurrences**, split 64 and 64 between the waves. These are source projections pending the package links. GCC and Clang matched the exact signed return values on every byte pair, and guard-page cases exercised both early exits and equal pointers. Four C/Rust compiler pairs passed **1,837,572 comparisons** and repeated them under Memcheck. [Canonical results](evidence/util-linux-ascii-case-oracle.json) · [Compiler sources](evidence/util-linux-ascii-case-ranked.json) · [Per-wave recipes](evidence/util-linux-ascii-case-waves.json)
+
+Run `python3 scripts/test_util_linux_ascii_case.py OUTPUT` in the Linux build image and `python3 scripts/util_linux_ascii_case.py CONTROL SELECTION OUTPUT` to reproduce the source ranking. The package-wave builder combines eligible case and option transformations on the same source before compiling each archive.
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,289** across 499 names, down **24**. [Per-archive reductions and the tested executable](evidence/grouped-public-646289.json).
 
 Removing package-private unused functions and layouts brought the compiler-source census to **533,939** raw-pointer occurrences. [Complete selection and archive gains](evidence/cascaded-source-533939.json).

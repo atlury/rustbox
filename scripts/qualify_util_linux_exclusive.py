@@ -6,7 +6,7 @@ import fcntl
 from pathlib import Path
 import subprocess
 
-from build_ffi_cohort import DEAD_BLOCKS, EXCLUSIVE_OPTIONS, UNUSED_LAYOUTS, build
+from build_ffi_cohort import ASCII_CASE, DEAD_BLOCKS, EXCLUSIVE_OPTIONS, UNUSED_LAYOUTS, build
 from grouped_small_batches import batch_name
 from qualify_ffi_cohort import remaining_passes
 from select_ffi_literal_batch import save_recount
@@ -25,13 +25,15 @@ def checked_oracle():
     return digest(ORACLE)
 
 
-def order(parent):
-    return [EXCLUSIVE_OPTIONS,*remaining_passes(parent,[DEAD_BLOCKS]),UNUSED_LAYOUTS]
+def order(parent, targets=(EXCLUSIVE_OPTIONS,)):
+    if not targets or list(targets) != [t for t in (EXCLUSIVE_OPTIONS, ASCII_CASE) if t in targets]:
+        raise ValueError("unknown, repeated or unordered util-linux transformation")
+    return [*targets,*remaining_passes(parent,[DEAD_BLOCKS]),UNUSED_LAYOUTS]
 
 
-def facts(row):
+def facts(row, targets=(EXCLUSIVE_OPTIONS,)):
     parent = row.get("ffi_parent")
-    if row["ffi_order"] != order(parent) or Path(row["archive"]).parts[2] != "util-linux-2.42.4" or not batch_name(row["archive"]):
+    if row["ffi_order"] != order(parent, targets) or Path(row["archive"]).parts[2] != "util-linux-2.42.4" or not batch_name(row["archive"]):
         raise ValueError("unexpected compiler recipe for util-linux exclusive options")
     before = (parent or {}).get("candidate_sources_sha256",row["parent_sources_sha256"])
     gains = {}
@@ -41,19 +43,41 @@ def facts(row):
             raise ValueError("disconnected util-linux source transformations")
         before = stage["after"]
         gains[name] = stage["facts"]["raw_pointer_types_removed"]
-    opts = row["ffi_passes"][EXCLUSIVE_OPTIONS]["facts"]
-    if (before != row["candidate_sources_sha256"] or sum(gains.values()) != row["raw_pointer_types_removed"]-(parent or {}).get("raw_pointer_types_removed",0)
-            or not opts["modules"] or opts["canonical_sha256"] != CANONICAL or opts["helper_sha256"] != digest(HELPER)
-            or gains[EXCLUSIVE_OPTIONS] != sum(4+2*r["calls"] for r in opts["modules"].values())
-            or any(r["groups"]<1 or r["calls"]<1 or r["raw_pointer_types_removed"]!=4+2*r["calls"] for r in opts["modules"].values())):
-        raise ValueError("util-linux compiler recount and bounded group traversal disagree")
-    return dict(gain=sum(gains.values()),passes=gains,modules=opts["modules"])
+    if (before != row["candidate_sources_sha256"] or
+            sum(gains.values()) != row["raw_pointer_types_removed"]-(parent or {}).get("raw_pointer_types_removed", 0)):
+        raise ValueError("util-linux source hashes or pointer gains disagree")
+    modules = {}
+    if EXCLUSIVE_OPTIONS in targets:
+        opts = row["ffi_passes"][EXCLUSIVE_OPTIONS]["facts"]
+        modules = opts["modules"]
+        if (not modules or opts["canonical_sha256"] != CANONICAL or opts["helper_sha256"] != digest(HELPER)
+                or gains[EXCLUSIVE_OPTIONS] != sum(4+2*r["calls"] for r in modules.values())
+                or any(r["groups"]<1 or r["calls"]<1 or r["raw_pointer_types_removed"]!=4+2*r["calls"] for r in modules.values())):
+            raise ValueError("util-linux exclusive-option group comparisons disagree")
+    result = dict(gain=sum(gains.values()), passes=gains, modules=modules)
+    if ASCII_CASE in targets:
+        from test_util_linux_ascii_case import pins
+        from util_linux_ascii_case import GENERATED
+        case = row["ffi_passes"][ASCII_CASE]["facts"]
+        evidence = pins()
+        found = case["modules"]
+        if (not found or any(case[k] != evidence[k] for k in ("abi_sha256", "header_sha256", "helper_sha256"))
+                or case["generated_sha256"] != GENERATED or gains[ASCII_CASE] != sum(sum(m.values()) for m in found.values())
+                or any(not m or not m.keys() <= GENERATED.keys() or set(m.values()) != {4} for m in found.values())):
+            raise ValueError("util-linux case-comparison functions differ from verified inputs")
+        result["case_modules"] = found
+    return result
 
 
-def batch(control, selection, store, ledger, keys):
+def batch(control, selection, store, ledger, keys, *, targets=None):
     oracle = checked_oracle()
     snapshot = read(selection)
     pins = dict(control_sha256=digest(control),selection_sha256=digest(selection),keys=sorted(keys),oracle_sha256=oracle)
+    if targets is not None:
+        from test_util_linux_ascii_case import check_oracle
+        if set(targets) != set(keys):
+            raise ValueError("expected a pass list for each util-linux archive")
+        pins.update(targets=targets, ascii_oracle_sha256=check_oracle())
     if snapshot["parent_link_sha256"] != digest(control) or not keys or len(set(keys))!=len(keys):
         raise ValueError("missing or conflicting util-linux archive inputs")
     result = read(ledger) if ledger.is_file() else dict(inputs=pins,verified={},failures={})
@@ -63,9 +87,10 @@ def batch(control, selection, store, ledger, keys):
     for key in keys:
         try:
             parent = snapshot["archives"].get(key,{}).get("pilot")
-            passes = order(parent)
+            wanted = targets[key] if targets is not None else (EXCLUSIVE_OPTIONS,)
+            passes = order(parent, wanted)
             expected = build(control,key,parent,passes)
-            info = facts(expected)
+            info = facts(expected, wanted)
             folder = store/(Path(key).stem+"-"+expected["candidate_sources_sha256"][:16])
             with folder.with_suffix(".lock").open("a") as lock:
                 fcntl.flock(lock,fcntl.LOCK_EX)
@@ -89,13 +114,18 @@ def select(control, previous, ledger, output):
     verified = read(ledger)
     if not digest(control)==base["parent_link_sha256"]==verified["inputs"]["control_sha256"] or checked_oracle()!=verified["inputs"]["oracle_sha256"]:
         raise ValueError("util-linux compiler control or canonical oracle changed")
+    targets = verified["inputs"].get("targets")
+    if targets is not None:
+        from test_util_linux_ascii_case import check_oracle
+        if verified["inputs"]["ascii_oracle_sha256"] != check_oracle() or set(targets) != set(verified["inputs"]["keys"]):
+            raise ValueError("unexpected util-linux byte-comparison oracle or archive set")
     selected, replacements = base["archives"].copy(), {}
     for key,entry in verified["verified"].items():
         folder = ROOT/entry["directory"]
         row = read(folder/"pilot.json")
         if (key != row["archive"] or digest(folder/"pilot.json")!=entry["pilot_sha256"]
                 or not row["candidate_sha256"]==digest(folder/Path(key).name)==entry["archive_sha256"]
-                or any(entry[f]!=v for f,v in facts(row).items())):
+                or any(entry[f]!=v for f,v in facts(row, targets[key] if targets is not None else (EXCLUSIVE_OPTIONS,)).items())):
             raise ValueError(f"wrong util-linux source or archive receipt for {key}")
         if selected.get(key,{}).get("pilot") != row.get("ffi_parent"):
             continue

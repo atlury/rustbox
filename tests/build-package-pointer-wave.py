@@ -20,6 +20,13 @@ def check(control, source):
     assert [len(p["public_names"]) for p in plans] == [100, 6, 100, 55]
     assert [len(p["archives"]) for p in plans] == [18, 6, 10, 4]
     assert len({k for plan in plans for k in plan["archives"]}) == 38
+    from build_ffi_cohort import ASCII_CASE, EXCLUSIVE_OPTIONS
+    for plan in plans[2:]:
+        pending = plan["pending_passes"]
+        assert set(pending) == {k for k, status in plan["archives"].items() if status == "pending"}
+        assert plan["ascii_ranking_sha256"] == digest(ROOT / "evidence/util-linux-ascii-case-ranked.json")
+        for targets in pending.values():
+            assert targets and targets == [n for n in (EXCLUSIVE_OPTIONS, ASCII_CASE) if n in targets]
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         original = read(source)
