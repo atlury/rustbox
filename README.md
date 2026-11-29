@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Fresh compiler diagnostics confirmed 80 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **96** to **519,349** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-519349.json).
+
 The compiler-source count is **519,445** after incorporating the compatible revised routing prefix matches. [Selected archives and gains](evidence/cascaded-source-519445.json).
 
 The revised 14-engine routing build passed **288** canonical command comparisons on one multicall executable. [Executable, source and archive hashes](evidence/iproute2-prefix-match-530365-linked.json).
