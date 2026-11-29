@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from build_ffi_cohort import ARGP_COLUMNS, GETOPT_EXCHANGE, build
+from build_ffi_cohort import ARGP_COLUMNS, ARGP_INPUT, GETOPT_EXCHANGE, build
 from gnulib_getopt_exchange import GENERATED
 from qualify_projected_archives import checked_executable
 from recount_identical_ffi import preserves_traversals
@@ -51,12 +51,17 @@ def cold(control, parent_folder, store, *, permutation_only=False):
     if columns:
         from test_inetutils_help_columns import checked_columns
         checked_columns()
-        order.append(ARGP_COLUMNS)
+        from test_inetutils_argp_input import checked_lookup
+        checked_lookup()
+        order.extend((ARGP_COLUMNS, ARGP_INPUT))
     expected = build(control, key, parent, order)
     if columns:
         facts = expected["ffi_passes"][ARGP_COLUMNS]["facts"]
         if len(facts["modules"]) != 1 or facts["raw_pointer_types_removed"] != 7:
             raise ValueError("expected the typed six-column validator in the cold Inetutils archive")
+        lookup = expected["ffi_passes"][ARGP_INPUT]["facts"]
+        if len(lookup["modules"]) != 1 or lookup["raw_pointer_types_removed"] != 3:
+            raise ValueError("expected one bounded group input lookup in the cold archive")
     stage = expected["ffi_passes"][GETOPT_EXCHANGE]
     modules = stage["facts"]["modules"]
     if len(modules) != 1 or not preserves_traversals(parent, expected):
@@ -81,13 +86,15 @@ def group(control, empty, link_log, folders, output):
     oracle_sha = check_oracles()
     records = {}
     flags = []
-    with_columns = set()
+    with_columns, with_lookup = set(), set()
     for folder in folders:
         row = read(folder / "pilot.json")
         key = row["archive"]
         order = row["ffi_order"]
-        if Path(key).parts[2] == "inetutils-2.8" and order == [GETOPT_EXCHANGE, ARGP_COLUMNS]:
+        if Path(key).parts[2] == "inetutils-2.8" and order in ([GETOPT_EXCHANGE, ARGP_COLUMNS], [GETOPT_EXCHANGE, ARGP_COLUMNS, ARGP_INPUT]):
             with_columns.add(key)
+            if ARGP_INPUT in order:
+                with_lookup.add(key)
         elif order != [GETOPT_EXCHANGE]:
             raise ValueError("unexpected getopt group recipe")
         if key in records or digest(folder / Path(key).name) != row["candidate_sha256"]:
@@ -96,6 +103,8 @@ def group(control, empty, link_log, folders, output):
         flags.extend(["--identical" if row["control_sha256"] == row["candidate_sha256"] else "--replace", folder])
     if len(records) != 28 or {Path(k).parts[2] for k in records} != PACKAGES.keys() or read(empty)["archives"]:
         raise ValueError("getopt group requires all 28 cold archives and the original link")
+    if with_lookup and with_lookup != with_columns:
+        raise ValueError("incomplete set of Inetutils group lookup substitutions")
     if with_columns and len(with_columns) != 26:
         raise ValueError("incomplete set of Inetutils help-column substitutions")
     subprocess.run([sys.executable, "-B", ROOT / "scripts/qualify_package_rebuilds.py", control, empty, link_log,
@@ -135,6 +144,9 @@ def group(control, empty, link_log, folders, output):
                 or columns["driver_sha256"] != digest(ROOT / "scripts/test_inetutils_column_commands.py")):
             raise ValueError("GNU help column diagnostics differ from the canonical command control")
         evidence["columns"] = columns
+    if with_lookup:
+        from test_inetutils_argp_input import checked_lookup
+        evidence["group_lookup_oracle_sha256"] = checked_lookup()
     return evidence
 
 
