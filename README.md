@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The multicall ELF with **548,233** raw-pointer occurrences in its compiler sources passed **884 dispatch checks, 14,022 public comparisons and 18,944 canonical comparisons**. The new selection reproduced the same physical archive bytes. [Executable, archive gains and complete public results](evidence/compatible-physical-public-548233-8724a649051d.json).
+
 Borrowed Inetutils option walks and compatible compiler passes removed **1,897** more pointer occurrences from the 499-name source selection, bringing it to **520,273**. [Compiler inputs and per-archive gains](evidence/cascaded-source-520273.json).
 
 The first 100-name GNU Coreutils wave has **16,952** parsed raw-pointer types across 18 archives, including **5,228** in foreign declarations. The inventory identifies pointer walks by function and compiler source. [Wave baseline and traversal ranking](evidence/coreutils-100-pointer-audit-fa8de6f65061.json).
