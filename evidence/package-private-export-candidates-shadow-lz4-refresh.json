@@ -1,0 +1,734 @@
+{
+  "additional_to_isolated": 36,
+  "archives": {
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "additional_to_isolated": 36,
+      "archive_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "compiler_sources_sha256": "6034775589ca32a0342b12b4a1bf47d513952c466b082fb745df6d94bbf67609",
+      "engine": "lz4",
+      "family": "lz4",
+      "functions": {
+        "LZ4F_compressBegin_usingDict": {
+          "function_sha256": "dde3f228a695dd04dc8e372677a97428cb4c194f3d1286bfc327b316a06d2bf4",
+          "group_references": {
+            "LZ4F_compressBegin_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_compressFrame": {
+          "function_sha256": "d6d8153889622f2591a8af1197ef539e7a2f42a40d0728ff7b9096606426e2ab",
+          "group_references": {
+            "LZ4F_compressFrame": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 10
+        },
+        "LZ4F_dctx_size": {
+          "function_sha256": "d39a4dfb329390fd839f88ea08981a54cc4b63ca9daa49ae2b69959b905b32cb",
+          "group_references": {
+            "LZ4F_dctx_size": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_flush": {
+          "function_sha256": "6109c0d9f72bc172439fec735cd6311bfe3a72d0769c546f84efc35bcf590ada",
+          "group_references": {
+            "LZ4F_flush": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_read": {
+          "function_sha256": "8a531f7c696eda480866dcfea62a943a39bf540e01a68d0da774631ef390679c",
+          "group_references": {
+            "LZ4F_read": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_readClose": {
+          "function_sha256": "ce5643a78aa40505c25bc20d4f86b32d4c2d65b6011122f37106230fdfea8914",
+          "group_references": {
+            "LZ4F_readClose": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_readOpen": {
+          "function_sha256": "a9657c38cf4b83d79b6ef7223a5db9ab05ac5f555150b219115d5cbbd66200ce",
+          "group_references": {
+            "LZ4F_readOpen": 1,
+            "LZ4F_readOpen_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 3
+        },
+        "LZ4F_readOpen_advanced": {
+          "function_sha256": "4d2f27ae974111f1de12d714680dbccd6bdac8979c2330dd6e026a27cdda1dff",
+          "group_references": {
+            "LZ4F_readOpen_advanced": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 6
+        },
+        "LZ4F_seek": {
+          "function_sha256": "34a400b9ee4febbb02dd99e719afc2513c13a5969315fd440f299ceac09430cc",
+          "group_references": {
+            "LZ4F_read": 1,
+            "LZ4F_seek": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 5
+        },
+        "LZ4F_tell": {
+          "function_sha256": "e2b28c0025a261aef408c8de6904afb507c3043830937452bf0d1e90a4e45cc5",
+          "group_references": {
+            "LZ4F_tell": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 1
+        },
+        "LZ4F_uncompressedUpdate": {
+          "function_sha256": "deeae95e6e3786eda6e47c658beb0f9f034d2548728c0d4449c04a3a568648c5",
+          "group_references": {
+            "LZ4F_uncompressedUpdate": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4frame.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_write": {
+          "function_sha256": "86b2a49dc6d09eb45f8e5925448f8e1a0b4bbe4eba94c62466e61c8a91b58b5e",
+          "group_references": {
+            "LZ4F_write": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 7
+        },
+        "LZ4F_writeOpen": {
+          "function_sha256": "c1865f865812d40937d70bad076f4ce91f436269e7becc609d269d45c6c3d854",
+          "group_references": {
+            "LZ4F_writeOpen": 1,
+            "LZ4F_writeOpen_advanced": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 4
+        },
+        "LZ4F_writeOpen_advanced": {
+          "function_sha256": "d35c8a7599fbefd93aa3accc9a8a1012e7362e934b1863fb2c967dbd01b3ad39",
+          "group_references": {
+            "LZ4F_writeOpen_advanced": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4file.rs",
+          "pointer_types": 8
+        },
+        "LZ4_XXH32_canonicalFromHash": {
+          "function_sha256": "74e6bbe9f282e29063e40064791137c4d00840f0929f977f25b9faf55cadc5bf",
+          "group_references": {
+            "LZ4_XXH32_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 3
+        },
+        "LZ4_XXH32_copyState": {
+          "function_sha256": "ec3d349c0bbc0f4c9e621b9851d4943559643c30ea7103eb47e8c729a37ff830",
+          "group_references": {
+            "LZ4_XXH32_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH32_createState": {
+          "function_sha256": "0ee5d0a999a6bea50dd47e0060751b14e0edb8cbfc4b1c2f702bcd36524dcb9a",
+          "group_references": {
+            "LZ4_XXH32_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH32_freeState": {
+          "function_sha256": "a2e0dabf4367d7db2f9540d45f635905903f8b7d5d216f5e6b14dac5f45ed826",
+          "group_references": {
+            "LZ4_XXH32_freeState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH32_hashFromCanonical": {
+          "function_sha256": "02adb1a4ecf7a91b350779dec9dbdc1ecea49d3233c6a8dfb1c68d7474ed9a2c",
+          "group_references": {
+            "LZ4_XXH32_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_canonicalFromHash": {
+          "function_sha256": "d597cf10b683a3daecca66afc5c9bc6c298087f2cba9e193319e9eaca3446e6f",
+          "group_references": {
+            "LZ4_XXH64_canonicalFromHash": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 3
+        },
+        "LZ4_XXH64_copyState": {
+          "function_sha256": "15d70db4c36b54510daf524021da80724a339b791d9b23957058c71e3c25036c",
+          "group_references": {
+            "LZ4_XXH64_copyState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH64_createState": {
+          "function_sha256": "63bf14365db91f5b58f7d85d373442f641989436042576ea10adf224dcf51faf",
+          "group_references": {
+            "LZ4_XXH64_createState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_digest": {
+          "function_sha256": "d15e532a734f969424de20600752889841721f1bb02233bb6d7d42cd3e0b7515",
+          "group_references": {
+            "LZ4_XXH64_digest": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 1
+        },
+        "LZ4_XXH64_hashFromCanonical": {
+          "function_sha256": "c937ead2f16358a3bc44e7459b513fe661686802c5cd0d91262c7e0848c46d18",
+          "group_references": {
+            "LZ4_XXH64_hashFromCanonical": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_XXH64_reset": {
+          "function_sha256": "fe4b11697ff4dfcad110410c6a0db853396a478e28beb8da68967a61897df441",
+          "group_references": {
+            "LZ4_XXH64_reset": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 4
+        },
+        "LZ4_XXH64_update": {
+          "function_sha256": "7c940410dbb07cf1a5f3cfbc3716659d514dbd7b210dedbacc04cc0772aa8fda",
+          "group_references": {
+            "LZ4_XXH64_update": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/xxhash.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compress": {
+          "function_sha256": "e3dbe52e1486723adcb906fc185a076170eaca60310c3726b448959a6f8915fa",
+          "group_references": {
+            "LZ4_compress": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC": {
+          "function_sha256": "2bf955896b4c52e088e4ff216fcf484e9a34811721de0e474b74ea67173f30b7",
+          "group_references": {
+            "LZ4_compressHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2": {
+          "function_sha256": "a640fa2e61dfb2c3d086d1ec2794fcd5ab883814731fc4c703e79454b570af2e",
+          "group_references": {
+            "LZ4_compressHC2": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2_continue": {
+          "function_sha256": "007f06e2ad11091400a4fd63229a06191b579a4d4e9b190d8147026685a8ecdc",
+          "group_references": {
+            "LZ4_compressHC2_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compressHC2_limitedOutput": {
+          "function_sha256": "d87b700869a99da95748fc72e4950e02e6228eff2f821740928afdbf4be42515",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC2_limitedOutput_continue": {
+          "function_sha256": "4d48f13b2cfb351f1dd573422d1bc262ba9e1c3f887469c416a91acbe55884b3",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compressHC2_limitedOutput_withStateHC": {
+          "function_sha256": "e5bbd1d498cb90d23acce184623cb0483de662850d387e5c88b47426875fd98d",
+          "group_references": {
+            "LZ4_compressHC2_limitedOutput_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC2_withStateHC": {
+          "function_sha256": "c01f966c924a35c643037752f513fb340b520443900f8857f77616a3e55a3b3d",
+          "group_references": {
+            "LZ4_compressHC2_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_continue": {
+          "function_sha256": "4cd2c8477a0e33c4b2a4f45a64ee2c6e0b5184be87bc4e3568502a075c974d31",
+          "group_references": {
+            "LZ4_compressHC_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_limitedOutput": {
+          "function_sha256": "d5cd6f9b14ed6a5dbb53fa20e98bc1ab5ea84958d613fe690ce900922b5406cd",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_compressHC_limitedOutput_continue": {
+          "function_sha256": "ea5729153da1990c01dabf15a707fff52aa5b9bf2c96a71ef613b630dd4233a9",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_limitedOutput_withStateHC": {
+          "function_sha256": "980afff94636e6c7b0e230c8be654125b318a3dad31b6597e82a174e31c9a756",
+          "group_references": {
+            "LZ4_compressHC_limitedOutput_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compressHC_withStateHC": {
+          "function_sha256": "16c758d47cb9fc1f4c72a787edcbc9d3c2f7826e56991228868b871692553feb",
+          "group_references": {
+            "LZ4_compressHC_withStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_HC_continue_destSize": {
+          "function_sha256": "46f19c457ff2cb258a7fb0dce7381463ce16954b821635d7a48f7c312676a4d5",
+          "group_references": {
+            "LZ4_compress_HC_continue_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 4
+        },
+        "LZ4_compress_HC_destSize": {
+          "function_sha256": "38cc74238c0666373282536ae1b2f75a6374bae0ff2fd8b691e348392c09bac9",
+          "group_references": {
+            "LZ4_compress_HC_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 7
+        },
+        "LZ4_compress_continue": {
+          "function_sha256": "335b6b39b8f71fb89c19b5750fb3b4134994aa592069f43fa8c8bb71bbc26cb2",
+          "group_references": {
+            "LZ4_compress_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_destSize": {
+          "function_sha256": "68ef8b7a6a3ed776b0e55cc46c547ab263c58a13c29993fb53d4b139236acb0a",
+          "group_references": {
+            "LZ4_compress_destSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_compress_destSize_extState": {
+          "function_sha256": "8833610041285c7e0e5cda4442aefedb65f8ec044e42a599225ed4e0edbc0374",
+          "group_references": {
+            "LZ4_compress_destSize_extState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_compress_forceExtDict": {
+          "function_sha256": "29f205a41202205d50163b0068a6c708cb46cfb02cc55b1edbdf7edf117027cc",
+          "group_references": {
+            "LZ4_compress_forceExtDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 6
+        },
+        "LZ4_compress_limitedOutput_continue": {
+          "function_sha256": "0f76cf8cdc3cf629ff651258130bd9f0d1a868b32a503244823d8fe1071c425e",
+          "group_references": {
+            "LZ4_compress_limitedOutput_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_limitedOutput_withState": {
+          "function_sha256": "87d5a1e9599deeace3ef2a1a856add4bbcb5d7d68f3d627b02b53088df37b580",
+          "group_references": {
+            "LZ4_compress_limitedOutput_withState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_compress_withState": {
+          "function_sha256": "96d33555a0cf905153a130088cae0755c980697c44e67f70cb14ccd833314a64",
+          "group_references": {
+            "LZ4_compress_withState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_create": {
+          "function_sha256": "9d342311c4aff672042e20d9dcd79a1fa1dd117b846800d9e8139777c1aaabb6",
+          "group_references": {
+            "LZ4_create": 1,
+            "LZ4_createStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_createHC": {
+          "function_sha256": "e8643486350794456145f42959ee5a690f922ccc3ed56919733e05c44e40d62c",
+          "group_references": {
+            "LZ4_createHC": 1,
+            "LZ4_createStreamHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 6
+        },
+        "LZ4_createStream": {
+          "function_sha256": "7d1d614831ea548878832f0018123f8ab31d7df2be4514a41b9033488ab1d5d3",
+          "group_references": {
+            "LZ4_createStream": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_createStreamDecode": {
+          "function_sha256": "e94aed00c1b91329b8d3b2908932976f9df9929ee6c0c4a118de08c7774c4f9a",
+          "group_references": {
+            "LZ4_createStreamDecode": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_createStreamHC": {
+          "function_sha256": "484271b2cd1e3b8ea7dd766ad61051940f24eea3c72488d6062c6f56b96cf27c",
+          "group_references": {
+            "LZ4_createStreamHC": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 3
+        },
+        "LZ4_decompress_fast_continue": {
+          "function_sha256": "1b5e8c66252541992d27da0e5306a43ef6b48c3e2f9c548a1d32fd4a31f28da8",
+          "group_references": {
+            "LZ4_decompress_fast_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 12
+        },
+        "LZ4_decompress_fast_usingDict": {
+          "function_sha256": "b3150432a90ce91d3154afa549460e7e12df444f475d606d49177505c104a544",
+          "group_references": {
+            "LZ4_decompress_fast_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 7
+        },
+        "LZ4_decompress_fast_withPrefix64k": {
+          "function_sha256": "c33de57c00a3aa7887331b4bbfbdee5985c1450c57c41fd77261e60f7fd84212",
+          "group_references": {
+            "LZ4_decompress_fast_withPrefix64k": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_decompress_safe_continue": {
+          "function_sha256": "09d0efccf7da31a949ea68ca6c14dc6ab4ead0a0228bbcdd91760424c2b015d1",
+          "group_references": {
+            "LZ4_decompress_safe_continue": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 10
+        },
+        "LZ4_decompress_safe_partial": {
+          "function_sha256": "e36729a2717e47a076af0006d7eee6b566882e7346fb3fb5f6d41e1bc1362e95",
+          "group_references": {
+            "LZ4_decompress_safe_partial": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_decompress_safe_partial_forceExtDict": {
+          "function_sha256": "df663cb8d7724a030b4b3c94eda6a485ecfc47f40f42dca25215a9c017867a93",
+          "group_references": {
+            "LZ4_decompress_safe_partial_forceExtDict": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_decompress_safe_partial_usingDict": {
+          "function_sha256": "f997b22230c69efc3c92d93d647bf6e2469aff8e4f8f91ff33921b8bc8aa5b1c",
+          "group_references": {
+            "LZ4_decompress_safe_partial": 1,
+            "LZ4_decompress_safe_partial_forceExtDict": 1,
+            "LZ4_decompress_safe_partial_usingDict": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 5
+        },
+        "LZ4_freeHC": {
+          "function_sha256": "68a866713e2fb9a73423a4986fb5774d08dbc700bac6ea98b3334a45929a77d4",
+          "group_references": {
+            "LZ4_freeHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 1
+        },
+        "LZ4_freeStream": {
+          "function_sha256": "9105ff94be456ef92a63ab6ff1d9979504f1b59697ea39523b9583ffb97bf530",
+          "group_references": {
+            "LZ4_freeStream": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        },
+        "LZ4_resetStreamHC": {
+          "function_sha256": "aa202415295dd75734c947519847bc1ecf77d463992594ccdcda7231817d3b81",
+          "group_references": {
+            "LZ4_resetStreamHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 2
+        },
+        "LZ4_resetStreamState": {
+          "function_sha256": "1ab930b44717cee3d121ef7b87e650539345d735406381e2ec6648db3763079e",
+          "group_references": {
+            "LZ4_resetStreamState": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 3
+        },
+        "LZ4_resetStreamStateHC": {
+          "function_sha256": "c0b94bd8eeadaf92675860bdfe482e6b5ef3af55e6111989c1abc8594f606be2",
+          "group_references": {
+            "LZ4_resetStreamStateHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 5
+        },
+        "LZ4_setStreamDecode": {
+          "function_sha256": "f21cc6e1f011ec236a68590fbf29e0b7cabecd69e339590ca589049b61ea7210",
+          "group_references": {
+            "LZ4_setStreamDecode": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 7
+        },
+        "LZ4_slideInputBuffer": {
+          "function_sha256": "7aff8060a4b8f8b346f553009e1806ab32587687abfb1c18319cb6deda744835",
+          "group_references": {
+            "LZ4_slideInputBuffer": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 4
+        },
+        "LZ4_slideInputBufferHC": {
+          "function_sha256": "44813ec2e768a7d00dc6e4c4ed61d09cc525b587fc0b81bacccde821640f5ac8",
+          "group_references": {
+            "LZ4_slideInputBufferHC": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4hc.rs",
+          "pointer_types": 7
+        },
+        "LZ4_uncompress_unknownOutputSize": {
+          "function_sha256": "7c23446e6375353daeb5b733da36f1a550ad5520e1366c680379bb81afa8a9dc",
+          "group_references": {
+            "LZ4_uncompress_unknownOutputSize": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/lz4.rs",
+          "pointer_types": 2
+        }
+      },
+      "pointer_types": 272
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "additional_to_isolated": 0,
+      "archive_sha256": "557bc4cea7fda7a6cc9d0fc3ff17838cc00f4de0ee3fd5c1dc982d7d20cd185f",
+      "compiler_sources_sha256": "3c527e1d1ee1f45b9d8cbf269245b06d75549b77cc2695fcf21d01a6eea30091",
+      "engine": "shadow",
+      "family": "shadow",
+      "functions": {
+        "free_subordinate_ranges": {
+          "function_sha256": "9c4363237ce74ca9a5a98b4e5b7c48bb653ca650889d644083d86ea2e246d5c5",
+          "group_references": {
+            "free_subordinate_ranges": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/subordinateio.rs",
+          "pointer_types": 4
+        },
+        "prefix_getgrent": {
+          "function_sha256": "b6ce70a5da3e6439b3c2812e318867fae691d870ed083549fce2823ad6855b01",
+          "group_references": {
+            "prefix_getgrent": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/lib/prefix_flag.rs",
+          "pointer_types": 1
+        },
+        "subid_get_gid_owners": {
+          "function_sha256": "1369ad30e5cc3f3237fd9198b167777d208c2617175326070e38a23b38f73342",
+          "group_references": {
+            "subid_get_gid_owners": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 2
+        },
+        "subid_get_uid_owners": {
+          "function_sha256": "fcbe6000d3317400f904413e0b885e8b0d19c12c1f7b28debf65981b66cb95f3",
+          "group_references": {
+            "subid_get_uid_owners": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 2
+        },
+        "subid_grant_gid_range": {
+          "function_sha256": "055b323328bdefddd597aa140394c863d5e2a448d1874da636608b00627807f3",
+          "group_references": {
+            "subid_grant_gid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_grant_uid_range": {
+          "function_sha256": "dd6c8cf7a3f986f390c8b37fbf76676bb065d203ec46dddfc3904a88edecb1d4",
+          "group_references": {
+            "subid_grant_uid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_ungrant_gid_range": {
+          "function_sha256": "371b387c9555142e031e836ff0002d2e32e07e322dc2d59b62c837e8dc4eae20",
+          "group_references": {
+            "subid_ungrant_gid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        },
+        "subid_ungrant_uid_range": {
+          "function_sha256": "fbbf1e0bdf21f0018105aafa184b8100e7f054e101321f8e0b048d6aa92f8430",
+          "group_references": {
+            "subid_ungrant_uid_range": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/libsubid/api.rs",
+          "pointer_types": 1
+        }
+      },
+      "pointer_types": 13
+    }
+  },
+  "complete_ranking_sha256": "18ba3d2f187d5a253c926b579db09d4e6627ec6eec8969d0716f60a1b254a1fe",
+  "confirmed_symbol_addresses": 10215,
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "elf_sha256": "7320a737ff639987e4b142671f4a6fe07c02aca9188b5d93fd878c74830a05e5",
+  "link_selection_sha256": "5f206d34850d0addf67090ded98897cc5e5ca2b1f5681bfab7cca9de08bb7563",
+  "map_sha256": "c3fc04ae8d0f61b8c92e15f495e7a4c6ad5a3eee99202e02941ed39ac4e6ccf5",
+  "pointer_types": 285,
+  "selection_sha256": "74f2fb50aa3155358191e58cb1978d08270b7a743becea197a884ae0e69d709b",
+  "tested_group_sha256": "6a33bf995d3d55d3452b70281512a72e9ddb4cf5d690d98e3dc8737f5b04713e"
+}

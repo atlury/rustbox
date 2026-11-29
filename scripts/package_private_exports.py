@@ -14,6 +14,8 @@ ADDITIONAL_INVENTORIES = (
     ROOT / "evidence/package-private-export-candidates-bc-file-gzip-kmod-xz.json",
     ROOT / "evidence/package-private-export-candidates-procps.json",
     ROOT / "evidence/package-private-export-candidates-flex.json",
+    ROOT / "evidence/package-private-export-candidates-shadow-lz4-refresh.json",
+    ROOT / "evidence/package-private-export-candidates-flex-refresh.json",
 )
 
 

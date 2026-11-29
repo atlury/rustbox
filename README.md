@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Replaying four compiler inputs removed **1,308** raw-pointer occurrences from Shadow, **280** from LZ4, **23** from Flex and **41** from Kmod relative to each immediate parent. In Kmod, 12 came from bounding traversal of ancillary socket messages. The other 29 came from shared types. The archive and executable checks for this batch are pending. [Per-pass counts, compiler hashes and tested linker maps](evidence/private-package-socket-source-replay.json).
+
 The libcurl archive with six combined passes removed **7,548** raw-pointer occurrences relative to its compiler parent. Its multicall ELF passed **24** canonical curl command comparisons. [Archive, ABI and command checks](evidence/curl-linked-form-layouts.json).
 
 The 499-name compiler selection now contains **543,050 raw-pointer occurrences**. Another 1 cold archives account for 1,325 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-543050.json).
