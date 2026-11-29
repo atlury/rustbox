@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The IPRoute2 archives for nstat, rtacct, vdpa removed **1,532** pointer types in private functions discarded by the linker. Their grouped executable passed **288** canonical comparisons and the routing-table checks. [Archive, executable and command hashes](evidence/iproute2-private-exports-nstat-rtacct-vdpa.json).
+
 The owned IPRoute2 archives for dcb, devlink, genl passed their canonical routing comparisons. Their combined compiler changes removed 288 further raw-pointer occurrences. [Archive and executable checks](evidence/cascaded-source-530461.json).
 
 The static relinker reproduced the 61,232,152-byte production control byte for byte and linked four Coreutils archives containing bounded help and option handling. The candidate is 61,236,344 bytes unstripped. ELF inspection found no interpreter or direct shared-library dependencies. Reproduce it with `python3 scripts/link_static_pointer_selection.py CONTROL LINKER_LOG TESTED_DYNAMIC_GROUP PROVIDERS KERBEROS ABI OUTPUT` in the Linux build environment. The command verifies both sides against the selected archive hashes. [Inputs and both static ELF hashes](evidence/static-coreutils-bounded-options-link.json).
