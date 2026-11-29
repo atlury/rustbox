@@ -2,6 +2,7 @@
 """Recount FFI cleanups whose complete archive bytes match a previously selected multicall."""
 # SPDX-License-Identifier: 0BSD
 import argparse
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -67,7 +68,15 @@ def retained_folders(control, previous, paths, compiler_sources):
     for path in sorted(set(paths)):
         if path.name != "pilot.json" or not path.resolve().is_relative_to(ROOT / "work/analysis"):
             raise ValueError(f"expected a local cold-build receipt: {path}")
-        row = read(path)
+        # Cold builds publish their completed directory by renaming it out of a
+        # TemporaryDirectory. Its intermediate pilot can already contain valid hashes.
+        relative = path.resolve().relative_to(ROOT / "work/analysis")
+        if any(re.fullmatch(r"tmp[a-z0-9_]{8}", part) for part in relative.parts[:-1]):
+            continue
+        try:
+            row = read(path)
+        except FileNotFoundError:
+            continue
         key = row.get("archive")
         original = release["source_library_sha256"].get(key)
         if not original or row.get("control_sha256") != original:

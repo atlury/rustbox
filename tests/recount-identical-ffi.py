@@ -35,6 +35,14 @@ class Recount(unittest.TestCase):
                 paths.append(path)
             for order in (paths, list(reversed(paths))):
                 self.assertEqual(gate.retained_folders(control, previous, order, inventory), [root / "eligible"])
+            staging = root / "batch/tmpab12cd34/archive"
+            staging.mkdir(parents=True)
+            row = read(root / "eligible/pilot.json")
+            write_result(staging / "pilot.json", dict(row, raw_pointer_types_removed=row["raw_pointer_types_removed"] + 1))
+            (staging / Path(row["archive"]).name).write_bytes(b"staged")
+            missing = root / "moved/pilot.json"
+            self.assertEqual(gate.retained_folders(control, previous, [*paths, staging / "pilot.json", missing], inventory),
+                             [root / "eligible"])
             with self.assertRaisesRegex(ValueError, "compiler source inventory"):
                 gate.retained_folders(control, previous, paths, dict(inventory, control_sha256="different"))
 
