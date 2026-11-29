@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The bounded GNU Inetutils option walks in ifconfig, ping, rcp, rexec, rexecd, rlogin, rlogind, rsh, rshd, syslogd, talk, talkd, telnet, telnetd, tftp, tftpd, traceroute, uucpd, whois passed **266** canonical comparisons and **152** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-59aae9a7aad6eb48.json).
+
 The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **645,555** across 499 names, down **8**. [Per-archive reductions and the tested executable](evidence/grouped-public-645555.json).
 
 The 499-name compiler selection now contains **523,820 raw-pointer occurrences**. Another 1 cold archives account for 2 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-523820.json).
