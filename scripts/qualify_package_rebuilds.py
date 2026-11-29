@@ -151,6 +151,12 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
                 or filters.get("public_reference_sha256") != digest(PUBLIC)
                 or filters.get("comparisons") != {f: public_reference[f] for f in FIELDS}):
             raise ValueError("owned route-table checks differ from the qualified engines or public filters")
+        if "prefix_match" in filters["engines"].get("ip", {}):
+            reference = read(ROOT / "evidence/iproute2-prefix-public-control.json")
+            actual = filters.get("prefix_filters")
+            if (reference["driver_sha256"] != digest(ROOT / "scripts/test_iproute2_prefix_commands.py")
+                    or actual != dict(reference, binary_sha256=checked["binary_sha256"])):
+                raise ValueError("public ip prefix filters differ from the canonical loopback comparisons")
         if "protodown" in filters["engines"].get("ip", {}):
             from test_iproute2_protodown import PUBLIC_REFERENCE
             if filters.get("protodown_queries") != read(ROOT / "evidence" / PUBLIC_REFERENCE)["profiles"]["empty"]:

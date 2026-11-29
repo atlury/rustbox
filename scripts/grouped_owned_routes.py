@@ -113,6 +113,9 @@ def public_checks(selection, elf, stage):
     if any(value != previous[field] for field, value in counts.items()) or group["canonical"] != route["canonical"]:
         raise ValueError("owned IPRoute2 public filters differ from the canonical comparisons")
     extra = {}
+    if "prefix_match" in archive_reports.get("ip", {}):
+        from test_iproute2_prefix_commands import check
+        extra["prefix_filters"] = check(elf)
     if "protodown" in archive_reports.get("ip", {}):
         from test_iproute2_protodown import public_queries
         extra["protodown_queries"] = public_queries(elf)
