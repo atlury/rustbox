@@ -1,0 +1,328 @@
+{
+  "counts": {
+    "all": {
+      "after": 645703,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583764,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "11015f4ff011f8ff5857e6aebdbc63f273bf569f3881d92b45114b9aabb86d0a",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a": {
+      "directory": "work/analysis/cascade-691644/libchattr_audit",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a",
+        "candidate_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+        "candidate_sources_sha256": "a866e3bf8934143d2c539ba4cc0ecdbcdcdb78402829fb5cb96d5b904e202220",
+        "compiler_selected_sources": 12,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+        "foreign_declarations": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a",
+          "candidate_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+          "candidate_sources_sha256": "c25f6a5ecab6986037c3308c2474b7c1a4b6c3cf5473212222d40ba7518142bc",
+          "compiler_selected_sources": 12,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+          "declarations_removed": 27,
+          "parent_sources_sha256": "fd6178e43d5167887344f2e56eb3f4de5e208b1620b659732664b279f074c679",
+          "ranges": {
+            "src/lib/e2p/fgetflags.rs": [
+              [
+                686,
+                866
+              ],
+              [
+                871,
+                918
+              ],
+              [
+                923,
+                996
+              ]
+            ],
+            "src/lib/e2p/fsetflags.rs": [
+              [
+                675,
+                855
+              ],
+              [
+                860,
+                907
+              ],
+              [
+                912,
+                985
+              ]
+            ],
+            "src/lib/e2p/fsetproject.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/fsetversion.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/iod.rs": [
+              [
+                151,
+                331
+              ],
+              [
+                336,
+                383
+              ],
+              [
+                388,
+                461
+              ]
+            ],
+            "src/lib/e2p/pf.rs": [
+              [
+                125,
+                305
+              ],
+              [
+                400,
+                447
+              ],
+              [
+                452,
+                525
+              ]
+            ],
+            "src/lib/et/com_err.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                775,
+                822
+              ],
+              [
+                827,
+                900
+              ]
+            ],
+            "src/lib/et/error_message.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                685,
+                732
+              ],
+              [
+                737,
+                810
+              ]
+            ],
+            "src/misc/chattr.rs": [
+              [
+                542,
+                722
+              ],
+              [
+                865,
+                912
+              ],
+              [
+                917,
+                990
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 54,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        },
+        "parent_sources_sha256": "fd6178e43d5167887344f2e56eb3f4de5e208b1620b659732664b279f074c679",
+        "raw_pointer_types_removed": 150,
+        "unused_after_foreign": {
+          "changed_modules": 7,
+          "raw_pointer_types_removed": 96,
+          "removed_declarations": {
+            "struct": 5,
+            "type": 8
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        }
+      }
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "directory": "work/analysis/cascade-691644/liblsattr_audit",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a",
+        "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+        "candidate_sources_sha256": "f4d2e2df591f16cf43826242b03c6827f713c77003f3b7d257301206ef3cc52f",
+        "compiler_selected_sources": 11,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+        "foreign_declarations": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a",
+          "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+          "candidate_sources_sha256": "305722ec38dcd629884b3b6fe181e5ee4fd7c99471ee76a93de2281adc50d6af",
+          "compiler_selected_sources": 11,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+          "declarations_removed": 24,
+          "parent_sources_sha256": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+          "ranges": {
+            "src/lib/e2p/fgetflags.rs": [
+              [
+                686,
+                866
+              ],
+              [
+                871,
+                918
+              ],
+              [
+                923,
+                996
+              ]
+            ],
+            "src/lib/e2p/fgetproject.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/fgetversion.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/iod.rs": [
+              [
+                151,
+                331
+              ],
+              [
+                336,
+                383
+              ],
+              [
+                388,
+                461
+              ]
+            ],
+            "src/lib/e2p/pf.rs": [
+              [
+                125,
+                305
+              ],
+              [
+                400,
+                447
+              ],
+              [
+                452,
+                525
+              ]
+            ],
+            "src/lib/et/com_err.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                775,
+                822
+              ],
+              [
+                827,
+                900
+              ]
+            ],
+            "src/lib/et/error_message.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                685,
+                732
+              ],
+              [
+                737,
+                810
+              ]
+            ],
+            "src/misc/lsattr.rs": [
+              [
+                901,
+                1081
+              ],
+              [
+                1224,
+                1271
+              ],
+              [
+                1276,
+                1349
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 48,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        },
+        "parent_sources_sha256": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+        "raw_pointer_types_removed": 126,
+        "unused_after_foreign": {
+          "changed_modules": 6,
+          "raw_pointer_types_removed": 78,
+          "removed_declarations": {
+            "struct": 4,
+            "type": 7
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        }
+      }
+    }
+  },
+  "selection_sha256": "00c0aaa51ee15dab6f4846349d19e96c161216159b66ed08c5111195570cb055"
+}

@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **645,703** across 499 names, down **162**. [Per-archive reductions and the tested executable](evidence/grouped-public-645703.json).
+
 The shared Rust case-conversion helper passes only unsigned bytes to libc and preserves EOF and out-of-range integers. GNU localedef mirrors the upper signed-byte entries when constructing the case tables. Across 20 locales, four simultaneous threads and both Rust toolchains, the helper matched the actual glibc tables in **1,640,960 comparisons** with GCC/Clang and static/dynamic linkage. The dynamic programs repeated **820,480** comparisons under Memcheck. [Linux table and errno checks](evidence/glibc-case-conversion-values.json) · [GNU locale table construction](https://github.com/bminor/glibc/blob/glibc-2.39/locale/programs/ld-ctype.c#L3403-L3412)
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,865** across 499 names, down **60**. [Per-archive reductions and the tested executable](evidence/grouped-public-645865.json).
