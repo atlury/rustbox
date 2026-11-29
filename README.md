@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The six GNU Coreutils archives passed **11,500** canonical command comparisons. All 51 public applets with a directly compiled formatter also passed **1,632** terminal help comparisons. [Archives, canonical commands and exact executable](evidence/coreutils-option-bounds-multicall-e58f37537070e99a.json).
+
 The six util-linux archives passed **690** canonical command comparisons. [Archives, canonical commands and exact executable](evidence/util-linux-exclusive-options-multicall-e8ae5b18fcc62279.json).
 
 Replaying four compiler inputs removed **1,308** raw-pointer occurrences from Shadow, **280** from LZ4, **23** from Flex and **41** from Kmod relative to each immediate parent. In Kmod, 12 came from bounding traversal of ancillary socket messages. The other 29 came from shared types. The archive and executable checks for this batch are pending. [Per-pass counts, compiler hashes and tested linker maps](evidence/private-package-socket-source-replay.json).
