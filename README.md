@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+GNU `uptime` on an empty utmp file still differs from the public GNU command under `fr_FR` and `ja_JP.EUC-JP` in both static builds. Linking the original GNU command and its dispatcher’s two `prctl` calls reproduced each static Rustbox diagnostic in all five tested locales. The same GNU objects linked dynamically reproduced the public GNU executable in all five. Run `tests/static-link-bindings/uptime.py --help` for the comparison inputs. [All 45 observations and input hashes](evidence/static-uptime-link-modes.json).
+
 GNU parser replacements can resume on a newer compiler selection with `python3 scripts/qualify_getopt_permutation.py rebase --help`. Gawk reused its completed archive. For GNU hostname and TFTP, applying the three transformations together or splitting them after either intermediate stage produced identical compiler inputs. A changed helper hash was rejected in both archives. [Source replays](evidence/gnulib-parser-rebase-replay.json).
 
 Combining qualified private functions and Linux layouts brought the compiler-source census to **527,934**. [Per-archive gains](evidence/cascaded-source-527934.json).
