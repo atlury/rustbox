@@ -1,0 +1,121 @@
+{
+  "counts": {
+    "all": {
+      "after": 563387,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 507610,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "4493cd9fe16f74133bd278b3936cc161a2babb4ed7bb39f382911552581d4c2c",
+  "replacements": {
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "directory": "work/analysis/lz4-private-layouts/combined",
+      "pilot": {
+        "archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a",
+        "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+        "candidate_sources_sha256": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+        "cargo_archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+        "ffi_order": [
+          "post-unused-c-types"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a",
+          "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+          "candidate_sources_sha256": "e3208dcf16e46f229c35134f8da6f8773f6ae1bf76416a4927a4771174dd204c",
+          "cargo_archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a",
+          "compiler_selected_sources": 14,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+          "dead_sites": {
+            "src/lib/lz4hc.rs": {
+              "LZ4_readLE16": 9618
+            },
+            "src/programs/bench.rs": {
+              "UTIL_createFileList": 26605,
+              "UTIL_freeFileList": 31286,
+              "UTIL_getFDStat": 15966,
+              "UTIL_getFileStat": 16343,
+              "UTIL_getOpenFileSize": 18911,
+              "UTIL_isRegFD": 16745,
+              "UTIL_isRegFile": 17340,
+              "UTIL_isSeekable": 17970,
+              "UTIL_prepareFileList": 21070,
+              "UTIL_realloc": 13881,
+              "UTIL_sameString": 14302,
+              "UTIL_setFileStat": 14977
+            },
+            "src/programs/lz4cli.rs": {
+              "UTIL_freeFileList": 31729,
+              "UTIL_getFDStat": 16409,
+              "UTIL_getFileSize": 20293,
+              "UTIL_getFileStat": 16786,
+              "UTIL_getOpenFileSize": 19354,
+              "UTIL_getTotalFileSize": 21083,
+              "UTIL_isRegFD": 17188,
+              "UTIL_isRegFile": 17783,
+              "UTIL_isSeekable": 18413,
+              "UTIL_sameString": 14745,
+              "UTIL_setFileStat": 15420
+            },
+            "src/programs/lz4io.rs": {
+              "UTIL_createFileList": 43247,
+              "UTIL_freeFileList": 47928,
+              "UTIL_getFileSize": 36492,
+              "UTIL_getTotalFileSize": 37282,
+              "UTIL_prepareFileList": 37712,
+              "UTIL_realloc": 30523
+            },
+            "src/programs/util.rs": {
+              "UTIL_createFileList": 29372,
+              "UTIL_freeFileList": 34053,
+              "UTIL_getFDStat": 18733,
+              "UTIL_getFileSize": 22617,
+              "UTIL_getFileStat": 19110,
+              "UTIL_getOpenFileSize": 21678,
+              "UTIL_getTotalFileSize": 23407,
+              "UTIL_isDirectory": 20854,
+              "UTIL_isRegFD": 19512,
+              "UTIL_isRegFile": 20107,
+              "UTIL_isSeekable": 20737,
+              "UTIL_prepareFileList": 23837,
+              "UTIL_realloc": 16648,
+              "UTIL_sameString": 17069,
+              "UTIL_setFileStat": 17744
+            }
+          },
+          "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+          "private_c_helper_scanner_sha256": "771ab40e00efe7bc8966d33e3704a501c7054bc7b2642317fd87b29c87242dbf",
+          "private_helpers_removed": 45,
+          "raw_pointer_types_removed": 249,
+          "referenced_helpers_removed": 19,
+          "referenced_pointer_types_removed": 106,
+          "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+        },
+        "ffi_passes": {
+          "post-unused-c-types": {
+            "after": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+            "before": "e3208dcf16e46f229c35134f8da6f8773f6ae1bf76416a4927a4771174dd204c",
+            "facts": {
+              "changed_modules": 12,
+              "raw_pointer_types_removed": 36,
+              "removed_declarations": {
+                "struct": 6,
+                "type": 12
+              },
+              "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+            }
+          }
+        },
+        "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+        "raw_pointer_types_removed": 285
+      }
+    }
+  },
+  "selection_sha256": "060a798571970fe6b40865dbca64e605729e6feede2d1cfc11fe013f30ac45f8"
+}
