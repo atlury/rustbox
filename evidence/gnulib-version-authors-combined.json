@@ -1,0 +1,1042 @@
+{
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "inputs": {
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "candidate_sources_sha256": "c86feba2afa881cbc6e3fd8723f35a331f77f6006e5a317a8e76c012db95d820",
+      "facts": {
+        "modules": {
+          "src/normalized_source/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+              "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "b19bbde95d6d20ad4dacefdbd485dc962e879116d51fbf123c560c1098619962",
+      "stages": [
+        "gnulib-basename",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "candidate_sources_sha256": "d2a6fe0f4166abcc6d9cc2320c681b8e7ae79d7c33b739415196d6df21602222",
+      "facts": {
+        "modules": {
+          "src/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "32474046ebe8ee525aa772b75ba2f970db973e5f1c00b72793cbe5536d2eeee4",
+              "before": "ade923cab83080a0d7c9c4406cfe9ecdb876eb0236089486804e551406a3aa33",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "8f058e5106d7884f3abd766e3828ea6e2ae6827bbe5fff162c93036b8f5af118",
+      "stages": [
+        "gnulib-basename",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "candidate_sources_sha256": "733852f2308813c71e54e01dd48588268e4491fa07d08a3d0ab3adf5f8f4a58c",
+      "facts": {
+        "modules": {
+          "src/normalized_source/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+              "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "054cead6d9d5a0e4b3ed48ce7242937504a9ea14fc760e814b15fa9a8b5718de",
+      "stages": [
+        "gnulib-basename",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "candidate_sources_sha256": "603d9f1166758748d9ef463f85e00bc5f5cadf1db81bac49a64d95f141bf5122",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "e1544a97628b64549e3023f5b8e38ce0b084e3f19814d5df8b6479f5ceaad137",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "candidate_sources_sha256": "2b5ecb2ccd816bd301b9a29e35963899201f22fd5c3fbb4925c9ef548b810baa",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "d37ff05532404286a2f4e473cf533652e6d9c69b0352cf400edd3eacca8aeafc",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "candidate_sources_sha256": "b10c70896e4658c457be66a214beb89a8225c40dc686765360056c8119adbd92",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "bef074633dd452d788b61f8b8277be74684962c84dd2b969f84b99a9e1a25918",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "candidate_sources_sha256": "461eb46f9dccafd22e71167d42847542032ceee7be8a8b4ac585ce6f4ab4a3e3",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "9faed675cdea039d69525aeb52369b1a67214a7e793170d7393584c0ae489bf3",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "candidate_sources_sha256": "3a385f84ada5b54522444073ffca81e1164cfd035d8f3063fa697801a6a2ce5c",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "c9776baab54075a4d9f96e4c27fd366be052c9beec2a17759641b1b38e0f5ef6",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "candidate_sources_sha256": "9e48374098ce7b41d05274e9249afbc8e26a4fb4a12a2ddcf36bcae3f950ef86",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "1967f411e92ff63799eada80aa8052dbab090f841088e0c29d97ee968263dbb3",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "candidate_sources_sha256": "9e7b0e88a4140fac28edf0175b4941bb97f8a5bf1a50e2bbea216620df923b20",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "248038ef1ee0480b99194cf9fcde66f1c3d4bb2d08f22e7b10f6aabbaa7da4e3",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "candidate_sources_sha256": "2853c0f4f7b63d61d24a953ebd7892e93b4023efbdf7abf85d4d35c783cdbf3d",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "22e7a292522ecbc1f59966ca6b25faa828bfd97a29fb3a3db57c6096a581f33a",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "candidate_sources_sha256": "0607dfe28d6ea07ff214f0e5a03ebfd21ea225b7e0dd251ecdec388219ec4666",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "32ad7399ea370520137da0a14a4702291475162d4f263ce90ade5aabce7c77be",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "candidate_sources_sha256": "b6ec46a33eb201e8ae67de9f455c90022981ca8aa0385ea29901e278b5b6080d",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "ddca6bbbb1b3c4c350ba2af79e6cff2bce76c7dd7953b76b4cee744298f8477b",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "candidate_sources_sha256": "8d65806f06c66d1f8e9bfb96d2a698e9e8c2c80bb3be0d8279d92eaad1c59fb3",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "9e53c1dbcc814c33b3cb83c42d7b8c966e5a61beb19c2b2a925a95d079bfd736",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "candidate_sources_sha256": "fe3554ddc00355d2ad74bc9c072bbebea2748c66200779683eec218a6fd990cf",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "12f00e3a0c8b843597dce6e0329c75886154ad4051f2a4f001d194d0beb286ed",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "candidate_sources_sha256": "ff1a6563337408447b0ba0bb5b9445ac6c7635ef472b76ebbd2dd923e03d345f",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "47289f8972c397a1efae86892c38f1620085c64231228a971f078881f6b226d7",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "candidate_sources_sha256": "f99bf7f91c98200354bde28a67abd98366f86eeb74ac27b9a62ca33958205efd",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "d243280d254e2429b46481aeab89d7fccb0d6ac94ab74a39bb2d503f2d4d1f85",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "candidate_sources_sha256": "d45dff837967870d75a00a5bf1c098e636adbab21a1d473c922fd29c7796b3be",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "0dcb6a11d4ab01f561fe32bebdb4ad9b2c75c57e5fee042703a06436954175e9",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "candidate_sources_sha256": "6ce23f1b353fc29d70745755f8a2aa21a83e6667472c2438d515d5c30f024b86",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "a8d178bb857520ff7b5959cca36556d6dfbabf25abc3fc493bc5afdc52137bc2",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "candidate_sources_sha256": "2b1aa5617624b7761416e8f1807845e6fd5c6f3cdf33053a680bf2be6b0d2776",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "d1a6dc7d818c1f015914191fbe1f8eb877c15327459ae7e937e25fa0940cf3f2",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "candidate_sources_sha256": "bc7ae4e91f9c767284168df726dda07fbe620b0b1ae92ad1a37343408296f6d5",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "03aa6c73909d119280202887aea6d9aa9fb4159ccdc38d689861c63740c2d419",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "candidate_sources_sha256": "1ca24eb97278dc81e92f885550e68584f717d3d438e03b59a8b34d1097c50991",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "2fc1c846ba801ae6414ddd44021be57ab3856ee03f01b9d9fd8ecf765a7fe004",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "candidate_sources_sha256": "7b295034d26203e8df5791e78f3638b5e7d681fa46873dd3e4f544e057aeeeec",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "432aec95eec865e776dec987febed214aa47369a2ce9d3626b5e3154d0829b77",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "candidate_sources_sha256": "7583a7561ffa168ad18ea11a3a65979547935e24fb3a47fbe56a9e8621c1c66a",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "a27d77abdded58a65a79206a0eaf28d6f52c80e82fc61402593748a9d63fb404",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "candidate_sources_sha256": "d46e0cc9ca890dbee11fb751f161964bdda3942da87064ac037d7c1e82622ea0",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "2cb88998a5f9bcac7ff1db34f64d929b4cef51419c4f2458874755843cdbba7f",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "candidate_sources_sha256": "30215f6cbfa9eca6690bd4d914ed5a16c2b078e59f95b5ac2b7a34fd6154ad0c",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "d1d347e561cc4b22a7438b79c13cf2a9b1800bb24297b3ef18be7d6cc82e9be3",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "candidate_sources_sha256": "b3c5eec595935b4f600a0152f9fb2533df62867a6a5efcdca6c011ae9f1daecd",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "bdb167e11e5e5d144d1c1cc225549e129fd47c095226e4d2da9457c4d9d16903",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "candidate_sources_sha256": "7fa23fd706d4b72d81c128abdc4c5a622bb382efe6a6842c0a6fc5187944b50b",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "9a754af8cf42bda4b00dfbe585d0cb23a823894684c6e243f87f333a7f58950e",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "candidate_sources_sha256": "a9355a9a52c94e7edd63e8a647c10772f6d9be7ac487a13b3c451120bd668618",
+      "facts": {
+        "modules": {
+          "src/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+              "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "1d4aa8dd2299091734ff96e620e9a3c98674ac3a92b17555e7168f178eab1d51",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "inetutils-help-columns",
+        "inetutils-argp-input",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "candidate_sources_sha256": "270b1454189d72558b1ca56babafebae9d5ed98f532ab7300677d31026dac393",
+      "facts": {
+        "modules": {
+          "src/normalized_source/lib/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+              "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "bd652f85c54c39584bc8dac541ae9adad200b40c4177b42155d7198e66270a4d",
+      "stages": [
+        "gnulib-basename",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_sources_sha256": "500e33219ae083ad0efe1b04ce95ef4c386db30ba77b3115f64b558aa6768b78",
+      "facts": {
+        "modules": {
+          "src/gnu/version_etc.rs": {
+            "version_etc_arn": {
+              "after": "bb277bb5c75af91e8b00a40cc65365fa7c3e0b346f817ff37e92be1e2740f05c",
+              "before": "93bd952dda2b63e9d3966c30f2c288cc729feebde87c86672d4327fb6bcf2c10",
+              "dereferences_removed": 54,
+              "offsets_removed": 54,
+              "raw_pointer_types_removed": 0
+            },
+            "version_etc_va": {
+              "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+              "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+              "dereferences_removed": 0,
+              "offsets_removed": 0,
+              "raw_pointer_types_removed": 3
+            }
+          }
+        },
+        "raw_pointer_types_removed": 3
+      },
+      "parent_sources_sha256": "3fe505729daf0ee14adcc01219e26ecccd7fb5f7adac5e9600431cee8af1282c",
+      "stages": [
+        "gnulib-getopt-exchange",
+        "gnulib-basename",
+        "gnulib-argp-short",
+        "glibc-ctype-values",
+        "gnulib-version-authors"
+      ]
+    }
+  },
+  "selection_sha256": "9c00390f1e3a0cbd31892208cbb9782f369664f893f91d3621a185bfa0bc936b"
+}
