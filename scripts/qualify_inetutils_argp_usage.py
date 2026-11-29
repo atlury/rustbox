@@ -62,9 +62,7 @@ def rank(control, previous):
                 pointer_types=sum(r["raw_pointer_types_removed"] for r in rows.values()))
 
 
-@census_scanners()
-def cold(control, previous, key, store):
-    base, release = inputs(control, previous)
+def recipe(control, base, release, key):
     if key not in release["source_library_sha256"] or Path(key).parts[2] != "inetutils-2.8":
         raise ValueError("unknown Inetutils archive")
     parent = base["archives"].get(key, {}).get("pilot")
@@ -75,6 +73,31 @@ def cold(control, previous, key, store):
     order.append(UNUSED_LAYOUTS)
     row = build(control, key, parent, order)
     facts(row)
+    return parent, order, row
+
+
+@census_scanners()
+def preview(control, previous):
+    base, release = inputs(control, previous)
+    archives = {}
+    for key in sorted(release["source_library_sha256"]):
+        if Path(key).parts[2] != "inetutils-2.8":
+            continue
+        current = base["archives"].get(key, {}).get("pilot")
+        if not remaining_passes(current, [INETUTILS_USAGE]):
+            continue
+        parent, order, row = recipe(control, base, release, key)
+        archives[key] = dict(candidate_sources_sha256=row["candidate_sources_sha256"], order=order,
+                             traversal=facts(row)["raw_pointer_types_removed"],
+                             gain=row["raw_pointer_types_removed"] - (parent["raw_pointer_types_removed"] if parent else 0))
+    return dict(control_sha256=digest(control), selection_sha256=digest(previous), archives=archives,
+                traversal=sum(v["traversal"] for v in archives.values()), gain=sum(v["gain"] for v in archives.values()))
+
+
+@census_scanners()
+def cold(control, previous, key, store):
+    base, release = inputs(control, previous)
+    parent, order, row = recipe(control, base, release, key)
     store.mkdir(parents=True, exist_ok=True)
     folder = store / (Path(key).stem + "-" + row["candidate_sources_sha256"][:16])
     with folder.with_suffix(".lock").open("a") as lock:
@@ -163,7 +186,7 @@ def enroll(control, previous, group, output):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
-    for mode in ("rank", "cold", "group", "enroll"):
+    for mode in ("rank", "preview", "cold", "group", "enroll"):
         command = modes.add_parser(mode)
         for name in ("control", "previous"):
             command.add_argument(name, type=Path)
@@ -180,6 +203,8 @@ if __name__ == "__main__":
     a = cli.parse_args()
     if a.mode == "rank":
         write_result(a.output, rank(a.control, a.previous))
+    elif a.mode == "preview":
+        write_result(a.output, preview(a.control, a.previous))
     elif a.mode == "cold":
         print(cold(a.control, a.previous, a.archive, a.output))
     elif a.mode == "group":
