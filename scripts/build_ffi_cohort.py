@@ -31,6 +31,7 @@ E2FS_DIRENT_TAIL = "e2fs-dirent-tail"
 INETUTILS_USAGE = "inetutils-argp-usage"
 BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
+CURL_FORM = "curl-form-layouts"
 HELP_NODES = "coreutils-help-nodes"
 DEAD_BLOCKS = "dead-pointer-blocks"
 OPTION_BOUNDS = "coreutils-option-bounds"
@@ -75,6 +76,9 @@ def run_pass(view, hashes, name):
         return substitute(view, hashes)
     if name == HELP_NODES:
         from coreutils_help_node import substitute
+        return substitute(view, hashes)
+    if name == CURL_FORM:
+        from share_curl_form_layouts import substitute
         return substitute(view, hashes)
     if name == SOCKET_LAYOUTS:
         from share_socket_message_layouts import substitute
@@ -126,7 +130,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, BOUNDED_CMSG, SOCKET_LAYOUTS, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -204,6 +208,8 @@ def read(path):
 
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
+    if CURL_FORM in order and Path(key).parts[2] != "curl-8.23.0":
+        raise ValueError("public libcurl forms require the libcurl archive")
     if INETUTILS_USAGE in order and Path(key).parts[2] != "inetutils-2.8":
         raise ValueError("GNU argp usage traversal requires an Inetutils archive")
     if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
@@ -284,6 +290,7 @@ if __name__ == "__main__":
     parser.add_argument("--dead-pointer-blocks", action="store_true", help="remove unused unit block bodies in constant-false C expansions")
     parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
     parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
+    parser.add_argument("--curl-form-layouts", action="store_true", help="share the measured public curl form and header-list ABI types")
     parser.add_argument("--shared-socket-layouts", action="store_true", help="share matching Linux socket message and vector layouts")
     parser.add_argument("--shared-stdio-layout", action="store_true", help="share the verified glibc FILE definitions remaining after earlier passes")
     parser.add_argument("--shared-leaf-layouts", action="store_true", help="share remaining unambiguous C leaf structs after the earlier passes")
@@ -306,7 +313,7 @@ if __name__ == "__main__":
     elif args.link and args.archive:
         parent = read(args.selection)["archives"].get(args.archive, {}).get("pilot") if args.selection else None
         passes = list(ranked_inputs(args.link, args.ranking).get(args.archive, {})) if args.ranking else []
-        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.bounded_cmsg or args.shared_socket_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
+        if args.shared_stdio_layout or args.shared_leaf_layouts or args.e2fs_os_names or args.e2fs_dirent_tail or args.bounded_cmsg or args.shared_socket_layouts or args.curl_form_layouts or args.coreutils_help_nodes or args.util_linux_exclusive_options or args.dead_pointer_blocks or args.coreutils_option_bounds or args.post_unused_c_types:
             from qualify_ffi_cohort import remaining_passes
             passes = remaining_passes(parent, passes)
         if args.c_string_literals:
@@ -323,6 +330,8 @@ if __name__ == "__main__":
             passes.append(BOUNDED_CMSG)
         if args.shared_socket_layouts:
             passes.append(SOCKET_LAYOUTS)
+        if args.curl_form_layouts:
+            passes.append(CURL_FORM)
         if args.coreutils_help_nodes:
             passes.append(HELP_NODES)
         if args.util_linux_exclusive_options:

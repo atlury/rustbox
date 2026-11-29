@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The translated libcurl modules can share the public `curl_httppost` and `curl_slist` records. GCC and Clang each agreed with Rust on all 36 layout measurements in both supported module arrangements. C-allocated linked records also passed all 16 cross-language mutation checks. On the selected libcurl sources, sharing these records removes 702 pointer occurrences after earlier passes. [Reproduce the ABI check](tests/curl-form-layouts/check.py) · [Measured fields and compiler-source replay](evidence/curl-form-layout-abi.json).
+
 Rustc identified unused C declarations in 3 selected archives. The linked candidate passed **746** canonical command comparisons. [Archive-specific diagnostics, executable and command hashes](evidence/selected-foreign-declarations-dbdcfc4c77f6fd7d.json).
 
 LZ4 retained its 36 unused-layout removals and dropped 249 additional pointer occurrences after private helper removal. The original publicly tested archive bytes reproduced exactly. [Compiler sources and archive evidence](evidence/cascaded-source-563387.json).
