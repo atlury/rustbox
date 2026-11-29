@@ -169,7 +169,8 @@ def main() -> int:
         if name not in core_records:
             raise RuntimeError(f"evidence names an unknown Coreutils applet: {name}")
         core_records[name] = {"stage": "canonical-parity", "repair_score": score}
-    core_records["chcon"] = {"stage": "excluded", "repair_score": None}
+    for name in ("chcon", "runcon"):
+        core_records[name] = {"stage": "excluded", "repair_score": None}
     for name, score in util_linux_parity_evidence(root).items():
         if name not in util_records:
             raise RuntimeError(f"evidence names an unknown util-linux applet: {name}")

@@ -287,8 +287,8 @@
         "stage": "canonical-parity"
       },
       "runcon": {
-        "repair_score": 5,
-        "stage": "canonical-parity"
+        "repair_score": null,
+        "stage": "excluded"
       },
       "seq": {
         "repair_score": 5,
@@ -449,8 +449,8 @@
         "stage": "canonical-parity"
       },
       "agetty": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "bits": {
         "repair_score": 3,
@@ -481,8 +481,8 @@
         "stage": "canonical-parity"
       },
       "cfdisk": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "chcpu": {
         "repair_score": 5,
@@ -569,8 +569,8 @@
         "stage": "canonical-parity"
       },
       "fdisk": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "fincore": {
         "repair_score": 5,
@@ -581,8 +581,8 @@
         "stage": "canonical-parity"
       },
       "findmnt": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "flock": {
         "repair_score": 5,
@@ -697,8 +697,8 @@
         "stage": "canonical-parity"
       },
       "login": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "look": {
         "repair_score": 3,
@@ -709,8 +709,8 @@
         "stage": "canonical-parity"
       },
       "lsblk": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "lsclocks": {
         "repair_score": 5,
@@ -721,8 +721,8 @@
         "stage": "canonical-parity"
       },
       "lsfd": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "lsipc": {
         "repair_score": 5,
@@ -893,8 +893,8 @@
         "stage": "canonical-parity"
       },
       "runuser": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "s390": {
         "repair_score": 3,
@@ -937,8 +937,8 @@
         "stage": "canonical-parity"
       },
       "sfdisk": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "sparc": {
         "repair_score": 3,
@@ -957,12 +957,12 @@
         "stage": "canonical-parity"
       },
       "su": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "sulogin": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "swaplabel": {
         "repair_score": 3,
@@ -1025,8 +1025,8 @@
         "stage": "canonical-parity"
       },
       "vigr": {
-        "repair_score": null,
-        "stage": "inventory"
+        "repair_score": 5,
+        "stage": "canonical-parity"
       },
       "vipw": {
         "repair_score": 3,

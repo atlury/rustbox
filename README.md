@@ -239,6 +239,17 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
+The 15 IPRoute2 prefix-matcher engines are queued for one multicall link. After that executable passes its canonical checks, pointer work proceeds in groups of up to **100 public applet names**. Each compiler archive belongs to one group, including aliases and the standalone GNU true/false archive.
+
+| Order | Package | Public names | Compiler archives | Canonical cases per compiler |
+| --- | --- | ---: | ---: | ---: |
+| 1 | GNU Coreutils 9.12 | 100 | 18 | 12,080 |
+| 2 | GNU Coreutils 9.12 | 6 | 6 | 1,170 |
+| 3 | util-linux 2.42.4 | 100 | 10 | 554 |
+| 4 | util-linux 2.42.4 | 55 | 4 | 218 |
+
+Record separately which changes replace unsafe traversal with checked access, which remove repeated declarations, and which still need an unsafe C interface. The per-group case counts above are the planned GCC and Clang suite sizes. Run `python3 scripts/package_pointer_batches.py --check batches/package-pointer-queue.json --control LINK` to resolve or recheck all 38 compiler inputs. [Applet membership and archive groups](batches/package-pointer-queue.json).
+
 All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **648,923 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-648923.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
 Subsequent archive builds brought the combined compiler-source count to **549,566**. A selection with **566,892** occurrences is rebuilding as one Linux multicall executable. Both affected debugfs archives passed the canonical Unicode and filename comparisons after one private Rust trie symbol disappeared from their link inputs. [Compiled source and archive hashes](evidence/cascaded-source-549566.json) · [Debugfs archive checks](evidence/debugfs-private-trie-namespace.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
