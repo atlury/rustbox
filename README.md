@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The multicall executable with **566,884 selected raw-pointer occurrences** passed **18,614** canonical comparisons across 25 packages. [All selected archive inputs, executable and command receipts](evidence/ffi-physical-566884-6365e3945367be68.json).
+
 The two queued util-linux waves now include borrowed long-option lookups. **29 applet modules across 10 archives** qualify. Each borrows its fixed table, returns an optional reference to the matching option and preserves the caller’s diagnostic for a missing name. Every selected table is declared `static const` in canonical util-linux. The first 100-name wave projects **168** fewer raw-pointer occurrences and the 55-name wave projects **35**. All 29 diagnostic wrappers type-checked with Linux Rust 1.99. The lookup matched upstream in **255,552** compiler-pair comparisons, repeated under Memcheck. The package verifier also runs 224 public conflict and repeat-option comparisons on the linked executable. [Source changes](evidence/util-linux-longopt-source.json) · [Compiler and Memcheck results](evidence/util-linux-longopt-oracle.json) · [Package waves](evidence/util-linux-longopt-waves.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,096** across 499 names, down **64**. [Per-archive reductions and the tested executable](evidence/grouped-public-646096.json).
