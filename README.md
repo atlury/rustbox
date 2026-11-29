@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The GNU Inetutils TFTP client and server both completed their cold Linux builds with the scoped socket helper. Independent replays matched both compiler inputs and both archive hashes. The 19-archive Inetutils group continues through the remaining builds and command checks. [TFTP compiler and archive hashes](evidence/inetutils-tftp-scoped-archives.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,160** across 499 names, down **6**. [Per-archive reductions and the tested executable](evidence/grouped-public-646160.json).
 
 The 499-name compiler selection now contains **527,926 raw-pointer occurrences**. Another 1 cold archives account for 8 fewer occurrences with identical archive bytes and preserved bounded implementations. [Source and archive hashes](evidence/cascaded-source-527926.json).
