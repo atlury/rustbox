@@ -1,0 +1,333 @@
+{
+  "counts": {
+    "all": {
+      "after": 645865,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583890,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "9347a5baf7a849b4c7e983d32aec392afa9164cadea289a100a6e789d1d986da",
+  "replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a": {
+      "directory": "work/analysis/cascade-691644/librtacct_audit",
+      "pilot": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a",
+        "candidate_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+        "candidate_sources_sha256": "69e09c010f5dabe1840173847d8fb660ea3a4e154e9f61b6565e5a669a495e64",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/release/librtacct_audit.a",
+        "compiler_selected_sources": 13,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+        "foreign_declarations": {
+          "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a",
+          "candidate_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+          "candidate_sources_sha256": "a0d5fbf02e3790cfba83bf642e8482398ddd3fe38656d9024cb2f13d01cba207",
+          "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/release/librtacct_audit.a",
+          "compiler_selected_sources": 13,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+          "declarations_removed": 64,
+          "parent_sources_sha256": "7a45c7eb9cd467993e029642e94c421284cbc265406d4d018714b5d02266aef0",
+          "ranges": {
+            "src/lib/color.rs": [
+              [
+                539,
+                719
+              ],
+              [
+                782,
+                829
+              ],
+              [
+                834,
+                907
+              ],
+              [
+                2077,
+                2131
+              ],
+              [
+                2136,
+                2172
+              ],
+              [
+                2177,
+                2236
+              ],
+              [
+                2241,
+                2282
+              ]
+            ],
+            "src/lib/json_print.rs": [
+              [
+                730,
+                910
+              ],
+              [
+                974,
+                1021
+              ],
+              [
+                1026,
+                1099
+              ],
+              [
+                4655,
+                4709
+              ],
+              [
+                4714,
+                4750
+              ],
+              [
+                4755,
+                4814
+              ],
+              [
+                4819,
+                4860
+              ]
+            ],
+            "src/lib/json_writer.rs": [
+              [
+                639,
+                819
+              ],
+              [
+                914,
+                961
+              ],
+              [
+                966,
+                1039
+              ]
+            ],
+            "src/lib/libnetlink.rs": [
+              [
+                1102,
+                1282
+              ],
+              [
+                1825,
+                1872
+              ],
+              [
+                1877,
+                1950
+              ],
+              [
+                4412,
+                4466
+              ],
+              [
+                4471,
+                4507
+              ],
+              [
+                4512,
+                4571
+              ],
+              [
+                4576,
+                4617
+              ]
+            ],
+            "src/lib/ll_addr.rs": [
+              [
+                650,
+                830
+              ],
+              [
+                835,
+                882
+              ],
+              [
+                887,
+                960
+              ],
+              [
+                2242,
+                2296
+              ],
+              [
+                2301,
+                2337
+              ],
+              [
+                2342,
+                2401
+              ],
+              [
+                2406,
+                2447
+              ]
+            ],
+            "src/lib/ll_map.rs": [
+              [
+                708,
+                888
+              ],
+              [
+                941,
+                988
+              ],
+              [
+                993,
+                1066
+              ],
+              [
+                3365,
+                3419
+              ],
+              [
+                3424,
+                3460
+              ],
+              [
+                3465,
+                3524
+              ],
+              [
+                3529,
+                3570
+              ]
+            ],
+            "src/lib/mpls_ntop.rs": [
+              [
+                561,
+                741
+              ],
+              [
+                746,
+                793
+              ],
+              [
+                798,
+                871
+              ],
+              [
+                1117,
+                1171
+              ],
+              [
+                1176,
+                1212
+              ],
+              [
+                1217,
+                1276
+              ],
+              [
+                1281,
+                1322
+              ]
+            ],
+            "src/lib/mpls_pton.rs": [
+              [
+                544,
+                724
+              ],
+              [
+                729,
+                776
+              ],
+              [
+                781,
+                854
+              ],
+              [
+                1276,
+                1330
+              ],
+              [
+                1335,
+                1371
+              ],
+              [
+                1376,
+                1435
+              ],
+              [
+                1440,
+                1481
+              ]
+            ],
+            "src/lib/rt_names.rs": [
+              [
+                1104,
+                1284
+              ],
+              [
+                1289,
+                1336
+              ],
+              [
+                1341,
+                1414
+              ],
+              [
+                2947,
+                3001
+              ],
+              [
+                3006,
+                3042
+              ],
+              [
+                3047,
+                3106
+              ],
+              [
+                3111,
+                3152
+              ]
+            ],
+            "src/lib/utils.rs": [
+              [
+                1869,
+                1916
+              ],
+              [
+                1921,
+                1994
+              ]
+            ],
+            "src/misc/rtacct.rs": [
+              [
+                1968,
+                2148
+              ],
+              [
+                2201,
+                2248
+              ],
+              [
+                2253,
+                2326
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 62,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        },
+        "parent_sources_sha256": "7a45c7eb9cd467993e029642e94c421284cbc265406d4d018714b5d02266aef0",
+        "raw_pointer_types_removed": 122,
+        "unused_after_foreign": {
+          "changed_modules": 11,
+          "raw_pointer_types_removed": 60,
+          "removed_declarations": {
+            "struct": 12,
+            "type": 17
+          },
+          "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+        }
+      }
+    }
+  },
+  "selection_sha256": "11015f4ff011f8ff5857e6aebdbc63f273bf569f3881d92b45114b9aabb86d0a"
+}

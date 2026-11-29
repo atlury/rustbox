@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,865** across 499 names, down **60**. [Per-archive reductions and the tested executable](evidence/grouped-public-645865.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **645,925** across 499 names, down **54**. [Per-archive reductions and the tested executable](evidence/grouped-public-645925.json).
 
 The GNU tar and 26 Inetutils compiler archives contain 192 copies of the short-option predicate. Two source replays agree on 137 unused private definitions that can be removed and 55 retained definitions that can use scalar classification. Each retained definition loses two glibc table dereferences and one pointer offset. The grouped parser build applies these edits alongside its other pending passes. Reproduce the independent scan with `scripts/gnulib_argp_short.py CONTROL SELECTION OUTPUT` and add `--combined` to check composition. [Per-module hashes](evidence/gnulib-argp-short-source.json) · [Combined compiler inputs](evidence/gnulib-argp-short-combined.json)
