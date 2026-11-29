@@ -2675,6 +2675,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The static production control matched GCC- and Clang-built GNU Coreutils on **40 checksum and ACL-preserving copy comparisons**. Both dispatch modes produced the same CRC and CRC32B bytes and preserved the contents, mode and extended ACL of the copied file. The earlier static trial passed the same 40 comparisons. [Canonical identities, checksum bytes and ACL results](evidence/static-coreutils-crc-and-acl.json)
+
 The static control now uses Rustbox’s production GNU support archive at **all 24 occurrences** in the linker command. Replaying the two binutils transformations on the canonical archive reproduced the installed bytes, including the private CRC32 name and ten ACL imports. The resulting ELF is **61,232,152 bytes unstripped**, has no interpreter or direct shared-library dependencies, and passed 34 isolated-root checks. The earlier 35.73 MiB stripped measurement refers to the initial static trial, which linked the original GNU support archive. Add `--production-coreutils` to `scripts/probe_multicall_static_link.py` when reproducing this control. [Archive reconstruction, executable and root comparisons](evidence/static-multicall-production-coreutils.json)
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,269** across 499 names, down **20**. [Per-archive reductions and the tested executable](evidence/grouped-public-646269.json).
