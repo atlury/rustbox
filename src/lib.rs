@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
 
 use std::ffi::{OsStr, OsString};
 
@@ -12,9 +13,50 @@ pub struct Applet {
     pub main: AppletMain,
 }
 
-// Applets enter this sorted table only after their public differential gate
-// passes. Shared code remains in this one crate and one final executable.
-pub static APPLETS: &[Applet] = &[];
+fn run_native_applet(name: &[u8], program_name: &[u8], args: &[OsString]) -> i32 {
+    #[cfg(unix)]
+    let raw_args: Vec<&[u8]> = args.iter().map(|a| a.as_os_str().as_bytes()).collect();
+    #[cfg(not(unix))]
+    let raw_args: Vec<&[u8]> = Vec::new();
+    let mut sys = rustbox_sys::OsSys::new();
+    rustbox_applets::dispatch(name, program_name, &raw_args, &mut sys).unwrap_or(127)
+}
+
+macro_rules! native_applet {
+    ($name:literal) => {
+        Applet {
+            name: $name,
+            main: |args| run_native_applet($name.as_bytes(), $name.as_bytes(), args),
+        }
+    };
+}
+
+// Sorted registry of verified pointer-free native safe-Rust applets.
+pub static APPLETS: &[Applet] = &[
+    native_applet!("arch"),
+    native_applet!("basename"),
+    native_applet!("dirname"),
+    native_applet!("echo"),
+    native_applet!("false"),
+    native_applet!("hostid"),
+    native_applet!("hostname"),
+    native_applet!("link"),
+    native_applet!("logname"),
+    native_applet!("nice"),
+    native_applet!("nproc"),
+    native_applet!("printenv"),
+    native_applet!("readlink"),
+    native_applet!("sleep"),
+    native_applet!("sync"),
+    native_applet!("true"),
+    native_applet!("tty"),
+    native_applet!("uname"),
+    native_applet!("unlink"),
+    native_applet!("uptime"),
+    native_applet!("users"),
+    native_applet!("whoami"),
+    native_applet!("yes"),
+];
 
 #[cfg(unix)]
 pub fn invocation_name(path: &OsStr) -> &[u8] {
@@ -24,11 +66,64 @@ pub fn invocation_name(path: &OsStr) -> &[u8] {
         .unwrap_or_default()
 }
 
+pub fn invocation_name_bytes(path: &[u8]) -> &[u8] {
+    path.rsplit(|byte| *byte == b'/')
+        .next()
+        .unwrap_or_default()
+}
+
 pub fn find_applet(name: &[u8]) -> Option<&'static Applet> {
     APPLETS
         .binary_search_by(|applet| applet.name.as_bytes().cmp(name))
         .ok()
         .map(|index| &APPLETS[index])
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Invocation<'a> {
+    List,
+    Usage,
+    Run {
+        applet: &'a [u8],
+        program_name: &'a [u8],
+        args_start: usize,
+    },
+}
+
+pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
+    let Some(argv0) = raw_args.first() else {
+        return Invocation::Usage;
+    };
+    if let Some(prog) = raw_args
+        .get(1)
+        .and_then(|first| first.strip_prefix(b"--coreutils-prog="))
+    {
+        return Invocation::Run {
+            applet: prog,
+            program_name: prog,
+            args_start: 2,
+        };
+    }
+    let invoked = invocation_name_bytes(argv0);
+    if invoked == b"rustbox" {
+        let Some(first) = raw_args.get(1) else {
+            return Invocation::Usage;
+        };
+        if first == b"--list" {
+            return Invocation::List;
+        }
+        return Invocation::Run {
+            applet: first,
+            program_name: first,
+            args_start: 2,
+        };
+    }
+
+    Invocation::Run {
+        applet: invoked,
+        program_name: argv0,
+        args_start: 1,
+    }
 }
 
 #[cfg(test)]
@@ -43,8 +138,67 @@ mod tests {
     }
 
     #[test]
-    fn initial_registry_is_sorted_and_empty() {
-        assert!(APPLETS.is_empty());
-        assert!(find_applet(b"true").is_none());
+    fn registry_is_sorted_and_contains_batch_01() {
+        for pair in APPLETS.windows(2) {
+            assert!(pair[0].name < pair[1].name);
+        }
+        assert_eq!(APPLETS.len(), 23);
+        for name in [
+            b"arch".as_slice(),
+            b"basename",
+            b"dirname",
+            b"echo",
+            b"false",
+            b"hostid",
+            b"hostname",
+            b"link",
+            b"logname",
+            b"nice",
+            b"nproc",
+            b"printenv",
+            b"readlink",
+            b"sleep",
+            b"sync",
+            b"true",
+            b"tty",
+            b"uname",
+            b"unlink",
+            b"uptime",
+            b"users",
+            b"whoami",
+            b"yes",
+        ] {
+            assert!(find_applet(name).is_some());
+        }
+    }
+
+    #[test]
+    fn parses_all_three_multicall_modes() {
+        let a1 = vec![b"rustbox".to_vec(), b"--list".to_vec()];
+        assert_eq!(parse_invocation(&a1), Invocation::List);
+
+        let a2 = vec![
+            b"/usr/bin/rustbox".to_vec(),
+            b"--coreutils-prog=basename".to_vec(),
+            b"/a/b".to_vec(),
+        ];
+        assert_eq!(
+            parse_invocation(&a2),
+            Invocation::Run {
+                applet: b"basename",
+                program_name: b"basename",
+                args_start: 2,
+            }
+        );
+
+        let a3 = vec![b"/tmp/link/basename".to_vec(), b"/a/b".to_vec()];
+        assert_eq!(
+            parse_invocation(&a3),
+            Invocation::Run {
+                applet: b"basename",
+                program_name: b"/tmp/link/basename",
+                args_start: 1,
+            }
+        );
     }
 }

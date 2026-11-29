@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use core::arch::asm;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+
+use crate::{FileKind, SyncMode, SyncStep, Sys, UtsName};
+
+const SYS_READ: usize = 0;
+const SYS_WRITE: usize = 1;
+const SYS_CLOSE: usize = 3;
+const SYS_RT_SIGACTION: usize = 13;
+const SYS_IOCTL: usize = 16;
+const SYS_NANOSLEEP: usize = 35;
+const SYS_EXECVE: usize = 59;
+const SYS_KILL: usize = 62;
+const SYS_UNAME: usize = 63;
+const SYS_FCNTL: usize = 72;
+const SYS_FSYNC: usize = 74;
+const SYS_FDATASYNC: usize = 75;
+const SYS_GETCWD: usize = 79;
+const SYS_LINK: usize = 86;
+const SYS_UNLINK: usize = 87;
+const SYS_GETEUID: usize = 107;
+const SYS_GETPRIORITY: usize = 140;
+const SYS_SETPRIORITY: usize = 141;
+const SYS_SYNC: usize = 162;
+const SYS_SETHOSTNAME: usize = 170;
+const SYS_SCHED_GETAFFINITY: usize = 204;
+const SYS_CLOCK_GETTIME: usize = 228;
+const SYS_OPENAT: usize = 257;
+const SYS_NEWFSTATAT: usize = 262;
+const SYS_READLINKAT: usize = 267;
+const SYS_SYNCFS: usize = 306;
+
+const AT_FDCWD: isize = -100;
+const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+const O_RDONLY: usize = 0;
+const O_WRONLY: usize = 1;
+const O_NONBLOCK: usize = 0o4000;
+const O_CLOEXEC: usize = 0o2000000;
+const F_GETFL: usize = 3;
+const F_SETFL: usize = 4;
+const TCGETS: usize = 0x5401;
+const SIGPIPE: usize = 13;
+const EPERM: i32 = 1;
+const ENOENT: i32 = 2;
+const EINTR: i32 = 4;
+const ENOEXEC: i32 = 8;
+const EACCES: i32 = 13;
+const ENOTTY: i32 = 25;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Timespec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+#[inline]
+unsafe fn syscall1(nr: usize, a1: usize) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[inline]
+unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[inline]
+unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[inline]
+unsafe fn syscall4(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+fn cvt(ret: isize) -> Result<usize, i32> {
+    if ret < 0 && ret >= -4095 {
+        Err((-ret) as i32)
+    } else {
+        Ok(ret as usize)
+    }
+}
+
+fn to_c_path(path: &[u8]) -> Result<Vec<u8>, i32> {
+    if path.is_empty() || path.contains(&0) {
+        return Err(ENOENT);
+    }
+    let mut c = Vec::with_capacity(path.len() + 1);
+    c.extend_from_slice(path);
+    c.push(0);
+    Ok(c)
+}
+
+fn cstr_field(buf: &[u8]) -> Vec<u8> {
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    buf[..len].to_vec()
+}
+
+fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
+    let mut off = 0;
+    while off < data.len() {
+        let slice = &data[off..];
+        let res = cvt(unsafe {
+            syscall3(
+                SYS_WRITE,
+                fd as usize,
+                slice.as_ptr() as usize,
+                slice.len(),
+            )
+        });
+        match res {
+            Ok(0) => return Err(5),
+            Ok(n) => off += n,
+            Err(e) if e == EINTR => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+pub fn reset_sigpipe() {
+    #[repr(C)]
+    struct KernelSigaction {
+        sa_handler: usize,
+        sa_flags: usize,
+        sa_restorer: usize,
+        sa_mask: u64,
+    }
+    let act = KernelSigaction {
+        sa_handler: 0,
+        sa_flags: 0,
+        sa_restorer: 0,
+        sa_mask: 0,
+    };
+    let _ = unsafe {
+        syscall4(
+            SYS_RT_SIGACTION,
+            SIGPIPE,
+            (&act as *const KernelSigaction) as usize,
+            0,
+            8,
+        )
+    };
+}
+
+pub struct LinuxX86_64Sys;
+
+impl LinuxX86_64Sys {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for LinuxX86_64Sys {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LinuxX86_64Sys {
+    fn affinity_count(&self) -> Option<usize> {
+        let mut mask = [0u8; 128];
+        let n = cvt(unsafe {
+            syscall3(
+                SYS_SCHED_GETAFFINITY,
+                0,
+                mask.len(),
+                mask.as_mut_ptr() as usize,
+            )
+        })
+        .ok()?;
+        let count: usize = mask[..n.min(mask.len())]
+            .iter()
+            .map(|b| b.count_ones() as usize)
+            .sum();
+        if count > 0 { Some(count) } else { None }
+    }
+
+    fn cgroup_v2_quota(&self) -> Option<usize> {
+        let data = self.read_file(b"/sys/fs/cgroup/cpu.max").ok()?;
+        let mut parts = data.split(|b| b.is_ascii_whitespace()).filter(|s| !s.is_empty());
+        let quota_b = parts.next()?;
+        let period_b = parts.next()?;
+        if quota_b == b"max" {
+            return None;
+        }
+        let quota: u64 = core::str::from_utf8(quota_b).ok()?.parse().ok()?;
+        let period: u64 = core::str::from_utf8(period_b).ok()?.parse().ok()?;
+        if period == 0 {
+            return None;
+        }
+        let limit = ((quota + period - 1) / period).max(1) as usize;
+        Some(limit)
+    }
+
+    fn cpuinfo_count(&self) -> Option<usize> {
+        let data = self.read_file(b"/proc/cpuinfo").ok()?;
+        let count = data
+            .split(|&b| b == b'\n')
+            .filter(|line| line.starts_with(b"processor"))
+            .count();
+        if count > 0 { Some(count) } else { None }
+    }
+}
+
+impl Sys for LinuxX86_64Sys {
+    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
+        write_all_fd(1, data)
+    }
+
+    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
+        write_all_fd(2, data)
+    }
+
+    fn flush_stdout(&mut self) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn is_tty(&self, fd: i32) -> bool {
+        let mut termios = [0u8; 64];
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as usize,
+                TCGETS,
+                termios.as_mut_ptr() as usize,
+            )
+        })
+        .is_ok()
+    }
+
+    fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> {
+        if !self.is_tty(fd) {
+            return Err(ENOTTY);
+        }
+        let path = format!("/proc/self/fd/{fd}\0");
+        let mut buf = vec![0u8; 4096];
+        let n = cvt(unsafe {
+            syscall4(
+                SYS_READLINKAT,
+                AT_FDCWD as usize,
+                path.as_ptr() as usize,
+                buf.as_mut_ptr() as usize,
+                buf.len(),
+            )
+        })?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+
+    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
+        let old_c = to_c_path(oldpath)?;
+        let new_c = to_c_path(newpath)?;
+        cvt(unsafe {
+            syscall2(
+                SYS_LINK,
+                old_c.as_ptr() as usize,
+                new_c.as_ptr() as usize,
+            )
+        })
+        .map(|_| ())
+    }
+
+    fn unlink(&mut self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe { syscall1(SYS_UNLINK, c_path.as_ptr() as usize) }).map(|_| ())
+    }
+
+    fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDONLY | O_CLOEXEC,
+                0,
+            )
+        })? as i32;
+
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let res = cvt(unsafe {
+                syscall3(
+                    SYS_READ,
+                    fd as usize,
+                    chunk.as_mut_ptr() as usize,
+                    chunk.len(),
+                )
+            });
+            match res {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(e) if e == EINTR => continue,
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, fd as usize) };
+                    return Err(e);
+                }
+            }
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, fd as usize) };
+        Ok(out)
+    }
+
+    fn geteuid(&self) -> u32 {
+        (unsafe { syscall1(SYS_GETEUID, 0) }) as u32
+    }
+
+    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        std::env::vars_os()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect()
+    }
+
+    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
+        if name.contains(&0) || name.contains(&b'=') {
+            return None;
+        }
+        std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
+    }
+
+    fn uname(&self) -> Result<UtsName, i32> {
+        let mut buf = [0u8; 65 * 6];
+        cvt(unsafe { syscall1(SYS_UNAME, buf.as_mut_ptr() as usize) })?;
+        Ok(UtsName {
+            sysname: cstr_field(&buf[0..65]),
+            nodename: cstr_field(&buf[65..130]),
+            release: cstr_field(&buf[130..195]),
+            version: cstr_field(&buf[195..260]),
+            machine: cstr_field(&buf[260..325]),
+        })
+    }
+
+    fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_SETHOSTNAME, name.as_ptr() as usize, name.len()) }).map(|_| ())
+    }
+
+    fn get_niceness(&self) -> Result<i32, i32> {
+        let ret = cvt(unsafe { syscall2(SYS_GETPRIORITY, 0, 0) })?;
+        Ok(20 - (ret as i32))
+    }
+
+    fn set_niceness(&mut self, niceval: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall3(SYS_SETPRIORITY, 0, 0, niceval as isize as usize) }).map(|_| ())
+    }
+
+    fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
+        if file.is_empty() || file.contains(&0) {
+            return ENOENT;
+        }
+        let mut env_cstrs: Vec<Vec<u8>> = Vec::new();
+        for (k, v) in std::env::vars_os() {
+            let kb = k.as_bytes();
+            let vb = v.as_bytes();
+            if kb.contains(&0) || vb.contains(&0) {
+                continue;
+            }
+            let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
+            item.extend_from_slice(kb);
+            item.push(b'=');
+            item.extend_from_slice(vb);
+            item.push(0);
+            env_cstrs.push(item);
+        }
+        let mut env_ptrs: Vec<*const u8> = env_cstrs.iter().map(|s| s.as_ptr()).collect();
+        env_ptrs.push(core::ptr::null());
+
+        let mut arg_cstrs: Vec<Vec<u8>> = Vec::with_capacity(argv.len());
+        for &a in argv {
+            let mut s = Vec::with_capacity(a.len() + 1);
+            s.extend_from_slice(a);
+            s.push(0);
+            arg_cstrs.push(s);
+        }
+        let mut arg_ptrs: Vec<*const u8> = arg_cstrs.iter().map(|s| s.as_ptr()).collect();
+        arg_ptrs.push(core::ptr::null());
+
+        let try_exec = |path_c: &[u8]| -> i32 {
+            let err = cvt(unsafe {
+                syscall3(
+                    SYS_EXECVE,
+                    path_c.as_ptr() as usize,
+                    arg_ptrs.as_ptr() as usize,
+                    env_ptrs.as_ptr() as usize,
+                )
+            })
+            .unwrap_err();
+            if err == ENOEXEC {
+                let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
+                sh_args.push(b"/bin/sh\0".as_ptr());
+                sh_args.push(path_c.as_ptr());
+                sh_args.extend_from_slice(&arg_ptrs[1..]);
+                let _ = unsafe {
+                    syscall3(
+                        SYS_EXECVE,
+                        b"/bin/sh\0".as_ptr() as usize,
+                        sh_args.as_ptr() as usize,
+                        env_ptrs.as_ptr() as usize,
+                    )
+                };
+            }
+            err
+        };
+
+        if file.contains(&b'/') {
+            if let Ok(c) = to_c_path(file) {
+                return try_exec(&c);
+            }
+            return ENOENT;
+        }
+
+        let path_env = self.env_var(b"PATH").unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
+        let mut seen_eacces = false;
+        let mut last_err = ENOENT;
+        for dir in path_env.split(|&b| b == b':') {
+            let mut full = Vec::with_capacity(dir.len() + 1 + file.len() + 1);
+            if dir.is_empty() {
+                full.extend_from_slice(file);
+            } else {
+                full.extend_from_slice(dir);
+                if !dir.ends_with(b"/") {
+                    full.push(b'/');
+                }
+                full.extend_from_slice(file);
+            }
+            full.push(0);
+            let err = try_exec(&full);
+            if err == EACCES {
+                seen_eacces = true;
+                last_err = err;
+            } else if err != ENOENT {
+                return err;
+            }
+        }
+        if seen_eacces { EACCES } else { last_err }
+    }
+
+    fn nproc(&self, all: bool) -> usize {
+        if all {
+            return self
+                .cpuinfo_count()
+                .or_else(|| self.affinity_count())
+                .unwrap_or(1)
+                .max(1);
+        }
+        let aff = self.affinity_count().unwrap_or(1);
+        match self.cgroup_v2_quota() {
+            Some(quota) => aff.min(quota).max(1),
+            None => aff.max(1),
+        }
+    }
+
+    fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
+        let c_path = to_c_path(path)?;
+        let mut size = 256usize;
+        loop {
+            let mut buf = vec![0u8; size];
+            let n = cvt(unsafe {
+                syscall4(
+                    SYS_READLINKAT,
+                    AT_FDCWD as usize,
+                    c_path.as_ptr() as usize,
+                    buf.as_mut_ptr() as usize,
+                    buf.len(),
+                )
+            })?;
+            if n < buf.len() || size >= 65536 {
+                buf.truncate(n);
+                return Ok(buf);
+            }
+            size *= 2;
+        }
+    }
+
+    fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> {
+        let c_path = to_c_path(path)?;
+        let mut st = [0u8; 144];
+        cvt(unsafe {
+            syscall4(
+                SYS_NEWFSTATAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                st.as_mut_ptr() as usize,
+                AT_SYMLINK_NOFOLLOW,
+            )
+        })?;
+        let mode = u32::from_le_bytes([st[24], st[25], st[26], st[27]]);
+        match mode & 0o170000 {
+            0o120000 => Ok(FileKind::Symlink),
+            0o040000 => Ok(FileKind::Dir),
+            _ => Ok(FileKind::Other),
+        }
+    }
+
+    fn getcwd(&self) -> Result<Vec<u8>, i32> {
+        let mut buf = vec![0u8; 4096];
+        let n = cvt(unsafe { syscall2(SYS_GETCWD, buf.as_mut_ptr() as usize, buf.len()) })?;
+        if n > 0 && buf[n - 1] == 0 {
+            buf.truncate(n - 1);
+        } else {
+            buf.truncate(n);
+        }
+        Ok(buf)
+    }
+
+    fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> {
+        let mut req = Timespec {
+            tv_sec: secs.min(i64::MAX as u64) as i64,
+            tv_nsec: nsecs as i64,
+        };
+        let mut rem = Timespec { tv_sec: 0, tv_nsec: 0 };
+        loop {
+            match cvt(unsafe {
+                syscall2(
+                    SYS_NANOSLEEP,
+                    (&req as *const Timespec) as usize,
+                    (&mut rem as *mut Timespec) as usize,
+                )
+            }) {
+                Ok(_) => return Ok(()),
+                Err(e) if e == EINTR => req = rem,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn sync_all(&mut self) {
+        let _ = unsafe { syscall1(SYS_SYNC, 0) };
+    }
+
+    fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)> {
+        let c_path = to_c_path(path).map_err(|e| (SyncStep::Open, e))?;
+        let mut fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDONLY | O_NONBLOCK | O_CLOEXEC,
+                0,
+            )
+        });
+        if let Err(rd_err) = fd {
+            let wr_fd = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    c_path.as_ptr() as usize,
+                    O_WRONLY | O_NONBLOCK | O_CLOEXEC,
+                    0,
+                )
+            });
+            match wr_fd {
+                Ok(v) => fd = Ok(v),
+                Err(_) => return Err((SyncStep::Open, rd_err)),
+            }
+        }
+        let fd = fd.unwrap() as i32;
+
+        let mut res: Result<(), (SyncStep, i32)> = Ok(());
+        let fl = cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_GETFL, 0) });
+        match fl {
+            Ok(flags) => {
+                if let Err(e) = cvt(unsafe {
+                    syscall3(SYS_FCNTL, fd as usize, F_SETFL, flags & !O_NONBLOCK)
+                }) {
+                    res = Err((SyncStep::ResetNonblock, e));
+                }
+            }
+            Err(e) => {
+                res = Err((SyncStep::ResetNonblock, e));
+            }
+        }
+
+        if res.is_ok() {
+            let nr = match mode {
+                SyncMode::File => SYS_FSYNC,
+                SyncMode::Data => SYS_FDATASYNC,
+                SyncMode::FileSystem => SYS_SYNCFS,
+            };
+            if let Err(e) = cvt(unsafe { syscall1(nr, fd as usize) }) {
+                res = Err((SyncStep::Sync, e));
+            }
+        }
+
+        if let Err(e) = cvt(unsafe { syscall1(SYS_CLOSE, fd as usize) }) {
+            if res.is_ok() {
+                res = Err((SyncStep::Close, e));
+            }
+        }
+        res
+    }
+
+    fn clock_realtime_sec(&self) -> Result<i64, i32> {
+        let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+        cvt(unsafe {
+            syscall2(
+                SYS_CLOCK_GETTIME,
+                0,
+                (&mut ts as *mut Timespec) as usize,
+            )
+        })?;
+        Ok(ts.tv_sec)
+    }
+
+    fn process_exists(&self, pid: i32) -> bool {
+        if pid <= 0 {
+            return false;
+        }
+        match cvt(unsafe { syscall2(SYS_KILL, pid as isize as usize, 0) }) {
+            Ok(_) => true,
+            Err(e) => e == EPERM,
+        }
+    }
+}

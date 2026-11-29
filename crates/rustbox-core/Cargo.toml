@@ -1,0 +1,8 @@
+[package]
+name = "rustbox-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Safe no_std, pointer-free, Aeneas-friendly core primitives for rustbox"

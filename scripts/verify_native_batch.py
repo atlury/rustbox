@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Audit, build, differentially verify, and Valgrind-check native safe-Rust applets."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOL_IMAGE = os.environ.get("RUSTBOX_TOOL_IMAGE", "rustbox-e2fsprogs:2026-11-24")
+CLANG_ORACLE = "/rustbox-coreutils/canonical-clang-no-security-compdb/src/coreutils"
+GCC_ORACLE = "/rustbox-coreutils/canonical-gcc-no-security-compdb/src/coreutils"
+
+SAFE_DIRS = [
+    ROOT / "crates" / "rustbox-core" / "src",
+    ROOT / "crates" / "rustbox-applets" / "src",
+    ROOT / "src",
+]
+SAFE_ROOTS = [
+    ROOT / "crates" / "rustbox-core" / "src" / "lib.rs",
+    ROOT / "crates" / "rustbox-applets" / "src" / "lib.rs",
+    ROOT / "src" / "lib.rs",
+    ROOT / "src" / "main.rs",
+]
+BOUNDARY_DIRS = [
+    ROOT / "crates" / "rustbox-sys" / "src",
+    ROOT / "crates" / "rustbox-multicall-abi" / "src",
+]
+
+PTR_RE = re.compile(r"\*\s*(?:const|mut)\b")
+UNSAFE_RE = re.compile(r"\bunsafe\b")
+
+
+def audit_rust_sources() -> dict[str, object]:
+    for root_file in SAFE_ROOTS:
+        text = root_file.read_text(encoding="utf-8")
+        if "#![forbid(unsafe_code)]" not in text:
+            raise AssertionError(f"missing #![forbid(unsafe_code)] in {root_file}")
+
+    safe_ptrs = 0
+    safe_unsafes = 0
+    safe_files = 0
+    for d in SAFE_DIRS:
+        for path in sorted(d.rglob("*.rs")):
+            safe_files += 1
+            text = path.read_text(encoding="utf-8")
+            ptrs = len(PTR_RE.findall(text))
+            unsafes = len(UNSAFE_RE.findall(text))
+            if path in SAFE_ROOTS:
+                unsafes = max(0, unsafes - 1)  # ignore `#![forbid(unsafe_code)]`
+            if ptrs:
+                raise AssertionError(f"raw pointer found in {path}: {ptrs}")
+            if unsafes:
+                raise AssertionError(f"unsafe keyword found in {path}: {unsafes}")
+            safe_ptrs += ptrs
+            safe_unsafes += unsafes
+
+    sys_ptrs = 0
+    sys_unsafes = 0
+    sys_files = 0
+    for bdir in BOUNDARY_DIRS:
+        if not bdir.is_dir():
+            continue
+        for path in sorted(bdir.rglob("*.rs")):
+            sys_files += 1
+            text = path.read_text(encoding="utf-8")
+            sys_ptrs += len(PTR_RE.findall(text))
+            sys_unsafes += len(UNSAFE_RE.findall(text))
+
+    proofs_dir = ROOT / "proofs"
+    lean_files = 0
+    for path in sorted(proofs_dir.rglob("*.lean")):
+        if ".lake" in path.parts:
+            continue
+        lean_files += 1
+        text = path.read_text(encoding="utf-8")
+        if "sorry" in text:
+            raise AssertionError(f"sorry found in {path}")
+        if re.search(r"\baxiom\b", text):
+            raise AssertionError(f"axiom found in {path}")
+
+    return {
+        "safe_crates": {
+            "files": safe_files,
+            "raw_pointers": safe_ptrs,
+            "unsafe_tokens": safe_unsafes,
+        },
+        "quarantined_boundary": {
+            "files": sys_files,
+            "raw_pointers": sys_ptrs,
+            "unsafe_tokens": sys_unsafes,
+        },
+        "lean_proof_files_sorry_free": lean_files,
+    }
+
+
+def run_in_container(cmd: str) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ, RUSTBOX_TOOL_IMAGE=TOOL_IMAGE)
+    proc = subprocess.run(
+        [str(ROOT / "scripts" / "run_tool.sh"), "sh", "-lc", cmd],
+        cwd=ROOT,
+        env=env,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"container command failed ({proc.returncode}): {cmd}")
+    return proc
+
+
+def main() -> int:
+    audit = audit_rust_sources()
+    print("Source audit:", json.dumps(audit, sort_keys=True))
+
+    out_dir = ROOT / "work" / "tmp" / "native-batches"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rel_out = "work/tmp/native-batches"
+
+    container_script = f"""
+set -eu
+cargo test --workspace --offline
+cargo build --release --offline --target-dir /tmp/rustbox-native-target
+mkdir -p /tmp/rustbox-native-bin
+cp -f /tmp/rustbox-native-target/release/rustbox /tmp/rustbox-native-bin/rustbox
+ls -l /tmp/rustbox-native-bin/rustbox
+readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
+stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
+
+for batch in 01 02; do
+  python3 /work/tests/coreutils_small_${{batch}}_differential.py \
+    --canonical {CLANG_ORACLE} \
+    --hybrid /tmp/rustbox-native-bin/rustbox \
+    --output /work/{rel_out}/diff-${{batch}}-clang.json
+  python3 /work/tests/coreutils_small_${{batch}}_differential.py \
+    --canonical {GCC_ORACLE} \
+    --hybrid /tmp/rustbox-native-bin/rustbox \
+    --output /work/{rel_out}/diff-${{batch}}-gcc.json
+done
+
+python3 - <<'PY'
+import json, os, subprocess, tempfile
+from pathlib import Path
+
+binary = "/tmp/rustbox-native-bin/rustbox"
+passed = 0
+with tempfile.TemporaryDirectory() as td:
+    td_path = Path(td)
+    for batch in ("01", "02"):
+        manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
+        for case in manifest["valgrind_cases"]:
+            case_dir = td_path / f"case-{{passed}}"
+            case_dir.mkdir()
+            setup = case.get("setup")
+            if setup == "link":
+                (case_dir / "source").write_bytes(b"payload")
+            elif setup == "unlink":
+                (case_dir / "victim").write_bytes(b"payload")
+            vg_log = case_dir / "valgrind.log"
+            cmd = [
+                "valgrind", "--error-exitcode=99", "--leak-check=full", "--show-leak-kinds=all",
+                f"--log-file={{vg_log}}",
+                binary, f"--coreutils-prog={{case['applet']}}", *case["arguments"]
+            ]
+            res = subprocess.run(
+                cmd,
+                cwd=case_dir,
+                env=dict(os.environ, ENV_TEST="1"),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+            )
+            if res.returncode != case["status"]:
+                raise AssertionError((case, res.returncode, res.stderr, vg_log.read_text(errors="replace")))
+            vg_text = vg_log.read_text(errors="replace")
+            if "ERROR SUMMARY: 0 errors" not in vg_text:
+                raise AssertionError((case, "valgrind errors", vg_text))
+            for kind in ("definitely lost:", "indirectly lost:", "possibly lost:"):
+                for line in vg_text.splitlines():
+                    if kind in line and f"{{kind}} 0 bytes" not in line:
+                        raise AssertionError((case, kind, line))
+            passed += 1
+Path("/work/{rel_out}/valgrind.json").write_text(json.dumps({{"cases": passed, "passed": passed}}, indent=2) + "\\n")
+print("Valgrind:", json.dumps({{"cases": passed, "passed": passed}}))
+PY
+"""
+    run_in_container(container_script)
+
+    summary = {
+        "audit": audit,
+        "batch_01_clang": json.loads((out_dir / "diff-01-clang.json").read_text()),
+        "batch_01_gcc": json.loads((out_dir / "diff-01-gcc.json").read_text()),
+        "batch_02_clang": json.loads((out_dir / "diff-02-clang.json").read_text()),
+        "batch_02_gcc": json.loads((out_dir / "diff-02-gcc.json").read_text()),
+        "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
+        "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
+    }
+    print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

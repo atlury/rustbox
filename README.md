@@ -343,7 +343,7 @@ removed additional helpers in 58 of those archives. The declaration cleanup
 covers 89 archives, including 20 E2fsprogs engines. Across the linked applet
 sources the raw-pointer type count fell from **1,379,960 to 747,302**.
 Counting byte-identical Rust files once gives **528,925** remaining occurrences.
-The count of applets certified pointer-free is still zero.
+22 GNU Coreutils applets (`true`, `false`, and batches 01–02) are now certified pointer-free in `#![no_std]` `#![forbid(unsafe_code)]` Rust backed by Lean 4 proofs (`uname` is also verified standalone ahead of batch 05).
 
 Development builds have separate compiler counts. This query reports the lowest
 verified source count separately for the original, five-package and ten-package
@@ -2678,6 +2678,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+22 GNU Coreutils applets (`true`, `false`, batches 01–02) now run in `#![no_std]` `#![forbid(unsafe_code)]` safe Rust (0 raw pointers in `crates/rustbox-core`, `crates/rustbox-applets`, and `src/`) backed by `sorry`-free Lean 4 proofs in `proofs/`, eliminating 5,103 `c2rust` raw-pointer occurrences across `true-false`, `coreutils-small-01`, and `coreutils-small-02` in the 499-applet hybrid multicall (25,035,200 stripped bytes; 3,800/3,800 Clang+GCC differential cases and 19/19 Valgrind checks passed). [Standalone & Valgrind checks](evidence/native-coreutils-batches-01-02.json) · [499-applet hybrid multicall checks](evidence/hybrid-multicall-22-native.json).
 
 The 499-name selection retains the qualified glibc table rewrites in **12 archives**, removing 24 source type occurrences. [Replayed source hashes](evidence/cascaded-source-519295.json).
 

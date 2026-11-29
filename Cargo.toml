@@ -7,6 +7,19 @@ license = "GPL-3.0-or-later"
 publish = false
 description = "A mechanically translated and differentially verified Linux multicall utility"
 
+[workspace]
+members = [
+    "crates/rustbox-core",
+    "crates/rustbox-sys",
+    "crates/rustbox-applets",
+    "crates/rustbox-multicall-abi",
+]
+
+[dependencies]
+rustbox-core = { path = "crates/rustbox-core" }
+rustbox-sys = { path = "crates/rustbox-sys" }
+rustbox-applets = { path = "crates/rustbox-applets" }
+
 [profile.release]
 opt-level = "z"
 lto = "fat"
@@ -18,3 +31,10 @@ strip = "symbols"
 inherits = "release"
 opt-level = "z"
 
+[profile.multicall-abi]
+inherits = "release"
+opt-level = "z"
+lto = false
+codegen-units = 1
+panic = "unwind"
+strip = "none"

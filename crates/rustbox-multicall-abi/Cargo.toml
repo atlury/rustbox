@@ -1,0 +1,15 @@
+[package]
+name = "rustbox-multicall-abi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Thin quarantined C-ABI adapter exposing pointer-free rustbox-applets to the 499-applet multicall link"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+rustbox-applets = { path = "../rustbox-applets" }
+rustbox-sys = { path = "../rustbox-sys" }

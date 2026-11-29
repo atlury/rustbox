@@ -5,3 +5,32 @@ version = 4
 [[package]]
 name = "rustbox"
 version = "0.1.0"
+dependencies = [
+ "rustbox-applets",
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-applets"
+version = "0.1.0"
+dependencies = [
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-core"
+version = "0.1.0"
+
+[[package]]
+name = "rustbox-multicall-abi"
+version = "0.1.0"
+dependencies = [
+ "rustbox-applets",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-sys"
+version = "0.1.0"

@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod basename;
+pub mod common;
+pub mod dirname;
+pub mod echo;
+pub mod hostid;
+pub mod hostname;
+pub mod link;
+pub mod logname;
+pub mod nice;
+pub mod nproc;
+pub mod printenv;
+pub mod readlink;
+pub mod sleep;
+pub mod sync;
+pub mod true_false;
+pub mod tty;
+pub mod uname_arch;
+pub mod unlink;
+pub mod uptime;
+pub mod users;
+pub mod whoami;
+pub mod yes;
+
+use rustbox_sys::Sys;
+
+pub type NativeAppletFn = fn(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32;
+
+pub struct NativeApplet {
+    pub name: &'static str,
+    pub run: NativeAppletFn,
+}
+
+pub static NATIVE_APPLETS: &[NativeApplet] = &[
+    NativeApplet { name: "arch", run: uname_arch::run_arch },
+    NativeApplet { name: "basename", run: basename::run },
+    NativeApplet { name: "dirname", run: dirname::run },
+    NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "false", run: true_false::run_false },
+    NativeApplet { name: "hostid", run: hostid::run },
+    NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "link", run: link::run },
+    NativeApplet { name: "logname", run: logname::run },
+    NativeApplet { name: "nice", run: nice::run },
+    NativeApplet { name: "nproc", run: nproc::run },
+    NativeApplet { name: "printenv", run: printenv::run },
+    NativeApplet { name: "readlink", run: readlink::run },
+    NativeApplet { name: "sleep", run: sleep::run },
+    NativeApplet { name: "sync", run: sync::run },
+    NativeApplet { name: "true", run: true_false::run_true },
+    NativeApplet { name: "tty", run: tty::run },
+    NativeApplet { name: "uname", run: uname_arch::run_uname },
+    NativeApplet { name: "unlink", run: unlink::run },
+    NativeApplet { name: "uptime", run: uptime::run },
+    NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "whoami", run: whoami::run },
+    NativeApplet { name: "yes", run: yes::run },
+];
+
+pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
+    NATIVE_APPLETS
+        .binary_search_by(|a| a.name.as_bytes().cmp(name))
+        .ok()
+        .map(|idx| &NATIVE_APPLETS[idx])
+}
+
+pub fn dispatch(
+    applet_name: &[u8],
+    program_name: &[u8],
+    args: &[&[u8]],
+    sys: &mut dyn Sys,
+) -> Option<i32> {
+    find(applet_name).map(|a| (a.run)(program_name, args, sys))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn registry_is_strictly_sorted() {
+        for pair in NATIVE_APPLETS.windows(2) {
+            assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
+        }
+        assert_eq!(NATIVE_APPLETS.len(), 23);
+    }
+
+    #[test]
+    fn applets_behave_correctly_with_mocksys() {
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"basename", b"basename", &[b"/usr/bin/sort"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"sort\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"dirname", b"dirname", &[b"/usr/bin"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"/usr\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"true", b"true", &[], &mut sys), Some(0));
+        assert_eq!(dispatch(b"false", b"false", &[], &mut sys), Some(1));
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"echo", b"echo", &[b"-ne", br"\x41\101"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"AA");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"arch", b"arch", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"x86_64\n");
+
+        let mut sys = MockSys::default();
+        sys.cpu_count = 8;
+        assert_eq!(dispatch(b"nproc", b"nproc", &[b"--ignore=2"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"6\n");
+
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/prefix".to_vec());
+        assert_eq!(
+            dispatch(b"readlink", b"readlink", &[b"-m", b"/prefix/missing/../leaf"], &mut sys),
+            Some(0)
+        );
+        assert_eq!(sys.stdout, b"/prefix/leaf\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"sync", b"sync", &[], &mut sys), Some(0));
+        assert!(sys.synced_all);
+
+        let mut sys = MockSys::default();
+        sys.files.insert(
+            b"/etc/passwd".to_vec(),
+            b"alice:x:1000:1000::/home/alice:/bin/sh\n".to_vec(),
+        );
+        sys.euid = 1000;
+        assert_eq!(dispatch(b"whoami", b"whoami", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"alice\n");
+
+        let mut sys = MockSys::default();
+        sys.stdout_fail_after = Some(200);
+        assert_eq!(dispatch(b"yes", b"yes", &[], &mut sys), Some(1));
+        assert!(sys.stderr.starts_with(b"yes: standard output:"));
+
+        let mut sys = MockSys::default();
+        sys.env = vec![(b"K".to_vec(), b"v".to_vec())];
+        assert_eq!(dispatch(b"printenv", b"printenv", &[b"K"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"v\n");
+    }
+}

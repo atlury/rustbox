@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
 
-use std::ffi::{OsStr, OsString};
-use std::process::ExitCode;
-
-#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!("usage: rustbox APPLET [ARGUMENT]...");
@@ -16,41 +14,40 @@ fn status(code: i32) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args_os();
-    let invoked = arguments
-        .next()
-        .unwrap_or_else(|| OsString::from("rustbox"));
-    let invoked_name = rustbox::invocation_name(&invoked);
-    let mut remaining: Vec<OsString> = arguments.collect();
+    rustbox_sys::reset_sigpipe();
 
-    if invoked_name == b"rustbox" {
-        if remaining
-            .first()
-            .is_some_and(|argument| argument == OsStr::new("--list"))
-        {
+    let raw_args: Vec<Vec<u8>> = std::env::args_os()
+        .map(|arg| arg.as_os_str().as_bytes().to_vec())
+        .collect();
+
+    match rustbox::parse_invocation(&raw_args) {
+        rustbox::Invocation::List => {
             for applet in rustbox::APPLETS {
                 println!("{}", applet.name);
             }
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
-        if remaining.is_empty() {
+        rustbox::Invocation::Usage => {
             print_usage();
-            return status(125);
+            status(125)
         }
-        let selected = remaining.remove(0);
-        return dispatch(selected.as_os_str().as_bytes(), &remaining);
+        rustbox::Invocation::Run {
+            applet,
+            program_name,
+            args_start,
+        } => {
+            let tail: Vec<&[u8]> = raw_args[args_start..].iter().map(Vec::as_slice).collect();
+            let mut sys = rustbox_sys::OsSys::new();
+            match rustbox_applets::dispatch(applet, program_name, &tail, &mut sys) {
+                Some(code) => status(code),
+                None => {
+                    eprintln!(
+                        "rustbox: unknown applet '{}'",
+                        String::from_utf8_lossy(applet)
+                    );
+                    status(127)
+                }
+            }
+        }
     }
-
-    dispatch(invoked_name, &remaining)
-}
-
-fn dispatch(name: &[u8], arguments: &[OsString]) -> ExitCode {
-    let Some(applet) = rustbox::find_applet(name) else {
-        eprintln!(
-            "rustbox: unknown applet '{}'",
-            String::from_utf8_lossy(name)
-        );
-        return status(127);
-    };
-    status((applet.main)(arguments))
 }

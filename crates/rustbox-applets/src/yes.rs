@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::vec::Vec;
+use rustbox_core::diag::{
+    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
+    format_version,
+};
+use rustbox_core::getopt::{OptEvent, parse_standard_options_only};
+use rustbox_core::yes::build_yes_buffer;
+use rustbox_sys::Sys;
+
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+
+fn help_text(program_name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"Usage: ");
+    out.extend_from_slice(program_name);
+    out.extend_from_slice(b" [STRING]...\n  or:  ");
+    out.extend_from_slice(program_name);
+    out.extend_from_slice(
+        b" OPTION\n\
+Repeatedly output a line with all specified STRING(s), or 'y'.\n\n",
+    );
+    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
+    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    append_ancillary_info(&mut out, "yes");
+    out
+}
+
+pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let locale = current_locale(sys);
+    let parsed = match parse_standard_options_only(program_name, args, locale) {
+        Ok(p) => p,
+        Err(err) => {
+            emit_stderr(sys, &err.stderr);
+            return 1;
+        }
+    };
+
+    for ev in &parsed.events {
+        match ev {
+            OptEvent::Help => {
+                let text = help_text(program_name);
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
+            }
+            OptEvent::Version => {
+                let text = format_version("yes", &["David MacKenzie"]);
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
+            }
+            _ => {}
+        }
+    }
+
+    let buf = build_yes_buffer(&parsed.operands);
+    loop {
+        if let Err(errno) = sys.write_stdout(&buf) {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"standard output"),
+            );
+            return 1;
+        }
+    }
+}

@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use core::ffi::CStr;
+use core::ffi::{c_char, c_int};
+
+unsafe fn run_c_applet(applet: &[u8], argc: c_int, argv: *const *const c_char) -> c_int {
+    rustbox_sys::reset_sigpipe();
+    if argc <= 0 || argv.is_null() {
+        return 1;
+    }
+    let argc_usize = argc as usize;
+    let first_ptr = unsafe { *argv };
+    if first_ptr.is_null() {
+        return 1;
+    }
+    let program_name = unsafe { CStr::from_ptr(first_ptr) }.to_bytes();
+    let mut raw_args: Vec<&[u8]> = Vec::with_capacity(argc_usize.saturating_sub(1));
+    let mut i = 1;
+    while i < argc_usize {
+        let p = unsafe { *argv.add(i) };
+        if p.is_null() {
+            break;
+        }
+        raw_args.push(unsafe { CStr::from_ptr(p) }.to_bytes());
+        i += 1;
+    }
+    let mut sys = rustbox_sys::OsSys::new();
+    rustbox_applets::dispatch(applet, program_name, &raw_args, &mut sys).unwrap_or(1)
+}
+
+macro_rules! export_coreutils_main {
+    ($sym:ident, $applet:literal) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $sym(argc: c_int, argv: *const *const c_char) -> c_int {
+            unsafe { run_c_applet($applet, argc, argv) }
+        }
+    };
+}
+
+// true-false + coreutils-small-01 (12 applets)
+export_coreutils_main!(single_binary_main_true, b"true");
+export_coreutils_main!(single_binary_main_false, b"false");
+export_coreutils_main!(single_binary_main_basename, b"basename");
+export_coreutils_main!(single_binary_main_dirname, b"dirname");
+export_coreutils_main!(single_binary_main_hostid, b"hostid");
+export_coreutils_main!(single_binary_main_link, b"link");
+export_coreutils_main!(single_binary_main_logname, b"logname");
+export_coreutils_main!(single_binary_main_printenv, b"printenv");
+export_coreutils_main!(single_binary_main_tty, b"tty");
+export_coreutils_main!(single_binary_main_unlink, b"unlink");
+export_coreutils_main!(single_binary_main_whoami, b"whoami");
+export_coreutils_main!(single_binary_main_yes, b"yes");
+
+// coreutils-small-02 (10 applets)
+export_coreutils_main!(single_binary_main_arch, b"arch");
+export_coreutils_main!(single_binary_main_echo, b"echo");
+export_coreutils_main!(single_binary_main_hostname, b"hostname");
+export_coreutils_main!(single_binary_main_nice, b"nice");
+export_coreutils_main!(single_binary_main_nproc, b"nproc");
+export_coreutils_main!(single_binary_main_readlink, b"readlink");
+export_coreutils_main!(single_binary_main_sleep, b"sleep");
+export_coreutils_main!(single_binary_main_sync, b"sync");
+export_coreutils_main!(single_binary_main_uptime, b"uptime");
+export_coreutils_main!(single_binary_main_users, b"users");

@@ -1,0 +1,12 @@
+[package]
+name = "rustbox-applets"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Pointer-free safe no_std Rust applet implementations for rustbox"
+
+[dependencies]
+rustbox-core = { path = "../rustbox-core" }
+rustbox-sys = { path = "../rustbox-sys" }

@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pub mod mock;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux_x86_64;
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+mod unix_std;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UtsName {
+    pub sysname: Vec<u8>,
+    pub nodename: Vec<u8>,
+    pub release: Vec<u8>,
+    pub version: Vec<u8>,
+    pub machine: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Symlink,
+    Dir,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncMode {
+    File,
+    Data,
+    FileSystem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncStep {
+    Open,
+    ResetNonblock,
+    Sync,
+    Close,
+}
+
+/// Quarantined OS boundary trait consumed by `rustbox-applets`.
+pub trait Sys {
+    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
+    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32>;
+    fn flush_stdout(&mut self) -> Result<(), i32>;
+    fn is_tty(&self, fd: i32) -> bool;
+    fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32>;
+    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32>;
+    fn unlink(&mut self, path: &[u8]) -> Result<(), i32>;
+    fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32>;
+    fn geteuid(&self) -> u32;
+    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)>;
+    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>>;
+
+    fn uname(&self) -> Result<UtsName, i32>;
+    fn sethostname(&mut self, name: &[u8]) -> Result<(), i32>;
+    fn get_niceness(&self) -> Result<i32, i32>;
+    fn set_niceness(&mut self, niceval: i32) -> Result<(), i32>;
+    fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32;
+    fn nproc(&self, all: bool) -> usize;
+    fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32>;
+    fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32>;
+    fn getcwd(&self) -> Result<Vec<u8>, i32>;
+    fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32>;
+    fn sync_all(&mut self);
+    fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)>;
+    fn clock_realtime_sec(&self) -> Result<i64, i32>;
+    fn process_exists(&self, pid: i32) -> bool;
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub type OsSys = linux_x86_64::LinuxX86_64Sys;
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub type OsSys = unix_std::UnixStdSys;
+
+/// Restore default SIGPIPE disposition before executing any applet.
+pub fn reset_sigpipe() {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    linux_x86_64::reset_sigpipe();
+}
