@@ -1,0 +1,23 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 567965,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 513090,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+      "archive_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+      "gain": 112,
+      "pilot_sha256": "f17b22a117649f0e80ed06af6480be481826f0d10924a85bd02cbd497bc08b79"
+    }
+  },
+  "previous_selection_sha256": "8bd0444d7e3e768271243a2b7bb766e29cf9e009bbef7c898a2f440a62a3d3b0",
+  "selection_delta_sha256": "cd93fad226a341f5588b3a801f42af337af1dfe351bb8175861428c51260fff8",
+  "selection_sha256": "d186be8229d583c8f21dfc058b97b5c5714499da1ebe4153c00d3dbc660d6c4a"
+}
