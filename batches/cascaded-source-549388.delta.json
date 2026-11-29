@@ -1,0 +1,1277 @@
+{
+  "counts": {
+    "all": {
+      "after": 549388,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 494034,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "0e0b3755277e3ce69dfd5bf1fbd1a943c4728658c863d72c0431c0d399932e9f",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libe4crypt_audit-47eadbd18d7695fe3a913620",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a",
+        "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+        "candidate_sources_sha256": "c37e81d79b4744976261d626bb5e676e377f0f83b650753e946ddcf23c1c2774",
+        "compiler_selected_sources": 4,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+        "diagnostic_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a",
+          "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+          "candidate_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+          "closed_inline_parent": null,
+          "compiler_selected_sources": 4,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+          "diagnostic_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 4,
+            "rename_map_sha256": "451d45242a38dcf2d0211ea25497eb6b8730b770027556429cf1f2678fc793c6",
+            "source_sha256": "f9b419d52d0aa72eded05cd91f14a62d8ed78ab5107eccc262148eb994182447"
+          },
+          "parent_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+          "raw_pointer_types_removed": 8,
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/ext2fs/sha512.rs": {
+                "__sb_get_tstamp": 28982,
+                "__sb_set_tstamp": 28695
+              },
+              "src/misc/e4crypt.rs": {
+                "__sb_get_tstamp": 43659,
+                "__sb_set_tstamp": 43372
+              }
+            },
+            "private_helpers_removed": 4,
+            "raw_pointer_types_removed": 8,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "parent_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+        "raw_pointer_types_removed": 20,
+        "selected_foreign_declarations": {
+          "declarations_removed": 6,
+          "ranges": {
+            "src/lib/ext2fs/sha512.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/misc/e4crypt.rs": [
+              [
+                1675,
+                1855
+              ],
+              [
+                1998,
+                2045
+              ],
+              [
+                2050,
+                2123
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 12,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/liblsattr_audit-cf947b6eb4fb4ec96445e1ce",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a",
+        "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+        "candidate_sources_sha256": "81a09e35ae5bcf328453c19d9c1c367fb8a5594acb866a0ffe4fb6547e6e9240",
+        "compiler_selected_sources": 11,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+        "diagnostic_sources_sha256": "8cef72176dc6fa976f3fd981a71b0ae1ed67ac4f98117bec1f39ef30ee8331bf",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a",
+          "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+          "candidate_sources_sha256": "8cef72176dc6fa976f3fd981a71b0ae1ed67ac4f98117bec1f39ef30ee8331bf",
+          "compiler_selected_sources": 11,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+          "ffi_order": [
+            "post-unused-c-types"
+          ],
+          "ffi_passes": {
+            "post-unused-c-types": {
+              "after": "8cef72176dc6fa976f3fd981a71b0ae1ed67ac4f98117bec1f39ef30ee8331bf",
+              "before": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+              "facts": {
+                "changed_modules": 3,
+                "raw_pointer_types_removed": 6,
+                "removed_declarations": {
+                  "type": 3
+                },
+                "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+              }
+            }
+          },
+          "parent_sources_sha256": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+          "raw_pointer_types_removed": 6
+        },
+        "parent_sources_sha256": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+        "raw_pointer_types_removed": 54,
+        "selected_foreign_declarations": {
+          "declarations_removed": 24,
+          "ranges": {
+            "src/lib/e2p/fgetflags.rs": [
+              [
+                686,
+                866
+              ],
+              [
+                871,
+                918
+              ],
+              [
+                923,
+                996
+              ]
+            ],
+            "src/lib/e2p/fgetproject.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/fgetversion.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ],
+            "src/lib/e2p/iod.rs": [
+              [
+                151,
+                331
+              ],
+              [
+                336,
+                383
+              ],
+              [
+                388,
+                461
+              ]
+            ],
+            "src/lib/e2p/pf.rs": [
+              [
+                125,
+                305
+              ],
+              [
+                400,
+                447
+              ],
+              [
+                452,
+                525
+              ]
+            ],
+            "src/lib/et/com_err.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                775,
+                822
+              ],
+              [
+                827,
+                900
+              ]
+            ],
+            "src/lib/et/error_message.rs": [
+              [
+                442,
+                622
+              ],
+              [
+                685,
+                732
+              ],
+              [
+                737,
+                810
+              ]
+            ],
+            "src/misc/lsattr.rs": [
+              [
+                901,
+                1081
+              ],
+              [
+                1224,
+                1271
+              ],
+              [
+                1276,
+                1349
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 48,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libflex_2_6_4_normalized_audit-8c650b78fb90544039949d9d",
+      "pilot": {
+        "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+        "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+        "candidate_sources_sha256": "b226c9a2b8a2c54935825a0bff6930e2c5e5b88fca56dac0cc50d6405f848800",
+        "compiler_selected_sources": 23,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+        "diagnostic_sources_sha256": "873e629bc1464ef6fd75524b12513ca1353ddde5f37a45e49405dc39e06cc5aa",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+          "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+          "candidate_sources_sha256": "873e629bc1464ef6fd75524b12513ca1353ddde5f37a45e49405dc39e06cc5aa",
+          "closed_inline_parent": {
+            "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+            "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+            "candidate_sources_sha256": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+            "compiler_selected_sources": 23,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+            "ffi_order": [
+              "shared-leaf-layouts",
+              "bounded-cmsg-next",
+              "shared-socket-layouts",
+              "post-unused-c-types"
+            ],
+            "ffi_parent": {
+              "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+              "candidate_sha256": "ac82da649d9e25ed8123095f0e7b9e94bc407e6f4a191a8740de4078219be434",
+              "candidate_sources_sha256": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+              "compiler_selected_sources": 23,
+              "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+              "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+              "ffi_order": [
+                "foreign-pointer-statics",
+                "shared-stdio-layout"
+              ],
+              "ffi_parent": {
+                "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+                "candidate_sha256": "9df15344fbc56db3f972c06ce252118bbc178fa23be4f60033efbbbd183fe44b",
+                "candidate_sources_sha256": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+                "changed_modules": 21,
+                "compiler_selected_sources": 23,
+                "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+                "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+                "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+                "raw_pointer_types_removed": 80,
+                "removed_declarations": {
+                  "struct": 21,
+                  "type": 25
+                },
+                "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+              },
+              "ffi_passes": {
+                "foreign-pointer-statics": {
+                  "after": "7bd958bcc13d1b6a9f5d0ce029ad270094de7abf7dfb66d63c95b24d5073e5c7",
+                  "before": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+                  "facts": {
+                    "all_scalar_interfaces": true,
+                    "raw_pointer_types_removed": 51,
+                    "scalar_ffi": {
+                      "_sf_stk": {
+                        "copies": 3,
+                        "provider": "src/normalized_clang/src/stage1scan.rs",
+                        "signature": "static mut _sf_stk: *mut ::core::ffi::c_uint;"
+                      },
+                      "accptnum": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut accptnum: *mut ::core::ffi::c_int;"
+                      },
+                      "accsiz": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut accsiz: *mut ::core::ffi::c_int;"
+                      },
+                      "action_array": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/gen.rs",
+                        "signature": "static mut action_array: *mut ::core::ffi::c_char;"
+                      },
+                      "assoc_rule": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut assoc_rule: *mut ::core::ffi::c_int;"
+                      },
+                      "base": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut base: *mut ::core::ffi::c_int;"
+                      },
+                      "ccllen": {
+                        "copies": 4,
+                        "provider": "src/normalized_source/src/ccl.rs",
+                        "signature": "static mut ccllen: *mut ::core::ffi::c_int;"
+                      },
+                      "cclmap": {
+                        "copies": 4,
+                        "provider": "src/normalized_source/src/ccl.rs",
+                        "signature": "static mut cclmap: *mut ::core::ffi::c_int;"
+                      },
+                      "cclng": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/ccl.rs",
+                        "signature": "static mut cclng: *mut ::core::ffi::c_int;"
+                      },
+                      "ccltbl": {
+                        "copies": 4,
+                        "provider": "src/normalized_source/src/ccl.rs",
+                        "signature": "static mut ccltbl: *mut ::core::ffi::c_uchar;"
+                      },
+                      "chk": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/gen.rs",
+                        "signature": "static mut chk: *mut ::core::ffi::c_int;"
+                      },
+                      "def": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut def: *mut ::core::ffi::c_int;"
+                      },
+                      "headerfilename": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/filter.rs",
+                        "signature": "static mut headerfilename: *mut ::core::ffi::c_char;"
+                      },
+                      "infilename": {
+                        "copies": 3,
+                        "provider": "src/normalized_clang/src/stage1scan.rs",
+                        "signature": "static mut infilename: *mut ::core::ffi::c_char;"
+                      },
+                      "lastst": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/nfa.rs",
+                        "signature": "static mut lastst: *mut ::core::ffi::c_int;"
+                      },
+                      "nultrans": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut nultrans: *mut ::core::ffi::c_int;"
+                      },
+                      "nxt": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/gen.rs",
+                        "signature": "static mut nxt: *mut ::core::ffi::c_int;"
+                      },
+                      "outfilename": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/filter.rs",
+                        "signature": "static mut outfilename: *mut ::core::ffi::c_char;"
+                      },
+                      "prefix": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/filter.rs",
+                        "signature": "static mut prefix: *mut ::core::ffi::c_char;"
+                      },
+                      "program_name": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/misc.rs",
+                        "signature": "static mut program_name: *mut ::core::ffi::c_char;"
+                      },
+                      "rule_linenum": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut rule_linenum: *mut ::core::ffi::c_int;"
+                      },
+                      "rule_type": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut rule_type: *mut ::core::ffi::c_int;"
+                      },
+                      "rule_useful": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut rule_useful: *mut ::core::ffi::c_int;"
+                      },
+                      "scbol": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut scbol: *mut ::core::ffi::c_int;"
+                      },
+                      "sceof": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/gen.rs",
+                        "signature": "static mut sceof: *mut ::core::ffi::c_int;"
+                      },
+                      "scname": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/gen.rs",
+                        "signature": "static mut scname: *mut *mut ::core::ffi::c_char;"
+                      },
+                      "scset": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut scset: *mut ::core::ffi::c_int;"
+                      },
+                      "scxclu": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/parse.rs",
+                        "signature": "static mut scxclu: *mut ::core::ffi::c_int;"
+                      },
+                      "state_type": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut state_type: *mut ::core::ffi::c_int;"
+                      },
+                      "trans1": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut trans1: *mut ::core::ffi::c_int;"
+                      },
+                      "trans2": {
+                        "copies": 2,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut trans2: *mut ::core::ffi::c_int;"
+                      },
+                      "transchar": {
+                        "copies": 3,
+                        "provider": "src/normalized_source/src/dfa.rs",
+                        "signature": "static mut transchar: *mut ::core::ffi::c_int;"
+                      }
+                    },
+                    "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+                    "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+                  }
+                },
+                "shared-stdio-layout": {
+                  "after": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+                  "before": "7bd958bcc13d1b6a9f5d0ce029ad270094de7abf7dfb66d63c95b24d5073e5c7",
+                  "facts": {
+                    "provider": "src/normalized_clang/src/stage1scan.rs",
+                    "raw_pointer_types_removed": 360,
+                    "reexporting_modules": [
+                      "src/normalized_source/src/buf.rs",
+                      "src/normalized_source/src/ccl.rs",
+                      "src/normalized_source/src/dfa.rs",
+                      "src/normalized_source/src/ecs.rs",
+                      "src/normalized_source/src/filter.rs",
+                      "src/normalized_source/src/gen.rs",
+                      "src/normalized_source/src/main.rs",
+                      "src/normalized_source/src/misc.rs",
+                      "src/normalized_source/src/nfa.rs",
+                      "src/normalized_source/src/options.rs",
+                      "src/normalized_source/src/parse.rs",
+                      "src/normalized_source/src/regex.rs",
+                      "src/normalized_source/src/scanflags.rs",
+                      "src/normalized_source/src/scanopt.rs",
+                      "src/normalized_source/src/skel.rs",
+                      "src/normalized_source/src/sym.rs",
+                      "src/normalized_source/src/tables.rs",
+                      "src/normalized_source/src/tables_shared.rs",
+                      "src/normalized_source/src/tblcmp.rs",
+                      "src/normalized_source/src/yylex.rs"
+                    ]
+                  }
+                }
+              },
+              "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+              "raw_pointer_types_removed": 491
+            },
+            "ffi_passes": {
+              "bounded-cmsg-next": {
+                "after": "79b18e8b76afbca976f72bff35351f5eed98d7935723775e912ad25e292902a7",
+                "before": "d773e57d7afdba8adf2a6c8e1a1ad2015e501e89a7afe5bbc6637c35ac732e12",
+                "facts": {
+                  "ancillary_iterator_sha256": "a2caba88849ffdd3c238dca2fe8e6df35e74364f41783258684a7770c4d11bec",
+                  "helper_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+                  "modules": {
+                    "src/normalized_clang/src/stage1scan.rs": 6,
+                    "src/normalized_source/src/buf.rs": 6,
+                    "src/normalized_source/src/ccl.rs": 6,
+                    "src/normalized_source/src/dfa.rs": 6,
+                    "src/normalized_source/src/ecs.rs": 6,
+                    "src/normalized_source/src/filter.rs": 6,
+                    "src/normalized_source/src/gen.rs": 6,
+                    "src/normalized_source/src/main.rs": 6,
+                    "src/normalized_source/src/misc.rs": 6,
+                    "src/normalized_source/src/nfa.rs": 6,
+                    "src/normalized_source/src/options.rs": 6,
+                    "src/normalized_source/src/parse.rs": 6,
+                    "src/normalized_source/src/regex.rs": 6,
+                    "src/normalized_source/src/scanflags.rs": 6,
+                    "src/normalized_source/src/scanopt.rs": 6,
+                    "src/normalized_source/src/skel.rs": 6,
+                    "src/normalized_source/src/sym.rs": 6,
+                    "src/normalized_source/src/tables.rs": 6,
+                    "src/normalized_source/src/tables_shared.rs": 6,
+                    "src/normalized_source/src/tblcmp.rs": 6,
+                    "src/normalized_source/src/yylex.rs": 6
+                  },
+                  "raw_pointer_types_removed": 126
+                }
+              },
+              "post-unused-c-types": {
+                "after": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+                "before": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+                "facts": {
+                  "changed_modules": 0,
+                  "raw_pointer_types_removed": 0,
+                  "removed_declarations": {},
+                  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+                }
+              },
+              "shared-leaf-layouts": {
+                "after": "d773e57d7afdba8adf2a6c8e1a1ad2015e501e89a7afe5bbc6637c35ac732e12",
+                "before": "71177ee8e2fa37f34f800eb1dfbfe1a85947cd4660f37710a2de3cad2fe46349",
+                "facts": {
+                  "leaf_layouts": {
+                    "Buf": {
+                      "consumers": [
+                        "src/normalized_source/src/buf.rs",
+                        "src/normalized_source/src/dfa.rs",
+                        "src/normalized_source/src/gen.rs",
+                        "src/normalized_source/src/main.rs",
+                        "src/normalized_source/src/misc.rs"
+                      ],
+                      "copies": 6,
+                      "fingerprint": "943d1a9e3c13d8eebb187fa02ac36fc664fc04289ad8e5e39cd6f7ddd52e09f1",
+                      "pointer_fields": 1,
+                      "provider": "src/normalized_clang/src/stage1scan.rs"
+                    },
+                    "iovec": {
+                      "consumers": [
+                        "src/normalized_source/src/buf.rs",
+                        "src/normalized_source/src/ccl.rs",
+                        "src/normalized_source/src/dfa.rs",
+                        "src/normalized_source/src/ecs.rs",
+                        "src/normalized_source/src/filter.rs",
+                        "src/normalized_source/src/gen.rs",
+                        "src/normalized_source/src/main.rs",
+                        "src/normalized_source/src/misc.rs",
+                        "src/normalized_source/src/nfa.rs",
+                        "src/normalized_source/src/options.rs",
+                        "src/normalized_source/src/parse.rs",
+                        "src/normalized_source/src/regex.rs",
+                        "src/normalized_source/src/scanflags.rs",
+                        "src/normalized_source/src/scanopt.rs",
+                        "src/normalized_source/src/skel.rs",
+                        "src/normalized_source/src/sym.rs",
+                        "src/normalized_source/src/tables.rs",
+                        "src/normalized_source/src/tables_shared.rs",
+                        "src/normalized_source/src/tblcmp.rs",
+                        "src/normalized_source/src/yylex.rs"
+                      ],
+                      "copies": 21,
+                      "fingerprint": "aa556192b8dab607c808aa7e11461794e8c144a851801992837f741dda8fa8cb",
+                      "pointer_fields": 1,
+                      "provider": "src/normalized_clang/src/stage1scan.rs"
+                    },
+                    "optspec_t": {
+                      "consumers": [
+                        "src/normalized_source/src/options.rs",
+                        "src/normalized_source/src/scanopt.rs"
+                      ],
+                      "copies": 3,
+                      "fingerprint": "85ea574d59019674411547baa5aaa983db9b55f175297dcd1755b75414811ad1",
+                      "pointer_fields": 2,
+                      "provider": "src/normalized_source/src/main.rs"
+                    },
+                    "yytbl_data": {
+                      "consumers": [
+                        "src/normalized_source/src/gen.rs",
+                        "src/normalized_source/src/tables.rs",
+                        "src/normalized_source/src/tables_shared.rs"
+                      ],
+                      "copies": 4,
+                      "fingerprint": "2ab64a52a76f156f16aeca4012ed5729c7234c00b26a10a0f132d1d06b258bc0",
+                      "pointer_fields": 1,
+                      "provider": "src/normalized_source/src/dfa.rs"
+                    },
+                    "yytbl_hdr": {
+                      "consumers": [
+                        "src/normalized_source/src/tables.rs"
+                      ],
+                      "copies": 2,
+                      "fingerprint": "ddd744da971ca9ce33408b060916cece06dbfcd0eb82b7c17c05506702334cb1",
+                      "pointer_fields": 2,
+                      "provider": "src/normalized_source/src/main.rs"
+                    }
+                  },
+                  "raw_pointer_types_removed": 34
+                }
+              },
+              "shared-socket-layouts": {
+                "after": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+                "before": "79b18e8b76afbca976f72bff35351f5eed98d7935723775e912ad25e292902a7",
+                "facts": {
+                  "declaration_sha256": {
+                    "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+                    "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+                  },
+                  "groups": [
+                    {
+                      "header_provider": "src/normalized_clang/src/stage1scan.rs",
+                      "modules": [
+                        "src/normalized_clang/src/stage1scan.rs",
+                        "src/normalized_source/src/buf.rs",
+                        "src/normalized_source/src/ccl.rs",
+                        "src/normalized_source/src/dfa.rs",
+                        "src/normalized_source/src/ecs.rs",
+                        "src/normalized_source/src/filter.rs",
+                        "src/normalized_source/src/gen.rs",
+                        "src/normalized_source/src/main.rs",
+                        "src/normalized_source/src/misc.rs",
+                        "src/normalized_source/src/nfa.rs",
+                        "src/normalized_source/src/options.rs",
+                        "src/normalized_source/src/parse.rs",
+                        "src/normalized_source/src/regex.rs",
+                        "src/normalized_source/src/scanflags.rs",
+                        "src/normalized_source/src/scanopt.rs",
+                        "src/normalized_source/src/skel.rs",
+                        "src/normalized_source/src/sym.rs",
+                        "src/normalized_source/src/tables.rs",
+                        "src/normalized_source/src/tables_shared.rs",
+                        "src/normalized_source/src/tblcmp.rs",
+                        "src/normalized_source/src/yylex.rs"
+                      ],
+                      "pointer_types_removed": 60,
+                      "vector_provider": "src/normalized_clang/src/stage1scan.rs"
+                    }
+                  ],
+                  "raw_pointer_types_removed": 60
+                }
+              }
+            },
+            "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+            "raw_pointer_types_removed": 711
+          },
+          "compiler_selected_sources": 23,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+          "diagnostic_sources_sha256": "0510618e36991eb0b3ddf03965b88702ec84c757d9e8582d0ea5cd135bc56912",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 21,
+            "rename_map_sha256": "79a9568c430a85aaa61f7ae00a93a1bcbd33640e10a8401fb814d7cdba19e930",
+            "source_sha256": "da2ae2b6f746981d7840e1dd42fbe5fcbe18d08254845f17f7bf2624febf79de"
+          },
+          "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+          "raw_pointer_types_removed": 774,
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/normalized_clang/src/stage1scan.rs": {
+                "__cmsg_nxthdr": 14123
+              },
+              "src/normalized_source/src/buf.rs": {
+                "__cmsg_nxthdr": 6210
+              },
+              "src/normalized_source/src/ccl.rs": {
+                "__cmsg_nxthdr": 6967
+              },
+              "src/normalized_source/src/dfa.rs": {
+                "__cmsg_nxthdr": 13719
+              },
+              "src/normalized_source/src/ecs.rs": {
+                "__cmsg_nxthdr": 4860
+              },
+              "src/normalized_source/src/filter.rs": {
+                "__cmsg_nxthdr": 11124
+              },
+              "src/normalized_source/src/gen.rs": {
+                "__cmsg_nxthdr": 12769
+              },
+              "src/normalized_source/src/main.rs": {
+                "__cmsg_nxthdr": 20187
+              },
+              "src/normalized_source/src/misc.rs": {
+                "__cmsg_nxthdr": 10343
+              },
+              "src/normalized_source/src/nfa.rs": {
+                "__cmsg_nxthdr": 8114
+              },
+              "src/normalized_source/src/options.rs": {
+                "__cmsg_nxthdr": 8621
+              },
+              "src/normalized_source/src/parse.rs": {
+                "__cmsg_nxthdr": 12347
+              },
+              "src/normalized_source/src/regex.rs": {
+                "__cmsg_nxthdr": 7781
+              },
+              "src/normalized_source/src/scanflags.rs": {
+                "__cmsg_nxthdr": 5174
+              },
+              "src/normalized_source/src/scanopt.rs": {
+                "__cmsg_nxthdr": 8376
+              },
+              "src/normalized_source/src/skel.rs": {
+                "__cmsg_nxthdr": 4460
+              },
+              "src/normalized_source/src/sym.rs": {
+                "__cmsg_nxthdr": 6892
+              },
+              "src/normalized_source/src/tables.rs": {
+                "__cmsg_nxthdr": 8651
+              },
+              "src/normalized_source/src/tables_shared.rs": {
+                "__cmsg_nxthdr": 5263
+              },
+              "src/normalized_source/src/tblcmp.rs": {
+                "__cmsg_nxthdr": 7268
+              },
+              "src/normalized_source/src/yylex.rs": {
+                "__cmsg_nxthdr": 6441
+              }
+            },
+            "private_helpers_removed": 21,
+            "raw_pointer_types_removed": 63,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "parent_sources_sha256": "a2623a52b31fdcc115ff9afd457be6351c286e6bed2908b36e76b1b231e50078",
+        "raw_pointer_types_removed": 816,
+        "selected_foreign_declarations": {
+          "declarations_removed": 42,
+          "ranges": {
+            "src/normalized_clang/src/stage1scan.rs": [
+              [
+                1193,
+                1240
+              ],
+              [
+                1245,
+                1318
+              ]
+            ],
+            "src/normalized_source/src/buf.rs": [
+              [
+                561,
+                608
+              ],
+              [
+                613,
+                686
+              ]
+            ],
+            "src/normalized_source/src/ccl.rs": [
+              [
+                563,
+                610
+              ],
+              [
+                615,
+                688
+              ]
+            ],
+            "src/normalized_source/src/dfa.rs": [
+              [
+                592,
+                639
+              ],
+              [
+                644,
+                717
+              ]
+            ],
+            "src/normalized_source/src/ecs.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/filter.rs": [
+              [
+                1802,
+                1849
+              ],
+              [
+                1854,
+                1927
+              ]
+            ],
+            "src/normalized_source/src/gen.rs": [
+              [
+                790,
+                837
+              ],
+              [
+                842,
+                915
+              ]
+            ],
+            "src/normalized_source/src/main.rs": [
+              [
+                1329,
+                1376
+              ],
+              [
+                1381,
+                1454
+              ]
+            ],
+            "src/normalized_source/src/misc.rs": [
+              [
+                1283,
+                1330
+              ],
+              [
+                1335,
+                1408
+              ]
+            ],
+            "src/normalized_source/src/nfa.rs": [
+              [
+                595,
+                642
+              ],
+              [
+                647,
+                720
+              ]
+            ],
+            "src/normalized_source/src/options.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/parse.rs": [
+              [
+                607,
+                654
+              ],
+              [
+                659,
+                732
+              ]
+            ],
+            "src/normalized_source/src/regex.rs": [
+              [
+                511,
+                558
+              ],
+              [
+                563,
+                636
+              ]
+            ],
+            "src/normalized_source/src/scanflags.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/scanopt.rs": [
+              [
+                508,
+                555
+              ],
+              [
+                560,
+                633
+              ]
+            ],
+            "src/normalized_source/src/skel.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/sym.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/tables.rs": [
+              [
+                744,
+                791
+              ],
+              [
+                796,
+                869
+              ]
+            ],
+            "src/normalized_source/src/tables_shared.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/tblcmp.rs": [
+              [
+                260,
+                307
+              ],
+              [
+                312,
+                385
+              ]
+            ],
+            "src/normalized_source/src/yylex.rs": [
+              [
+                763,
+                810
+              ],
+              [
+                815,
+                888
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 42,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/liblz4_1_11_1_normalized_audit-93b073af588048e623a4311c",
+      "pilot": {
+        "archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a",
+        "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+        "candidate_sources_sha256": "6034775589ca32a0342b12b4a1bf47d513952c466b082fb745df6d94bbf67609",
+        "cargo_archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+        "diagnostic_sources_sha256": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a",
+          "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+          "candidate_sources_sha256": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+          "cargo_archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a",
+          "compiler_selected_sources": 14,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+          "ffi_order": [
+            "post-unused-c-types"
+          ],
+          "ffi_parent": {
+            "archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a",
+            "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+            "candidate_sources_sha256": "e3208dcf16e46f229c35134f8da6f8773f6ae1bf76416a4927a4771174dd204c",
+            "cargo_archive": "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a",
+            "compiler_selected_sources": 14,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+            "dead_sites": {
+              "src/lib/lz4hc.rs": {
+                "LZ4_readLE16": 9618
+              },
+              "src/programs/bench.rs": {
+                "UTIL_createFileList": 26605,
+                "UTIL_freeFileList": 31286,
+                "UTIL_getFDStat": 15966,
+                "UTIL_getFileStat": 16343,
+                "UTIL_getOpenFileSize": 18911,
+                "UTIL_isRegFD": 16745,
+                "UTIL_isRegFile": 17340,
+                "UTIL_isSeekable": 17970,
+                "UTIL_prepareFileList": 21070,
+                "UTIL_realloc": 13881,
+                "UTIL_sameString": 14302,
+                "UTIL_setFileStat": 14977
+              },
+              "src/programs/lz4cli.rs": {
+                "UTIL_freeFileList": 31729,
+                "UTIL_getFDStat": 16409,
+                "UTIL_getFileSize": 20293,
+                "UTIL_getFileStat": 16786,
+                "UTIL_getOpenFileSize": 19354,
+                "UTIL_getTotalFileSize": 21083,
+                "UTIL_isRegFD": 17188,
+                "UTIL_isRegFile": 17783,
+                "UTIL_isSeekable": 18413,
+                "UTIL_sameString": 14745,
+                "UTIL_setFileStat": 15420
+              },
+              "src/programs/lz4io.rs": {
+                "UTIL_createFileList": 43247,
+                "UTIL_freeFileList": 47928,
+                "UTIL_getFileSize": 36492,
+                "UTIL_getTotalFileSize": 37282,
+                "UTIL_prepareFileList": 37712,
+                "UTIL_realloc": 30523
+              },
+              "src/programs/util.rs": {
+                "UTIL_createFileList": 29372,
+                "UTIL_freeFileList": 34053,
+                "UTIL_getFDStat": 18733,
+                "UTIL_getFileSize": 22617,
+                "UTIL_getFileStat": 19110,
+                "UTIL_getOpenFileSize": 21678,
+                "UTIL_getTotalFileSize": 23407,
+                "UTIL_isDirectory": 20854,
+                "UTIL_isRegFD": 19512,
+                "UTIL_isRegFile": 20107,
+                "UTIL_isSeekable": 20737,
+                "UTIL_prepareFileList": 23837,
+                "UTIL_realloc": 16648,
+                "UTIL_sameString": 17069,
+                "UTIL_setFileStat": 17744
+              }
+            },
+            "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+            "private_c_helper_scanner_sha256": "771ab40e00efe7bc8966d33e3704a501c7054bc7b2642317fd87b29c87242dbf",
+            "private_helpers_removed": 45,
+            "raw_pointer_types_removed": 249,
+            "referenced_helpers_removed": 19,
+            "referenced_pointer_types_removed": 106,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          },
+          "ffi_passes": {
+            "post-unused-c-types": {
+              "after": "eba55c70f7b558d053b21c4cd08d0cd3c06d1ff0984b31694f08b69eb401832e",
+              "before": "e3208dcf16e46f229c35134f8da6f8773f6ae1bf76416a4927a4771174dd204c",
+              "facts": {
+                "changed_modules": 12,
+                "raw_pointer_types_removed": 36,
+                "removed_declarations": {
+                  "struct": 6,
+                  "type": 12
+                },
+                "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+              }
+            }
+          },
+          "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+          "raw_pointer_types_removed": 285
+        },
+        "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+        "raw_pointer_types_removed": 335,
+        "selected_foreign_declarations": {
+          "declarations_removed": 36,
+          "ranges": {
+            "src/lib/lz4file.rs": [
+              [
+                1454,
+                1501
+              ],
+              [
+                1506,
+                1579
+              ]
+            ],
+            "src/programs/bench.rs": [
+              [
+                2836,
+                2889
+              ],
+              [
+                2894,
+                2941
+              ],
+              [
+                2946,
+                3019
+              ],
+              [
+                3325,
+                3400
+              ],
+              [
+                3405,
+                3490
+              ],
+              [
+                3596,
+                3787
+              ],
+              [
+                4153,
+                4205
+              ],
+              [
+                4210,
+                4269
+              ],
+              [
+                4274,
+                4318
+              ]
+            ],
+            "src/programs/lz4cli.rs": [
+              [
+                2202,
+                2249
+              ],
+              [
+                2254,
+                2327
+              ],
+              [
+                2633,
+                2708
+              ],
+              [
+                2893,
+                3084
+              ]
+            ],
+            "src/programs/lz4io.rs": [
+              [
+                4409,
+                4456
+              ],
+              [
+                4461,
+                4534
+              ],
+              [
+                4920,
+                5005
+              ],
+              [
+                5560,
+                5612
+              ],
+              [
+                5617,
+                5676
+              ],
+              [
+                5681,
+                5725
+              ]
+            ],
+            "src/programs/timefn.rs": [
+              [
+                380,
+                427
+              ],
+              [
+                432,
+                505
+              ]
+            ],
+            "src/programs/util.rs": [
+              [
+                682,
+                725
+              ],
+              [
+                1314,
+                1343
+              ],
+              [
+                1348,
+                1475
+              ],
+              [
+                1547,
+                1600
+              ],
+              [
+                1605,
+                1652
+              ],
+              [
+                1657,
+                1730
+              ],
+              [
+                1735,
+                1942
+              ],
+              [
+                2036,
+                2111
+              ],
+              [
+                2116,
+                2201
+              ],
+              [
+                2296,
+                2487
+              ],
+              [
+                2546,
+                2598
+              ],
+              [
+                2603,
+                2662
+              ],
+              [
+                2667,
+                2711
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 50,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    }
+  },
+  "selection_sha256": "e59363fc0c561b5c737811fbb0ae57fc5b5cab7e39c771ef6b62256d6d249162"
+}
