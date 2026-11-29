@@ -52,7 +52,7 @@ def estimate(source):
     return len(selected), sum(selected)
 
 
-def rank(link_path):
+def rank(link_path, selection=None):
     raw = link_path.read_bytes()
     link = json.loads(raw)
     by_file = {}
@@ -66,17 +66,28 @@ def rank(link_path):
         row["candidate_declarations"] += declarations
         row["candidate_pointer_types"] += pointers
 
-    inventory = measure(link, inspect)
+    if selection is None:
+        inventory = measure(link, inspect)
+        evidence = dict(binary_sha256=inventory["binary_sha256"],
+                        linked_pointer_types=inventory["all"]["raw_pointer_type_tokens"])
+    else:
+        from qualify_unused_type_batch import inspect_selection
+        def collect(archive, module, checksum, data):
+            if archive.suffix == ".a":
+                inspect(archive, checksum, data)
+        census, selection_hash = inspect_selection(link_path, selection, collect)
+        evidence = dict(parent_binary_sha256=census["parent_binary_sha256"], compiler_selection_sha256=selection_hash,
+                        selected_source_pointer_types=census["counts"]["all"]["after"])
     if link_path.read_bytes() != raw:
         raise ValueError("release changed during ranking")
     rows = sorted((dict(archive=name, **row) for name, row in archives.items()),
                   key=lambda row: (-row["candidate_pointer_types"], row["archive"]))
-    return {"link_report_sha256": hashlib.sha256(raw).hexdigest(), "binary_sha256": inventory["binary_sha256"],
-            "linked_pointer_types": inventory["all"]["raw_pointer_type_tokens"], "archives": rows}
+    return dict(link_report_sha256=hashlib.sha256(raw).hexdigest(), archives=rows, **evidence)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("link_report", type=Path)
+    parser.add_argument("--selection", type=Path, help="replay the selected compiler sources before estimating")
     args = parser.parse_args()
-    print(json.dumps(rank(args.link_report), indent=2, sort_keys=True))
+    print(json.dumps(rank(args.link_report, args.selection), indent=2, sort_keys=True))

@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+A replay of the 574,911-occurrence compiler selection found **4,752** pointer occurrences in potentially unused private C declarations across **66 archives**. The scanner ranks candidates. Each removal requires fresh compiler diagnostics or a matching cold archive and source receipt. [Per-archive ranking](evidence/selected-foreign-declarations-ranked-574911.json).
+
 Compiler-checked C strings and their selected declaration passes removed **3,382 further raw-pointer type occurrences** across e2fsprogs-1.47.4, util-linux-2.42.4. The grouped source census is **571,529**. The ELF command checks run separately. [Archive, source and conversion counts](evidence/cascaded-source-571529.json).
 
 The multicall executable with bounded help formatting passed **1,680** canonical Coreutils comparisons plus **128** exact help-output comparisons covering terminal markup, plain output and both entry paths. [Executable, command and output hashes](evidence/coreutils-option-bounds-multicall.json).
