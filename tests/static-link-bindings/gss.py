@@ -7,6 +7,7 @@ from itertools import product
 import json
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 SOURCE = Path(__file__).resolve().with_name("gss.c")
@@ -16,7 +17,7 @@ SHARED = Path("/usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2")
 LIBRARIES = ("gssapi_krb5", "krb5", "k5crypto", "krb5support", "keyutils")
 
 
-def check(build, providers):
+def check(build, providers, *, static_link_args=(), expected_inputs=None):
     counts, outputs = {}, sha256()
     archives = [providers / f"lib{name}.a" for name in LIBRARIES] if providers else []
     def hashes():
@@ -38,14 +39,23 @@ def check(build, providers):
             for mode in (("shared", "static") if providers else ("shared",)):
                 exe = stage / (cc + mode)
                 flags = [SHARED] if mode == "shared" else [
-                    "-static", "-Wl,--start-group", *(providers / f"lib{name}.a" for name in LIBRARIES),
+                    "-static", *static_link_args, "-Wl,--start-group", *(providers / f"lib{name}.a" for name in LIBRARIES),
                     "-lcom_err", "-lresolv", "-ldl", "-lpthread", "-Wl,--end-group"]
+                if mode == "static" and expected_inputs:
+                    flags.append("-Wl,-Map=" + str(exe.with_suffix(".map")))
                 subprocess.run([cc, "-I" + str(headers.parent), "-I" + str(build / "obj/include"),
                                 "-I" + str(build / "source/src/include"), "-O2", "-Wall", "-Wextra", "-Werror",
                                 SOURCE, *flags, "-o", exe], check=True)
                 dynamic = subprocess.check_output(["readelf", "-d", exe])
                 if (b"libgssapi_krb5.so" in dynamic) != (mode == "shared") or (mode == "static" and b"NEEDED" in dynamic):
                     raise ValueError(f"unexpected dependency set for {mode}")
+                if mode == "static" and expected_inputs:
+                    loaded = [Path(line[5:]) for line in exe.with_suffix(".map").read_text().splitlines()
+                              if line.startswith("LOAD ")]
+                    for name, expected in expected_inputs.items():
+                        matches = [p for p in loaded if p.name == name]
+                        if not matches or any(sha256(p.read_bytes()).hexdigest() != expected for p in matches):
+                            raise ValueError(f"{cc} selected different static input for {name}")
                 executables.append(exe)
             count = 0
             for kind, name in product(("", "x", "xx"), NAMES):
@@ -64,12 +74,32 @@ def check(build, providers):
                 c_source_sha256=sha256(SOURCE.read_bytes()).hexdigest())
     if providers:
         result["provider_sha256"] = pinned
+    if expected_inputs:
+        result["static_link_inputs"] = expected_inputs
     return result
+
+
+def check_sysroot(build, providers, bundle):
+    sys.path.insert(0, str(SOURCE.parents[2] / "scripts"))
+    from prepare_static_glibc_sysroot import MANIFEST, prepare
+    from verify_unused_type_rebase import digest, read
+    pins = read(MANIFEST)
+    with TemporaryDirectory() as tmp:
+        flags = prepare(bundle, Path(tmp), pins)
+        selected = {name: pins["glibc"][name] for name in
+                    ("libresolv.a", "libdl.a", "libpthread.a", "crt1.o", "crti.o", "crtn.o")}
+        selected["libc.a"] = pins["prepared_libc_sha256"]
+        selected["libcom_err.a"] = digest(SHARED.parent / "libcom_err.a")
+        return check(build, providers, static_link_args=flags, expected_inputs=selected)
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("build", type=Path, help="directory containing the matching source and configured obj trees")
     cli.add_argument("--providers", type=Path, help="compare the five static provider archives with shared GSS")
+    cli.add_argument("--sysroot-bundle", type=Path, help="use the pinned alternate static glibc and GNU linker")
     a = cli.parse_args()
-    print(json.dumps(check(a.build, a.providers), indent=2, sort_keys=True))
+    if a.sysroot_bundle and not a.providers:
+        cli.error("--sysroot-bundle requires --providers")
+    result = check_sysroot(a.build, a.providers, a.sysroot_bundle) if a.sysroot_bundle else check(a.build, a.providers)
+    print(json.dumps(result, indent=2, sort_keys=True))
