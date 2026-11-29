@@ -1,0 +1,100 @@
+{
+  "counts": {
+    "all": {
+      "after": 649087,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586176,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "4114a3206d3ac7ddbafceb7d7bdf163c225eb14061c74e258986499bf83bf7ce",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libe4crypt_audit-47eadbd18d7695fe3a913620",
+      "pilot": {
+        "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a",
+        "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+        "candidate_sources_sha256": "c37e81d79b4744976261d626bb5e676e377f0f83b650753e946ddcf23c1c2774",
+        "compiler_selected_sources": 4,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+        "diagnostic_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+        "foreign_declaration_parent": {
+          "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a",
+          "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+          "candidate_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+          "closed_inline_parent": null,
+          "compiler_selected_sources": 4,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+          "diagnostic_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+          "hidden_inline_diagnostics": {
+            "candidate_identifiers": 4,
+            "rename_map_sha256": "451d45242a38dcf2d0211ea25497eb6b8730b770027556429cf1f2678fc793c6",
+            "source_sha256": "f9b419d52d0aa72eded05cd91f14a62d8ed78ab5107eccc262148eb994182447"
+          },
+          "parent_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+          "raw_pointer_types_removed": 8,
+          "selected_closed_inlines": {
+            "dead_sites": {
+              "src/lib/ext2fs/sha512.rs": {
+                "__sb_get_tstamp": 28982,
+                "__sb_set_tstamp": 28695
+              },
+              "src/misc/e4crypt.rs": {
+                "__sb_get_tstamp": 43659,
+                "__sb_set_tstamp": 43372
+              }
+            },
+            "private_helpers_removed": 4,
+            "raw_pointer_types_removed": 8,
+            "referenced_helpers_removed": 0,
+            "referenced_pointer_types_removed": 0,
+            "scanner_source_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae"
+          }
+        },
+        "parent_sources_sha256": "2ee0929ea3c93cf7f16734f62795063ce02edf0f69a9cbc42173e71416e7b19a",
+        "raw_pointer_types_removed": 20,
+        "selected_foreign_declarations": {
+          "declarations_removed": 6,
+          "ranges": {
+            "src/lib/ext2fs/sha512.rs": [
+              [
+                384,
+                564
+              ],
+              [
+                569,
+                616
+              ],
+              [
+                621,
+                694
+              ]
+            ],
+            "src/misc/e4crypt.rs": [
+              [
+                1675,
+                1855
+              ],
+              [
+                1998,
+                2045
+              ],
+              [
+                2050,
+                2123
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 12,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    }
+  },
+  "selection_sha256": "d64625f8c0ec27842ebb4355d53fe3c9b146481470807fbefe190e0f0fa7c1b0"
+}
