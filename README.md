@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Rustc identified unused C declarations in 3 selected archives. The linked candidate passed **746** canonical command comparisons. [Archive-specific diagnostics, executable and command hashes](evidence/selected-foreign-declarations-dbdcfc4c77f6fd7d.json).
+
 LZ4 retained its 36 unused-layout removals and dropped 249 additional pointer occurrences after private helper removal. The original publicly tested archive bytes reproduced exactly. [Compiler sources and archive evidence](evidence/cascaded-source-563387.json).
 
 Bounded GNU Coreutils help formatting and compatible compiler cleanups removed **293** raw-pointer occurrences across 6 cold archives. The selected source count is **563,636** for 499 names. [Per-archive formatting and layout totals](evidence/cascaded-source-563636.json).

@@ -1,0 +1,110 @@
+{
+  "batch": {
+    "failures": {},
+    "inputs": {
+      "archives": [
+        "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a",
+        "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a",
+        "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a"
+      ],
+      "control": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+      "ranking": "d339fea4e7ab1f8233f50322e2ae4a6da4da21077a2f2631aa589a2819dab659",
+      "selection": "4d9fd979fc32bbe2323e2ef22b7c598a83c097f3853c34fd520ccf14735efff1"
+    },
+    "verified": {
+      "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+        "candidate_sha256": "1d3545aa29dbd6f99d24ddb2cd92d735d42aab9ff2a254ad85ba00c5e88dcfc4",
+        "declarations": 79,
+        "directory": "work/analysis/foreign-declarations-selected/libfile_5_48_normalized_audit-e44e71996ec2",
+        "gain": 146,
+        "matches_parent": true,
+        "pilot_sha256": "028db9076510d6b908d30d71482b80129f4e1191e96b2cebd1fae4301cd73b8f"
+      },
+      "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a": {
+        "candidate_sha256": "bc961c1b926432c4575c0a3a4b9359704042c44d034d79393381815d527c2c6c",
+        "declarations": 76,
+        "directory": "work/analysis/foreign-declarations-selected/libkmod_34_3_normalized_audit-9c34b7e86483",
+        "gain": 154,
+        "matches_parent": true,
+        "pilot_sha256": "37fb60ea08c2c992719bfd5accf2893ef4165f2941e9d4f1f0c591a306f24613"
+      },
+      "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+        "candidate_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+        "declarations": 60,
+        "directory": "work/analysis/foreign-declarations-selected/libxz_5_8_4_normalized_audit-control",
+        "gain": 112,
+        "matches_parent": true,
+        "pilot_sha256": "f17b22a117649f0e80ed06af6480be481826f0d10924a85bd02cbd497bc08b79"
+      }
+    }
+  },
+  "commands": {
+    "binary_sha256": "dbdcfc4c77f6fd7d7656279f2db48d788a2178f34f70ae4f1ff47b6a4183e9a1",
+    "comparisons": 746,
+    "selection_sha256": "ab280c19da398e3e0c9d6d6dd7e654559bbb000d061b6e94fa57f0745494a824",
+    "side": "candidate",
+    "suites": {
+      "file-clang": {
+        "canonical_sha256": {
+          "file": "7c85bfa45ee4d4c4e13118cf7fdd931c064a263f8bcf126bbf6a930ff4a4ba4b",
+          "magic.mgc": "c2f4e7e55b0ee33c181ada80b065f9f8a58633c9806e8bd3353253c68324f268"
+        },
+        "driver_sha256": "53abe81f4b566cbf17b948f45fac564b5a986b4a7699d4df175c5e0b0d9b5e1d",
+        "passed": 348,
+        "public_command_comparisons": {
+          "applet-clang": 174,
+          "subcommand-clang": 174
+        },
+        "report_sha256": {
+          "applet": "c027f11cb5c7b9cc2838e577541508218eb7d4afc84dbeb93dd4775b2bab20eb",
+          "subcommand": "ff8d64a2152e80d53262f395e67f0253d84a683f8effbc4be9e93c6979f506cc"
+        }
+      },
+      "file-gcc": {
+        "canonical_sha256": {
+          "file": "60731318b91de880fff95530d7eb3802ed4c9e22be5e4d73160a759b6645614e",
+          "magic.mgc": "c2f4e7e55b0ee33c181ada80b065f9f8a58633c9806e8bd3353253c68324f268"
+        },
+        "driver_sha256": "53abe81f4b566cbf17b948f45fac564b5a986b4a7699d4df175c5e0b0d9b5e1d",
+        "passed": 348,
+        "public_command_comparisons": {
+          "applet-gcc": 174,
+          "subcommand-gcc": 174
+        },
+        "report_sha256": {
+          "applet": "9c0e63b3ab650157d05be23407c6813d1864c9d6b57cccb6610ca3ad6c79c605",
+          "subcommand": "d313d7d39f3dbeb82896fdbc0705e57a9939dc5cb1962004fef70f564c74d6ce"
+        }
+      },
+      "kmod-clang": {
+        "canonical_sha256": {
+          "depmod": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "insmod": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "kmod": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "lsmod": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "modinfo": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "modprobe": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527",
+          "rmmod": "310eb0a840f99f7db8702bec20c75a2ddf8abe5954213ec49fcde0af71d51527"
+        },
+        "driver_sha256": "9578f54854ecf6195eed4069a2e21b47e998cd6a0784a731111c40921c3a9802",
+        "passed": 25,
+        "report_sha256": "38632fee2bac053afbc07301476cc3ad9fd393501b08221c1a1bb67d7f7d613b"
+      },
+      "kmod-gcc": {
+        "canonical_sha256": {
+          "depmod": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "insmod": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "kmod": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "lsmod": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "modinfo": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "modprobe": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa",
+          "rmmod": "84e190b5ee32d4f6d7b5bf1c707229e6df84282dced8dac60c4159e1401da6aa"
+        },
+        "driver_sha256": "9578f54854ecf6195eed4069a2e21b47e998cd6a0784a731111c40921c3a9802",
+        "passed": 25,
+        "report_sha256": "561ff92e18af01fccdc5caca243f7067af8a2fb63fc72011d2011330763e4323"
+      }
+    }
+  },
+  "verified_sha256": "c5b0520b6215ce1a26ce2bacf657b5a47c4683fc40784b462f0e737a0fbe3661"
+}
