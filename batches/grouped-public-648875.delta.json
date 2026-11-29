@@ -1,0 +1,159 @@
+{
+  "counts": {
+    "all": {
+      "after": 648875,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586518,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "4d435e85f083c5410692f7143517fd63473a313c1085a50ccfb24746b4d882e5",
+  "replacements": {
+    "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libxz_5_8_4_normalized_audit-40342cd58d78",
+      "pilot": {
+        "archive": "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a",
+        "candidate_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+        "candidate_sources_sha256": "2944b5fcea3e930183863eb586e423530e4dba8efcc88f54951e6f8d092808f9",
+        "compiler_selected_sources": 104,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+        "ffi_order": [
+          "shared-layout-ffi",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "2944b5fcea3e930183863eb586e423530e4dba8efcc88f54951e6f8d092808f9",
+            "before": "fe32974ddd36cee622eb6166e31af315a8425119c8d87f54c34ee4c42f29c59e",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 16,
+              "scalar_ffi": {
+                "program_invocation_name": {
+                  "copies": 6,
+                  "provider": "src/common/tuklib_exit.rs",
+                  "signature": "static mut program_invocation_name: *mut ::core::ffi::c_char;"
+                },
+                "stderr": {
+                  "copies": 4,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "static mut stderr: *mut crate::src::common::tuklib_exit::_IO_FILE;"
+                },
+                "stdin": {
+                  "copies": 4,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "static mut stdin: *mut crate::src::common::tuklib_exit::_IO_FILE;"
+                },
+                "stdout": {
+                  "copies": 6,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "static mut stdout: *mut crate::src::common::tuklib_exit::_IO_FILE;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "shared-layout-ffi": {
+            "after": "fe32974ddd36cee622eb6166e31af315a8425119c8d87f54c34ee4c42f29c59e",
+            "before": "4dd698cb6f28d581a362d4c5fa5684fcc4ca541e121961b5d210b261628f9afb",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 144,
+              "scalar_ffi": {
+                "__getdelim": {
+                  "copies": 17,
+                  "provider": "src/common/tuklib_mbstr_wrap.rs",
+                  "signature": "fn __getdelim(a0: *mut *mut ::core::ffi::c_char, a1: *mut usize, a2: ::core::ffi::c_int, a3: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_long;"
+                },
+                "__overflow": {
+                  "copies": 17,
+                  "provider": "src/common/tuklib_mbstr_wrap.rs",
+                  "signature": "fn __overflow(a0: *mut crate::src::common::tuklib_exit::_IO_FILE, a1: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "__uflow": {
+                  "copies": 17,
+                  "provider": "src/common/tuklib_mbstr_wrap.rs",
+                  "signature": "fn __uflow(a0: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fclose": {
+                  "copies": 4,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "fn fclose(a0: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "feof": {
+                  "copies": 3,
+                  "provider": "src/xz/main.rs",
+                  "signature": "fn feof(a0: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "ferror": {
+                  "copies": 4,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "fn ferror(a0: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fileno": {
+                  "copies": 2,
+                  "provider": "src/xzdec/rustbox_lzmadec_personality.rs",
+                  "signature": "fn fileno(a0: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                },
+                "fopen": {
+                  "copies": 4,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "fn fopen(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> *mut crate::src::common::tuklib_exit::_IO_FILE;"
+                },
+                "fread": {
+                  "copies": 3,
+                  "provider": "src/lzmainfo/lzmainfo.rs",
+                  "signature": "fn fread(a0: *mut ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_ulong;"
+                },
+                "fwrite": {
+                  "copies": 2,
+                  "provider": "src/xzdec/rustbox_lzmadec_personality.rs",
+                  "signature": "fn fwrite(a0: *const ::core::ffi::c_void, a1: usize, a2: usize, a3: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_ulong;"
+                },
+                "getopt_long": {
+                  "copies": 3,
+                  "provider": "src/xz/args.rs",
+                  "signature": "fn getopt_long(a0: ::core::ffi::c_int, a1: *const *mut ::core::ffi::c_char, a2: *const ::core::ffi::c_char, a3: *const crate::src::lzmainfo::lzmainfo::option, a4: *mut ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "lzma_lzma_preset": {
+                  "copies": 4,
+                  "provider": "src/liblzma/common/easy_preset.rs",
+                  "signature": "fn lzma_lzma_preset(a0: *mut crate::src::liblzma::common::alone_decoder::lzma_options_lzma, a1: u32) -> ::core::ffi::c_uchar;"
+                },
+                "lzma_mt_block_size": {
+                  "copies": 2,
+                  "provider": "src/liblzma/common/stream_encoder_mt.rs",
+                  "signature": "fn lzma_mt_block_size(a0: *const crate::src::liblzma::common::alone_decoder::lzma_filter) -> u64;"
+                },
+                "lzma_raw_decoder_memusage": {
+                  "copies": 5,
+                  "provider": "src/liblzma/common/easy_decoder_memusage.rs",
+                  "signature": "fn lzma_raw_decoder_memusage(a0: *const crate::src::liblzma::common::alone_decoder::lzma_filter) -> u64;"
+                },
+                "lzma_raw_encoder_memusage": {
+                  "copies": 3,
+                  "provider": "src/liblzma/common/easy_encoder_memusage.rs",
+                  "signature": "fn lzma_raw_encoder_memusage(a0: *const crate::src::liblzma::common::alone_decoder::lzma_filter) -> u64;"
+                },
+                "putc": {
+                  "copies": 5,
+                  "provider": "src/common/tuklib_mbstr_wrap.rs",
+                  "signature": "fn putc(a0: ::core::ffi::c_int, a1: *mut crate::src::common::tuklib_exit::_IO_FILE) -> ::core::ffi::c_int;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "shared_layout_scanner_sha256": "3beee116bc9caf99a75465f36bda4bdfb8bd8c11f4366ae2580903ca56d050eb"
+            }
+          }
+        },
+        "parent_sources_sha256": "4dd698cb6f28d581a362d4c5fa5684fcc4ca541e121961b5d210b261628f9afb",
+        "raw_pointer_types_removed": 160
+      }
+    }
+  },
+  "selection_sha256": "77d7fbf53bc09a3e8dbb10fbdedc2980d757f51d346fc01d8554139904aedf04"
+}
