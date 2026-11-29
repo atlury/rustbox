@@ -116,6 +116,9 @@ def public_checks(selection, elf, stage):
     if "prefix_match" in archive_reports.get("ip", {}):
         from test_iproute2_prefix_commands import check
         extra["prefix_filters"] = check(elf)
+    if "prefix_match" in archive_reports.get("ss", {}):
+        from test_iproute2_ss_prefix_commands import check as check_ss
+        extra["ss_prefix_filters"] = check_ss(elf)
     if "protodown" in archive_reports.get("ip", {}):
         from test_iproute2_protodown import public_queries
         extra["protodown_queries"] = public_queries(elf)
