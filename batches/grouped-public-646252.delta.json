@@ -1,0 +1,65 @@
+{
+  "counts": {
+    "all": {
+      "after": 646252,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583388,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "894d4763ad4baa2743608fc42c53c6cb67883723a546edfd5fe590f76fa774d3",
+  "replacements": {
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "directory": "work/analysis/combined-ffi-progress/archives/libutil_linux_small_14_normalized_reachable-68a70e6e1304",
+      "pilot": {
+        "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a",
+        "candidate_sha256": "5c6587cf76610e5bd220c38c10896e1eb6d021ed6e85e4cebe75057d48e4aab3",
+        "candidate_sources_sha256": "425bf74d43a0ad9906a67da1b9984b2414907ef6e30ccb096d552419aa99206e",
+        "compiler_selected_sources": 14,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "5c6587cf76610e5bd220c38c10896e1eb6d021ed6e85e4cebe75057d48e4aab3",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics"
+        ],
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "425bf74d43a0ad9906a67da1b9984b2414907ef6e30ccb096d552419aa99206e",
+            "before": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 17,
+              "scalar_ffi": {
+                "optarg": {
+                  "copies": 9,
+                  "provider": "src/disk_utils/cfdisk.rs",
+                  "signature": "static mut optarg: *mut ::core::ffi::c_char;"
+                },
+                "program_invocation_short_name": {
+                  "copies": 10,
+                  "provider": "src/disk_utils/cfdisk.rs",
+                  "signature": "static mut program_invocation_short_name: *mut ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "before": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "raw_pointer_types_removed": 0
+            }
+          }
+        },
+        "parent_sources_sha256": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+        "raw_pointer_types_removed": 17
+      }
+    }
+  },
+  "selection_sha256": "9e0c9439e47da5c635bf7a8a2efe4ecf91a73d11ff2379814a0f5d07acc71d0f"
+}
