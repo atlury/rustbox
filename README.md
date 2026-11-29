@@ -2667,6 +2667,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Rustc identified unused C declarations in 4 selected archives. The linked candidate passed **34** canonical command comparisons. [Archive-specific diagnostics, executable and command hashes](evidence/selected-foreign-declarations-3f417ff9c3f3cc5d.json).
+
 The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **647,529** across 499 names, down **169**. [Per-archive reductions and the tested executable](evidence/grouped-public-647529.json).
 
 E2fsprogs ACL archive changes brought the selected compiler sources to **549,540** raw-pointer occurrences. [Exact per-archive gains](evidence/cascaded-source-549540.json).
