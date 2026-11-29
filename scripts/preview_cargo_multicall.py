@@ -119,6 +119,24 @@ def retain_link_map(source, target):
     return dict(sha256=checksum.hexdigest(), gzip_sha256=digest(target))
 
 
+def staged_arguments(arguments, build, name, stage, objects, changed, direct_archives, repeated_build_inputs):
+    occurrences = dict(direct_archives) if isinstance(direct_archives, dict) else dict.fromkeys(direct_archives, 1)
+    for key, count in (repeated_build_inputs or {}).items():
+        if key in occurrences or count < 2:
+            raise ValueError("invalid repeated build-tree linker input")
+        occurrences[key] = count
+    if not changed or not changed <= set(objects) or len(objects) != len(set(objects)):
+        raise ValueError("expected distinct linker inputs and candidate archives")
+    cmd = [str(build / "lib/.rustbox-libcoreutils.a") if x == "lib/libcoreutils.a" else x for x in arguments]
+    for obj in objects:
+        relative = obj.relative_to(stage)
+        old = (ROOT if relative in direct_archives else build) / relative
+        if cmd.count(str(old)) != occurrences.get(relative, 1) or ((name == "parent" or obj not in changed) and digest(obj) != digest(old)):
+            raise ValueError(f"unexpected previous linker input {obj.name}")
+        cmd = [str(obj) if arg == str(old) else arg for arg in cmd]
+    return cmd
+
+
 def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct_archives=(),
                  repeated_build_inputs=None, keep_candidate_map=False):
     """Replay the full linker command with explicitly selected inputs and compare the complete control ELF."""
@@ -126,11 +144,6 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
     if output.exists():
         raise ValueError("expected a new multicall comparison directory")
     arguments = linker_arguments(log)
-    occurrences = dict(direct_archives) if isinstance(direct_archives, dict) else dict.fromkeys(direct_archives, 1)
-    for key, count in (repeated_build_inputs or {}).items():
-        if key in occurrences or count < 2:
-            raise ValueError("invalid repeated build-tree linker input")
-        occurrences[key] = count
     build = Path("/rustbox-coreutils/canonical-clang-no-security-compdb")
     if digest(build / "src/rustbox") != release["binary"]["sha256"]:
         raise ValueError("installed ELF differs from the specified parent")
@@ -141,15 +154,8 @@ def preview_link(parent, parent_bytes, log, output, prepare, exercise, *, direct
         for name in ("parent", "candidate"):
             stage = Path(scratch) / name
             objects, changed, metadata = prepare(name, stage)
-            if not changed or not changed <= set(objects) or len(objects) != len(set(objects)):
-                raise ValueError("expected distinct linker inputs and candidate archives")
-            cmd = [str(build / "lib/.rustbox-libcoreutils.a") if x == "lib/libcoreutils.a" else x for x in arguments]
-            for obj in objects:
-                relative = obj.relative_to(stage)
-                old = (ROOT if relative in direct_archives else build) / relative
-                if cmd.count(str(old)) != occurrences.get(relative, 1) or ((name == "parent" or obj not in changed) and digest(obj) != digest(old)):
-                    raise ValueError(f"unexpected previous linker input {obj.name}")
-                cmd = [str(obj) if arg == str(old) else arg for arg in cmd]
+            cmd = staged_arguments(arguments, build, name, stage, objects, changed,
+                                   direct_archives, repeated_build_inputs)
             elf = stage / "rustbox"
             cmd[cmd.index("-o") + 1] = str(elf)
             cmd[cmd.index("-Wl,-Map=src/rustbox.map")] = "-Wl,-Map=" + str(stage / "link.map")

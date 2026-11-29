@@ -41,7 +41,9 @@ class GroupedDirectLink(unittest.TestCase):
             selected = root / "selection.json"
             write_result(selected, dict(parent_link_sha256=digest(control), parent_binary_sha256="elf", archives=records))
 
-            def direct_inputs(release, engines, directories):
+            def direct_inputs(release, engines, directories, *, control_hash, capture):
+                self.assertEqual(control_hash, digest(control))
+                self.assertEqual(capture, {})
                 self.assertEqual({e: r["archive"] for e,r in engines.items()}, direct)
                 self.assertEqual(set(directories), set(direct))
                 def build(side, stage):
@@ -49,7 +51,10 @@ class GroupedDirectLink(unittest.TestCase):
                     return list(direct), set(direct), {"engine_sha256": {e:prefix+e for e in direct}}
                 return build
 
-            def routing_inputs(release, archives, engines, resolve):
+            def routing_inputs(release, archives, engines, resolve, *, control_hash, capture, private_stages):
+                self.assertEqual(control_hash, digest(control))
+                self.assertEqual(capture, {})
+                self.assertEqual(private_stages, {})
                 self.assertEqual(archives, set(routing.values()))
                 self.assertEqual(set(engines), set(routing))
                 def build(side, stage):
@@ -67,7 +72,8 @@ class GroupedDirectLink(unittest.TestCase):
                     return ["attr"], {"attr"}, {"archive_sha256":row[field]}
                 return build
 
-            def inspect(link, raw, log, output, prepare, exercise):
+            def inspect(link, raw, log, output, prepare, exercise, *, keep_candidate_map):
+                self.assertTrue(keep_candidate_map)
                 for side, field in (("parent","control_sha256"), ("candidate","candidate_sha256")):
                     files, changed, metadata = prepare(side, root)
                     self.assertEqual(len(files), 6)

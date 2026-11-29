@@ -396,7 +396,7 @@ def materialize(link, manifest):
     print(f"Verified {len(changed) + len(identical)} archives and the complete compiler census", flush=True)
 
 
-def relink(link, log, selection, output):
+def prepare_selected_inputs(link, log, selection):
     raw = link.read_bytes()
     selected = selection.read_bytes()
     report = json.loads(selected)
@@ -497,6 +497,11 @@ def relink(link, log, selection, output):
             metadata["namespace_control"] = engine_records
         return objects, changed, metadata
 
+    return raw, selected, prepare, batch_paths, repeated
+
+
+def relink(link, log, selection, output):
+    raw, selected, prepare, batch_paths, repeated = prepare_selected_inputs(link, log, selection)
     preview_link(link, raw, log, output, prepare, lambda elf, stage: dict(selection_sha256=sha256(selected).hexdigest()),
                  keep_candidate_map=True,
                  **({"direct_archives": batch_paths} if batch_paths else {}),

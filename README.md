@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The static relinker reproduced the 61,232,152-byte production control byte for byte and linked four Coreutils archives containing bounded help and option handling. The candidate is 61,236,344 bytes unstripped. ELF inspection found no interpreter or direct shared-library dependencies. Reproduce it with `python3 scripts/link_static_pointer_selection.py CONTROL LINKER_LOG TESTED_DYNAMIC_GROUP PROVIDERS KERBEROS ABI OUTPUT` in the Linux build environment. The command verifies both sides against the selected archive hashes. [Inputs and both static ELF hashes](evidence/static-coreutils-bounded-options-link.json).
+
 All three canonical GNU option-permutation implementations matched the Rust rotation in **1,886,592 comparisons**, repeated under Memcheck. The Gawk oracle uses its standalone parser layout, which has an extra POSIX-mode field. The production-namespace static control passed **112** public command comparisons across tar, Gawk and Inetutils with interleaved operands, the option terminator and POSIX mode. Run `scripts/test_gnulib_getopt_exchange.py OUTPUT --package PACKAGE` for a function oracle and `scripts/qualify_getopt_permutation.py group` for the 28-archive qualification. [Canonical comparisons](evidence/gnulib-getopt-exchange-oracles.json) · [Command cases](evidence/gnulib-getopt-permutation-control.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **646,166** across 499 names, down **86**. [Per-archive reductions and the tested executable](evidence/grouped-public-646166.json).

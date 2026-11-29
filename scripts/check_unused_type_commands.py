@@ -268,10 +268,23 @@ def verify_private_filesystem(result, elf_hash):
 
 def check(elf, selection, comparison, *, side="candidate", changed_only=False, checkpoints=None):
     report = json.loads(comparison.read_bytes())
-    checksum = report[side]["sha256"]
+    selected = json.loads(selection.read_bytes())
+    if "static_control_evidence_sha256" in report:
+        static = ROOT / "evidence/static-multicall-production-coreutils.json"
+        reference = json.loads(static.read_bytes())["link"]
+        link = report[side]["link"]
+        if (report["static_control_evidence_sha256"] != digest(static)
+                or report["parent"]["link"]["sha256"] != reference["elf_sha256"]
+                or link["coreutils_support"] != reference["coreutils_support"]
+                or any(report[name]["archive_sha256"] != {k: item["pilot"][field] for k, item in selected["archives"].items()}
+                       for name, field in (("parent", "control_sha256"), ("candidate", "candidate_sha256")))
+                or link["returncode"] or link["interpreter"] or link["direct_needed"]):
+            raise ValueError("unqualified static control or executable")
+        checksum = link["sha256"]
+    else:
+        checksum = report[side]["sha256"]
     if report["selection_sha256"] != digest(selection) or checksum != digest(elf):
         raise ValueError("selection, link and executable must match")
-    selected = json.loads(selection.read_bytes())
     groups = changed_packages(selected) if changed_only else {Path(k).parts[2] for k in selected["archives"]}
     if not groups:
         raise ValueError("no packages selected")
