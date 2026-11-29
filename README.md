@@ -239,6 +239,8 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
+The pointer-removal goal covers **all 499 public Rustbox applet names**. The next two packages account for **261** of them (106 GNU Coreutils and 155 util-linux). The other **238** remain in scope. Here `kill` selects GNU Coreutils and `util-linux-kill` selects util-linux.
+
 The 15 IPRoute2 prefix-matcher engines are queued for one multicall link. After that executable passes its canonical checks, pointer work proceeds in groups of up to **100 public applet names**. Each compiler archive belongs to one group, including aliases and the standalone GNU true/false archive.
 
 | Order | Package | Public names | Compiler archives | Canonical cases per compiler |

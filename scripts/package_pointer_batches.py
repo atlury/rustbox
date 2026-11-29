@@ -15,6 +15,7 @@ def package_groups():
     exclusions = set(release["scope"]["excluded"])
     cases = {row["batch"]: row["result"]["cases"] for row in release["batch_differential"]["records"]}
     queue = []
+    dispatched = set()
     for version, package in PACKAGES.items():
         archives = {"true-false": ["true", "false"]} if package == "coreutils" else {}
         for path in sorted((ROOT / "batches").glob(package + "-small-*.json")):
@@ -39,14 +40,26 @@ def package_groups():
             if target not in subsets:
                 raise ValueError(f"{package} cannot form a {target}-name group of complete archives")
             selected = subsets[target]
-            queue.append(dict(package=version, public_names=sorted(n for k in selected for n in archives[k]),
-                              archives=list(selected), canonical_cases_per_compiler=sum(cases[k] for k in selected)))
+            public = {n for k in selected for n in archives[k]}
+            if package == "util-linux" and "kill" in public:
+                public.remove("kill")
+                public.add("util-linux-kill")
+            if len(public) != target or dispatched.intersection(public):
+                raise ValueError("a multicall dispatch name occurs twice in the package queue")
+            dispatched.update(public)
+            queue.append(dict(package=version, public_names=sorted(public), archives=list(selected),
+                              canonical_cases_per_compiler=sum(cases[k] for k in selected)))
             remaining = [k for k in remaining if k not in selected]
     return queue
 
 
 def compiler_keys(control, group):
-    keys = {batch_name(k): k for k in read(control)["source_library_sha256"] if batch_name(k) in group["archives"]}
+    release = read(control)
+    if "util-linux-kill" in group["public_names"]:
+        owners = release["public_name_precedence"]
+        if owners["kill"] != "GNU Coreutils" or owners["util-linux-kill"] != "util-linux":
+            raise ValueError("kill dispatch differs from the selected input executable")
+    keys = {batch_name(k): k for k in release["source_library_sha256"] if batch_name(k) in group["archives"]}
     if len(keys) != len(group["archives"]):
         raise ValueError("package group lacks a production compiler archive")
     return [keys[n] for n in group["archives"]]
