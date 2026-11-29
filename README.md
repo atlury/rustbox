@@ -2665,6 +2665,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The E2fsprogs xattr reader now checks record widths and byte offsets during its two attribute-header walks. In each of 13 compiler inputs the reader drops from 28 to 18 raw-pointer types and from 64 to 58 unary dereferences. Two pointer additions locate the checked headers, and the C boundary still reads a four-byte header there. The first walk matched **575,124** upstream C cases across two Rust toolchains and both C compilers, also under Memcheck. Two control runs reproduced all 56 payload and four ext4 image comparisons. The 130-type source change is awaiting grouped executable qualification. [Source, canonical loops and filesystem controls](evidence/e2fsprogs-xattr-entry-walk.json).
+
 The exact archive bytes in the publicly tested multicall matched 2 additional cold archive builds. The compiler-source count is **648,233** across 499 names, down **165**. [Per-archive reductions and the tested executable](evidence/grouped-public-648233.json).
 
 The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **648,398** across 499 names, down **69**. [Per-archive reductions and the tested executable](evidence/grouped-public-648398.json).

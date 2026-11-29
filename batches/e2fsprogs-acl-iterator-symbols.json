@@ -1,0 +1,22 @@
+{
+  "added": [
+    "_ZN4core4iter8adapters3zip27TrustedRandomAccessNoCoerce4size17h779fe2d6ae8fbbd5E",
+    "_ZN4core4iter8adapters3zip27TrustedRandomAccessNoCoerce4size17h880cc355c36781e9E"
+  ],
+  "candidate_sha256": "ed0165ef5825ef4f8ec5b567491fac9d7608aedd09c8bf707fb9cd7bd2fe947a",
+  "canonical_sha256": {
+    "ext4_acl.h": "65df095a8b1150970f63fc12b9138e1360aa1ff5ad3e483b379402aaa21537b1",
+    "ext_attr.c": "8b875e69b1d277df0997159fb31130982e5e3fed517b9b6154544b1812276356"
+  },
+  "control_archive_sha256": "0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a",
+  "helper_sha256": "96044b67f453e5067d89860a3b732abe5eb53f1d1c1100ad12b2827545358af8",
+  "removed": [],
+  "sizes": [
+    2102,
+    2104
+  ],
+  "wrappers_sha256": {
+    "convert_disk_buffer_to_posix_acl": "21167658b33aa04fddcb5facd541b35d02de9e3edfd780540df89a51d26af765",
+    "convert_posix_acl_to_disk_buffer": "0447a1c83b0db281a371c450fd28db410fdb1875d596441847773870e0f29269"
+  }
+}

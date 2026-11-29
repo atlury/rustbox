@@ -29,6 +29,7 @@ LEAF_LAYOUTS = "shared-leaf-layouts"
 E2FS_OS_NAMES = "e2fs-os-names"
 E2FS_DIRENT_TAIL = "e2fs-dirent-tail"
 E2FS_ACL = "e2fs-acl-bytes"
+E2FS_XATTR_ENTRIES = "e2fs-xattr-entries"
 INETUTILS_USAGE = "inetutils-argp-usage"
 BOUNDED_CMSG = "bounded-cmsg-next"
 SOCKET_LAYOUTS = "shared-socket-layouts"
@@ -94,6 +95,9 @@ def run_pass(view, hashes, name):
     if name == INETUTILS_USAGE:
         from inetutils_argp_usage import substitute
         return substitute(view, hashes)
+    if name == E2FS_XATTR_ENTRIES:
+        from e2fsprogs_xattr_entries import substitute
+        return substitute(view, hashes)
     if name == E2FS_ACL:
         from e2fsprogs_acl_bytes import substitute
         return substitute(view, hashes)
@@ -138,7 +142,7 @@ def run_pass(view, hashes, name):
 
 
 def transform(crate, sources, parent, order):
-    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_ACL, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
+    if (not order or list(order) != [name for name in (*ORDER, PACKAGE_EXPORTS, NATIVE_LITERALS, LEGACY_LITERALS, STDIO_LAYOUT, LEAF_LAYOUTS, E2FS_OS_NAMES, E2FS_DIRENT_TAIL, E2FS_ACL, E2FS_XATTR_ENTRIES, BOUNDED_CMSG, SOCKET_LAYOUTS, CURL_FORM, HELP_NODES, EXCLUSIVE_OPTIONS, DEAD_BLOCKS, OPTION_BOUNDS, INETUTILS_USAGE, UNUSED_LAYOUTS) if name in order]
             or (NATIVE_LITERALS in order and LEGACY_LITERALS in order)):
         raise ValueError("unexpected FFI pass order")
     if DEAD_BLOCKS in order and parent and "group_helper_sha256" in parent:
@@ -225,6 +229,8 @@ def build(link, key, parent, order, output=None, *, reuse=()):
         raise ValueError("public libcurl forms require the libcurl archive")
     if INETUTILS_USAGE in order and Path(key).parts[2] != "inetutils-2.8":
         raise ValueError("GNU argp usage traversal requires an Inetutils archive")
+    if E2FS_XATTR_ENTRIES in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
+        raise ValueError("the bounded attribute walker requires E2fsprogs")
     if E2FS_ACL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
         raise ValueError("ACL byte codecs require an E2fsprogs archive")
     if E2FS_DIRENT_TAIL in order and Path(key).parts[2] != "e2fsprogs-1.47.4":
@@ -305,6 +311,7 @@ if __name__ == "__main__":
     parser.add_argument("--dead-pointer-blocks", action="store_true", help="remove unused unit block bodies in constant-false C expansions")
     parser.add_argument("--post-unused-c-types", action="store_true", help="remove closed unused C layouts after the selected source edits")
     parser.add_argument("--coreutils-help-nodes", action="store_true", help="replace the GNU Info node table in canonical Coreutils help functions")
+    parser.add_argument("--e2fs-xattr-entries", action="store_true", help="use checked offsets for E2fsprogs attribute header walks")
     parser.add_argument("--e2fs-acl-bytes", action="store_true", help="use checked byte slices for E2fsprogs ACL conversion")
     parser.add_argument("--package-private-exports", action="store_true", help="remove source-closed, linker-discarded package definitions")
     parser.add_argument("--curl-form-layouts", action="store_true", help="share the measured public curl form and header-list ABI types")
@@ -347,6 +354,8 @@ if __name__ == "__main__":
             passes.append(E2FS_DIRENT_TAIL)
         if args.e2fs_acl_bytes:
             passes.append(E2FS_ACL)
+        if args.e2fs_xattr_entries:
+            passes.append(E2FS_XATTR_ENTRIES)
         if args.bounded_cmsg:
             passes.append(BOUNDED_CMSG)
         if args.shared_socket_layouts:

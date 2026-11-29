@@ -31,6 +31,27 @@ def check_engine_symbols(expected, observed, debugfs=None, archive=None):
         name for name in sorted(expected.keys() | observed.keys()) if expected.get(name) != observed.get(name)))
 
 
+def acl_iterator_symbols(expected, observed, selected):
+    """Account for the two measured core::iter::Zip instantiations from the ACL codec."""
+    adjusted, additions = expected.copy(), {}
+    pin = json.loads((ROOT / "batches/e2fsprogs-acl-iterator-symbols.json").read_bytes())
+    for engine, receipt in selected.items():
+        added = (set(observed[engine]) - set(expected[engine])) & set(pin["added"])
+        if not added:
+            continue
+        row = receipt
+        while row and "e2fs-acl-bytes" not in row.get("ffi_passes", {}):
+            row = row.get("ffi_parent")
+        if not row or Path(row["archive"]).name != f"lib{engine}_audit.a":
+            raise ValueError(f"{engine} has an ACL iterator without its compiler input")
+        facts = row["ffi_passes"]["e2fs-acl-bytes"]["facts"]
+        if any(facts[key] != pin[key] for key in ("helper_sha256", "wrappers_sha256", "canonical_sha256")):
+            raise ValueError(f"unrecognized ACL codec in {engine}")
+        adjusted[engine] = sorted(set(expected[engine]) | added)
+        additions[engine] = sorted(added)
+    return adjusted, additions
+
+
 def engine_inputs(release, selected, directories, *, control_hash=None, capture=None):
     inputs = release["source_library_sha256"]
     runtime, = [ROOT / key for key in inputs if Path(key).name == "libprocps_ng_4_0_7_normalized_audit.a"]
@@ -66,8 +87,13 @@ def engine_inputs(release, selected, directories, *, control_hash=None, capture=
         mapped, symbols = map_engines(which, libraries, stage)
         from build_e2fsprogs_private_exports import candidate_symbols
         expected = candidate_symbols(release, selected) if which == "candidate" else release["e2fsprogs_namespaced_symbols"]
+        additions = {}
+        if which == "candidate":
+            expected, additions = acl_iterator_symbols(expected, symbols, selected)
         row = selected.get("debugfs") if which == "candidate" else None
         details = check_engine_symbols(expected, symbols, row, libraries.get("debugfs"))
+        if additions:
+            details["acl_private_iterator_symbols"] = additions
         return list(mapped.values()), {mapped[engine] for engine in selected}, dict(engine_sha256=hashes, **details)
 
     return prepare

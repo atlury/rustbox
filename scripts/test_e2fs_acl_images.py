@@ -9,6 +9,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
+from qualify_ffi_cohort import remaining_passes
 from qualify_projected_archives import checked_executable
 from test_e2fs_directory_commands import canonical
 from verify_unused_type_rebase import digest, read, write_result
@@ -68,7 +69,8 @@ if __name__ == "__main__":
     if a.group:
         elf = a.group / "linked/rustbox"
         linked, _ = checked_executable(a.control, a.group / "selection.json", a.group / "verified.json", elf)
-        if not any(Path(k).name == "libdebugfs_audit.a" and "e2fs-acl-bytes" in v["pilot"].get("ffi_order", []) for k, v in linked.items()):
+        if not any(Path(k).name == "libdebugfs_audit.a" and not remaining_passes(v["pilot"], ["e2fs-acl-bytes"])
+                   for k, v in linked.items()):
             raise ValueError("selected debugfs archive must include the bounded ACL codec")
     else:
         elf = a.control_elf
