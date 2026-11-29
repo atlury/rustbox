@@ -2679,6 +2679,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The Linux multicall with bounded GNU path scans in **7** archive inputs passed **844** canonical comparisons. [Archive hashes and command suites](evidence/gnulib-basename-multicall-55cfb1e00c7a5804.json).
+
 Fresh compiler diagnostics confirmed 93 unused private inline helpers in inetutils-2.8. Removing them reduced the selected source count by **135** to **520,046** across 499 applet names. [Cold archive hashes and source recount](evidence/cascaded-source-520046.json).
 
 Borrowed Inetutils option walks and compatible compiler passes removed **92** more pointer occurrences from the 499-name source selection, bringing it to **520,181**. [Compiler inputs and per-archive gains](evidence/cascaded-source-520181.json).
