@@ -239,7 +239,7 @@ Pointer removal is underway alongside static-link work. The later
 
 ### Post-applet hardening queue
 
-All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **649,101 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-649101.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
+All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **649,099 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-649099.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
 Subsequent archive builds brought the combined compiler-source count to **562,574**. A selection with **566,892** occurrences is rebuilding as one Linux multicall executable. Both affected debugfs archives passed the canonical Unicode and filename comparisons after one private Rust trie symbol disappeared from their link inputs. [Compiled source and archive hashes](evidence/cascaded-source-562574.json) · [Debugfs archive checks](evidence/debugfs-private-trie-namespace.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
@@ -2639,6 +2639,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+The exact archive bytes in the publicly tested multicall matched 1 additional cold archive builds. The compiler-source count is **649,099** across 499 names, down **2**. [Per-archive reductions and the tested executable](evidence/grouped-public-649099.json).
 
 The IPRoute2 archives for bridge, rdma, tipc removed **1,481** pointer types in private functions discarded by the linker. Their grouped executable passed **288** canonical comparisons and the routing-table checks. [Archive, executable and command hashes](evidence/iproute2-private-exports-bridge-rdma-tipc.json).
 
