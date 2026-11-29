@@ -24,6 +24,7 @@ SOCKET = ".rustbox-route-socket-layouts"
 UNUSED_LAYOUTS = ".rustbox-route-unused-layouts"
 ATTR_READERS = ".rustbox-route-attr-readers"
 CLOSED = ".rustbox-route-closed-helpers"
+PREFIX_MATCH = ".rustbox-route-prefix-match"
 FOREIGN = ".rustbox-route-foreign-declarations"
 
 
@@ -75,7 +76,7 @@ def apply_layer(crate, sources, changes, transform):
 
 
 def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cmsg=False,
-               diagnose=None, closed_sites=None, attr_readers=False, unused_layouts=False, socket_layouts=False, private_engine=None, foreign_diagnose=None):
+               diagnose=None, closed_sites=None, attr_readers=False, unused_layouts=False, socket_layouts=False, private_engine=None, foreign_diagnose=None, prefix_match=False):
     module, = (name for name in sources if Path(name).name == "rt_names.rs")
     original = (crate / module).read_bytes()
     from check_e2fsprogs_dirhash_arrays import source_list_digest
@@ -149,6 +150,14 @@ def substitute(crate, sources, parent=None, *, protodown=False, stdio=False, cms
         changes, stage = remove_on_edits(crate, sources, changes, total, foreign_diagnose)
         total = stage.pop("raw_pointer_types_removed")
         facts.update(route_foreign_declarations=stage, candidate_module_sha256=sha256(changes[module]).hexdigest())
+    if prefix_match:
+        from iproute2_prefix_match import substitute as match_prefix
+        edits, stage = apply_layer(crate, sources, changes, match_prefix)
+        if len(edits) != 1:
+            raise ValueError("expected one compiled IPRoute2 prefix matcher")
+        changes.update(edits)
+        total += stage["raw_pointer_types_removed"]
+        facts["route_prefix_match"] = stage
     if parent is not None:
         facts["route_declaration_parent"] = parent
     return changes, dict(facts, module=module, raw_pointer_types_removed=total)
@@ -183,7 +192,7 @@ def read_recipe(folder):
     return json.loads(recipe.read_bytes()) if recipe.exists() else None
 
 
-def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False):
+def build(link, archive, output, parent=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != archive or parent["control_sha256"] != release["source_library_sha256"][archive]):
         raise ValueError("declaration parent belongs to another compiler archive")
@@ -192,6 +201,8 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
         from iproute2_private_exports import checked_engine
         private_engine = checked_engine(link,archive,parent)
     def prepare(folder):
+        if prefix_match:
+            (folder / PREFIX_MATCH).touch(exist_ok=False)
         if foreign:
             (folder / FOREIGN).touch(exist_ok=False)
         if private_engine:
@@ -224,13 +235,13 @@ def build(link, archive, output, parent=None, *, protodown=False, stdio=False, c
             sites = closed_sites_from(row) if closed else None
             return lambda c, s: substitute(c, s, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites,
                                            attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_engine=private_engine,
-                                           foreign_diagnose=foreign_replay(row))
+                                           foreign_diagnose=foreign_replay(row), prefix_match=prefix_match)
         build_pair(link, output, archive, Path(__file__).name, ["--direct", archive], None,
                    replay_from_receipt=replay_from_row, prepare_stage=prepare)
 
 
 def from_recipe(crate, files, recipe_dir, diagnose=None, foreign_diagnose=None):
-    return substitute(crate, files, read_recipe(recipe_dir), foreign_diagnose=foreign_diagnose, protodown=(recipe_dir / PROTODOWN).is_file(),
+    return substitute(crate, files, read_recipe(recipe_dir), prefix_match=(recipe_dir / PREFIX_MATCH).is_file(), foreign_diagnose=foreign_diagnose, protodown=(recipe_dir / PROTODOWN).is_file(),
                       stdio=(recipe_dir / STDIO).is_file(), cmsg=(recipe_dir / CMSG).is_file(), diagnose=diagnose,
                       attr_readers=(recipe_dir / ATTR_READERS).is_file(), unused_layouts=(recipe_dir / UNUSED_LAYOUTS).is_file(),
                       socket_layouts=(recipe_dir / SOCKET).is_file(),
@@ -249,6 +260,7 @@ if __name__ == "__main__":
     parser.add_argument("--post-unused-c-types", action="store_true", help="rescan the final routing source for unreachable C layouts")
     parser.add_argument("--discard-private-exports", action="store_true")
     parser.add_argument("--shared-socket-layouts", action="store_true")
+    parser.add_argument("--prefix-match", action="store_true")
     parser.add_argument("--attr-readers", action="store_true", help="also use fixed-width native-endian routing attribute readers")
     parser.add_argument("--foreign-declarations", action="store_true", help="diagnose unused private C imports on the final owned routing source")
     parser.add_argument("--closed-helpers", action="store_true", help="also diagnose private inline helpers on the final owned engine sources")
@@ -292,6 +304,6 @@ if __name__ == "__main__":
             parent = selection["archives"].get(args.archive, {}).get("pilot")
             if parent and "group_helper_sha256" in parent:
                 parent = parent.get("route_declaration_parent")
-        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts, private_exports=args.discard_private_exports, foreign=args.foreign_declarations)
+        build(args.link, args.archive, args.output, parent, protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts, private_exports=args.discard_private_exports, foreign=args.foreign_declarations, prefix_match=args.prefix_match)
     else:
         parser.error("supply --link, --archive and --output")

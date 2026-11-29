@@ -53,6 +53,11 @@ def archive_checks(selection):
             if reports.get("protodown") != dict(report_sha256=digest(raw), canonical_reference=REFERENCE):
                 raise ValueError(f"missing canonical protodown checks for {name}")
             expected.add("protodown")
+        if "route_prefix_match" in row:
+            from iproute2_prefix_match import checked_oracle
+            if reports.get("prefix_match") != checked_oracle(row["route_prefix_match"]):
+                raise ValueError(f"prefix comparison differs for {name}")
+            expected.add("prefix_match")
         if "route_cmsg" in row:
             from bounded_cmsg_next import checked_oracle
             if reports.get("cmsg") != checked_oracle(row["route_cmsg"]):

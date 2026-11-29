@@ -17,7 +17,7 @@ from qualify_iproute2_combined_names import write_result
 from stage_dsfield_archives import FIELD, candidate_path, parent_view
 
 
-def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False):
+def qualify(link, engine, directory, parent_selection=None, *, protodown=False, stdio=False, cmsg=False, closed=False, attr_readers=False, unused_layouts=False, socket_layouts=False, private_exports=False, foreign=False, prefix_match=False):
     link_hash = digest(link)
     release = json.loads(link.read_bytes())
     parent_view(release)
@@ -34,8 +34,10 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
     with (directory / (engine + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not trial.exists():
-            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_exports=private_exports, foreign=foreign)
+            build(link, key, trial, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed=closed, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_exports=private_exports, foreign=foreign, prefix_match=prefix_match)
         pilot = json.loads((trial / "pilot.json").read_bytes())
+        if prefix_match != ("route_prefix_match" in pilot):
+            raise ValueError("stored prefix matcher differs from requested mode")
         if foreign != ("route_foreign_declarations" in pilot):
             raise ValueError("stored routing archive has a different private declaration mode")
         if closed != ("route_closed_inlines" in pilot):
@@ -48,7 +50,7 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
             raise ValueError("archive was built without the requested private export removal")
         sites = closed_sites_from(pilot)
         def apply(crate, modules):
-            return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_engine=private_engine, foreign_diagnose=foreign_replay(pilot))
+            return substitute(crate, modules, parent, protodown=protodown, stdio=stdio, cmsg=cmsg, closed_sites=sites, attr_readers=attr_readers, unused_layouts=unused_layouts, socket_layouts=socket_layouts, private_engine=private_engine, foreign_diagnose=foreign_replay(pilot), prefix_match=prefix_match)
         facts = (direct_receipt(link, key, apply) if "rustc_archive" in pilot else replay(link, key, transform=apply))
         if dict(facts, candidate_sha256=digest(trial / Path(key).name)) != pilot:
             raise ValueError(f"{engine} differs from its joint compiler source replay")
@@ -74,6 +76,9 @@ def qualify(link, engine, directory, parent_selection=None, *, protodown=False, 
                 write_result(path, observed)
             checks[kind] = dict(report_sha256=digest(path), profiles=len(observed["profiles"]),
                                 memcheck_runs=observed["memcheck_runs"], canonical_reference=reference)
+        if prefix_match:
+            from iproute2_prefix_match import checked_oracle
+            checks["prefix_match"] = checked_oracle(pilot["route_prefix_match"])
         if protodown:
             from test_iproute2_protodown import REFERENCE, verify_archive
             path = directory / f"{engine}-protodown.json"
@@ -115,10 +120,11 @@ if __name__ == "__main__":
     parser.add_argument("--post-unused-c-types", action="store_true")
     parser.add_argument("--discard-private-exports", action="store_true")
     parser.add_argument("--shared-socket-layouts", action="store_true")
+    parser.add_argument("--prefix-match", action="store_true")
     parser.add_argument("--attr-readers", action="store_true")
     parser.add_argument("--foreign-declarations", action="store_true")
     parser.add_argument("--closed-helpers", action="store_true")
     parser.add_argument("--bounded-cmsg", action="store_true")
     args = parser.parse_args()
     print(json.dumps(qualify(args.link, args.engine, args.directory, args.parent_selection,
-                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts, private_exports=args.discard_private_exports, foreign=args.foreign_declarations), sort_keys=True, indent=2))
+                             protodown=args.protodown, stdio=args.shared_stdio, cmsg=args.bounded_cmsg, closed=args.closed_helpers, attr_readers=args.attr_readers, unused_layouts=args.post_unused_c_types, socket_layouts=args.shared_socket_layouts, private_exports=args.discard_private_exports, foreign=args.foreign_declarations, prefix_match=args.prefix_match), sort_keys=True, indent=2))

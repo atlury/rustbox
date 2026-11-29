@@ -91,6 +91,14 @@ def extends_owned_tables(row, previous):
             return False
         extra.add("route_foreign_declarations")
         gain += stage["selected_foreign_declarations"]["raw_pointer_types_removed"]
+    if "route_prefix_match" in row and "route_prefix_match" not in previous:
+        from iproute2_prefix_match import checked_oracle
+        stage = row["route_prefix_match"]
+        checked_oracle(stage)
+        if not gain and stage["parent_sources_sha256"] != previous["candidate_sources_sha256"]:
+            return False
+        extra.add("route_prefix_match")
+        gain += stage["raw_pointer_types_removed"]
     changed = {"raw_pointer_types_removed", "candidate_sources_sha256", "candidate_module_sha256", "candidate_sha256"}
     return (gain > 0 and set(row) == set(previous) | extra
             and row["raw_pointer_types_removed"] == previous["raw_pointer_types_removed"] + gain

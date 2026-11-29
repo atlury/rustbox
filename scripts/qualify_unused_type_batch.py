@@ -153,7 +153,7 @@ def replay_selected_modules(modules, read, row, scanner=None):
         return replay_sources(modules, read, row, None, transform=lambda crate, sources, _: substitute(
             crate, sources, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
             stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed_sites=closed_sites_from(row),
-            attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
+            prefix_match="route_prefix_match" in row, attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
             private_engine=row.get("route_private_exports",{}).get("engine"), foreign_diagnose=foreign_replay(row)))
     if "private_engine_exports" in row:
         from build_scalar_ffi import replay_layer as replay_sources
@@ -366,7 +366,7 @@ def materialize(link, manifest):
                         from build_iproute2_group_route_tables import build
                         build(link, key, stage, row.get("route_declaration_parent"), protodown="protodown_helper_sha256" in row,
                               stdio="route_stdio" in row, cmsg="route_cmsg" in row, closed="route_closed_inlines" in row,
-                              attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
+                              prefix_match="route_prefix_match" in row, attr_readers="route_attr_readers" in row, unused_layouts="route_unused_layouts" in row, socket_layouts="route_socket_layouts" in row,
                               private_exports="route_private_exports" in row, foreign="route_foreign_declarations" in row)
                     elif "variadic_scanner_sha256" in row:
                         from build_variadic_ffi import build
