@@ -217,10 +217,10 @@ def read(path):
 def build(link, key, parent, order, output=None, *, reuse=()):
     release = read(link)
     if PACKAGE_EXPORTS in order:
-        from package_private_exports import INVENTORY
-        approved = read(INVENTORY)["archives"].get(key)
-        if not parent or not approved or parent["candidate_sha256"] != approved["archive_sha256"]:
+        from package_private_exports import measured_source
+        if not parent:
             raise ValueError("private package exports require the measured compiler archive")
+        measured_source(parent["candidate_sources_sha256"], key=key, archive_hash=parent["candidate_sha256"])
     if CURL_FORM in order and Path(key).parts[2] != "curl-8.23.0":
         raise ValueError("public libcurl forms require the libcurl archive")
     if INETUTILS_USAGE in order and Path(key).parts[2] != "inetutils-2.8":

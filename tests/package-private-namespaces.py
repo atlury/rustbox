@@ -52,6 +52,23 @@ class QualifiedNamespace(unittest.TestCase):
                                               self.release, inputs, live, [self.package])
             self.assertEqual(self.key in isolated, expected)
 
+    def test_inventory_lineage_is_unambiguous(self):
+        import package_private_exports as package
+        from verify_unused_type_rebase import digest, write_result
+        with TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first", Path(tmp) / "second"
+            for path, src in ((first, "old"), (second, "new")):
+                write_result(path, {"archives": {self.key: {"archive_sha256": "same", "compiler_sources_sha256": src}}})
+            with patch.object(package, "INVENTORY", first), patch.object(package, "ADDITIONAL_INVENTORIES", (second,)):
+                self.assertEqual(package.measured_source("new", key=self.key, archive_hash="same")[2], digest(second))
+                with self.assertRaises(ValueError):
+                    package.measured_source("new", inventory_hash=digest(first))
+                with self.assertRaises(ValueError):
+                    package.measured_source("new", archive_hash="different")
+                second.write_bytes(first.read_bytes())
+                with self.assertRaises(ValueError):
+                    package.measured_source("old")
+
     def test_linker_adjustment_is_bound_to_the_measured_candidate(self):
         import package_private_exports as package
         from verify_unused_type_rebase import digest, write_result
