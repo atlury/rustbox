@@ -1,0 +1,129 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 520273,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 482524,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "61b6e674b3895c881edd3ace65d75aed344add1e918fa7faec74413b919d0ba1",
+  "oracle_sha256": "7494688f416fd3da3e792a8686a547d528c8d997ecb68a007f469846b65ae123",
+  "previous_selection_sha256": "fa8de6f6506115b08ad9f122d09e06a04d2f647b44a862be66e42dfe17a761e4",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "17d40f4f6a91d80c98bae1cfbb9cc758821573fca4b6f438c1517803437d0e1d",
+      "gain": 163,
+      "pilot_sha256": "a54f7bab4583eabaf750d11e8c30c7e801a12aae52d161a619ee56bd7fdf3a55"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "2c751db8b584ccfa7af2f42f86f9920d36d51de6260dd0ab22365823a837f392",
+      "gain": 122,
+      "pilot_sha256": "e898bfdea09fe2472fa7c4282cf45acd61787a2fef759650b3852f4fa299e054"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "30e02e1bde550e4a9054d622985260ab3f713bd18f5d67497853821f72d20fd5",
+      "gain": 92,
+      "pilot_sha256": "963f3ffca669b2c0f19e24b042af3b48f1da2c0e18208eed1155aa9d6169f92c"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "e276b382b40b4e0198152584c9043e68722451498fdf0ab6485d12813068f832",
+      "gain": 92,
+      "pilot_sha256": "1569d5e60371d444666a8080be202908d2c9b6bd7e930d6ba45eec84f8378258"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "cdb76368afcfa1913ce3f6fbefca77e12baa5f1ec6bba3f42ccb03925f0fc63a",
+      "gain": 92,
+      "pilot_sha256": "43d1365dd44395e04735174323c25a997cdd8701aa4cf3cfab7dd1396b996171"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "6c9f6fdb21c66e4dea1c7227e95bb22021d8475c71226eaff30b179d11c3396c",
+      "gain": 95,
+      "pilot_sha256": "3b9aca1ef4d2c466c833ee395e918a793d3936df82cf43b4fb861fed237ae69b"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "8f652699cd034c40b25045528646af78fea609ae0cfabcd5b9f01b9face2c5e4",
+      "gain": 102,
+      "pilot_sha256": "35c5dd7b1d19ad7d85321bb8c92867191ccd09bdea9f4cce451c848fe8f78e68"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "42c01c3a44302bc1ccc4bfd80a35aa98a494fe3d1e273977b1a238575746eedb",
+      "gain": 92,
+      "pilot_sha256": "c2d13c1adafdbce910004891e3990e1f57f49689537c23454db5fadd083c21ce"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "1fa0282c3557af956291cbd40b595c211e4a76013217d40a9cb14056b20028ab",
+      "gain": 102,
+      "pilot_sha256": "99beddbc68fb25b7276a0089de296eb3438e760e5d17ef4be05618b043eb5572"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "77fb407a23b83ab9a3cab6eb8fe51dc245b0d7263c0c11f33eb2d595585c511d",
+      "gain": 103,
+      "pilot_sha256": "770ef5813412e70397aad6d80aba6e46908d41bff497dd5cec0e9722864fe51c"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "f2dc494a0999589c31fe1aa095a3a7a185e275d7166dc8837119c92986d494ce",
+      "gain": 152,
+      "pilot_sha256": "270d151daaead27e890b3a8b2aa9975cce31dd99b68c95394cb6b16f41ffbff2"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "fc61ff1dbcc2b35e3719c88268a823b8aa8f636ddc3a2831ff50d306c3da800c",
+      "gain": 57,
+      "pilot_sha256": "8746d1baad537403e7dc199a3d579dd8b8ea2115f8f271eae95f0561cb943601"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "7782615ee1969510577b6fdf8f3e9290b46f84a528951df63717efb6e8a4bedf",
+      "gain": 178,
+      "pilot_sha256": "1c2d0f30904dbc1cef0038460145134e07a7876b0be773e128d7df025060012b"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "edcfac69b9a008f6d25ef6ce9bcaf1fb2a987bd7b8b9e9e3800fe61628cf150c",
+      "gain": 57,
+      "pilot_sha256": "737557762b3835533a2d9b86f2df416e7c5e6c51d987aaeb3a9cce1943fac47a"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "401cc3877396772d8e3f32178e17f4092443fb5fb13d354630c462c84790ec30",
+      "gain": 102,
+      "pilot_sha256": "1d95ad14b947667ebe82f946c92e9d1151b82e4f8797b5db17a8f1c1cc0ee64f"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "6cb116097e9622f1238a5e363980b91e0ab97a8dcafa4030cf0cc2f4745b5839",
+      "gain": 102,
+      "pilot_sha256": "f0fd317631a9fca4bbbf555565bdb65f22f2ca4ff39e2f314d5e72846f569a5e"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "6f91dda6b5216d73570cc258e801b42752160f0ac4997ccbc14e11f9316b8c4e",
+      "gain": 102,
+      "pilot_sha256": "525ebb7f1e3393306e7b4ce420bd1aec9d7e97ec3ddcbcae6b6e504ca5ea1df4"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "c35e1f5bea36dfa9d923c3acedabb1df482721d7dc849f18953455243f625447",
+      "gain": 92,
+      "pilot_sha256": "87fa2d4883ae258d004a97d7aa9538c1b630b68935850d545d81a7c677b3e9c9"
+    }
+  },
+  "selection_delta_sha256": "3ddc3758c6807ac9b34aafa968f4ec838e16a104c96d59af68358da0361b3fcc",
+  "selection_sha256": "0c6bdcb9eb9c9da67ab8c7635fb2ea8a22a102609ac526513a4d092830f0a9e6",
+  "usage_sha256": "447f254955d8bef830e834b9fc0477a3c0ef303a942836d9e5b8c4e631cb1023"
+}
