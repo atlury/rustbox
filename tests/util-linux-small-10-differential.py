@@ -71,7 +71,13 @@ def invoke(command: list[str], case: Case, root: Path, *, executable: Optional[P
 def cases() -> list[Case]:
     applets = ("enosys", "ipcs", "last", "lastb", "lsclocks", "lslocks", "lsmem", "mkfs.minix", "mkswap", "setterm", "uuidd")
     common = [Case(applet, (option,)) for applet in applets for option in ("--help", "--version")]
-    wtmp = Path("/rustbox-util-linux-source/util-linux-2.42.4/tests/ts/utmp/wtmp-a.LE").read_bytes()
+    relative = Path("util-linux-2.42.4/tests/ts/utmp/wtmp-a.LE")
+    fixture = Path(__file__).resolve().parents[1] / "work/upstream" / relative
+    if not fixture.is_file():
+        fixture = Path("/rustbox-util-linux-source") / relative
+    wtmp = fixture.read_bytes()
+    if hashlib.sha256(wtmp).hexdigest() != "a03c8da4462b5502b9305bd7729fb2adf454fbc1821a1f27d51c96c515dd3dc8":
+        raise ValueError("util-linux wtmp fixture differs from its canonical source")
     return common + [
         Case("enosys"),
         Case("enosys", ("--list",)),

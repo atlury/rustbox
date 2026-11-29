@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from cargo_source_parent import compiler_layers
 from grouped_small_batches import batch_name
 from qualify_projected_archives import checked_executable
 from verify_unused_type_rebase import ROOT, read, write_result, digest
@@ -18,24 +19,33 @@ ESCAPE = bytes([27])
 def check(control, group):
     elf = (group / "linked/rustbox").resolve()
     inputs, canonical = checked_executable(control, group/"selection.json", group/"verified.json", elf)
-    applets = {}
-    for key, entry in inputs.items():
-        stage = entry["pilot"].get("ffi_passes", {}).get("coreutils-option-bounds")
-        if not stage:
-            continue
-        name = batch_name(key)
-        # This qualification requires the command's own compiled formatter.
-        manifest = read(ROOT/"batches"/(name+".json"))
-        for module in stage["facts"]["modules"]:
-            applet = Path(module).stem
-            if applet in manifest["applets"]:
-                if applet in applets:
-                    raise ValueError(f"ambiguous applet module for {applet}")
-                applets[applet] = name
+    applets = covered_applets(inputs)
     if not applets:
-        raise ValueError("no directly matching applet and bounded formatter module")
+        raise ValueError("no directly matching public applet and bounded formatter module")
     result = compare(elf, applets, checksum=canonical["binary_sha256"])
     return dict(binary_sha256=canonical["binary_sha256"], selection_sha256=canonical["selection_sha256"], **result)
+
+
+def covered_applets(inputs):
+    excluded = set(read(ROOT / "evidence/rustbox-multicall.json")["scope"]["excluded"])
+    applets = {}
+    for key, entry in inputs.items():
+        for layer in compiler_layers(entry["pilot"]):
+            stage = layer.get("ffi_passes", {}).get("coreutils-option-bounds")
+            if not stage or not stage["facts"]["modules"]:
+                continue
+            batch = batch_name(key)
+            pin = "coreutils-small-01" if batch == "true-false" else batch
+            manifest = read(ROOT / "batches" / (pin + ".json"))
+            public = ({"true", "false"} if batch == "true-false" else set(manifest["applets"])) - excluded
+            for module in stage["facts"]["modules"]:
+                applet = Path(module).stem
+                if applet in public:
+                    if applet in applets:
+                        raise ValueError(f"ambiguous applet module for {applet}")
+                    applets[applet] = pin
+            break
+    return applets
 
 
 def compare(elf, applets, *, checksum=None):
