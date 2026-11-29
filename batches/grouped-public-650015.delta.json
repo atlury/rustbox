@@ -1,0 +1,431 @@
+{
+  "counts": {
+    "all": {
+      "after": 650015,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 584816,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "72a14a17a8d2a5a26a36261eca1aee22c94746b8a95c8712a4071e0da8804a85",
+  "replacements": {
+    "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a": {
+      "directory": "work/analysis/foreign-declarations-selected/cold/libgzip_1_14_reachable_audit-dff21e4562e57e77660060d6",
+      "pilot": {
+        "archive": "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a",
+        "candidate_sha256": "8cd96bf73956165a926563b194eba0ce04d989a3b8dfb8ae6c26612109ef41fd",
+        "candidate_sources_sha256": "52ed6a1be963e6b4fc1d0afb7ae0d8d65d6d89325b0b48985982ed9f9e4ebe81",
+        "compiler_selected_sources": 66,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "8cd96bf73956165a926563b194eba0ce04d989a3b8dfb8ae6c26612109ef41fd",
+        "diagnostic_sources_sha256": "9e6958894b839d90733bf63a5c9879ed79eaa15762fab98ca74417ce06f31772",
+        "foreign_declaration_parent": null,
+        "parent_sources_sha256": "9e6958894b839d90733bf63a5c9879ed79eaa15762fab98ca74417ce06f31772",
+        "raw_pointer_types_removed": 164,
+        "selected_foreign_declarations": {
+          "declarations_removed": 84,
+          "ranges": {
+            "src/normalized_source/bits.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/deflate.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/gzip.rs": [
+              [
+                2680,
+                2860
+              ],
+              [
+                2865,
+                2912
+              ],
+              [
+                2917,
+                2990
+              ]
+            ],
+            "src/normalized_source/inflate.rs": [
+              [
+                334,
+                514
+              ],
+              [
+                519,
+                566
+              ],
+              [
+                571,
+                644
+              ]
+            ],
+            "src/normalized_source/lib/asnprintf.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/chdir_long.rs": [
+              [
+                1402,
+                1582
+              ],
+              [
+                1587,
+                1634
+              ],
+              [
+                1639,
+                1712
+              ]
+            ],
+            "src/normalized_source/lib/fclose.rs": [
+              [
+                288,
+                468
+              ],
+              [
+                531,
+                578
+              ],
+              [
+                583,
+                656
+              ]
+            ],
+            "src/normalized_source/lib/fflush.rs": [
+              [
+                288,
+                468
+              ],
+              [
+                473,
+                520
+              ],
+              [
+                525,
+                598
+              ]
+            ],
+            "src/normalized_source/lib/fopen.rs": [
+              [
+                357,
+                537
+              ],
+              [
+                542,
+                589
+              ],
+              [
+                594,
+                667
+              ]
+            ],
+            "src/normalized_source/lib/fpurge.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/freading.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/fseek.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/fseeko.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                608,
+                655
+              ],
+              [
+                660,
+                733
+              ]
+            ],
+            "src/normalized_source/lib/fseterr.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/mbszero.rs": [
+              [
+                27,
+                148
+              ],
+              [
+                153,
+                205
+              ],
+              [
+                210,
+                262
+              ]
+            ],
+            "src/normalized_source/lib/openat_die.rs": [
+              [
+                456,
+                636
+              ],
+              [
+                641,
+                688
+              ],
+              [
+                693,
+                766
+              ]
+            ],
+            "src/normalized_source/lib/openat_proc.rs": [
+              [
+                600,
+                780
+              ],
+              [
+                785,
+                832
+              ],
+              [
+                837,
+                910
+              ]
+            ],
+            "src/normalized_source/lib/save_cwd.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/lib/vfzprintf.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                573,
+                620
+              ],
+              [
+                625,
+                698
+              ]
+            ],
+            "src/normalized_source/lib/xalloc_die.rs": [
+              [
+                454,
+                634
+              ],
+              [
+                639,
+                686
+              ],
+              [
+                691,
+                764
+              ]
+            ],
+            "src/normalized_source/lib/yesno.rs": [
+              [
+                343,
+                523
+              ],
+              [
+                528,
+                575
+              ],
+              [
+                580,
+                653
+              ]
+            ],
+            "src/normalized_source/trees.rs": [
+              [
+                340,
+                520
+              ],
+              [
+                525,
+                572
+              ],
+              [
+                577,
+                650
+              ]
+            ],
+            "src/normalized_source/unlzh.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/unlzw.rs": [
+              [
+                396,
+                576
+              ],
+              [
+                581,
+                628
+              ],
+              [
+                633,
+                706
+              ]
+            ],
+            "src/normalized_source/unpack.rs": [
+              [
+                230,
+                410
+              ],
+              [
+                415,
+                462
+              ],
+              [
+                467,
+                540
+              ]
+            ],
+            "src/normalized_source/unzip.rs": [
+              [
+                396,
+                576
+              ],
+              [
+                581,
+                628
+              ],
+              [
+                633,
+                706
+              ]
+            ],
+            "src/normalized_source/util.rs": [
+              [
+                1323,
+                1503
+              ],
+              [
+                1508,
+                1555
+              ],
+              [
+                1560,
+                1633
+              ]
+            ],
+            "src/normalized_source/zip.rs": [
+              [
+                506,
+                686
+              ],
+              [
+                691,
+                738
+              ],
+              [
+                743,
+                816
+              ]
+            ]
+          },
+          "raw_pointer_types_removed": 164,
+          "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+          "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+        }
+      }
+    }
+  },
+  "selection_sha256": "69da2e3751169a0aa0bf10474a687f063a8385b88214a421b2ee27d97d0cbf95"
+}
