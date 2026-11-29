@@ -94,10 +94,16 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
     from grouped_owned_routes import engines, FIELDS, ARCHIVES, PUBLIC, archive_checks
     owned = engines(selected)
     def run(name, volumes, args):
+        image = python[0]
         mounts = [flag for volume, mount in volumes for flag in ("-v", f"{volume}:{mount}:ro")]
         if name == "link" and linux_archive_cache:
             from grouped_link_archive_cache import mounts as cached_archives
             mounts.extend(cached_archives(control, selected))
+            if {"iproute2-7.3.0", "e2fsprogs-1.47.4"}.intersection(packages):
+                from engine_namespace_cache import IMAGE_ENV, MOUNT, VOLUME
+                image = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", image],
+                                                text=True).strip()
+                mounts.extend(["-v", f"{VOLUME}:{MOUNT}", "-e", f"{IMAGE_ENV}={image}"])
         if name == "link" and "iproute2-7.3.0" in packages:
             from grouped_engine_control import recovered_mounts
             mounts.extend(recovered_mounts(control, coreutils_volume))
@@ -111,7 +117,7 @@ def qualify(control, previous, link_log, output, replacements, coreutils_volume,
                 tests = Path(temp) / "tests"
                 shutil.copytree(ROOT / "tests", tests, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
                 mounts.extend(["-v", f"{tests.resolve()}:/work/tests:ro"])
-            subprocess.run([*docker, *mounts, *python, *args], check=True, stdout=log, stderr=subprocess.STDOUT)
+            subprocess.run([*docker, *mounts, image, *python[1:], *args], check=True, stdout=log, stderr=subprocess.STDOUT)
     comparison, elf = (output / "linked" / name for name in ("comparison.json", "rustbox"))
     inetutils = [("rustbox-inetutils-2.8", "/rustbox-inetutils")] if "inetutils-2.8" in packages else []
     gzip = [("rustbox-gzip-1.14", "/rustbox-gzip")] if "gzip-1.14" in packages else []

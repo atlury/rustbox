@@ -60,7 +60,7 @@ def engine_inputs(release, selected, directories, *, control_hash=None, capture=
 
     from grouped_engine_control import installed_control
     cached = installed_control(release, control_hash, "e2fsprogs") if control_hash else None
-    map_engines = engine_mapper(namespace_e2fsprogs_programs, installed=cached, capture=capture)
+    map_engines = engine_mapper(namespace_e2fsprogs_programs, installed=cached, capture=capture, family="e2fsprogs")
 
     def prepare(which, stage):
         libraries = {}

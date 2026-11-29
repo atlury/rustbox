@@ -129,7 +129,7 @@ def qualified_engines(release, selected, wanted_names, resolve, *, control_hash=
 
     from grouped_engine_control import installed_control
     cached = installed_control(release, control_hash, "iproute2") if control_hash else None
-    map_engines = engine_mapper(namespace_iproute2_programs, installed=cached, capture=capture)
+    map_engines = engine_mapper(namespace_iproute2_programs, installed=cached, capture=capture, family="iproute2")
 
     def prepare(which, stage):
         archives, hashes = {}, {}

@@ -2,10 +2,12 @@
 """Compare an incremental namespace rewrite with a fresh binutils run for both engine families."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_cargo_private_inlines import ROOT, digest
@@ -62,6 +64,39 @@ def fixture(root, family, namespace, names):
     assert calls[-2:] == [[], [names[1]]]
     assert updated_names == reference and all(digest(updated[n]) == digest(fresh[n]) for n in names)
     assert all(from_disk[n].is_symlink() and from_disk[n].samefile(controls[n]) for n in names)
+    from engine_namespace_cache import IMAGE_ENV, link_evidence
+    store = root / "persistent"
+    with patch.dict(os.environ, {IMAGE_ENV: "sha256:" + "0" * 64}), patch("engine_namespace_cache.MOUNT", store):
+        shared = engine_mapper(traced, family=family)
+        calls.clear()
+        first, first_names = shared("candidate", parent, root / "cache-cold")
+        warmed, warmed_names = shared("candidate", candidate, root / "cache-mixed")
+        hits, hit_names = shared("candidate", candidate, root / "cache-hits")
+        assert calls == [list(names), [names[1]]] and first_names == warmed_names == hit_names == reference
+        assert all(digest(hits[n]) == digest(warmed[n]) == digest(fresh[n]) for n in names)
+        assert all(hits[n].is_symlink() for n in names)
+        engines = (names, ()) if family == "iproute2" else ((), names)
+        evidence = link_evidence(root / "cache-hits", set(hits.values()), *engines)
+        assert all(v["cached"] for v in evidence["engine_namespaces"].values())
+        assert {v["sha256"] for v in evidence["engine_namespaces"].values()} == {digest(p) for p in fresh.values()}
+        source = root / "main.c"
+        source.write_text("".join(f"int rustbox_{family}_{n}_main(void);\n" for n in names) +
+                          "int main(void) {return " + " + ".join(f"rustbox_{family}_{n}_main()" for n in names) + " != 4;}\n")
+        for label, libs in (("fresh-elf", fresh), ("hot-elf", hits)):
+            subprocess.run(["cc", source, *(libs[n] for n in names), "-o", root / label], check=True)
+            subprocess.run([root / label], check=True)
+        assert digest(root / "hot-elf") == digest(root / "fresh-elf")
+        # Each namespace entry binds the precise tool image and input file.
+        with patch.dict(os.environ, {IMAGE_ENV: "sha256:" + "1" * 64}):
+            shared("candidate", candidate, root / "cache-new-image")
+        assert calls[-1] == list(names)
+        hits[names[0]].resolve().write_bytes(b"changed")
+        try:
+            shared("candidate", candidate, root / "cache-corrupt")
+        except ValueError as exc:
+            assert "cached namespace differs" in str(exc)
+        else:
+            raise AssertionError("accepted changed namespace bytes")
     controls[names[0]].write_bytes(b"damaged namespace")
     try:
         paired("candidate", candidate, root / "replay")

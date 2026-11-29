@@ -3,6 +3,7 @@
 import gzip
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
@@ -54,7 +55,7 @@ def linker_arguments(log):
     return raw[0]
 
 
-def engine_mapper(namespace, *, installed=None, capture=None):
+def engine_mapper(namespace, *, installed=None, capture=None, family=None):
     """Map changed engines and check exact input/output bytes before reusing a control."""
     control = {}
 
@@ -86,7 +87,12 @@ def engine_mapper(namespace, *, installed=None, capture=None):
                 outputs[name], symbols[name] = target, names
             else:
                 rebuild.append(name)
-        fresh, fresh_symbols = namespace(libraries, stage, programs=rebuild)
+        from engine_namespace_cache import IMAGE_ENV, MOUNT, cached_engines
+        image = os.environ.get(IMAGE_ENV)
+        if which == "candidate" and family and image and rebuild:
+            fresh, fresh_symbols = cached_engines(namespace, family, libraries, stage, rebuild, checksums, MOUNT, image)
+        else:
+            fresh, fresh_symbols = namespace(libraries, stage, programs=rebuild)
         if fresh.keys() != set(rebuild) or fresh_symbols.keys() != set(rebuild):
             raise ValueError("binutils returned a different set of engine archives")
         outputs.update(fresh)

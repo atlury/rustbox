@@ -490,6 +490,9 @@ def relink(link, log, selection, output):
             changed.update(replaced)
             hashes[key] = meta["archive_sha256"]
         metadata["archive_sha256"] = hashes
+        if name == "candidate" and (routing or direct):
+            from engine_namespace_cache import link_evidence
+            metadata.update(link_evidence(stage, changed, routing, direct))
         if name == "parent" and engine_records:
             metadata["namespace_control"] = engine_records
         return objects, changed, metadata
