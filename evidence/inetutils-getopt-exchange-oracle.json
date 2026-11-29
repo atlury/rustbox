@@ -1,0 +1,32 @@
+{
+  "compilers": {
+    "1.99.0/clang-18": {
+      "idle": 133280,
+      "memcheck": 157216,
+      "rotated": 23936
+    },
+    "1.99.0/gcc": {
+      "idle": 133280,
+      "memcheck": 157216,
+      "rotated": 23936
+    },
+    "nightly-2023-04-15/clang-18": {
+      "idle": 133280,
+      "memcheck": 157216,
+      "rotated": 23936
+    },
+    "nightly-2023-04-15/gcc": {
+      "idle": 133280,
+      "memcheck": 157216,
+      "rotated": 23936
+    }
+  },
+  "fixture_sha256": {
+    "compare.c": "1c3163dce0462036f190ff9786ecfc53fa7481822d0faeb68dc831673a6cfbcc",
+    "probe.rs": "a69148f6888525deb0e0432eaf3dc29cee3baab954c5e6326c9807f6df2b2491"
+  },
+  "function_sha256": "a057c2e947145db4712bc18c81d8e0340fb2978d3fb3d4379bf559c90506988c",
+  "header_sha256": "423af7ee274d007c560eed582cee2e3a0a55311351fc82299cc56e19b366ce00",
+  "helper_sha256": "1ec45531ff1fb6ac4331be134074a997fb1991b3f4b51a7132c04664186e78a6",
+  "source_sha256": "f3cc915d7d4d18e77a3889db0aa05f2d77510177a297208c3d3780d5ac540ab9"
+}
