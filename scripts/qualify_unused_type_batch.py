@@ -424,7 +424,7 @@ def relink(link, log, selection, output):
             if argv is None:
                 from preview_cargo_multicall import linker_arguments
                 argv = linker_arguments(log)
-            stages[key], direct_path = small_batch_input(key, row, directory, release, argv)
+            stages[key], direct_path = small_batch_input(key, row, directory, release, argv, control_hash=report["parent_link_sha256"])
             if direct_path is not None:
                 batch_paths[direct_path] = argv.count(str(ROOT / direct_path))
             continue

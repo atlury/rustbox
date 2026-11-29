@@ -13,7 +13,7 @@ from preview_cargo_multicall import linker_arguments
 from qualify_iproute2_combined_names import write_result
 
 
-def verify(control, schedule, link_log, jobs, output):
+def verify(control, schedule, link_log, jobs, output, *, installed=False):
     release = read(control)
     batches = read(schedule)
     if digest(control) != batches["control_sha256"]:
@@ -25,11 +25,13 @@ def verify(control, schedule, link_log, jobs, output):
         source = ROOT / key
         sha = release["source_library_sha256"][key]
         row = dict(control_sha256=sha, candidate_sha256=sha)
-        prepare, direct = link_input(key, row, source.parent, release, argv)
+        prepare, direct = link_input(key, row, source.parent, release, argv, control_hash=digest(control) if installed else None)
         with TemporaryDirectory() as tmp:
             stage = Path(tmp)
             (local,), changed, meta = prepare("parent", stage)
             slot = (ROOT if direct else BUILD) / local.relative_to(stage)
+            if installed and not direct and (not local.is_symlink() or local.resolve(strict=True) != slot.resolve(strict=True)):
+                raise ValueError("namespaced control input did not reuse its verified production slot")
             mapped = digest(local)
             occurrences = argv.count(str(slot))
             if (occurrences != (2 if batch_name(key) == "coreutils-small-01" else 1) or mapped != digest(slot) or changed != {local}
@@ -51,5 +53,6 @@ if __name__ == "__main__":
     for arg in ("control","schedule","link_log","output"):
         cli.add_argument(arg, type=Path)
     cli.add_argument("--jobs", type=int, default=2)
+    cli.add_argument("--installed", action="store_true", help="verify reuse of the previously reproduced namespace slots")
     args = cli.parse_args()
-    verify(args.control,args.schedule,args.link_log,args.jobs,args.output)
+    verify(args.control,args.schedule,args.link_log,args.jobs,args.output,installed=args.installed)

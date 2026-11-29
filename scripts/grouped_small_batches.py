@@ -51,7 +51,7 @@ def check_runtime_members(archive, candidate, members):
             expected = hashes
 
 
-def link_input(key, row, directory, release, argv):
+def link_input(key, row, directory, release, argv, *, control_hash=None):
     original = ROOT / key
     candidate = directory / original.name
     same_file = original.samefile(candidate)
@@ -69,6 +69,18 @@ def link_input(key, row, directory, release, argv):
         if len(indices) != 1 or str(original) in argv:
             raise ValueError(f"ambiguous namespaced linker slot for {key}")
         index = indices[0]
+        installed = None
+        if control_hash is not None:
+            proof = read(ROOT / "evidence/small-batch-production-link-slots.json")
+            entry = proof["archives"].get(key) if proof["control_sha256"] == control_hash else None
+            if entry:
+                relative = Path("src") / f".rustbox-namespaced-{index:02d}-{original.name}"
+                slot = BUILD / relative
+                if (entry["batch"] != batch_name(key) or entry["archive_sha256"] != control_sha or entry["direct"]
+                        or entry["linker_path"] != str(slot) or entry["occurrences"] != 1 or argv.count(str(slot)) != 1
+                        or digest(slot) != entry["linker_input_sha256"]):
+                    raise ValueError(f"installed {key} differs from its reproduced linker slot")
+                installed = slot
     elif batch_name(key) == "coreutils-small-01":
         if argv.count(str(original)) != 2:
             raise ValueError("both Coreutils runtime provider positions must be present")
@@ -81,7 +93,11 @@ def link_input(key, row, directory, release, argv):
         source = original if side == "parent" else candidate
         if symbols:
             (stage / "src").mkdir(parents=True, exist_ok=True)
-            local = namespace_batch_archive(index, source, symbols, stage)
+            if side == "parent" and installed is not None:
+                local = stage / "src" / installed.name
+                local.symlink_to(installed)
+            else:
+                local = namespace_batch_archive(index, source, symbols, stage)
         else:
             local = stage / key
             local.parent.mkdir(parents=True, exist_ok=True)

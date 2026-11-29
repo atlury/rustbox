@@ -1,0 +1,10 @@
+{
+  "archives": 25,
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "direct_archives": 14,
+  "driver_sha256": "6c0fac9b9a1df667e1047fee8af12dd765b6dd519f823fa0a80a73ebb19add57",
+  "independent_slot_receipt_sha256": "5667ecc0f8874acbc27246c37360befc90220d8537971e998944a52580cd7ac6",
+  "installed_namespaced_slots": 11,
+  "linker_positions": 26,
+  "linux_replay_sha256": "5667ecc0f8874acbc27246c37360befc90220d8537971e998944a52580cd7ac6"
+}
