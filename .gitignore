@@ -6,3 +6,4 @@
 *.profraw
 *.profdata
 
+/proofs/.lake/

@@ -1,0 +1,10 @@
+name = "rustbox-proofs"
+version = "0.1.0"
+defaultTargets = ["RustboxCore", "check_vectors"]
+
+[[lean_lib]]
+name = "RustboxCore"
+
+[[lean_exe]]
+name = "check_vectors"
+root = "CheckVectors"

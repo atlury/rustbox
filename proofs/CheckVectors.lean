@@ -1,0 +1,78 @@
+import RustboxCore
+
+open RustboxCore.Path
+open RustboxCore.Passwd
+open RustboxCore.Hostid
+open RustboxCore.Yes
+open RustboxCore.Echo
+open RustboxCore.Sleep
+
+def toHex (bs : List UInt8) : String :=
+  String.join <| bs.map fun b =>
+    let hi := b.toNat >>> 4
+    let lo := b.toNat &&& 15
+    let c (n : Nat) : Char :=
+      if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+    String.ofList [c hi, c lo]
+
+def optUInt32Str : Option UInt32 → String
+  | none => "none"
+  | some u => toString u.toNat
+
+def strBytes (s : String) : List UInt8 :=
+  s.toUTF8.data.toList
+
+def main : IO Unit := do
+  let pathCases : List (List UInt8 × Option (List UInt8)) :=
+    [ ([], none)
+    , (strBytes "/", none)
+    , (strBytes "//", some (strBytes "/"))
+    , (strBytes "///", none)
+    , (strBytes "/usr/bin/sort", none)
+    , (strBytes "a/", none)
+    , (strBytes "a.c", some (strBytes ".c"))
+    , (strBytes ".c", some (strBytes ".c"))
+    , ([255, 47, 254], none)
+    , (strBytes "a/b///", none)
+    , (strBytes "plain", none)
+    ]
+  for (p, sfx) in pathCases do
+    let bn := baseName p
+    let bs := basenameWithSuffix p sfx
+    let dn := dirnameBytes p
+    IO.println s!"path:{toHex p}:{sfx.map toHex |>.getD ""}:{toHex bn}:{toHex bs}:{toHex dn}"
+
+  let loginCases : List (List UInt8) :=
+    [ strBytes ""
+    , strBytes "4294967295\n"
+    , strBytes "4294967296\n"
+    , strBytes "0\n"
+    , strBytes "1000\r\n"
+    , strBytes "abc"
+    ]
+  for bs in loginCases do
+    IO.println s!"loginuid:{toHex bs}:{optUInt32Str (parseLoginuid bs)}"
+
+  let hostCases : List UInt32 := [0x11ac0300, 0x0100007f, 0x00000000, 0xffffffff]
+  for id in hostCases do
+    IO.println s!"hostid:{id.toNat}:{toHex (formatHostid id)}"
+
+  let yesCases : List (List (List UInt8)) :=
+    [ []
+    , [strBytes "alpha", strBytes "beta"]
+    , [[255]]
+    ]
+  for ops in yesCases do
+    let buf := buildYesBuffer ops
+    IO.println s!"yes:{ops.length}:{buf.length}:{toHex (buf.take 24)}"
+
+  let echoFlags : List (List UInt8) :=
+    [ [], strBytes "-", strBytes "-n", strBytes "-neE", strBytes "-x", strBytes "--" ]
+  for f in echoFlags do
+    IO.println s!"echoflag:{toHex f}:{isEchoFlagList f}"
+
+  let sleepSuffixes : List (Option UInt8) :=
+    [ none, some 115, some 109, some 104, some 100, some 120 ]
+  for s in sleepSuffixes do
+    let mStr := match suffixMultiplier s with | none => "none" | some n => toString n
+    IO.println s!"sleepsfx:{s.map (fun b => toString b.toNat) |>.getD "none"}:{mStr}"
