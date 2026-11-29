@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+The multicall ELF with **564,710** raw-pointer occurrences in its compiler sources passed **884 dispatch checks, 14,022 public comparisons and 18,614 canonical comparisons**. The new selection reproduced the same physical archive bytes. [Executable, archive gains and complete public results](evidence/compatible-physical-public-564710-6365e3945367.json).
+
 GNU `last_component` and `base_len` now have a Linux byte-slice implementation. Two compiler-source replays identified the same **34 archives across nine releases**, including all 26 Inetutils engines. Each pair replaces eight raw dereferences and eight pointer-offset calls. The projected reduction is **102 raw-pointer type occurrences**. The C entry points still accept NUL-terminated paths and return an offset into the caller’s buffer or its effective length. [Per-archive source fingerprints](evidence/gnulib-basename-source.json).
 
 The current compiler sources for ss passed the canonical device-group, route-table and protodown lookup suites after a cold build. This batch removes 1,716 further raw-pointer type occurrences and the grouped source census is **526,210**. [Compiler and archive test receipts](evidence/cascaded-source-526210.json).
