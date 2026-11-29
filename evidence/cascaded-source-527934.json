@@ -1,0 +1,77 @@
+{
+  "binary_sha256": "5341c7da24d9befc8b1367f658bb9165e16a39fcf14e432a98f741783a93fa3a",
+  "canonical_comparisons": 332,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 527934,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 488564,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "3f6ebb53456ea25e157e200b6a74034b4b95a6d917a1001fb0b79a6b51e934ad",
+  "previous_selection_sha256": "a72f95e210cbd71ccac1389e55a9059fbead1207bf1aad9f17a1561b8e82f4a8",
+  "replacements": {
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_sha256": "1403654872ff8bc337bfde2a3b3da3297d04e8f80605082f4e9aa79637fdbf09",
+      "gain": 23,
+      "passes": {
+        "package-private-exports": 23,
+        "post-unused-c-types": 0
+      },
+      "pilot_sha256": "b8561b27da766b655a3bcf1c7948e43c9e8b6e606e96980c9ba71ab5527cbaac"
+    },
+    "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a": {
+      "candidate_sha256": "8d7c7c530ea8d95fb7225c49ca4b30841dedda2d30a7af420ccc2a4e4439b19b",
+      "gain": 335,
+      "passes": {
+        "bounded-cmsg-next": 12,
+        "package-private-exports": 60,
+        "post-unused-c-types": 234,
+        "shared-leaf-layouts": 26,
+        "shared-socket-layouts": 3
+      },
+      "pilot_sha256": "30154216ebe496dae877b9a45499080e217f273c0a87d0ff754542bb85a5776d"
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "candidate_sha256": "0a5f9b0ab594de4c6a1d8adf28e0ced52221a32474f192bfb016523d4a4d28ac",
+      "gain": 280,
+      "passes": {
+        "bounded-cmsg-next": 0,
+        "package-private-exports": 272,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 8,
+        "shared-socket-layouts": 0
+      },
+      "pilot_sha256": "c60e565fd421e0f28634740b0da2febe7942ec298944a7653e81fde6287cc208"
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "candidate_sha256": "704385f909817460dfedbfdd2b50e764a494ea7d4944ab4b977edad0c51173ec",
+      "gain": 1308,
+      "passes": {
+        "bounded-cmsg-next": 0,
+        "package-private-exports": 13,
+        "post-unused-c-types": 342,
+        "shared-leaf-layouts": 623,
+        "shared-socket-layouts": 330
+      },
+      "pilot_sha256": "cc42712bed3053558e4c167533ee0249b0171fb56c3c08ca8aea261124b08e9f"
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_sha256": "b1438fa28dd64649442c40df968cf945a90ffe3b7ef1f017ffd549814b157487",
+      "gain": 144,
+      "passes": {
+        "bounded-cmsg-next": 12,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 129,
+        "shared-socket-layouts": 3
+      },
+      "pilot_sha256": "bfcfaf9ed5f7ac484e827ba860755344f21d04cd051cb7ccc640fbe24756ad26"
+    }
+  },
+  "selection_delta_sha256": "a46b39a687882748583cc3e4735d3cfba3269ee36c05d73dcdcdda331a0ab0ca",
+  "selection_sha256": "d885bedc6a40c695a4d84d06c5db23b99f19f7e14740125095a4d59995d43faf"
+}
