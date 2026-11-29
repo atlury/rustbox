@@ -1,0 +1,72 @@
+{
+  "batch_log_sha256": "728ecf1a15e35363f229f0f180d591e0ca3526cc7bd7742d6d25aec861e73705",
+  "batch_report_sha256": "e92913f15454fa0db4694d4369280528cc2ed6c4d74130933cb2aedd801c8e3d",
+  "batches": 38,
+  "binary_sha256": "2deb8805cd726661e140566c26522ebc8d79ed56d64d8984a9099ad8c08ca76e",
+  "dispatch_report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c",
+  "failed_batches": {
+    "coreutils-small-02": {
+      "applet": "uptime",
+      "case": "empty utmp, fr_FR",
+      "mismatch": "errno text missing from diagnostic"
+    },
+    "coreutils-small-15": {
+      "applet": "install",
+      "case": "regular file",
+      "mismatch": "copy aborted with SIGABRT"
+    },
+    "util-linux-small-01": {
+      "affected_applets": {
+        "colrm": 5,
+        "line": 4,
+        "rev": 4
+      },
+      "cases": 57,
+      "passed": 44,
+      "report_sha256": "36cc42b6fa6b34358ef7bde00dc1475704c52d492890e882c7ce73fa60e7a91c"
+    },
+    "util-linux-small-04": {
+      "affected_applets": {
+        "colcrt": 3
+      },
+      "cases": 57,
+      "passed": 54,
+      "report_sha256": "0a16bd3c552cda4eba370705176e48142aba35914e50fb7ff5a171337a6e6be6"
+    },
+    "util-linux-small-07": {
+      "affected_applets": {
+        "col": 3
+      },
+      "cases": 59,
+      "passed": 56,
+      "report_sha256": "aac8bdc680f87f8d791df0333aa8d0bf7acce9599e24240c1dcdbb933c7b4122"
+    },
+    "util-linux-small-09": {
+      "affected_applets": {
+        "mkfs.cramfs": 1,
+        "ul": 4
+      },
+      "cases": 59,
+      "passed": 54,
+      "report_sha256": "0347edd906c29ce0bb41a82b30e45c5fac2854e27a74a44a00a28207d80597bb"
+    },
+    "util-linux-small-11": {
+      "affected_applets": {
+        "column": 2
+      },
+      "cases": 54,
+      "passed": 52,
+      "report_sha256": "ad32fb58ff99404b96f9f2d2b9b38871894f35d977efc664e7375b3694b41855"
+    },
+    "util-linux-small-14": {
+      "affected_applets": {
+        "runuser": 1
+      },
+      "cases": 39,
+      "passed": 38,
+      "report_sha256": "19a184bf0f64705ac52857e2d3a4be90a078c89b9414d1de84e2dc15eb737adc"
+    }
+  },
+  "recorded_cases": 13042,
+  "recorded_passes": 13015
+}
