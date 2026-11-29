@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Removing 345 discarded, engine-private E2fsprogs functions eliminated 791 raw-pointer occurrences. With compatible compiler passes the verified source selection fell by **2,853 to 564,039** across 499 applet names. The separately linked E2fsprogs candidate passed 168 canonical command comparisons. [Archive, source and executable checks](evidence/cascaded-source-564039.json).
+
 The exact archive bytes in the publicly tested multicall matched 1 additional declaration-cleanup build(s). The compiler-source count is **650,015** across 499 names, down **164**. [Per-archive reductions and the tested executable](evidence/grouped-public-650015.json).
 
 Grouped Coreutils and util-linux control links can reuse the 11 read-only archives whose private symbols were renamed during the production build. A Linux replay reproduced the independent hashes for all 25 archives at 26 linker positions. Changed candidates still pass through the production symbol rewrite. [Control and input hashes](evidence/small-batch-installed-control.json).
