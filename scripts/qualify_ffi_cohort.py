@@ -262,8 +262,11 @@ def finished(directory, groups):
 
 def public_suites(output):
     elf = output / "linked/rustbox"
-    binary = digest(elf)
-    if binary != read(output / "verified.json")["commands"]["binary_sha256"]:
+    public_binary_suites(output, elf, read(output / "verified.json")["commands"]["binary_sha256"])
+
+
+def public_binary_suites(output, elf, binary):
+    if digest(elf) != binary:
         raise ValueError("public tests require the canonically checked executable")
     reports = output / ("public-" + binary)
     reports.mkdir(exist_ok=True)
