@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -20,6 +21,19 @@ HELPER = ROOT / "compat/linux/cmsg_next.rs"
 REFERENCE = ROOT / "evidence/ffi-cmsg-glibc-oracle.json"
 
 
+# Rust forbids a local binding with the same name as a module static.
+CURRENT_STATIC = re.compile(rb"(?m)^(?:pub(?:\(crate\))?\s+)?static\s+(?:mut\s+)?current\s*:")
+SCOPED_CURRENT = b"rustbox_cmsg_current"
+
+
+def scoped_helper(helper, source):
+    if not CURRENT_STATIC.search(source):
+        return helper
+    if re.search(rb"\b" + SCOPED_CURRENT + rb"\b", source):
+        raise ValueError("the alternate CMSG parameter name is already used in this module")
+    return re.sub(rb"\bcurrent\b", SCOPED_CURRENT, helper)
+
+
 def checked_oracle(stage):
     proof = json.loads(REFERENCE.read_bytes())
     profiles = {rust + "/" + cc for rust in ("1.99.0", "nightly-2023-04-15") for cc in ("gcc", "clang-18")}
@@ -29,7 +43,18 @@ def checked_oracle(stage):
             or proof["memcheck_runs"] != len(profiles) or set(proof["compilers"]) != profiles
             or any(v != dict(length_comparisons=123975, received_headers=2) for v in proof["compilers"].values())):
         raise ValueError("ancillary-message compiler sources differ from the glibc oracle")
-    return dict(report_sha256=digest(REFERENCE), canonical_reference=REFERENCE.name)
+    result = dict(report_sha256=digest(REFERENCE), canonical_reference=REFERENCE.name)
+    if scope := stage.get("scoped_parameter_modules"):
+        path = ROOT / "evidence/ffi-cmsg-static-parameter-oracle.json"
+        oracle = json.loads(path.read_bytes())
+        replacement = sha256(scoped_helper(HELPER.read_bytes().rstrip(), b"static mut current:")).hexdigest()
+        if (not scope.keys() <= stage["modules"].keys() or set(scope.values()) != {replacement}
+                or oracle["scoped_helper_sha256"] != replacement or oracle["compilers"] != proof["compilers"]
+                or any(oracle[k] != proof[k] for k in ("driver_sha256", "fixture_sha256", "helper_sha256", "socket_header_sha256", "libc"))
+                or oracle["memcheck_runs"] != len(profiles)):
+            raise ValueError("renamed CMSG lookup differs from the tested compiler input")
+        result["scoped_oracle_sha256"] = digest(path)
+    return result
 
 
 def ranges(folder, hashes):
@@ -56,7 +81,7 @@ def ranges(folder, hashes):
 
 def substitute(crate, sources):
     helper = HELPER.read_bytes().rstrip()
-    changed, selected, counts = {}, {}, {}
+    changed, selected, counts, scoped = {}, {}, {}, {}
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for module, checksum in sources.items():
@@ -73,13 +98,19 @@ def substitute(crate, sources):
             data = (folder / checksum).read_bytes()
             start, end = spans[checksum]
             old = data[start:end]
-            newlines = old.count(b"\n") - helper.count(b"\n")
+            local = scoped_helper(helper, data)
+            if local != helper:
+                scoped[module] = sha256(local).hexdigest()
+            newlines = old.count(b"\n") - local.count(b"\n")
             if newlines < 0 or len(POINTER.findall(old)) - len(POINTER.findall(helper)) != 6:
                 raise ValueError("ancillary-message replacement changed its declared source footprint")
-            changed[module] = data[:start] + helper + b"\n" * newlines + data[end:]
+            changed[module] = data[:start] + local + b"\n" * newlines + data[end:]
             counts[module] = 6
-    return changed, dict(ancillary_iterator_sha256=ORIGINAL, helper_sha256=sha256(HELPER.read_bytes()).hexdigest(),
+    facts = dict(ancillary_iterator_sha256=ORIGINAL, helper_sha256=sha256(HELPER.read_bytes()).hexdigest(),
                          modules=counts, raw_pointer_types_removed=sum(counts.values()))
+    if scoped:
+        facts["scoped_parameter_modules"] = scoped
+    return changed, facts
 
 
 def rank(link, selection):
