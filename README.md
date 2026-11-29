@@ -241,7 +241,7 @@ Pointer removal is underway alongside static-link work. The later
 
 All 499 public names have reached multicall integration. The compiler sources for one fully tested x86-64 executable contain **650,291 raw-pointer type occurrences**. This executable passed **884 dispatch checks, 14,022 public comparisons and 2,850 canonical comparisons**. Its applets link from static Rust archives, and the executable itself uses the Linux dynamic loader with **34 direct shared-library dependencies**. The fully static release remains outstanding. [Pointer census and tests](evidence/grouped-public-650291.json) · [ELF hash, interpreter and dependencies](evidence/ffi-651932-runtime-linkage.json).
 
-Subsequent archive builds brought the combined compiler-source count to **571,401**. Two intermediate selections at **592,411** and **584,061** are in physical link verification. [Compiled source and archive hashes](evidence/cascaded-source-571401.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
+Subsequent archive builds brought the combined compiler-source count to **571,217**. Two intermediate selections at **592,411** and **584,061** are in physical link verification. [Compiled source and archive hashes](evidence/cascaded-source-571217.json) · [Combined pointer checkpoints](#combined-pointer-checkpoints).
 
 Each native source recount reuses a content-addressed copy of each Rust syntax scanner for that run. On the 82-archive selection this reduced Cargo build invocations from **209 to 14** while reproducing the complete compiler manifest byte for byte. [Scanner counts and manifest hash](evidence/ffi-census-scanner-reuse.json).
 
@@ -2635,6 +2635,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+Eleven archives share their exact compiler inputs and control archive bytes with the earlier declaration-removal run. They cover 706 ranked occurrences. The `--adopt` option in `scripts/build_selected_foreign_declarations.py` checks both compiler histories and the resulting archive before reusing an existing build. Independent replay accepted the 128-occurrence `tipc` build and rejected the `gzip` build with different input sources. [Compiler-source and archive evidence](evidence/foreign-declaration-build-reuse.json).
 
 Borrowed Inetutils option walks and compatible compiler passes removed **184** more pointer occurrences from the 499-name source selection, bringing it to **571,217**. [Compiler inputs and per-archive gains](evidence/cascaded-source-571217.json).
 

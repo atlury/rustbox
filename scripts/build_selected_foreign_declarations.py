@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from build_checked_errno import replay
@@ -14,7 +15,7 @@ from cargo_archive_pilot import compile_mounted_sources, stage_selected_archive
 from cargo_source_parent import cargo_origin, direct_crate
 from check_cargo_private_inlines import ROOT, digest, layout
 from check_e2fsprogs_dirhash_arrays import source_list_digest
-from direct_source_pair import build_pair, mounted_pair
+from direct_source_pair import build_pair, direct_receipt, mounted_pair
 from prune_private_inlines import POINTER
 from qualify_unused_type_batch import replay_selected_modules
 
@@ -59,6 +60,50 @@ def recorded(row):
     return apply
 
 
+def adopt(link, key, parent, output, prior_link, prior_folder):
+    """Reuse a cold declaration build only at the same compiler inputs and archive bytes."""
+    prior = json.loads((prior_folder / "pilot.json").read_bytes())
+    archive = Path(key).name
+    old_release, release = (json.loads(p.read_bytes()) for p in (prior_link, link))
+    if (prior["archive"] != key or prior.get("ranges") is None
+            or prior["candidate_sha256"] != prior["control_sha256"]
+            or prior["control_sha256"] != old_release["source_library_sha256"][key]
+            or prior["control_sha256"] != (parent or {}).get("candidate_sha256", release["source_library_sha256"][key])
+            or prior["control_binary_sha256"] != old_release["binary"]["sha256"]
+            or digest(prior_folder / archive) != prior["candidate_sha256"]
+            or cargo_origin(release, key) != cargo_origin(old_release, key)):
+        raise ValueError("historical declaration archive differs from the selected build")
+    if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
+        raise ValueError("wrong compiler parent for the historical declaration archive")
+    dry = direct_receipt if direct_crate(cargo_origin(release, key)) is not None else replay
+    historical = dry(prior_link, key, transform=lambda c, s: apply_spans(c, s, prior["ranges"]))
+    if dict(historical, candidate_sha256=prior["candidate_sha256"]) != prior:
+        raise ValueError("historical compiler source replay differs")
+    def diagnose(crate, selected):
+        if source_list_digest(selected) != prior["parent_sources_sha256"]:
+            raise ValueError("historical declaration diagnostics belong to different compiler inputs")
+        return apply_spans(crate, selected, prior["ranges"])
+    def apply(crate, sources):
+        return transform(crate, sources, parent, diagnose)
+    row = dry(link, key, transform=apply)
+    if (row["diagnostic_sources_sha256"] != prior["parent_sources_sha256"]
+            or row["candidate_sources_sha256"] != prior["candidate_sources_sha256"]
+            or row["compiler_selected_sources"] != prior["compiler_selected_sources"]
+            or any(prior.get(k) != v for k, v in row["selected_foreign_declarations"].items())):
+        raise ValueError("declarations were diagnosed on different compiler inputs")
+    row["candidate_sha256"] = prior["candidate_sha256"]
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "archive"
+        stage.mkdir()
+        copyfile(prior_folder / archive, stage / archive)
+        if digest(stage / archive) != row["candidate_sha256"]:
+            raise ValueError("copied historical archive differs")
+        (stage / "pilot.json").write_text(json.dumps(row, indent=2, sort_keys=True) + "\n")
+        from build_staged_c_strings import publish
+        publish(stage, output, archive)
+    return row
+
+
 def build(link, key, parent, output):
     release = json.loads(link.read_bytes())
     if parent and (parent["archive"] != key or parent["control_sha256"] != release["source_library_sha256"][key]):
@@ -89,6 +134,7 @@ if __name__ == "__main__":
     for name in ("link", "selection", "output", "mounted"):
         cli.add_argument("--" + name, type=Path)
     cli.add_argument("--archive")
+    cli.add_argument("--adopt", nargs=2, type=Path, metavar=("PRIOR_RELEASE", "COLD_ARCHIVE"))
     cli.add_argument("--direct")
     a = cli.parse_args()
     if a.direct:
@@ -108,7 +154,8 @@ if __name__ == "__main__":
         selection = json.loads(a.selection.read_bytes())
         if selection["parent_link_sha256"] != digest(a.link):
             cli.error("compiler selection belongs to a different release")
-        row = build(a.link, a.archive, selection["archives"].get(a.archive, {}).get("pilot"), a.output)
+        parent = selection["archives"].get(a.archive, {}).get("pilot")
+        row = (adopt(a.link, a.archive, parent, a.output, *a.adopt) if a.adopt else build(a.link, a.archive, parent, a.output))
         print(row["selected_foreign_declarations"]["raw_pointer_types_removed"])
     else:
         cli.error("supply link, selection, archive and output")
