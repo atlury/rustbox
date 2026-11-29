@@ -1,0 +1,33 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 571217,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 516098,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "a229ebf70cd6b746e5ba5d1748966bf8629584bf5676cb245333460de8ce8ebc",
+  "oracle_sha256": "7494688f416fd3da3e792a8686a547d528c8d997ecb68a007f469846b65ae123",
+  "previous_selection_sha256": "1a8809760dae92d9e98f54463ac722b4442017b7b7116e4785fefd9977f2f511",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "42dccafc3af849dfccb608c14c58816e7dee715ec75d5a60c838b9fc8d6e405f",
+      "gain": 92,
+      "pilot_sha256": "82ad7aff07dce930f99e226c8a170667913c45fe268e17964ec6ed5f072ad874"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "argp_gain": 57,
+      "candidate_sha256": "55c1268743876fe08ba0ab694880aaf2c00b4b5b1d50259cf707741069892ad2",
+      "gain": 92,
+      "pilot_sha256": "8bee1082f97908e997f2a4101b9fd561a34e6335df4d3116829f3bb450ec0587"
+    }
+  },
+  "selection_delta_sha256": "96fa53c21b85b2558350f2a001fd15182bfdcfc15a2e2db26f203c52f95cc271",
+  "selection_sha256": "2c94eb7446aefdd27fbcd92c9eef5feee32c2fa09736b399818dc964394d6399",
+  "usage_sha256": "21548dfb868e76837b08e1297c16b29efe41aa2b4d53a59d0d395beff286768f"
+}

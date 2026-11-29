@@ -2636,6 +2636,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Borrowed Inetutils option walks and compatible compiler passes removed **184** more pointer occurrences from the 499-name source selection, bringing it to **571,217**. [Compiler inputs and per-archive gains](evidence/cascaded-source-571217.json).
+
 The bounded GNU Inetutils option walks in dnsdomainname, hostname passed **266** canonical comparisons and **16** narrow- and wide-margin usage comparisons in the linked multicall executable. [Archive, executable and command hashes](evidence/inetutils-argp-usage-multicall-e4050d22c81b8d13.json).
 
 Including the byte-identical IPRoute2 `tipc` cleanup removed **128** further pointer occurrences from the selected compiler sources, bringing the count to **571,401** across 499 names. [Replayed sources and archive hash](evidence/cascaded-source-571401.json).
