@@ -2677,6 +2677,8 @@ Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer typ
 
 <a id="combined-pointer-checkpoints"></a>
 
+Cold E2fsprogs archives with bounded directory walks and shared layouts removed **341** more pointer type occurrences. The full compiler count is **530,024** across 499 names. [Archive and compiler-source receipts](evidence/cascaded-source-530024.json).
+
 The bounded directory walkers in badblocks, e2freefrag, e2fsck, e2image passed **168** canonical comparisons. [Compiler inputs, executable and results](evidence/e2fsprogs-dirent-tail-multicall-67f3257e1152e001.json).
 
 The first pointer-reduced static Coreutils trial reproduced the static control byte for byte, then linked four archives carrying the bounded option and help implementations. Its ELF passed **1,680** canonical GNU comparisons with **40** targeted checksum/ACL checks and **34** isolated-root checks. [Exact inputs, executables and comparisons](evidence/static-coreutils-bounded-options-four.json).

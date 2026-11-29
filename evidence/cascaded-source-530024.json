@@ -1,0 +1,35 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 530024,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 490618,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "5565dd5dde7885aa23ed5a2abb4f0d0ff335a659af2effd2f8e6cb0c0f5fe9e7",
+  "oracle_sha256": "a47ed292f0702e971d9fe4ffdc15249677e8ef720a947eaa9246909770939b10",
+  "previous_selection_sha256": "71903ad14b3c062d3526ad04908b3e5e56bc40f0d625e8a25402206d7a5235e3",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a": {
+      "candidate_sha256": "ebbcac44a79bfa22915e7e1b2ee2ce5cac0f21a4cfadfb1db85d11e78b37af3f",
+      "gain": 44,
+      "pilot_sha256": "62ac3bfc5238556b85147215a803d4b63b71da2e6c092f540834085a6ef81a63"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "candidate_sha256": "16230450adf3f62a172216eda260bde977dc384afca08c79b3912b8d80d1165c",
+      "gain": 244,
+      "pilot_sha256": "ff87dfb81a1d8736808309ce8a19e060ab855f4c1f43c6647a905bde65e2956e"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a": {
+      "candidate_sha256": "b4c383b1d0fd89498f34b601e4597003a2a09cd137c62e0f968b8a0ef03eaba0",
+      "gain": 53,
+      "pilot_sha256": "936c2e9665b108340c1389fb39e69077a612746eb734c3d29d56282a4e58f34c"
+    }
+  },
+  "selection_delta_sha256": "a5d5616b0332b64d7495d9b0a34aa66dea86b626a7b8c1a63083dd407c9b70e5",
+  "selection_sha256": "a72f95e210cbd71ccac1389e55a9059fbead1207bf1aad9f17a1561b8e82f4a8"
+}
