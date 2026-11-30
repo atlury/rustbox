@@ -376,6 +376,20 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let r = rustbox_core::util_linux::colcrt_rub(col, n);
         expected.push(format!("colcrtrub:{col}:{n}:{r}"));
     }
+    for (b8, b6) in [(0x00u8, 0x11u8), (0xa7, 0x44), (0xc0, 0x70), (0xe0, 0xf3)] {
+        let vc = rustbox_core::util_linux::uuid_variant_code(b8);
+        let vn = rustbox_core::util_linux::uuid_version_nibble(b6);
+        expected.push(format!("uuidvt:{b8}:{b6}:{vc}:{vn}"));
+    }
+    for (wm, hl, wh, nh) in [
+        (3usize, 7usize, 9usize, false),
+        (3, 7, 9, true),
+        (36, 4, 37, false),
+        (0, 4, 31, true),
+    ] {
+        let w = rustbox_core::util_linux::scols_column_width(wm, hl, wh, nh);
+        expected.push(format!("scolsw:{wm}:{hl}:{wh}:{nh}:{w}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

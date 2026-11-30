@@ -903,6 +903,148 @@ pub fn parse_ul_timespec_or_err(
     Ok((sec, nsec))
 }
 
+#[inline]
+pub fn uuid_variant_code(b8: u8) -> u8 {
+    if (b8 & 0x80) == 0 {
+        0
+    } else if (b8 & 0x40) == 0 {
+        1
+    } else if (b8 & 0x20) == 0 {
+        2
+    } else {
+        3
+    }
+}
+
+#[inline]
+pub fn uuid_version_nibble(b6: u8) -> u8 {
+    (b6 >> 4) & 0x0f
+}
+
+#[inline]
+pub fn scols_column_width(wmax: usize, hdr_len: usize, whint: usize, no_header: bool) -> usize {
+    let wmin = if no_header || hdr_len == 0 { 1 } else { hdr_len };
+    let w = if wmax <= wmin {
+        wmin
+    } else if whint >= 1 && wmax < whint && wmin < whint {
+        whint
+    } else {
+        wmax
+    };
+    if wmax == 0 && no_header && wmin == 1 && w <= 1 {
+        0
+    } else {
+        w
+    }
+}
+
+pub fn uuid_extract_unix_usec(uu: &[u8; 16]) -> Option<(i64, u32)> {
+    const GREGORIAN_OFFSET: u64 = 0x01B2_1DD2_1381_4000;
+    if uuid_variant_code(uu[8]) != 1 {
+        return None;
+    }
+    let ver = uuid_version_nibble(uu[6]);
+    match ver {
+        1 => {
+            let time_low = u64::from(u32::from_be_bytes([uu[0], uu[1], uu[2], uu[3]]));
+            let time_mid = u64::from(u16::from_be_bytes([uu[4], uu[5]]));
+            let time_hi = u64::from(u16::from_be_bytes([uu[6], uu[7]]) & 0x0fff);
+            let ticks = (time_hi << 48) | (time_mid << 32) | time_low;
+            let unix_ticks = ticks.wrapping_sub(GREGORIAN_OFFSET) as i64;
+            let sec = unix_ticks.div_euclid(10_000_000);
+            let usec = (unix_ticks.rem_euclid(10_000_000) / 10) as u32;
+            Some((sec, usec))
+        }
+        6 => {
+            let time_high = u64::from(u32::from_be_bytes([uu[0], uu[1], uu[2], uu[3]]));
+            let time_mid = u64::from(u16::from_be_bytes([uu[4], uu[5]]));
+            let time_low = u64::from(u16::from_be_bytes([uu[6], uu[7]]) & 0x0fff);
+            let ticks = (time_high << 28) | (time_mid << 12) | time_low;
+            let unix_ticks = ticks.wrapping_sub(GREGORIAN_OFFSET) as i64;
+            let sec = unix_ticks.div_euclid(10_000_000);
+            let usec = (unix_ticks.rem_euclid(10_000_000) / 10) as u32;
+            Some((sec, usec))
+        }
+        7 => {
+            let ms = u64::from_be_bytes([0, 0, uu[0], uu[1], uu[2], uu[3], uu[4], uu[5]]);
+            let sec = (ms / 1000) as i64;
+            let usec = ((ms % 1000) * 1000) as u32;
+            Some((sec, usec))
+        }
+        _ => None,
+    }
+}
+
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m as u32, d as u32)
+}
+
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m_adj = if m > 2 { m as u64 - 3 } else { m as u64 + 9 };
+    let doy = (153 * m_adj + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + (doe as i64) - 719468
+}
+
+#[inline]
+pub fn weekday_from_days(days: i64) -> usize {
+    (days + 4).rem_euclid(7) as usize
+}
+
+pub fn utc_parts_from_unix(sec: i64) -> (i64, u32, u32, u32, u32, u32, usize) {
+    let days = sec.div_euclid(86400);
+    let rem = sec.rem_euclid(86400) as u32;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let s = rem % 60;
+    let (year, month, day) = civil_from_days(days);
+    let wday = weekday_from_days(days);
+    (year, month, day, hour, min, s, wday)
+}
+
+pub fn format_utc_iso_usec(sec: i64, usec: u32, sep: u8) -> Vec<u8> {
+    let (year, month, day, hour, min, s, _) = utc_parts_from_unix(sec);
+    let sep_ch = sep as char;
+    alloc::format!(
+        "{year:04}-{month:02}-{day:02}{sep_ch}{hour:02}:{min:02}:{s:02},{usec:06}+00:00"
+    )
+    .into_bytes()
+}
+
+pub fn parse_ul_f64_or_err(
+    program_name: &[u8],
+    arg: &[u8],
+    errmsg: &[u8],
+) -> Result<f64, Vec<u8>> {
+    let s_trimmed = trim_leading_ws(arg);
+    if s_trimmed.is_empty() {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    let Ok(s) = core::str::from_utf8(s_trimmed) else {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    };
+    let s_no_nl = s.trim_end();
+    if let Ok(v) = s_no_nl.parse::<f64>() {
+        if v.is_finite() {
+            return Ok(v);
+        }
+    }
+    Err(format_parse_err(program_name, errmsg, arg, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

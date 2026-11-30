@@ -3043,4 +3043,461 @@ impl Sys for LinuxX86_64Sys {
         cvt(unsafe { syscall1(SYS_SWAPOFF, c_path.as_ptr() as usize) })?;
         Ok(())
     }
+
+    fn fcntl_pipe_getsz(&self, fd: i32) -> Result<i32, i32> {
+        const F_GETPIPE_SZ: usize = 1032;
+        cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_GETPIPE_SZ, 0) })
+            .map(|v| v as i32)
+    }
+
+    fn fcntl_pipe_setsz(&mut self, fd: i32, size: i32) -> Result<i32, i32> {
+        const F_SETPIPE_SZ: usize = 1031;
+        cvt(unsafe {
+            syscall3(
+                SYS_FCNTL,
+                fd as isize as usize,
+                F_SETPIPE_SZ,
+                size as isize as usize,
+            )
+        })
+        .map(|v| v as i32)
+    }
+
+    fn ioctl_fionread(&self, fd: i32) -> Result<i32, i32> {
+        const FIONREAD: usize = 0x541b;
+        let mut val: i32 = 0;
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FIONREAD,
+                (&mut val as *mut i32) as usize,
+            )
+        })?;
+        Ok(val)
+    }
+
+    fn open_blkdiscard_fd(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let flags = O_RDWR | if force { 0 } else { O_EXCL };
+        cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                0,
+            )
+        })
+        .map(|fd| fd as i32)
+    }
+
+    fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
+        const BLKGETSIZE64: usize = 0x8008_1272;
+        const BLKSSZGET: usize = 0x1268;
+        let mut blksize: u64 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                BLKGETSIZE64,
+                (&mut blksize as *mut u64) as usize,
+            )
+        }) {
+            return Err((b"BLKGETSIZE64 ioctl failed", e));
+        }
+        let mut secsize: i32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                BLKSSZGET,
+                (&mut secsize as *mut i32) as usize,
+            )
+        }) {
+            return Err((b"BLKSSZGET ioctl failed", e));
+        }
+        Ok((blksize, secsize))
+    }
+
+    fn blkdev_discard_range(&mut self, fd: i32, act: u8, start: u64, len: u64) -> Result<(), i32> {
+        const BLKDISCARD: usize = 0x1277;
+        const BLKSECDISCARD: usize = 0x127d;
+        const BLKZEROOUT: usize = 0x127f;
+        let req = match act {
+            1 => BLKZEROOUT,
+            2 => BLKSECDISCARD,
+            _ => BLKDISCARD,
+        };
+        let range = [start, len];
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                req,
+                range.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_WRONLY | O_NONBLOCK,
+                0,
+            )
+        })
+        .map(|fd| fd as i32)
+    }
+
+    fn ioctl_int_out(&self, fd: i32, req: u64, init: i32) -> Result<(i32, i32), i32> {
+        let mut val = init;
+        let rv = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                req as usize,
+                (&mut val as *mut i32) as usize,
+            )
+        })?;
+        Ok((rv as i32, val))
+    }
+
+    fn ioctl_val(&mut self, fd: i32, req: u64, val: i64) -> Result<i32, i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                req as usize,
+                val as isize as usize,
+            )
+        })
+        .map(|rv| rv as i32)
+    }
+
+    fn faccessat_nofollow(&self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        match cvt(unsafe {
+            syscall4(
+                SYS_FACCESSAT2,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                0,
+                AT_SYMLINK_NOFOLLOW,
+            )
+        }) {
+            Ok(_) => Ok(()),
+            Err(38) | Err(22) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn acquire_pwd_lock(&mut self) -> Result<i32, i32> {
+        const F_SETLKW: usize = 7;
+        const F_WRLCK: i16 = 1;
+        #[repr(C)]
+        struct RawFlock {
+            l_type: i16,
+            l_whence: i16,
+            l_start: i64,
+            l_len: i64,
+            l_pid: i32,
+        }
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/etc/.pwd.lock\0".as_ptr() as usize,
+                O_WRONLY | O_CREAT | O_CLOEXEC,
+                0o600,
+            )
+        })? as i32;
+        let fl = RawFlock {
+            l_type: F_WRLCK,
+            l_whence: 0,
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+        };
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_FCNTL,
+                fd as isize as usize,
+                F_SETLKW,
+                (&fl as *const RawFlock) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err(e);
+        }
+        Ok(fd)
+    }
+
+    fn run_editor_wait(&mut self, editor: &[u8], argv0: &[u8], file_arg: &[u8]) -> Result<i32, i32> {
+        const WUNTRACED: usize = 2;
+        const SIGSTOP: i32 = 19;
+        match cvt(unsafe { syscall0(SYS_FORK) })? {
+            0 => {
+                let err = self.execvp(editor, &[argv0, file_arg]);
+                let code = if err == ENOENT { 127 } else { 126 };
+                unsafe { syscall1(SYS_EXIT_GROUP, code) };
+                loop {}
+            }
+            child_u => {
+                let child = child_u as i32;
+                let mut wstatus: i32 = 0;
+                loop {
+                    match cvt(unsafe {
+                        syscall4(
+                            SYS_WAIT4,
+                            child as isize as usize,
+                            (&mut wstatus as *mut i32) as usize,
+                            WUNTRACED,
+                            0,
+                        )
+                    }) {
+                        Ok(_) => {
+                            if (wstatus & 0xff) == 0x7f {
+                                let _ = unsafe { syscall2(SYS_KILL, 0, SIGSTOP as usize) };
+                                let _ = unsafe {
+                                    syscall2(SYS_KILL, child as isize as usize, SIGCONT as usize)
+                                };
+                                continue;
+                            }
+                            return Ok(wstatus);
+                        }
+                        Err(e) if e == EINTR => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn run_pty_replay(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        echo: bool,
+        steps: &[(u64, u32, Vec<u8>)],
+    ) -> Result<i32, (&'static [u8], i32)> {
+        const TIOCSPTLCK: usize = 0x4004_5431;
+        const TIOCGPTN: usize = 0x8004_5430;
+        const ECHO_FLAG: u32 = 0o10;
+
+        let master = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/dev/ptmx\0".as_ptr() as usize,
+                O_RDWR | O_NOCTTY | O_CLOEXEC,
+                0,
+            )
+        })
+        .map_err(|e| (&b"failed to create pseudo-terminal"[..], e))? as i32;
+
+        let unlock: i32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCSPTLCK,
+                (&unlock as *const i32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err((b"failed to create pseudo-terminal", e));
+        }
+
+        let mut pty_nr: u32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCGPTN,
+                (&mut pty_nr as *mut u32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err((b"failed to create pseudo-terminal", e));
+        }
+
+        let slave_path = format!("/dev/pts/{pty_nr}\0");
+        let slave = match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                slave_path.as_ptr() as usize,
+                O_RDWR | O_NOCTTY,
+                0,
+            )
+        }) {
+            Ok(fd) => fd as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err((b"failed to create pseudo-terminal", e));
+            }
+        };
+
+        if let Ok(mut tio) = self.tcgetattr_fd(slave) {
+            if echo {
+                tio.c_lflag |= ECHO_FLAG;
+            } else {
+                tio.c_lflag &= !ECHO_FLAG;
+            }
+            let _ = self.tcsetattr_fd(slave, false, &tio);
+        }
+
+        let child = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(0) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                let _ = unsafe { syscall0(SYS_SETSID) };
+                let _ = unsafe { syscall3(SYS_IOCTL, slave as isize as usize, TIOCSCTTY, 0) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 0) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 1) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 2) };
+                if slave > 2 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+                }
+                let shname = shell.rsplit(|&b| b == b'/').next().unwrap_or(shell);
+                let err = match command {
+                    Some(cmd) => self.execvp(shell, &[shname, b"-c", cmd]),
+                    None => self.execvp(shell, &[shname, b"-i"]),
+                };
+                let code = if err == ENOENT { 127 } else { 126 };
+                unsafe { syscall1(SYS_EXIT_GROUP, code) };
+                loop {}
+            }
+            Ok(pid) => pid as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err((b"cannot create child process", e));
+            }
+        };
+
+        let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+
+        #[repr(C)]
+        struct PollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        let mut buf = [0u8; 4096];
+        let mut step_idx = 0usize;
+        let mut deadline = Timespec { tv_sec: 0, tv_nsec: 0 };
+        let _ = unsafe {
+            syscall2(
+                SYS_CLOCK_GETTIME,
+                CLOCK_MONOTONIC,
+                (&mut deadline as *mut Timespec) as usize,
+            )
+        };
+        if let Some((sec, nsec, _)) = steps.first() {
+            deadline.tv_sec = deadline.tv_sec.saturating_add(*sec as i64);
+            deadline.tv_nsec += *nsec as i64;
+            if deadline.tv_nsec >= 1_000_000_000 {
+                deadline.tv_sec += 1;
+                deadline.tv_nsec -= 1_000_000_000;
+            }
+        }
+        let mut sent_eof = false;
+
+        loop {
+            let mut rem_ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+            let use_timeout = if step_idx < steps.len() {
+                let mut now = Timespec { tv_sec: 0, tv_nsec: 0 };
+                let _ = unsafe {
+                    syscall2(
+                        SYS_CLOCK_GETTIME,
+                        CLOCK_MONOTONIC,
+                        (&mut now as *mut Timespec) as usize,
+                    )
+                };
+                if now.tv_sec > deadline.tv_sec
+                    || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)
+                {
+                    let _ = write_all_fd(master, &steps[step_idx].2);
+                    step_idx += 1;
+                    if let Some((sec, nsec, _)) = steps.get(step_idx) {
+                        deadline.tv_sec = now.tv_sec.saturating_add(*sec as i64);
+                        deadline.tv_nsec = now.tv_nsec + (*nsec as i64);
+                        if deadline.tv_nsec >= 1_000_000_000 {
+                            deadline.tv_sec += 1;
+                            deadline.tv_nsec -= 1_000_000_000;
+                        }
+                    }
+                    continue;
+                }
+                let mut rs = deadline.tv_sec - now.tv_sec;
+                let mut rn = deadline.tv_nsec - now.tv_nsec;
+                if rn < 0 {
+                    rs -= 1;
+                    rn += 1_000_000_000;
+                }
+                rem_ts = Timespec { tv_sec: rs, tv_nsec: rn };
+                true
+            } else {
+                if !sent_eof {
+                    let _ = write_all_fd(master, &[4u8]);
+                    sent_eof = true;
+                }
+                false
+            };
+
+            let mut pfd = PollFd {
+                fd: master,
+                events: POLLIN,
+                revents: 0,
+            };
+            let ts_ptr = if use_timeout {
+                (&rem_ts as *const Timespec) as usize
+            } else {
+                0
+            };
+            match cvt(unsafe {
+                syscall5(SYS_PPOLL, (&mut pfd as *mut PollFd) as usize, 1, ts_ptr, 0, 8)
+            }) {
+                Ok(0) => continue,
+                Ok(_) => {
+                    match cvt(unsafe {
+                        syscall3(SYS_READ, master as isize as usize, buf.as_mut_ptr() as usize, buf.len())
+                    }) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            let _ = write_all_fd(1, &buf[..n]);
+                        }
+                        Err(_) => break,
+                    }
+                }
+                Err(e) if e == EINTR => continue,
+                Err(_) => break,
+            }
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+        let mut wstatus: i32 = 0;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    child as isize as usize,
+                    (&mut wstatus as *mut i32) as usize,
+                    0,
+                    0,
+                )
+            }) {
+                Ok(_) => break,
+                Err(e) if e == EINTR => continue,
+                Err(_) => break,
+            }
+        }
+        Ok(wstatus)
+    }
 }

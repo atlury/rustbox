@@ -886,4 +886,70 @@ impl Sys for MockSys {
     fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(1)
     }
+
+    fn fcntl_pipe_getsz(&self, _fd: i32) -> Result<i32, i32> {
+        Err(9)
+    }
+
+    fn fcntl_pipe_setsz(&mut self, _fd: i32, size: i32) -> Result<i32, i32> {
+        Ok(size)
+    }
+
+    fn ioctl_fionread(&self, _fd: i32) -> Result<i32, i32> {
+        Ok(0)
+    }
+
+    fn open_blkdiscard_fd(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
+        if self.files.contains_key(path) {
+            Ok(10)
+        } else {
+            Err(2)
+        }
+    }
+
+    fn blkdev_geometry(&self, _fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
+        Err((b"BLKGETSIZE64 ioctl failed", 25))
+    }
+
+    fn blkdev_discard_range(&mut self, _fd: i32, _act: u8, _start: u64, _len: u64) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32> {
+        if self.files.contains_key(path) {
+            Ok(10)
+        } else {
+            Err(2)
+        }
+    }
+
+    fn ioctl_int_out(&self, _fd: i32, _req: u64, _init: i32) -> Result<(i32, i32), i32> {
+        Err(25)
+    }
+
+    fn ioctl_val(&mut self, _fd: i32, _req: u64, _val: i64) -> Result<i32, i32> {
+        Err(25)
+    }
+
+    fn faccessat_nofollow(&self, _path: &[u8]) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn acquire_pwd_lock(&mut self) -> Result<i32, i32> {
+        Err(13)
+    }
+
+    fn run_editor_wait(&mut self, _editor: &[u8], _argv0: &[u8], _file_arg: &[u8]) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn run_pty_replay(
+        &mut self,
+        _shell: &[u8],
+        _command: Option<&[u8]>,
+        _echo: bool,
+        _steps: &[(u64, u32, Vec<u8>)],
+    ) -> Result<i32, (&'static [u8], i32)> {
+        Err((b"failed to create pseudo-terminal", 38))
+    }
 }

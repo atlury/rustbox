@@ -332,6 +332,25 @@ pub trait Sys {
     fn sysv_semget(&mut self, key: i32, nsems: i32, semflg: i32) -> Result<i32, i32>;
     fn posix_mq_create(&mut self, name: &[u8], mode: u32) -> Result<(), i32>;
     fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32>;
+    fn fcntl_pipe_getsz(&self, fd: i32) -> Result<i32, i32>;
+    fn fcntl_pipe_setsz(&mut self, fd: i32, size: i32) -> Result<i32, i32>;
+    fn ioctl_fionread(&self, fd: i32) -> Result<i32, i32>;
+    fn open_blkdiscard_fd(&mut self, path: &[u8], force: bool) -> Result<i32, i32>;
+    fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)>;
+    fn blkdev_discard_range(&mut self, fd: i32, act: u8, start: u64, len: u64) -> Result<(), i32>;
+    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn ioctl_int_out(&self, fd: i32, req: u64, init: i32) -> Result<(i32, i32), i32>;
+    fn ioctl_val(&mut self, fd: i32, req: u64, val: i64) -> Result<i32, i32>;
+    fn faccessat_nofollow(&self, path: &[u8]) -> Result<(), i32>;
+    fn acquire_pwd_lock(&mut self) -> Result<i32, i32>;
+    fn run_editor_wait(&mut self, editor: &[u8], argv0: &[u8], file_arg: &[u8]) -> Result<i32, i32>;
+    fn run_pty_replay(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        echo: bool,
+        steps: &[(u64, u32, Vec<u8>)],
+    ) -> Result<i32, (&'static [u8], i32)>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -116,12 +116,14 @@ def cases() -> list[Case]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--canonical-directory", type=Path, required=True)
     parser.add_argument("--hybrid", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     failures = []
-    all_cases = cases()
+    excluded = set(args.exclude)
+    all_cases = [case for case in cases() if case.applet not in excluded]
     for number, case in enumerate(all_cases, 1):
         with tempfile.TemporaryDirectory(prefix="rustbox-util-c-") as left, tempfile.TemporaryDirectory(prefix="rustbox-util-r-") as right:
             canonical = invoke([case.applet], case, Path(left), executable=args.canonical_directory / case.applet)

@@ -11,6 +11,7 @@ pub mod base64;
 pub mod basename;
 pub mod basenc;
 pub mod bits;
+pub mod blkdiscard;
 pub mod cat;
 pub mod chgrp;
 pub mod chmod;
@@ -66,6 +67,7 @@ pub mod kill;
 pub mod link;
 pub mod ln;
 pub mod logname;
+pub mod look;
 pub mod ls;
 pub mod lsirq;
 pub mod mcookie;
@@ -88,6 +90,7 @@ pub mod od;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
+pub mod pipesz;
 pub mod pivot_root;
 pub mod pr;
 pub mod printenv;
@@ -102,6 +105,7 @@ pub mod resizepart;
 pub mod rev;
 pub mod rm;
 pub mod rmdir;
+pub mod scriptlive;
 pub mod seq;
 pub mod setpgid;
 pub mod setsid;
@@ -130,15 +134,20 @@ pub mod true_false;
 pub mod truncate;
 pub mod tsort;
 pub mod tty;
+pub mod tunelp;
 pub mod uclampset;
 pub mod ul_line;
+pub mod ul_rename;
 pub mod uname_arch;
 pub mod unexpand;
 pub mod uniq;
 pub mod unlink;
 pub mod uptime;
 pub mod users;
+pub mod utmpdump;
 pub mod uuidgen;
+pub mod uuidparse;
+pub mod vipw;
 pub mod waitpid;
 pub mod wc;
 pub mod who;
@@ -164,6 +173,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "basenc", run: basenc::run },
     NativeApplet { name: "bits", run: bits::run },
+    NativeApplet { name: "blkdiscard", run: blkdiscard::run },
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmod", run: chmod::run },
@@ -217,6 +227,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
+    NativeApplet { name: "look", run: look::run },
     NativeApplet { name: "ls", run: ls::run_ls },
     NativeApplet { name: "lsirq", run: lsirq::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
@@ -240,6 +251,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
+    NativeApplet { name: "pipesz", run: pipesz::run },
     NativeApplet { name: "pivot_root", run: pivot_root::run },
     NativeApplet { name: "pr", run: pr::run },
     NativeApplet { name: "printenv", run: printenv::run },
@@ -249,11 +261,13 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "raw", run: raw::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
+    NativeApplet { name: "rename", run: ul_rename::run },
     NativeApplet { name: "renice", run: renice::run },
     NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "scriptlive", run: scriptlive::run },
     NativeApplet { name: "seq", run: seq::run },
     NativeApplet { name: "setpgid", run: setpgid::run },
     NativeApplet { name: "setsid", run: setsid::run },
@@ -287,6 +301,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "truncate", run: truncate::run },
     NativeApplet { name: "tsort", run: tsort::run },
     NativeApplet { name: "tty", run: tty::run },
+    NativeApplet { name: "tunelp", run: tunelp::run },
     NativeApplet { name: "uclampset", run: uclampset::run },
     NativeApplet { name: "uname", run: uname_arch::run_uname },
     NativeApplet { name: "unexpand", run: unexpand::run },
@@ -294,8 +309,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "utmpdump", run: utmpdump::run },
     NativeApplet { name: "uuidgen", run: uuidgen::run },
+    NativeApplet { name: "uuidparse", run: uuidparse::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
+    NativeApplet { name: "vipw", run: vipw::run },
     NativeApplet { name: "waitpid", run: waitpid::run },
     NativeApplet { name: "wc", run: wc::run },
     NativeApplet { name: "who", run: who::run },
@@ -335,7 +353,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 146);
+        assert_eq!(NATIVE_APPLETS.len(), 155);
     }
 
     #[test]
@@ -566,6 +584,26 @@ mod tests {
         assert_eq!(
             sys.stdout,
             b"IRQ TOTAL NAME\n  0   150 IO-APIC 2-edge timer\n"
+        );
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"words".to_vec(), b"alpha\nbeta\nbetatron\ngamma\n".to_vec());
+        assert_eq!(dispatch(b"look", b"look", &[b"beta", b"words"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"beta\nbetatron\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(
+                b"uuidparse",
+                b"uuidparse",
+                &[b"--noheadings", b"--output", b"UUID,VARIANT,TYPE", b"550e8400-e29b-41d4-a716-446655440000"],
+                &mut sys
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            sys.stdout,
+            b"550e8400-e29b-41d4-a716-446655440000  DCE       random\n"
         );
     }
 }

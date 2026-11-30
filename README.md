@@ -45,7 +45,7 @@ scoring, and correctness gates.
 | Upstream | Inventory | Pinned source oracle | Hybrid canonical parity | Integrated Rust applets |
 |---|---:|---:|---:|---:|
 | GNU Coreutils 9.12 | 108 | 108 | 106 | 106 |
-| util-linux 2.42.4 | 155 | 155 | 155 | 155 |
+| util-linux 2.42.4 | 155 | 155 | 154 | 154 |
 | GNU M4 1.4.21 | 1 | 1 | 1 | 1 |
 | pkgconf 3.0.11 | 5 | 5 | 5 | 5 |
 | File 5.48 | 1 | 1 | 1 | 1 |
@@ -111,10 +111,12 @@ behavioral parity through the multicall interface.
 The signed util-linux oracle is recorded in
 `evidence/util-linux-2.42.4-oracle.json`.  Its 155 public names comprise 132
 canonical executables and 23 upstream aliases.  The build explicitly excludes
-SELinux, systemd, audit, udev, Python bindings, and PAM lastlog integration;
-it retains the ordinary non-SELinux implementations, including `mkfifo`-like
-filesystem functionality elsewhere in Rustbox.  `setpriv`, `lastlog2`, and the
-legacy `raw` utility are deliberately enabled rather than silently omitted.
+SELinux, systemd, audit, udev, Python bindings, PAM lastlog integration, and
+`lastlog2` (`liblastlog2` / `libsqlite3`) under the no-SQLite policy while
+retaining classic Shadow `lastlog` and ordinary non-SELinux implementations,
+including `mkfifo`-like filesystem functionality elsewhere in Rustbox.
+`setpriv` and the legacy `raw` utility are deliberately enabled rather than
+silently omitted.
 The paired Clang/GCC command inventory is recorded in
 `evidence/util-linux-2.42.4-compdb.json`.  Translation, normalization,
 hybrid-link, differential, upstream-test, and Valgrind evidence for all
@@ -131,12 +133,12 @@ fourteen batches is in `evidence/util-linux-2.42.4-c2rust-small-01.json`,
 `evidence/util-linux-2.42.4-c2rust-small-11.json`,
 `evidence/util-linux-2.42.4-c2rust-small-12.json`,
 `evidence/util-linux-2.42.4-c2rust-small-13.json`, and
-`evidence/util-linux-2.42.4-c2rust-small-14.json`.  All 155 in-scope
+`evidence/util-linux-2.42.4-c2rust-small-14.json`.  All 154 in-scope
 util-linux applets have reached hybrid canonical parity and are integrated.
 
 The single combined executable and its collision-isolation manifest are
-recorded in `evidence/rustbox-multicall.json`.  One binary dispatches all 499
-distinct public names (106 Coreutils, 155 util-linux applets, GNU M4, five
+recorded in `evidence/rustbox-multicall.json`.  One binary dispatches all 498
+distinct public names (106 Coreutils, 154 util-linux applets, GNU M4, five
 pkgconf names, File, GNU patch, GNU sed, four GNU Diffutils applets, and GNU
 Grep's three public names, GNU bc and dc, attr's three tools, plus chacl,
 getfacl, and setfacl, plus LZ4's four public names, Less and lessecho, and all
@@ -2678,6 +2680,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+155 applets (`util-linux 2.42.4` batch 05 without SQLite `lastlog2`: `blkdiscard`, `look`, `pipesz`, `rename`, `scriptlive`, `tunelp`, `utmpdump`, `uuidparse`, `vipw` enrolled alongside `util-linux` batches 01–04 and all 106 non-SELinux GNU Coreutils 9.12 applets) now run in `#![no_std]` `#![forbid(unsafe_code)]` safe Rust (0 raw pointers and 0 `unsafe` across 187 safe files, plus 25 `sorry`-free Lean 4 proof files including `UtilLinuxParse` UUID variant/version bounds and `libsmartcols` column width lower bounds), eliminating 62,660 `c2rust` raw-pointer occurrences across 42 unplugged archives/objects plus `libsqlite3.so.0` `DT_NEEDED` in the 498-applet hybrid multicall (24,898,648 stripped bytes; 27,026/27,026 Clang+GCC differential cases and 152/152 Valgrind checks passed). [Standalone & Valgrind checks](evidence/native-wave-155.json) · [498-applet hybrid multicall checks](evidence/hybrid-multicall-155-native.json).
 
 146 applets (`util-linux 2.42.4` batch 04: `bits`, `chsh`, `colcrt`, `getino`, `ipcmk`, `mountpoint`, `swapoff`, `taskset`, `uclampset`, `waitpid` enrolled alongside `util-linux` batches 01–03 and all 106 non-SELinux GNU Coreutils 9.12 applets) now run in `#![no_std]` `#![forbid(unsafe_code)]` safe Rust (0 raw pointers and 0 `unsafe` across 178 safe files, plus 24 `sorry`-free Lean 4 proof files including `UtilLinuxBits` bitmask clear/partition/XOR involution, nibble indexing, and `colcrt` column-rub bounds), eliminating 59,903 `c2rust` raw-pointer occurrences across 40 unplugged archives/objects in the 499-applet hybrid multicall (24,848,568 stripped bytes; 26,930/26,930 Clang+GCC differential cases and 143/143 Valgrind checks passed). [Standalone & Valgrind checks](evidence/native-wave-146.json) · [499-applet hybrid multicall checks](evidence/hybrid-multicall-146-native.json).
 
@@ -5500,7 +5504,7 @@ parity.
 - [x] `kill` — hybrid canonical parity; repair score 5
 - [x] `last` — hybrid canonical parity; repair score 5
 - [x] `lastb` — hybrid canonical parity; repair score 5
-- [x] `lastlog2` — hybrid canonical parity; repair score 3
+- [ ] `lastlog2` — excluded by the no-PAM-lastlog2 / no-SQLite policy (classic Shadow `lastlog` integrated)
 - [x] `ldattach` — hybrid canonical parity; repair score 5
 - [x] `line` — hybrid canonical parity; repair score 3
 - [x] `linux32` — hybrid canonical parity; repair score 3

@@ -240,3 +240,14 @@ export_coreutils_main!(rustbox_ipcmk_main, b"ipcmk");
 export_coreutils_main!(rustbox_bits_main, b"bits");
 export_coreutils_main!(rustbox_swapoff_main, b"swapoff");
 export_coreutils_main!(rustbox_uclampset_main, b"uclampset");
+
+// util-linux-small-05 (9 applets -> 155 native applets; lastlog2 excluded under no-SQLite policy)
+export_coreutils_main!(rustbox_look_main, b"look");
+export_coreutils_main!(rustbox_pipesz_main, b"pipesz");
+export_coreutils_main!(rustbox_blkdiscard_main, b"blkdiscard");
+export_coreutils_main!(rustbox_tunelp_main, b"tunelp");
+export_coreutils_main!(rustbox_rename_main, b"rename");
+export_coreutils_main!(rustbox_uuidparse_main, b"uuidparse");
+export_coreutils_main!(rustbox_utmpdump_main, b"utmpdump");
+export_coreutils_main!(rustbox_scriptlive_main, b"scriptlive");
+export_coreutils_main!(rustbox_vipw_main, b"vipw");

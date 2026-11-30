@@ -144,8 +144,12 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    for ulb in ("01", "02", "03", "04"):
-        jobs.append(["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
+    for ulb in ("01", "02", "03", "04", "05"):
+        cmd = ["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py"]
+        if ulb == "05":
+            cmd.extend(["--exclude", "lastlog2"])
+        cmd.extend(["--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
+        jobs.append(cmd)
 
 def run_job(cmd):
     subprocess.run(cmd, check=True)
@@ -203,6 +207,15 @@ for case in (
     {{"applet": "bits", "arguments": ["0xeec2"], "status": 0}},
     {{"applet": "swapoff", "arguments": ["--version"], "status": 0}},
     {{"applet": "uclampset", "arguments": ["--version"], "status": 0}},
+    {{"applet": "look", "arguments": ["alpha", "left"], "setup": "comm", "status": 0}},
+    {{"applet": "pipesz", "arguments": ["--version"], "status": 0}},
+    {{"applet": "blkdiscard", "arguments": ["--version"], "status": 0}},
+    {{"applet": "tunelp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rename", "arguments": ["--no-act", "file", "renamed", "file"], "setup": "file", "status": 0}},
+    {{"applet": "uuidparse", "arguments": ["550e8400-e29b-41d4-a716-446655440000"], "status": 0}},
+    {{"applet": "utmpdump", "arguments": ["file"], "setup": "file", "status": 0}},
+    {{"applet": "scriptlive", "arguments": ["--version"], "status": 0}},
+    {{"applet": "vipw", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -316,10 +329,12 @@ PY
         "util_linux_03_gcc": json.loads((out_dir / "diff-ul-03-gcc.json").read_text()),
         "util_linux_04_clang": json.loads((out_dir / "diff-ul-04-clang.json").read_text()),
         "util_linux_04_gcc": json.loads((out_dir / "diff-ul-04-gcc.json").read_text()),
+        "util_linux_05_clang": json.loads((out_dir / "diff-ul-05-clang.json").read_text()),
+        "util_linux_05_gcc": json.loads((out_dir / "diff-ul-05-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-146.json"
+    receipt_path = ROOT / "evidence" / "native-wave-155.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

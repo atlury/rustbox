@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 40 util-linux).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 49 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
@@ -42,6 +42,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("basename"),
     native_applet!("basenc"),
     native_applet!("bits"),
+    native_applet!("blkdiscard"),
     native_applet!("cat"),
     native_applet!("chgrp"),
     native_applet!("chmod"),
@@ -95,6 +96,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("link"),
     native_applet!("ln"),
     native_applet!("logname"),
+    native_applet!("look"),
     native_applet!("ls"),
     native_applet!("lsirq"),
     native_applet!("mcookie"),
@@ -118,6 +120,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("paste"),
     native_applet!("pathchk"),
     native_applet!("pinky"),
+    native_applet!("pipesz"),
     native_applet!("pivot_root"),
     native_applet!("pr"),
     native_applet!("printenv"),
@@ -127,11 +130,13 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("raw"),
     native_applet!("readlink"),
     native_applet!("realpath"),
+    native_applet!("rename"),
     native_applet!("renice"),
     native_applet!("resizepart"),
     native_applet!("rev"),
     native_applet!("rm"),
     native_applet!("rmdir"),
+    native_applet!("scriptlive"),
     native_applet!("seq"),
     native_applet!("setpgid"),
     native_applet!("setsid"),
@@ -165,6 +170,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("truncate"),
     native_applet!("tsort"),
     native_applet!("tty"),
+    native_applet!("tunelp"),
     native_applet!("uclampset"),
     native_applet!("uname"),
     native_applet!("unexpand"),
@@ -172,8 +178,11 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("unlink"),
     native_applet!("uptime"),
     native_applet!("users"),
+    native_applet!("utmpdump"),
     native_applet!("uuidgen"),
+    native_applet!("uuidparse"),
     native_applet!("vdir"),
+    native_applet!("vipw"),
     native_applet!("waitpid"),
     native_applet!("wc"),
     native_applet!("who"),
@@ -265,7 +274,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 146);
+        assert_eq!(APPLETS.len(), 155);
         for name in [
             b"arch".as_slice(),
             b"base32",
