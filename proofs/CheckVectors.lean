@@ -20,6 +20,7 @@ open RustboxCore.WcStat
 open RustboxCore.ExtFloat
 open RustboxCore.BasencCut
 open RustboxCore.UtilLinuxText
+open RustboxCore.UtilLinuxUuidIso
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -237,3 +238,15 @@ def main : IO Unit := do
 
   for ct in ([0, 1, 7, 8, 9, 15] : List UInt64) do
     IO.println s!"colrmtab:{ct.toNat}:{(colrmTabAdvance ct).toNat}"
+
+  for (b6, ver) in ([(0x93#8, 5#8), (0xab#8, 3#8), (0xff#8, 4#8), (0x00#8, 7#8)] : List (BitVec 8 × BitVec 8)) do
+    IO.println s!"uuidver:{b6.toNat}:{ver.toNat}:{(uuidStampVer b6 ver).toNat}"
+
+  for b8 in ([0x00#8, 0x3f#8, 0x71#8, 0xe2#8, 0xff#8] : List (BitVec 8)) do
+    IO.println s!"uuidvar:{b8.toNat}:{(uuidStampVar b8).toNat}"
+
+  for (b0, b1, b2, b3) in ([(0x00#8, 0x08#8, 0x00#8, 0x00#8), (0x01#8, 0x02#8, 0x03#8, 0x04#8)] : List (BitVec 8 × BitVec 8 × BitVec 8 × BitVec 8)) do
+    IO.println s!"isole32:{b0.toNat}:{b1.toNat}:{b2.toNat}:{b3.toNat}:{(isoLe32 b0 b1 b2 b3).toNat}"
+
+  for (c, d) in ([(0#32, 4#32), (1#32, 0#32), (2#32, 7#32), (3#32, 0#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"ioprio:{c.toNat}:{d.toNat}:{(ioprioValue c d).toNat}"
