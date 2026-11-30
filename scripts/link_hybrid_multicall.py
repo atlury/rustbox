@@ -81,6 +81,8 @@ printf_ld_obj_path = str(build / "src/.rustbox-coreutils-small-20-printf-long-do
 seq_ld_obj_path = str(build / "src/.rustbox-coreutils-small-21-seq-long-double.o")
 sort_ld_obj_path = str(build / "src/.rustbox-coreutils-small-23-sort-long-double.o")
 ul_small01_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a"
+ul_small02_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a"
+ul_small03_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a"
 sed_vol_path = str(build / "src/.rustbox-sed/libsed_4_10_normalized_audit.a")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
@@ -167,6 +169,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_seq_ld_obj = 0
     dropped_sort_ld_obj = 0
     dropped_ul_small01 = 0
+    dropped_ul_small02 = 0
+    dropped_ul_small03 = 0
     for item in loads[first:last]:
         if ".so." in item:
             continue
@@ -285,6 +289,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == ul_small01_path:
             dropped_ul_small01 += 1
             continue
+        elif item == ul_small02_path:
+            dropped_ul_small02 += 1
+            continue
+        elif item == ul_small03_path:
+            dropped_ul_small03 += 1
+            continue
         elif item == small01_path:
             seen_small01 += 1
             if seen_small01 == 1:
@@ -331,6 +341,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_seq_ld_obj != 1
         or dropped_sort_ld_obj != 1
         or dropped_ul_small01 != 1
+        or dropped_ul_small02 != 1
+        or dropped_ul_small03 != 1
         or seen_small01 < 1
     ):
         raise RuntimeError(
@@ -345,7 +357,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 dropped_singlebin_ls, dropped_singlebin_chown, dropped_wc_avx512, dropped_wc_avx2,
                 dropped_wc_cpu_obj, dropped_numfmt_obj,
                 dropped_od_float_obj, dropped_printf_ld_obj, dropped_seq_ld_obj, dropped_sort_ld_obj,
-                dropped_ul_small01,
+                dropped_ul_small01, dropped_ul_small02, dropped_ul_small03,
                 seen_small01,
             )
         )
@@ -390,16 +402,20 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "wc",
         "cp", "ginstall", "mv", "od", "printf", "seq", "sort",
     ]
-    native_util_linux_10 = [
+    native_util_linux_30 = [
         "line", "setpgid", "exch", "ctrlaltdel", "setsid",
         "choom", "fadvise", "colrm", "mcookie", "rev",
+        "pivot_root", "delpart", "addpart", "findfs", "nologin",
+        "resizepart", "mkfs", "fsfreeze", "isosize", "mesg",
+        "swaplabel", "lsirq", "newgrp", "uuidgen", "switch_root",
+        "raw", "renice", "ionice", "fdformat", "copyfilerange",
     ]
     for applet in native_coreutils_106:
         sym_name = "lbracket" if applet == "[" else applet
         expected_sym = f"single_binary_main_{sym_name}"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
-    for applet in native_util_linux_10:
+    for applet in native_util_linux_30:
         expected_sym = f"rustbox_{applet}_main"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
@@ -429,6 +445,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "coreutils_small_22_normalized_reachable",
         "coreutils_small_23_normalized_reachable",
         "util_linux_small_01_normalized_reachable",
+        "util_linux_small_02_normalized_reachable",
+        "util_linux_small_03_normalized_reachable",
     ):
         if forbidden in syms:
             raise RuntimeError(f"forbidden c2rust symbol residue found: {forbidden}")
@@ -470,12 +488,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         ("clang", "/rustbox-util-linux/canonical-clang-compdb"),
         ("gcc", "/rustbox-util-linux/canonical-gcc-compdb"),
     ):
-        diff_jobs.append(
-            ["python3", "/work/tests/util-linux-small-01-differential.py",
-             "--canonical-directory", udir,
-             "--hybrid", str(stripped),
-             "--output", str(receipt_dir / f"diff-ul-01-{label}.json")]
-        )
+        for ulb in ("01", "02", "03"):
+            diff_jobs.append(
+                ["python3", f"/work/tests/util-linux-small-{ulb}-differential.py",
+                 "--canonical-directory", udir,
+                 "--hybrid", str(stripped),
+                 "--output", str(receipt_dir / f"diff-ul-{ulb}-{label}.json")]
+            )
 
     def _run_diff(cmd):
         subprocess.run(cmd, check=True)
@@ -504,8 +523,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         smoke_checks.append(argv[1])
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_10),
-        "c2rust_raw_pointers_eliminated": 54250,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_30),
+        "c2rust_raw_pointers_eliminated": 57664,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -548,6 +567,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             ".rustbox-coreutils-small-21-seq-long-double.o",
             ".rustbox-coreutils-small-23-sort-long-double.o",
             "libutil_linux_small_01_normalized_reachable.a",
+            "libutil_linux_small_02_normalized_reachable.a",
+            "libutil_linux_small_03_normalized_reachable.a",
         ],
         "true_false_clang": json.loads((receipt_dir / "diff-tf-clang.json").read_text()),
         "true_false_gcc": json.loads((receipt_dir / "diff-tf-gcc.json").read_text()),
@@ -599,11 +620,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "batch_23_gcc": json.loads((receipt_dir / "diff-23-gcc.json").read_text()),
         "util_linux_01_clang": json.loads((receipt_dir / "diff-ul-01-clang.json").read_text()),
         "util_linux_01_gcc": json.loads((receipt_dir / "diff-ul-01-gcc.json").read_text()),
+        "util_linux_02_clang": json.loads((receipt_dir / "diff-ul-02-clang.json").read_text()),
+        "util_linux_02_gcc": json.loads((receipt_dir / "diff-ul-02-gcc.json").read_text()),
+        "util_linux_03_clang": json.loads((receipt_dir / "diff-ul-03-clang.json").read_text()),
+        "util_linux_03_gcc": json.loads((receipt_dir / "diff-ul-03-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-116-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-136-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

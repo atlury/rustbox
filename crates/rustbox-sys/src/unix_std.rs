@@ -8,7 +8,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, FloppyParam, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState,
+    TimeoutOutcome, UtsName,
 };
 
 pub struct UnixStdSys;
@@ -663,5 +664,113 @@ impl Sys for UnixStdSys {
         _argv: &[&[u8]],
     ) -> Result<i32, (&'static [u8], i32)> {
         Err((b"setsid failed", 95))
+    }
+
+    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
+        use std::os::unix::io::IntoRawFd;
+        let p = Path::new(OsStr::from_bytes(path));
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(p)
+            .map(|f| f.into_raw_fd())
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn pread_fd(&mut self, _fd: i32, _buf: &mut [u8], _offset: i64) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn fchmod_fd(&mut self, _fd: i32, _mode: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn pivot_root_paths(&mut self, _new_root: &[u8], _put_old: &[u8]) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn blkpg_part(
+        &mut self,
+        _fd: i32,
+        _op: i32,
+        _pno: i32,
+        _start_bytes: i64,
+        _length_bytes: i64,
+    ) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn fsfreeze_fd(&mut self, _fd: i32, _freeze: bool) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn getpriority_who(&self, _which: i32, _who: u32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn setpriority_who(&mut self, _which: i32, _who: u32, _prio: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn ioprio_get(&self, _which: i32, _who: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn ioprio_set(&mut self, _which: i32, _who: i32, _ioprio: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn copy_file_range_fd(
+        &mut self,
+        _fd_in: i32,
+        _off_in: &mut i64,
+        _fd_out: i32,
+        _off_out: &mut i64,
+        _len: usize,
+    ) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn mount_move(&mut self, _src: &[u8], _target: &[u8]) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn umount_flags(&mut self, _target: &[u8], _flags: i32) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn cleanup_old_root_if_initramfs(&mut self, _cfd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
+        self.execvp(file, argv)
+    }
+
+    fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
+        self.euidaccess(path, 1)
+    }
+
+    fn raw_ioctl(
+        &mut self,
+        _fd: i32,
+        _set: bool,
+        _raw_minor: i32,
+        _block_major: u64,
+        _block_minor: u64,
+    ) -> Result<(u64, u64), i32> {
+        Err(25)
+    }
+
+    fn floppy_get_prm(&self, _fd: i32) -> Result<FloppyParam, i32> {
+        Err(25)
+    }
+
+    fn floppy_format_beg_end(&mut self, _fd: i32, _begin: bool) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn floppy_format_track(&mut self, _fd: i32, _head: u32, _track: u32) -> Result<(), i32> {
+        Err(25)
     }
 }

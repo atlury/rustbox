@@ -94,6 +94,14 @@ pub struct TermiosState {
     pub c_cc: [u8; 32],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FloppyParam {
+    pub size: u32,
+    pub sect: u32,
+    pub head: u32,
+    pub track: u32,
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -251,6 +259,47 @@ pub trait Sys {
         file: &[u8],
         argv: &[&[u8]],
     ) -> Result<i32, (&'static [u8], i32)>;
+    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32>;
+    fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32>;
+    fn pivot_root_paths(&mut self, new_root: &[u8], put_old: &[u8]) -> Result<(), i32>;
+    fn blkpg_part(
+        &mut self,
+        fd: i32,
+        op: i32,
+        pno: i32,
+        start_bytes: i64,
+        length_bytes: i64,
+    ) -> Result<(), i32>;
+    fn fsfreeze_fd(&mut self, fd: i32, freeze: bool) -> Result<(), i32>;
+    fn getpriority_who(&self, which: i32, who: u32) -> Result<i32, i32>;
+    fn setpriority_who(&mut self, which: i32, who: u32, prio: i32) -> Result<(), i32>;
+    fn ioprio_get(&self, which: i32, who: i32) -> Result<i32, i32>;
+    fn ioprio_set(&mut self, which: i32, who: i32, ioprio: i32) -> Result<(), i32>;
+    fn copy_file_range_fd(
+        &mut self,
+        fd_in: i32,
+        off_in: &mut i64,
+        fd_out: i32,
+        off_out: &mut i64,
+        len: usize,
+    ) -> Result<usize, i32>;
+    fn mount_move(&mut self, src: &[u8], target: &[u8]) -> Result<(), i32>;
+    fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32>;
+    fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32>;
+    fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32;
+    fn access_exec(&self, path: &[u8]) -> Result<(), i32>;
+    fn raw_ioctl(
+        &mut self,
+        fd: i32,
+        set: bool,
+        raw_minor: i32,
+        block_major: u64,
+        block_minor: u64,
+    ) -> Result<(u64, u64), i32>;
+    fn floppy_get_prm(&self, fd: i32) -> Result<FloppyParam, i32>;
+    fn floppy_format_beg_end(&mut self, fd: i32, begin: bool) -> Result<(), i32>;
+    fn floppy_format_track(&mut self, fd: i32, head: u32, track: u32) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

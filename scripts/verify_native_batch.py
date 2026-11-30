@@ -144,7 +144,8 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    jobs.append(["python3", "/work/tests/util-linux-small-01-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-01-{{label}}.json"])
+    for ulb in ("01", "02", "03"):
+        jobs.append(["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
 
 def run_job(cmd):
     subprocess.run(cmd, check=True)
@@ -172,6 +173,26 @@ for case in (
     {{"applet": "colrm", "arguments": [], "status": 0}},
     {{"applet": "mcookie", "arguments": [], "status": 0}},
     {{"applet": "rev", "arguments": [], "status": 0}},
+    {{"applet": "pivot_root", "arguments": ["--version"], "status": 0}},
+    {{"applet": "delpart", "arguments": ["--version"], "status": 0}},
+    {{"applet": "addpart", "arguments": ["--version"], "status": 0}},
+    {{"applet": "findfs", "arguments": ["not-a-tag"], "status": 0}},
+    {{"applet": "nologin", "arguments": ["-V"], "status": 1}},
+    {{"applet": "resizepart", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mkfs", "arguments": ["-V"], "status": 0}},
+    {{"applet": "fsfreeze", "arguments": ["--version"], "status": 0}},
+    {{"applet": "isosize", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mesg", "arguments": ["--version"], "status": 0}},
+    {{"applet": "swaplabel", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lsirq", "arguments": ["--version"], "status": 0}},
+    {{"applet": "newgrp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "uuidgen", "arguments": ["--sha1", "--namespace", "@dns", "--name", "rustbox"], "status": 0}},
+    {{"applet": "switch_root", "arguments": ["--version"], "status": 0}},
+    {{"applet": "raw", "arguments": ["--version"], "status": 0}},
+    {{"applet": "renice", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ionice", "arguments": ["--version"], "status": 0}},
+    {{"applet": "fdformat", "arguments": ["--version"], "status": 0}},
+    {{"applet": "copyfilerange", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -279,10 +300,14 @@ PY
         "batch_23_gcc": json.loads((out_dir / "diff-23-gcc.json").read_text()),
         "util_linux_01_clang": json.loads((out_dir / "diff-ul-01-clang.json").read_text()),
         "util_linux_01_gcc": json.loads((out_dir / "diff-ul-01-gcc.json").read_text()),
+        "util_linux_02_clang": json.loads((out_dir / "diff-ul-02-clang.json").read_text()),
+        "util_linux_02_gcc": json.loads((out_dir / "diff-ul-02-gcc.json").read_text()),
+        "util_linux_03_clang": json.loads((out_dir / "diff-ul-03-clang.json").read_text()),
+        "util_linux_03_gcc": json.loads((out_dir / "diff-ul-03-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-116.json"
+    receipt_path = ROOT / "evidence" / "native-wave-136.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

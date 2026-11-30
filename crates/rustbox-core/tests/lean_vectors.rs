@@ -343,6 +343,24 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let adv = rustbox_core::util_linux::colrm_tab_advance(ct);
         expected.push(format!("colrmtab:{ct}:{adv}"));
     }
+    for (b6, ver) in [(0x93u8, 5u8), (0xab, 3), (0xff, 4), (0x00, 7)] {
+        let stamped = rustbox_core::util_linux::uuid_stamp_ver(b6, ver);
+        expected.push(format!("uuidver:{b6}:{ver}:{stamped}"));
+    }
+    for b8 in [0x00u8, 0x3f, 0x71, 0xe2, 0xff] {
+        let stamped = rustbox_core::util_linux::uuid_stamp_var(b8);
+        expected.push(format!("uuidvar:{b8}:{stamped}"));
+    }
+    for (b0, b1, b2, b3) in [(0x00u8, 0x08u8, 0x00u8, 0x00u8), (0x01, 0x02, 0x03, 0x04)] {
+        let val = rustbox_core::util_linux::iso_le32([b0, b1, b2, b3]);
+        expected.push(format!("isole32:{b0}:{b1}:{b2}:{b3}:{val}"));
+    }
+    for (c, d) in [(0u32, 4u32), (1, 0), (2, 7), (3, 0)] {
+        let p = rustbox_core::util_linux::ioprio_value(c, d);
+        assert_eq!(rustbox_core::util_linux::ioprio_class(p), c);
+        assert_eq!(rustbox_core::util_linux::ioprio_data(p), d);
+        expected.push(format!("ioprio:{c}:{d}:{p}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

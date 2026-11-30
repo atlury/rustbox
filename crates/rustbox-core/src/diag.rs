@@ -196,6 +196,7 @@ pub const VERSION_OPTION_DESCRIPTION: &[u8] =
 
 pub fn append_strerror(out: &mut Vec<u8>, errno: i32) {
     let msg: &[u8] = match errno {
+        0 => b"Success",
         1 => b"Operation not permitted",
         2 => b"No such file or directory",
         3 => b"No such process",

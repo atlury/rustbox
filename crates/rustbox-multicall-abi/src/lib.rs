@@ -204,3 +204,27 @@ export_coreutils_main!(rustbox_fadvise_main, b"fadvise");
 export_coreutils_main!(rustbox_colrm_main, b"colrm");
 export_coreutils_main!(rustbox_mcookie_main, b"mcookie");
 export_coreutils_main!(rustbox_rev_main, b"rev");
+
+// util-linux-small-02 (10 applets -> 126 native applets)
+export_coreutils_main!(rustbox_pivot_root_main, b"pivot_root");
+export_coreutils_main!(rustbox_delpart_main, b"delpart");
+export_coreutils_main!(rustbox_addpart_main, b"addpart");
+export_coreutils_main!(rustbox_findfs_main, b"findfs");
+export_coreutils_main!(rustbox_nologin_main, b"nologin");
+export_coreutils_main!(rustbox_resizepart_main, b"resizepart");
+export_coreutils_main!(rustbox_mkfs_main, b"mkfs");
+export_coreutils_main!(rustbox_fsfreeze_main, b"fsfreeze");
+export_coreutils_main!(rustbox_isosize_main, b"isosize");
+export_coreutils_main!(rustbox_mesg_main, b"mesg");
+
+// util-linux-small-03 (10 applets -> 136 native applets)
+export_coreutils_main!(rustbox_swaplabel_main, b"swaplabel");
+export_coreutils_main!(rustbox_lsirq_main, b"lsirq");
+export_coreutils_main!(rustbox_newgrp_main, b"newgrp");
+export_coreutils_main!(rustbox_uuidgen_main, b"uuidgen");
+export_coreutils_main!(rustbox_switch_root_main, b"switch_root");
+export_coreutils_main!(rustbox_raw_main, b"raw");
+export_coreutils_main!(rustbox_renice_main, b"renice");
+export_coreutils_main!(rustbox_ionice_main, b"ionice");
+export_coreutils_main!(rustbox_fdformat_main, b"fdformat");
+export_coreutils_main!(rustbox_copyfilerange_main, b"copyfilerange");

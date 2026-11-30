@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+pub mod addpart;
 pub mod b2sum;
 pub mod base32;
 pub mod base64;
@@ -22,12 +23,14 @@ pub mod colrm;
 pub mod comm;
 pub mod common;
 pub mod copy_common;
+pub mod copyfilerange;
 pub mod cp;
 pub mod csplit;
 pub mod ctrlaltdel;
 pub mod cut;
 pub mod date;
 pub mod dd;
+pub mod delpart;
 pub mod df;
 pub mod dircolors;
 mod dircolors_db;
@@ -40,42 +43,56 @@ pub mod expand;
 pub mod expr;
 pub mod factor;
 pub mod fadvise;
+pub mod fdformat;
+pub mod findfs;
 pub mod fmt;
 pub mod fold;
+pub mod fsfreeze;
 pub mod groups;
 pub mod head;
 pub mod hostid;
 pub mod hostname;
 pub mod id;
 pub mod install;
+pub mod ionice;
+pub mod isosize;
 pub mod join;
 pub mod kill;
 pub mod link;
 pub mod ln;
 pub mod logname;
 pub mod ls;
+pub mod lsirq;
 pub mod mcookie;
+pub mod mesg;
 pub mod mkdir;
 pub mod mkfifo;
+pub mod mkfs;
 pub mod mknod;
 pub mod mktemp;
 pub mod mv;
+pub mod newgrp;
 pub mod nice;
 pub mod nl;
 pub mod nohup;
+pub mod nologin;
 pub mod nproc;
 pub mod numfmt;
 pub mod od;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
+pub mod pivot_root;
 pub mod pr;
 pub mod printenv;
 pub mod printf;
 pub mod ptx;
 pub mod pwd;
+pub mod raw;
 pub mod readlink;
 pub mod realpath;
+pub mod renice;
+pub mod resizepart;
 pub mod rev;
 pub mod rm;
 pub mod rmdir;
@@ -91,6 +108,8 @@ pub mod stat;
 pub mod stdbuf;
 pub mod stty;
 pub mod sum;
+pub mod swaplabel;
+pub mod switch_root;
 pub mod sync;
 pub mod tac;
 pub mod tail;
@@ -110,6 +129,7 @@ pub mod uniq;
 pub mod unlink;
 pub mod uptime;
 pub mod users;
+pub mod uuidgen;
 pub mod wc;
 pub mod who;
 pub mod whoami;
@@ -126,6 +146,7 @@ pub struct NativeApplet {
 
 pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "[", run: test_applet::run_bracket },
+    NativeApplet { name: "addpart", run: addpart::run },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
     NativeApplet { name: "b2sum", run: b2sum::run },
     NativeApplet { name: "base32", run: base32::run },
@@ -141,12 +162,14 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cksum", run: cksum::run },
     NativeApplet { name: "colrm", run: colrm::run },
     NativeApplet { name: "comm", run: comm::run },
+    NativeApplet { name: "copyfilerange", run: copyfilerange::run },
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
     NativeApplet { name: "cut", run: cut::run },
     NativeApplet { name: "date", run: date::run },
     NativeApplet { name: "dd", run: dd::run },
+    NativeApplet { name: "delpart", run: delpart::run },
     NativeApplet { name: "df", run: df::run },
     NativeApplet { name: "dir", run: ls::run_dir },
     NativeApplet { name: "dircolors", run: dircolors::run },
@@ -160,14 +183,19 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "factor", run: factor::run },
     NativeApplet { name: "fadvise", run: fadvise::run },
     NativeApplet { name: "false", run: true_false::run_false },
+    NativeApplet { name: "fdformat", run: fdformat::run },
+    NativeApplet { name: "findfs", run: findfs::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
+    NativeApplet { name: "fsfreeze", run: fsfreeze::run },
     NativeApplet { name: "groups", run: groups::run },
     NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
     NativeApplet { name: "id", run: id::run },
     NativeApplet { name: "install", run: install::run },
+    NativeApplet { name: "ionice", run: ionice::run },
+    NativeApplet { name: "isosize", run: isosize::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "line", run: ul_line::run },
@@ -175,29 +203,38 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "lsirq", run: lsirq::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
+    NativeApplet { name: "mesg", run: mesg::run },
     NativeApplet { name: "mkdir", run: mkdir::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
+    NativeApplet { name: "mkfs", run: mkfs::run },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "mv", run: mv::run },
+    NativeApplet { name: "newgrp", run: newgrp::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nl", run: nl::run },
     NativeApplet { name: "nohup", run: nohup::run },
+    NativeApplet { name: "nologin", run: nologin::run },
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "od", run: od::run },
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
+    NativeApplet { name: "pivot_root", run: pivot_root::run },
     NativeApplet { name: "pr", run: pr::run },
     NativeApplet { name: "printenv", run: printenv::run },
     NativeApplet { name: "printf", run: printf::run },
     NativeApplet { name: "ptx", run: ptx::run },
     NativeApplet { name: "pwd", run: pwd::run },
+    NativeApplet { name: "raw", run: raw::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
+    NativeApplet { name: "renice", run: renice::run },
+    NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
@@ -218,6 +255,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "stdbuf", run: stdbuf::run },
     NativeApplet { name: "stty", run: stty::run },
     NativeApplet { name: "sum", run: sum::run },
+    NativeApplet { name: "swaplabel", run: swaplabel::run },
+    NativeApplet { name: "switch_root", run: switch_root::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "tac", run: tac::run },
     NativeApplet { name: "tail", run: tail::run },
@@ -236,6 +275,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
     NativeApplet { name: "wc", run: wc::run },
     NativeApplet { name: "who", run: who::run },
@@ -275,7 +315,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 116);
+        assert_eq!(NATIVE_APPLETS.len(), 136);
     }
 
     #[test]
@@ -476,5 +516,36 @@ mod tests {
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"mcookie", b"mcookie", &[], &mut sys), Some(0));
         assert_eq!(sys.stdout.len(), 33);
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(
+                b"uuidgen",
+                b"uuidgen",
+                &[b"--sha1", b"--namespace", b"@dns", b"--name", b"rustbox"],
+                &mut sys
+            ),
+            Some(0)
+        );
+        assert_eq!(sys.stdout, b"f1ffa7a3-7100-5393-b1e2-3607516ac302\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"nologin", b"nologin", &[], &mut sys), Some(1));
+        assert_eq!(sys.stdout, b"This account is currently not available.\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"findfs", b"findfs", &[b"not-a-tag"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"not-a-tag\n");
+
+        let mut sys = MockSys::default();
+        sys.files.insert(
+            b"irq".to_vec(),
+            b"           CPU0       CPU1\n  0:        100         50   IO-APIC   2-edge      timer\n".to_vec(),
+        );
+        assert_eq!(dispatch(b"lsirq", b"lsirq", &[b"-i", b"irq"], &mut sys), Some(0));
+        assert_eq!(
+            sys.stdout,
+            b"IRQ TOTAL NAME\n  0   150 IO-APIC 2-edge timer\n"
+        );
     }
 }

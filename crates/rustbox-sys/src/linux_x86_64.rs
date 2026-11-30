@@ -5,7 +5,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
-    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, FloppyParam, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState,
+    TimeoutOutcome, UtsName,
 };
 
 const SYS_READ: usize = 0;
@@ -16,6 +17,7 @@ const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
+const SYS_PREAD64: usize = 17;
 const SYS_DUP2: usize = 33;
 const SYS_NANOSLEEP: usize = 35;
 const SYS_GETPID: usize = 39;
@@ -32,6 +34,7 @@ const SYS_GETCWD: usize = 79;
 const SYS_CHDIR: usize = 80;
 const SYS_LINK: usize = 86;
 const SYS_UNLINK: usize = 87;
+const SYS_FCHMOD: usize = 91;
 const SYS_GETEUID: usize = 107;
 const SYS_GETUID: usize = 102;
 const SYS_GETGID: usize = 104;
@@ -46,12 +49,16 @@ const SYS_GETPGID: usize = 121;
 const SYS_GETGROUPS: usize = 115;
 const SYS_SETGROUPS: usize = 116;
 const SYS_STATFS: usize = 137;
+const SYS_FSTATFS: usize = 138;
 const SYS_GETPRIORITY: usize = 140;
 const SYS_SETPRIORITY: usize = 141;
+const SYS_PIVOT_ROOT: usize = 155;
 const SYS_PRCTL: usize = 157;
 const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
+const SYS_MOUNT: usize = 165;
+const SYS_UMOUNT2: usize = 166;
 const SYS_REBOOT: usize = 169;
 const SYS_SETHOSTNAME: usize = 170;
 const SYS_SCHED_GETAFFINITY: usize = 204;
@@ -59,6 +66,8 @@ const SYS_FADVISE64: usize = 221;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_GETDENTS64: usize = 217;
 const SYS_EXIT_GROUP: usize = 231;
+const SYS_IOPRIO_SET: usize = 251;
+const SYS_IOPRIO_GET: usize = 252;
 const SYS_OPENAT: usize = 257;
 const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
@@ -76,6 +85,7 @@ const SYS_PIPE2: usize = 293;
 const SYS_SYNCFS: usize = 306;
 const SYS_RENAMEAT2: usize = 316;
 const SYS_GETRANDOM: usize = 318;
+const SYS_COPY_FILE_RANGE: usize = 326;
 const SYS_STATX: usize = 332;
 const SYS_PIDFD_OPEN: usize = 434;
 const SYS_FACCESSAT2: usize = 439;
@@ -111,6 +121,18 @@ const TIOCSCTTY: usize = 0x540E;
 const TIOCSPGRP: usize = 0x5410;
 const TIOCGWINSZ: usize = 0x5413;
 const TIOCSWINSZ: usize = 0x5414;
+const BLKPG: usize = 0x1269;
+const FIFREEZE: usize = 0xc004_5877;
+const FITHAW: usize = 0xc004_5878;
+const FDGETPRM: usize = 0x8020_0204;
+const FDFMTBEG: usize = 0x247;
+const FDFMTTRK: usize = 0x400c_0248;
+const FDFMTEND: usize = 0x249;
+const RAW_SETBIND: usize = 0xac00;
+const RAW_GETBIND: usize = 0xac01;
+const MS_MOVE: usize = 0x2000;
+const STATFS_RAMFS_MAGIC: u64 = 0x8584_58f6;
+const STATFS_TMPFS_MAGIC: u64 = 0x0102_1994;
 const SIGKILL: i32 = 9;
 const SIGPIPE: usize = 13;
 const SIGCONT: i32 = 18;
@@ -244,6 +266,35 @@ unsafe fn syscall5(
             in("rdx") a3,
             in("r10") a4,
             in("r8") a5,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[inline]
+unsafe fn syscall6(
+    nr: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            in("r9") a6,
             out("rcx") _,
             out("r11") _,
             options(nostack)
@@ -2238,5 +2289,453 @@ impl Sys for LinuxX86_64Sys {
         }
         let err = self.execvp_with_env(file, argv, &[]);
         Err((b"exec", err))
+    }
+
+    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDWR | O_CLOEXEC,
+                0,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> {
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_PREAD64,
+                    fd as isize as usize,
+                    buf.as_mut_ptr() as usize,
+                    buf.len(),
+                    offset as usize,
+                )
+            }) {
+                Ok(n) => return Ok(n),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_FCHMOD, fd as isize as usize, (mode & 0o7777) as usize) })?;
+        Ok(())
+    }
+
+    fn pivot_root_paths(&mut self, new_root: &[u8], put_old: &[u8]) -> Result<(), i32> {
+        let c_new = to_c_path(new_root)?;
+        let c_old = to_c_path(put_old)?;
+        cvt(unsafe {
+            syscall2(
+                SYS_PIVOT_ROOT,
+                c_new.as_ptr() as usize,
+                c_old.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn blkpg_part(
+        &mut self,
+        fd: i32,
+        op: i32,
+        pno: i32,
+        start_bytes: i64,
+        length_bytes: i64,
+    ) -> Result<(), i32> {
+        #[repr(C)]
+        struct BlkpgPartition {
+            start: i64,
+            length: i64,
+            pno: i32,
+            devname: [u8; 64],
+            volname: [u8; 64],
+        }
+        #[repr(C)]
+        struct BlkpgIoctlArg {
+            op: i32,
+            flags: i32,
+            datalen: i32,
+            data: *mut BlkpgPartition,
+        }
+        let mut part = BlkpgPartition {
+            start: start_bytes,
+            length: length_bytes,
+            pno,
+            devname: [0u8; 64],
+            volname: [0u8; 64],
+        };
+        let arg = BlkpgIoctlArg {
+            op,
+            flags: 0,
+            datalen: core::mem::size_of::<BlkpgPartition>() as i32,
+            data: &mut part as *mut BlkpgPartition,
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                BLKPG,
+                (&arg as *const BlkpgIoctlArg) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn fsfreeze_fd(&mut self, fd: i32, freeze: bool) -> Result<(), i32> {
+        let req = if freeze { FIFREEZE } else { FITHAW };
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, req, 0) })?;
+        Ok(())
+    }
+
+    fn getpriority_who(&self, which: i32, who: u32) -> Result<i32, i32> {
+        let raw = cvt(unsafe {
+            syscall2(SYS_GETPRIORITY, which as isize as usize, who as usize)
+        })?;
+        Ok(20 - (raw as i32))
+    }
+
+    fn setpriority_who(&mut self, which: i32, who: u32, prio: i32) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_SETPRIORITY,
+                which as isize as usize,
+                who as usize,
+                prio as isize as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn ioprio_get(&self, which: i32, who: i32) -> Result<i32, i32> {
+        let r = cvt(unsafe {
+            syscall2(SYS_IOPRIO_GET, which as isize as usize, who as isize as usize)
+        })?;
+        Ok(r as i32)
+    }
+
+    fn ioprio_set(&mut self, which: i32, who: i32, ioprio: i32) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_IOPRIO_SET,
+                which as isize as usize,
+                who as isize as usize,
+                ioprio as isize as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn copy_file_range_fd(
+        &mut self,
+        fd_in: i32,
+        off_in: &mut i64,
+        fd_out: i32,
+        off_out: &mut i64,
+        len: usize,
+    ) -> Result<usize, i32> {
+        cvt(unsafe {
+            syscall6(
+                SYS_COPY_FILE_RANGE,
+                fd_in as isize as usize,
+                (off_in as *mut i64) as usize,
+                fd_out as isize as usize,
+                (off_out as *mut i64) as usize,
+                len,
+                0,
+            )
+        })
+    }
+
+    fn mount_move(&mut self, src: &[u8], target: &[u8]) -> Result<(), i32> {
+        let c_src = to_c_path(src)?;
+        let c_tgt = to_c_path(target)?;
+        cvt(unsafe {
+            syscall5(
+                SYS_MOUNT,
+                c_src.as_ptr() as usize,
+                c_tgt.as_ptr() as usize,
+                0,
+                MS_MOVE,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32> {
+        let c_tgt = to_c_path(target)?;
+        cvt(unsafe { syscall2(SYS_UMOUNT2, c_tgt.as_ptr() as usize, flags as usize) })?;
+        Ok(())
+    }
+
+    fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> {
+        fn remove_dir_fd(dfd: i32) {
+            let mut st_dir = [0u8; 144];
+            if cvt(unsafe { syscall2(SYS_FSTAT, dfd as isize as usize, st_dir.as_mut_ptr() as usize) })
+                .is_err()
+            {
+                return;
+            }
+            let dir_dev = decode_file_stat(&st_dir).dev;
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = match cvt(unsafe {
+                    syscall3(SYS_GETDENTS64, dfd as isize as usize, buf.as_mut_ptr() as usize, buf.len())
+                }) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                let mut off = 0usize;
+                while off + 19 <= n {
+                    let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                    if reclen < 19 || off + reclen > n {
+                        break;
+                    }
+                    let name = cstr_field(&buf[off + 19..off + reclen]);
+                    if name != b"." && name != b".." {
+                        if let Ok(c_name) = to_c_path(&name) {
+                            let mut st = [0u8; 144];
+                            if cvt(unsafe {
+                                syscall4(
+                                    SYS_NEWFSTATAT,
+                                    dfd as isize as usize,
+                                    c_name.as_ptr() as usize,
+                                    st.as_mut_ptr() as usize,
+                                    AT_SYMLINK_NOFOLLOW,
+                                )
+                            })
+                            .is_ok()
+                            {
+                                let decoded = decode_file_stat(&st);
+                                if decoded.dev == dir_dev {
+                                    let is_dir = (decoded.mode & 0o170000) == 0o040000;
+                                    if is_dir {
+                                        if let Ok(child) = cvt(unsafe {
+                                            syscall4(
+                                                SYS_OPENAT,
+                                                dfd as isize as usize,
+                                                c_name.as_ptr() as usize,
+                                                O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+                                                0,
+                                            )
+                                        }) {
+                                            remove_dir_fd(child as i32);
+                                            let _ = unsafe { syscall1(SYS_CLOSE, child) };
+                                        }
+                                    }
+                                    let _ = unsafe {
+                                        syscall3(
+                                            SYS_UNLINKAT,
+                                            dfd as isize as usize,
+                                            c_name.as_ptr() as usize,
+                                            if is_dir { AT_REMOVEDIR } else { 0 },
+                                        )
+                                    };
+                                }
+                            }
+                        }
+                    }
+                    off += reclen;
+                }
+            }
+        }
+
+        match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(0) => {
+                let mut sfs = [0u8; 120];
+                if cvt(unsafe {
+                    syscall2(SYS_FSTATFS, cfd as isize as usize, sfs.as_mut_ptr() as usize)
+                })
+                .is_ok()
+                {
+                    let f_type = u64::from_le_bytes(sfs[0..8].try_into().unwrap());
+                    if f_type == STATFS_RAMFS_MAGIC || f_type == STATFS_TMPFS_MAGIC {
+                        remove_dir_fd(cfd);
+                    }
+                }
+                let _ = unsafe { syscall1(SYS_CLOSE, cfd as isize as usize) };
+                unsafe { syscall1(SYS_EXIT_GROUP, 0) };
+                loop {}
+            }
+            Ok(_) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, cfd as isize as usize) };
+                Ok(())
+            }
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, cfd as isize as usize) };
+                Err(e)
+            }
+        }
+    }
+
+    fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
+        let Ok(c_file) = to_c_path(file) else {
+            return ENOENT;
+        };
+        let mut arg_cstrs: Vec<Vec<u8>> = Vec::with_capacity(argv.len());
+        for &a in argv {
+            let mut s = Vec::with_capacity(a.len() + 1);
+            s.extend_from_slice(a);
+            s.push(0);
+            arg_cstrs.push(s);
+        }
+        let mut arg_ptrs: Vec<*const u8> = arg_cstrs.iter().map(|s| s.as_ptr()).collect();
+        arg_ptrs.push(core::ptr::null());
+        let env = self.env_vars();
+        let mut env_cstrs = Vec::with_capacity(env.len());
+        for (k, v) in env {
+            if k.contains(&0) || v.contains(&0) {
+                continue;
+            }
+            let mut item = Vec::with_capacity(k.len() + v.len() + 2);
+            item.extend_from_slice(&k);
+            item.push(b'=');
+            item.extend_from_slice(&v);
+            item.push(0);
+            env_cstrs.push(item);
+        }
+        let mut env_ptrs: Vec<*const u8> = env_cstrs.iter().map(|s| s.as_ptr()).collect();
+        env_ptrs.push(core::ptr::null());
+        let err = cvt(unsafe {
+            syscall3(
+                SYS_EXECVE,
+                c_file.as_ptr() as usize,
+                arg_ptrs.as_ptr() as usize,
+                env_ptrs.as_ptr() as usize,
+            )
+        })
+        .unwrap_err();
+        if err == ENOEXEC {
+            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
+            sh_args.push(b"/bin/sh\0".as_ptr());
+            sh_args.push(c_file.as_ptr());
+            sh_args.extend_from_slice(&arg_ptrs[1..]);
+            let _ = unsafe {
+                syscall3(
+                    SYS_EXECVE,
+                    b"/bin/sh\0".as_ptr() as usize,
+                    sh_args.as_ptr() as usize,
+                    env_ptrs.as_ptr() as usize,
+                )
+            };
+        }
+        err
+    }
+
+    fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(SYS_FACCESSAT, AT_FDCWD as usize, c_path.as_ptr() as usize, 1)
+        })?;
+        Ok(())
+    }
+
+    fn raw_ioctl(
+        &mut self,
+        fd: i32,
+        set: bool,
+        raw_minor: i32,
+        block_major: u64,
+        block_minor: u64,
+    ) -> Result<(u64, u64), i32> {
+        #[repr(C)]
+        struct RawConfigRequest {
+            raw_minor: i32,
+            block_major: u64,
+            block_minor: u64,
+        }
+        let mut rq = RawConfigRequest {
+            raw_minor,
+            block_major,
+            block_minor,
+        };
+        let req = if set { RAW_SETBIND } else { RAW_GETBIND };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                req,
+                (&mut rq as *mut RawConfigRequest) as usize,
+            )
+        })?;
+        Ok((rq.block_major, rq.block_minor))
+    }
+
+    fn floppy_get_prm(&self, fd: i32) -> Result<FloppyParam, i32> {
+        #[repr(C)]
+        struct FloppyStruct {
+            size: u32,
+            sect: u32,
+            head: u32,
+            track: u32,
+            stretch: u32,
+            gap: u8,
+            rate: u8,
+            spec1: u8,
+            fmt_gap: u8,
+            name: *const u8,
+        }
+        let mut param = FloppyStruct {
+            size: 0,
+            sect: 0,
+            head: 0,
+            track: 0,
+            stretch: 0,
+            gap: 0,
+            rate: 0,
+            spec1: 0,
+            fmt_gap: 0,
+            name: core::ptr::null(),
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FDGETPRM,
+                (&mut param as *mut FloppyStruct) as usize,
+            )
+        })?;
+        Ok(FloppyParam {
+            size: param.size,
+            sect: param.sect,
+            head: param.head,
+            track: param.track,
+        })
+    }
+
+    fn floppy_format_beg_end(&mut self, fd: i32, begin: bool) -> Result<(), i32> {
+        let req = if begin { FDFMTBEG } else { FDFMTEND };
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, req, 0) })?;
+        Ok(())
+    }
+
+    fn floppy_format_track(&mut self, fd: i32, head: u32, track: u32) -> Result<(), i32> {
+        #[repr(C)]
+        struct FormatDescr {
+            device: u32,
+            head: u32,
+            track: u32,
+        }
+        let descr = FormatDescr {
+            device: 0,
+            head,
+            track,
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FDFMTTRK,
+                (&descr as *const FormatDescr) as usize,
+            )
+        })?;
+        Ok(())
     }
 }
