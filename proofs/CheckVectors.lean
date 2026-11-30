@@ -26,6 +26,7 @@ open RustboxCore.UtilLinuxParse
 open RustboxCore.UtilLinuxSys
 open RustboxCore.UtilLinuxFsCol
 open RustboxCore.UtilLinuxSetarch
+open RustboxCore.UtilLinuxCramfsTerm
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -297,3 +298,11 @@ def main : IO Unit := do
 
   for (opts, fl) in ([(0x00840000#32, 0x00040000#32), (0x0c000000#32, 0x04000000#32)] : List (BitVec 32 × BitVec 32)) do
     IO.println s!"persclr:{opts.toNat}:{fl.toNat}:{(persClearOpt opts fl).toNat}:{(persCombine 0x0008#32 opts).toNat}"
+  for (nl, off) in ([(0#32, 19#32), (1#32, 23#32), (63#32, 0x03ffffff#32)] : List (BitVec 32 × BitVec 32)) do
+    let w2 := cramfsPackWord2 nl off
+    IO.println s!"cramfsw2:{nl.toNat}:{off.toNat}:{w2.toNat}:{(cramfsUnpackNamelen w2).toNat}:{(cramfsUnpackOffset w2).toNat}"
+  for n in ([0#32, 1#32, 4#32, 5#32, 7#32, 16#32] : List (BitVec 32)) do
+    IO.println s!"cramfsalign:{n.toNat}:{(cramfsAlign4 n).toNat}"
+  for (s1, s2) in ([(1#32, 0#32), (0x02f5#32, 0x0ed2#32), (0xffff#32, 0x1234#32)] : List (BitVec 32 × BitVec 32)) do
+    let a := adler32Pack s1 s2
+    IO.println s!"adlerpack:{s1.toNat}:{s2.toNat}:{a.toNat}:{(adler32S1 a).toNat}:{(adler32S2 a).toNat}"
