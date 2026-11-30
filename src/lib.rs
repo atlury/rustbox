@@ -31,10 +31,11 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 142 util-linux).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 154 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
+    native_applet!("agetty"),
     native_applet!("arch"),
     native_applet!("b2sum"),
     native_applet!("base32"),
@@ -49,6 +50,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("blockdev"),
     native_applet!("cal"),
     native_applet!("cat"),
+    native_applet!("cfdisk"),
     native_applet!("chcpu"),
     native_applet!("chfn"),
     native_applet!("chgrp"),
@@ -92,8 +94,10 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("fallocate"),
     native_applet!("false"),
     native_applet!("fdformat"),
+    native_applet!("fdisk"),
     native_applet!("fincore"),
     native_applet!("findfs"),
+    native_applet!("findmnt"),
     native_applet!("flock"),
     native_applet!("fmt"),
     native_applet!("fold"),
@@ -132,12 +136,15 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("linux64"),
     native_applet!("ln"),
     native_applet!("logger"),
+    native_applet!("login"),
     native_applet!("logname"),
     native_applet!("look"),
     native_applet!("losetup"),
     native_applet!("ls"),
+    native_applet!("lsblk"),
     native_applet!("lsclocks"),
     native_applet!("lscpu"),
+    native_applet!("lsfd"),
     native_applet!("lsipc"),
     native_applet!("lsirq"),
     native_applet!("lslocks"),
@@ -204,6 +211,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("rm"),
     native_applet!("rmdir"),
     native_applet!("rtcwake"),
+    native_applet!("runuser"),
     native_applet!("s390"),
     native_applet!("s390x"),
     native_applet!("script"),
@@ -215,6 +223,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("setpriv"),
     native_applet!("setsid"),
     native_applet!("setterm"),
+    native_applet!("sfdisk"),
     native_applet!("sha1sum"),
     native_applet!("sha224sum"),
     native_applet!("sha256sum"),
@@ -232,6 +241,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("stat"),
     native_applet!("stdbuf"),
     native_applet!("stty"),
+    native_applet!("su"),
+    native_applet!("sulogin"),
     native_applet!("sum"),
     native_applet!("swaplabel"),
     native_applet!("swapoff"),
@@ -268,6 +279,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("uuidgen"),
     native_applet!("uuidparse"),
     native_applet!("vdir"),
+    native_applet!("vigr"),
     native_applet!("vipw"),
     native_applet!("waitpid"),
     native_applet!("wall"),
@@ -382,7 +394,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 248);
+        assert_eq!(APPLETS.len(), 260);
         for name in [
             b"arch".as_slice(),
             b"base32",

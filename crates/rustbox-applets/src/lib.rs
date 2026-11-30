@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod addpart;
+pub mod agetty;
 pub mod b2sum;
 pub mod base32;
 pub mod base64;
@@ -18,6 +19,7 @@ pub mod blockdev;
 pub mod blkzone;
 pub mod cal;
 pub mod cat;
+pub mod cfdisk;
 pub mod chcpu;
 pub mod chfn;
 pub mod chgrp;
@@ -64,8 +66,10 @@ pub mod factor;
 pub mod fadvise;
 pub mod fallocate;
 pub mod fdformat;
+pub mod fdisk;
 pub mod fincore;
 pub mod findfs;
+pub mod findmnt;
 pub mod flock;
 pub mod fmt;
 pub mod fold;
@@ -97,12 +101,15 @@ pub mod ldattach;
 pub mod link;
 pub mod ln;
 pub mod logger;
+pub mod login;
 pub mod logname;
 pub mod look;
 pub mod losetup;
 pub mod ls;
+pub mod lsblk;
 pub mod lsclocks;
 pub mod lscpu;
+pub mod lsfd;
 pub mod lsipc;
 pub mod lsirq;
 pub mod lslocks;
@@ -155,6 +162,7 @@ pub mod renice;
 pub mod resizepart;
 pub mod rev;
 pub mod rtcwake;
+pub mod runuser;
 pub mod rfkill;
 pub mod rm;
 pub mod rmdir;
@@ -167,6 +175,7 @@ pub mod setpgid;
 pub mod setpriv;
 pub mod setsid;
 pub mod setterm;
+pub mod sfdisk;
 pub mod shred;
 pub mod shuf;
 pub mod sleep;
@@ -175,6 +184,8 @@ pub mod split;
 pub mod stat;
 pub mod stdbuf;
 pub mod stty;
+pub mod su;
+pub mod sulogin;
 pub mod sum;
 pub mod swaplabel;
 pub mod swapoff;
@@ -237,6 +248,7 @@ pub struct NativeApplet {
 pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "[", run: test_applet::run_bracket },
     NativeApplet { name: "addpart", run: addpart::run },
+    NativeApplet { name: "agetty", run: agetty::run },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
     NativeApplet { name: "b2sum", run: b2sum::run },
     NativeApplet { name: "base32", run: base32::run },
@@ -251,6 +263,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "blockdev", run: blockdev::run },
     NativeApplet { name: "cal", run: cal::run },
     NativeApplet { name: "cat", run: cat::run },
+    NativeApplet { name: "cfdisk", run: cfdisk::run },
     NativeApplet { name: "chcpu", run: chcpu::run },
     NativeApplet { name: "chfn", run: chfn::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
@@ -294,8 +307,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fallocate", run: fallocate::run },
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fdformat", run: fdformat::run },
+    NativeApplet { name: "fdisk", run: fdisk::run },
     NativeApplet { name: "fincore", run: fincore::run },
     NativeApplet { name: "findfs", run: findfs::run },
+    NativeApplet { name: "findmnt", run: findmnt::run },
     NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
@@ -334,12 +349,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logger", run: logger::run },
+    NativeApplet { name: "login", run: login::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "look", run: look::run },
     NativeApplet { name: "losetup", run: losetup::run },
     NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "lsblk", run: lsblk::run },
     NativeApplet { name: "lsclocks", run: lsclocks::run },
     NativeApplet { name: "lscpu", run: lscpu::run },
+    NativeApplet { name: "lsfd", run: lsfd::run },
     NativeApplet { name: "lsipc", run: lsipc::run },
     NativeApplet { name: "lsirq", run: lsirq::run },
     NativeApplet { name: "lslocks", run: lslocks::run },
@@ -406,6 +424,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "rtcwake", run: rtcwake::run },
+    NativeApplet { name: "runuser", run: runuser::run },
     NativeApplet { name: "s390", run: setarch::run },
     NativeApplet { name: "s390x", run: setarch::run },
     NativeApplet { name: "script", run: script::run },
@@ -417,6 +436,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "setpriv", run: setpriv::run },
     NativeApplet { name: "setsid", run: setsid::run },
     NativeApplet { name: "setterm", run: setterm::run },
+    NativeApplet { name: "sfdisk", run: sfdisk::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
     NativeApplet { name: "sha224sum", run: cksum::run_sha224sum },
     NativeApplet { name: "sha256sum", run: cksum::run_sha256sum },
@@ -434,6 +454,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
     NativeApplet { name: "stty", run: stty::run },
+    NativeApplet { name: "su", run: su::run },
+    NativeApplet { name: "sulogin", run: sulogin::run },
     NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "swaplabel", run: swaplabel::run },
     NativeApplet { name: "swapoff", run: swapoff::run },
@@ -470,6 +492,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "uuidparse", run: uuidparse::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
+    NativeApplet { name: "vigr", run: vipw::run },
     NativeApplet { name: "vipw", run: vipw::run },
     NativeApplet { name: "waitpid", run: waitpid::run },
     NativeApplet { name: "wall", run: wall::run },
@@ -524,7 +547,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 248);
+        assert_eq!(NATIVE_APPLETS.len(), 260);
     }
 
     #[test]

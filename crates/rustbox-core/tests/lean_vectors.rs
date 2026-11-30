@@ -511,6 +511,21 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let m = rustbox_core::util_linux::unshare_merge_clone(a, f);
         expected.push(format!("unsharefl:{a}:{f}:{m}"));
     }
+    for (maj, min) in [(0u32, 0u32), (8, 1), (253, 16), (0x12345, 0x6789a)] {
+        let d = rustbox_core::util_linux::linux_makedev(maj, min);
+        let umaj = rustbox_core::util_linux::linux_major(d);
+        let umin = rustbox_core::util_linux::linux_minor(d);
+        expected.push(format!("devt:{maj}:{min}:{d}:{umaj}:{umin}"));
+    }
+    for m in [0o100644u32, 0o040755, 0o020666] {
+        let ft = rustbox_core::util_linux::lsfd_file_type_bits(m);
+        expected.push(format!("lsfdft:{m}:{ft}"));
+    }
+    for (s, b) in [(0x00u8, true), (0x80, false), (0x7f, true)] {
+        let r = rustbox_core::util_linux::mbr_set_bootable(s, b);
+        let pb = rustbox_core::util_linux::mbr_part_bootable(r);
+        expected.push(format!("mbrboot:{s}:{b}:{r}:{pb}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

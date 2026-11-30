@@ -336,3 +336,16 @@ export_coreutils_main!(rustbox_lsns_main, b"lsns");
 export_coreutils_main!(rustbox_script_main, b"script");
 export_coreutils_main!(rustbox_swapon_main, b"swapon");
 export_coreutils_main!(rustbox_unshare_main, b"unshare");
+// util-linux-small-14 (12 applets)
+export_coreutils_main!(rustbox_agetty_main, b"agetty");
+export_coreutils_main!(rustbox_cfdisk_main, b"cfdisk");
+export_coreutils_main!(rustbox_fdisk_main, b"fdisk");
+export_coreutils_main!(rustbox_findmnt_main, b"findmnt");
+export_coreutils_main!(rustbox_login_main, b"login");
+export_coreutils_main!(rustbox_lsblk_main, b"lsblk");
+export_coreutils_main!(rustbox_lsfd_main, b"lsfd");
+export_coreutils_main!(rustbox_runuser_main, b"runuser");
+export_coreutils_main!(rustbox_sfdisk_main, b"sfdisk");
+export_coreutils_main!(rustbox_su_main, b"su");
+export_coreutils_main!(rustbox_sulogin_main, b"sulogin");
+export_coreutils_main!(rustbox_vigr_main, b"vigr");

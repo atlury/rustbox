@@ -145,7 +145,7 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    for ulb in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"):
+    for ulb in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "14"):
         cmd = ["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py"]
         if ulb == "05":
             cmd.extend(["--exclude", "lastlog2"])
@@ -315,6 +315,18 @@ for case in (
     {{"applet": "script", "arguments": ["--version"], "status": 0}},
     {{"applet": "swapon", "arguments": ["--show"], "status": 0}},
     {{"applet": "unshare", "arguments": ["--version"], "status": 0}},
+    {{"applet": "agetty", "arguments": ["--version"], "status": 0}},
+    {{"applet": "cfdisk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "fdisk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "findmnt", "arguments": ["--list-columns"], "status": 0}},
+    {{"applet": "login", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lsblk", "arguments": ["--list-columns"], "status": 0}},
+    {{"applet": "lsfd", "arguments": ["--list-columns"], "status": 0}},
+    {{"applet": "runuser", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sfdisk", "arguments": ["--list-types"], "status": 0}},
+    {{"applet": "su", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sulogin", "arguments": ["--version"], "status": 0}},
+    {{"applet": "vigr", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -446,10 +458,12 @@ PY
         "util_linux_12_gcc": json.loads((out_dir / "diff-ul-12-gcc.json").read_text()),
         "util_linux_13_clang": json.loads((out_dir / "diff-ul-13-clang.json").read_text()),
         "util_linux_13_gcc": json.loads((out_dir / "diff-ul-13-gcc.json").read_text()),
+        "util_linux_14_clang": json.loads((out_dir / "diff-ul-14-clang.json").read_text()),
+        "util_linux_14_gcc": json.loads((out_dir / "diff-ul-14-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-248.json"
+    receipt_path = ROOT / "evidence" / "native-wave-260.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

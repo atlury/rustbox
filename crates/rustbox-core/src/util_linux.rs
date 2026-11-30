@@ -1467,6 +1467,45 @@ pub const fn unshare_merge_clone(acc: u32, flag: u32) -> u32 {
     acc | flag
 }
 
+#[inline]
+pub const fn linux_major(dev: u64) -> u32 {
+    (((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000)) as u32
+}
+
+#[inline]
+pub const fn linux_minor(dev: u64) -> u32 {
+    ((dev & 0xff) | ((dev >> 12) & 0xffff_ff00)) as u32
+}
+
+#[inline]
+pub const fn linux_makedev(maj: u32, min: u32) -> u64 {
+    let maj64 = maj as u64;
+    let min64 = min as u64;
+    ((maj64 & 0xffff_f000) << 32)
+        | ((maj64 & 0xfff) << 8)
+        | ((min64 & 0xffff_ff00) << 12)
+        | (min64 & 0xff)
+}
+
+#[inline]
+pub const fn lsfd_file_type_bits(mode: u32) -> u32 {
+    mode & 0xf000
+}
+
+#[inline]
+pub const fn mbr_part_bootable(status: u8) -> bool {
+    (status & 0x80) != 0
+}
+
+#[inline]
+pub const fn mbr_set_bootable(status: u8, boot: bool) -> u8 {
+    if boot {
+        status | 0x80
+    } else {
+        status & 0x7f
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
