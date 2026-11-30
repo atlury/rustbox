@@ -14,3 +14,4 @@ import RustboxCore.Relpath
 import RustboxCore.Expand
 import RustboxCore.ShredExpr
 import RustboxCore.CksumNumfmt
+import RustboxCore.WcStat

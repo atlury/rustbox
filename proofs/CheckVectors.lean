@@ -16,6 +16,7 @@ open RustboxCore.Relpath
 open RustboxCore.Expand
 open RustboxCore.ShredExpr
 open RustboxCore.CksumNumfmt
+open RustboxCore.WcStat
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -202,3 +203,12 @@ def main : IO Unit := do
     [(1000, 1000), (1499, 1000), (1500, 1000), (1024, 1024), (999500, 1000)]
   for (val, base) in numfmtCases do
     IO.println s!"numfmtscale:{val}:{base}:{numfmtScaleTenthsDown val base}:{numfmtScaleTenthsUp val base}"
+
+  for col in [0, 1, 7, 8, 9, 15] do
+    IO.println s!"wctab:{col}:{wcTabAdvance col}"
+
+  for m in ([0o100644, 0o120777, 0o040755, 0o004755] : List UInt32) do
+    IO.println s!"statperm:{m.toNat}:{(statPermBits m).toNat}"
+
+  for u in ([0o022, 0o027, 0o077, 0o000] : List UInt32) do
+    IO.println s!"mkdirmode:{u.toNat}:{(mkdirDefaultMode u).toNat}"
