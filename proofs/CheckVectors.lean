@@ -28,6 +28,7 @@ open RustboxCore.UtilLinuxFsCol
 open RustboxCore.UtilLinuxSetarch
 open RustboxCore.UtilLinuxCramfsTerm
 open RustboxCore.UtilLinuxMinixClock
+open RustboxCore.UtilLinuxStoragePriv
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -315,3 +316,10 @@ def main : IO Unit := do
     IO.println s!"seccomperr:{err.toNat}:{r.toNat}:{(seccompErrnoData r).toNat}:{(seccompActionClass r).toNat}"
   for cnt in ([0#32, 1#32, 8192#32, 8193#32, 65535#32] : List (BitVec 32)) do
     IO.println s!"minixmap:{cnt.toNat}:{(minixMapBlocks cnt).toNat}"
+  for (fac, lvl) in ([(0#32, 0#32), (1#32, 5#32), (20#32, 3#32), (0x03ff#32, 7#32)] : List (BitVec 32 × BitVec 32)) do
+    let pri := syslogMakePri fac lvl
+    IO.println s!"syslogpri:{fac.toNat}:{lvl.toNat}:{pri.toNat}:{(syslogPriFacility pri).toNat}:{(syslogPriLevel pri).toNat}"
+  for col in ([0#32, 1#32, 7#32, 8#32, 15#32, 79#32] : List (BitVec 32)) do
+    IO.println s!"colnext:{col.toNat}:{(columnNextTabStop col).toNat}"
+  for cap in ([0#32, 1#32, 21#32, 31#32, 32#32, 40#32] : List (BitVec 32)) do
+    IO.println s!"capbit:{cap.toNat}:{(capWordIndex cap).toNat}:{(capBitMask cap).toNat}"

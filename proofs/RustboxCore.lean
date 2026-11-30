@@ -26,3 +26,4 @@ import RustboxCore.UtilLinuxFsCol
 import RustboxCore.UtilLinuxSetarch
 import RustboxCore.UtilLinuxCramfsTerm
 import RustboxCore.UtilLinuxMinixClock
+import RustboxCore.UtilLinuxStoragePriv
