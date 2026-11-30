@@ -13,3 +13,4 @@ import RustboxCore.Randint
 import RustboxCore.Relpath
 import RustboxCore.Expand
 import RustboxCore.ShredExpr
+import RustboxCore.CksumNumfmt

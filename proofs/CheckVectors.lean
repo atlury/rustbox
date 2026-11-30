@@ -15,6 +15,7 @@ open RustboxCore.Randint
 open RustboxCore.Relpath
 open RustboxCore.Expand
 open RustboxCore.ShredExpr
+open RustboxCore.CksumNumfmt
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -187,3 +188,17 @@ def main : IO Unit := do
     ]
   for bs in exprNullCases do
     IO.println s!"exprnull:{toHex bs}:{exprIsNullBytes bs}"
+
+  let crcCases : List (List UInt8) :=
+    [ strBytes ""
+    , strBytes "abc\n"
+    , [0, 255, 97, 98, 99]
+    ]
+  for bs in crcCases do
+    IO.println s!"crc32posix:{toHex bs}:{(crc32Posix bs).toNat}"
+    IO.println s!"crc32ieee:{toHex bs}:{(crc32Ieee bs).toNat}"
+
+  let numfmtCases : List (Nat × Nat) :=
+    [(1000, 1000), (1499, 1000), (1500, 1000), (1024, 1024), (999500, 1000)]
+  for (val, base) in numfmtCases do
+    IO.println s!"numfmtscale:{val}:{base}:{numfmtScaleTenthsDown val base}:{numfmtScaleTenthsUp val base}"
