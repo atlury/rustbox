@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_try_help, format_error};
 use rustbox_core::getopt::{OptArgKind, OptSpec};
@@ -8,6 +9,7 @@ use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style};
 use rustbox_core::quote::quote_locale;
 use rustbox_core::signal::operand2sig;
+use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::{FileKind, Sys};
 
 pub fn current_locale(sys: &dyn Sys) -> LocaleKind {
@@ -380,4 +382,54 @@ pub fn parse_sig_or_err(
             None
         }
     }
+}
+
+pub fn push_left_padded(out: &mut Vec<u8>, s: &[u8], width: usize) {
+    out.extend_from_slice(s);
+    for _ in s.len()..width {
+        out.push(b' ');
+    }
+}
+
+pub fn is_hard_lc_time(sys: &dyn Sys) -> bool {
+    let val = sys
+        .env_var(b"LC_ALL")
+        .filter(|v| !v.is_empty())
+        .or_else(|| sys.env_var(b"LC_TIME").filter(|v| !v.is_empty()))
+        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()));
+    let Some(loc) = val else {
+        return false;
+    };
+    loc != b"C" && loc != b"POSIX"
+}
+
+pub fn format_utmp_time(tv_sec: i64, hard_time: bool) -> Vec<u8> {
+    let (y, m, d, hh, mm, _) = unix_to_ymd_hms_utc(tv_sec);
+    if hard_time {
+        format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}").into_bytes()
+    } else {
+        let mon = MONTH_ABBR[(m as usize).saturating_sub(1).min(11)];
+        let mon_str = core::str::from_utf8(mon).unwrap_or("Jan");
+        format!("{mon_str} {d:2} {hh:02}:{mm:02}").into_bytes()
+    }
+}
+
+pub fn read_yesno(sys: &mut dyn Sys) -> bool {
+    let mut byte = [0u8; 1];
+    let mut first = None;
+    loop {
+        match sys.read_stdin(&mut byte) {
+            Ok(0) => break,
+            Ok(_) => {
+                if first.is_none() {
+                    first = Some(byte[0]);
+                }
+                if byte[0] == b'\n' {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    matches!(first, Some(b'y' | b'Y'))
 }

@@ -9,6 +9,8 @@ pub mod base32;
 pub mod base64;
 pub mod diag;
 pub mod echo;
+pub mod expand_tabs;
+pub mod expr_eval;
 pub mod factor;
 pub mod fnmatch_glob;
 pub mod getopt;

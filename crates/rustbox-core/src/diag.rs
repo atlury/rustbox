@@ -97,7 +97,7 @@ fn append_authors(out: &mut Vec<u8>, names: &[&[u8]]) {
             let mut i = 0;
             while i < last {
                 out.extend_from_slice(names[i]);
-                if i + 1 < last && (i + 1) % 3 == 0 {
+                if (i + 1) % 3 == 0 {
                     out.extend_from_slice(b",\n");
                 } else {
                     out.extend_from_slice(b", ");

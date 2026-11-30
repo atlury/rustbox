@@ -213,7 +213,10 @@ impl Sys for UnixStdSys {
         Ok(FileStat {
             dev: meta.dev(),
             ino: meta.ino(),
+            nlink: meta.nlink(),
             mode: meta.mode(),
+            uid: meta.uid(),
+            gid: meta.gid(),
             size: meta.size() as i64,
             blksize: meta.blksize() as i64,
             atime_sec: meta.atime(),
@@ -349,6 +352,10 @@ impl Sys for UnixStdSys {
         Ok((self.clock_realtime_sec()?, 0))
     }
 
+    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
+        Err(95)
+    }
+
     fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(1)
     }
@@ -437,5 +444,79 @@ impl Sys for UnixStdSys {
             },
             Err(e) => TimeoutOutcome::WaitFailed(e.raw_os_error().unwrap_or(10)),
         }
+    }
+
+    fn linkat_follow(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        self.link(oldpath, newpath)
+    }
+
+    fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
+        let tgt = Path::new(OsStr::from_bytes(target));
+        let lnk = Path::new(OsStr::from_bytes(linkpath));
+        std::os::unix::fs::symlink(tgt, lnk).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn rename_noreplace(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        noreplace: bool,
+    ) -> Result<(), i32> {
+        let old_p = Path::new(OsStr::from_bytes(oldpath));
+        let new_p = Path::new(OsStr::from_bytes(newpath));
+        if noreplace && new_p.symlink_metadata().is_ok() {
+            return Err(17);
+        }
+        std::fs::rename(old_p, new_p).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let st = self.stat(path, true)?;
+        let ok = match mode {
+            1 => (st.mode & 0o111) != 0,
+            2 => (st.mode & 0o222) != 0,
+            4 => (st.mode & 0o444) != 0,
+            _ => true,
+        };
+        if ok { Ok(()) } else { Err(13) }
+    }
+
+    fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        let p = Path::new(OsStr::from_bytes(path));
+        let rd = std::fs::read_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        let mut out = Vec::new();
+        for ent in rd {
+            let ent = ent.map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            let name = ent.file_name().as_bytes().to_vec();
+            let ft = ent.file_type().map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            let d_type = if ft.is_symlink() {
+                10
+            } else if ft.is_dir() {
+                4
+            } else if ft.is_file() {
+                8
+            } else {
+                0
+            };
+            out.push((name, d_type));
+        }
+        Ok(out)
+    }
+
+    fn open_shred_write(&mut self, _path: &[u8], _force: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn open_dir_readonly(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
+        Err(9)
     }
 }

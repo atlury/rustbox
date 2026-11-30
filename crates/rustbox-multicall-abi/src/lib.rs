@@ -102,3 +102,15 @@ export_coreutils_main!(single_binary_main_shuf, b"shuf");
 export_coreutils_main!(single_binary_main_tac, b"tac");
 export_coreutils_main!(single_binary_main_timeout, b"timeout");
 export_coreutils_main!(single_binary_main_uniq, b"uniq");
+
+// coreutils-small-07 (10 applets)
+export_coreutils_main!(single_binary_main_csplit, b"csplit");
+export_coreutils_main!(single_binary_main_expand, b"expand");
+export_coreutils_main!(single_binary_main_expr, b"expr");
+export_coreutils_main!(single_binary_main_head, b"head");
+export_coreutils_main!(single_binary_main_join, b"join");
+export_coreutils_main!(single_binary_main_ln, b"ln");
+export_coreutils_main!(single_binary_main_rm, b"rm");
+export_coreutils_main!(single_binary_main_shred, b"shred");
+export_coreutils_main!(single_binary_main_test, b"test");
+export_coreutils_main!(single_binary_main_who, b"who");

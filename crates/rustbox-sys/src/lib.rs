@@ -52,7 +52,10 @@ pub enum TimeoutOutcome {
 pub struct FileStat {
     pub dev: u64,
     pub ino: u64,
+    pub nlink: u64,
     pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
     pub size: i64,
     pub blksize: i64,
     pub atime_sec: i64,
@@ -130,6 +133,7 @@ pub trait Sys {
         no_deref: bool,
     ) -> Result<(), i32>;
     fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32>;
+    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32>;
     fn chroot_dir(&mut self, path: &[u8]) -> Result<(), i32>;
     fn chdir(&mut self, path: &[u8]) -> Result<(), i32>;
     fn setuid(&mut self, uid: u32) -> Result<(), i32>;
@@ -150,6 +154,20 @@ pub trait Sys {
         verbose_term_msg: Option<&[u8]>,
         verbose_kill_msg: Option<&[u8]>,
     ) -> TimeoutOutcome;
+    fn linkat_follow(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        follow_symlinks: bool,
+    ) -> Result<(), i32>;
+    fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32>;
+    fn rename_noreplace(&mut self, oldpath: &[u8], newpath: &[u8], noreplace: bool)
+    -> Result<(), i32>;
+    fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32>;
+    fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32>;
+    fn open_shred_write(&mut self, path: &[u8], force: bool) -> Result<i32, i32>;
+    fn open_dir_readonly(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

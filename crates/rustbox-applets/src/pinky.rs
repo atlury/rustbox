@@ -9,12 +9,13 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::passwd::lookup_passwd_by_name;
 use rustbox_core::quote::quote_shell_escape;
-use rustbox_core::utmp::{
-    MONTH_ABBR, UTMP_USER_PROCESS, UtmpEntry, parse_utmp_records, unix_to_ymd_hms_utc,
-};
+use rustbox_core::utmp::{UTMP_USER_PROCESS, UtmpEntry, parse_utmp_records};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, format_utmp_time, is_hard_lc_time, is_posixly_correct,
+    push_left_padded, write_stdout_checked,
+};
 
 const LOOKUP_VAL: i32 = 256;
 
@@ -61,13 +62,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn push_left_padded(out: &mut Vec<u8>, s: &[u8], width: usize) {
-    out.extend_from_slice(s);
-    for _ in s.len()..width {
-        out.push(b' ');
-    }
-}
-
 fn create_fullname(gecos: &[u8], user_name: &[u8]) -> Vec<u8> {
     let gecos_name = match gecos.iter().position(|&b| b == b',') {
         Some(pos) => &gecos[..pos],
@@ -87,18 +81,6 @@ fn create_fullname(gecos: &[u8], user_name: &[u8]) -> Vec<u8> {
     result
 }
 
-fn is_hard_lc_time(sys: &dyn Sys) -> bool {
-    let val = sys
-        .env_var(b"LC_ALL")
-        .filter(|v| !v.is_empty())
-        .or_else(|| sys.env_var(b"LC_TIME").filter(|v| !v.is_empty()))
-        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()));
-    let Some(loc) = val else {
-        return false;
-    };
-    loc != b"C" && loc != b"POSIX"
-}
-
 fn format_idle(when: i64, now: i64) -> Vec<u8> {
     let diff = now.saturating_sub(when);
     if diff < 60 {
@@ -110,17 +92,6 @@ fn format_idle(when: i64, now: i64) -> Vec<u8> {
     } else {
         let days = diff / 86400;
         format!("{days}d").into_bytes()
-    }
-}
-
-fn format_when(tv_sec: i64, hard_time: bool) -> Vec<u8> {
-    let (y, m, d, hh, mm, _) = unix_to_ymd_hms_utc(tv_sec);
-    if hard_time {
-        format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}").into_bytes()
-    } else {
-        let mon = MONTH_ABBR[(m as usize).saturating_sub(1).min(11)];
-        let mon_str = core::str::from_utf8(mon).unwrap_or("Jan");
-        format!("{mon_str} {d:2} {hh:02}:{mm:02}").into_bytes()
     }
 }
 
@@ -181,7 +152,7 @@ fn print_entry(
     }
 
     out.push(b' ');
-    out.extend_from_slice(&format_when(ent.tv_sec, hard_time));
+    out.extend_from_slice(&format_utmp_time(ent.tv_sec, hard_time));
 
     if include_where && !ent.host.is_empty() {
         out.push(b' ');

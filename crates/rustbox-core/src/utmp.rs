@@ -3,16 +3,25 @@
 use alloc::vec::Vec;
 
 pub const UTMP_RECORD_SIZE: usize = 384;
+pub const UTMP_RUN_LVL: i16 = 1;
 pub const UTMP_BOOT_TIME: i16 = 2;
+pub const UTMP_NEW_TIME: i16 = 3;
+pub const UTMP_OLD_TIME: i16 = 4;
+pub const UTMP_INIT_PROCESS: i16 = 5;
+pub const UTMP_LOGIN_PROCESS: i16 = 6;
 pub const UTMP_USER_PROCESS: i16 = 7;
+pub const UTMP_DEAD_PROCESS: i16 = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UtmpEntry {
     pub ut_type: i16,
     pub pid: i32,
     pub line: Vec<u8>,
+    pub id: Vec<u8>,
     pub user: Vec<u8>,
     pub host: Vec<u8>,
+    pub exit_termination: i16,
+    pub exit_status: i16,
     pub tv_sec: i64,
 }
 
@@ -30,15 +39,21 @@ pub fn parse_utmp_records(bytes: &[u8]) -> Vec<UtmpEntry> {
         let ut_type = i16::from_le_bytes([rec[0], rec[1]]);
         let pid = i32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
         let line = cstr_slice(&rec[8..40]).to_vec();
+        let id = cstr_slice(&rec[40..44]).to_vec();
         let user = cstr_slice(&rec[44..76]).to_vec();
         let host = cstr_slice(&rec[76..332]).to_vec();
+        let exit_termination = i16::from_le_bytes([rec[332], rec[333]]);
+        let exit_status = i16::from_le_bytes([rec[334], rec[335]]);
         let tv_sec = i32::from_le_bytes([rec[340], rec[341], rec[342], rec[343]]) as i64;
         entries.push(UtmpEntry {
             ut_type,
             pid,
             line,
+            id,
             user,
             host,
+            exit_termination,
+            exit_status,
             tv_sec,
         });
         off += UTMP_RECORD_SIZE;

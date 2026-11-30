@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -11,7 +12,7 @@ use crate::fnmatch_glob::match_posix_class;
 pub enum RegexSyntax {
     /// GNU default `re_syntax_options = 0` (`RE_SYNTAX_EMACS`-like, used by `tac -r`).
     GnuDefault,
-    /// `RE_SYNTAX_POSIX_BASIC & ~RE_CONTEXT_INVALID_DUP & ~RE_NO_EMPTY_RANGES` (used by `nl -bp`).
+    /// `RE_SYNTAX_POSIX_BASIC & ~RE_CONTEXT_INVALID_DUP & ~RE_NO_EMPTY_RANGES` (used by `nl -bp`, `csplit`, `expr`).
     PosixBasic,
 }
 
@@ -43,7 +44,11 @@ enum Node {
     WordStart,
     WordEnd,
     Match(CharMatcher),
-    Group(Vec<Vec<Node>>),
+    Group {
+        id: usize,
+        branches: Vec<Vec<Node>>,
+    },
+    Backref(usize),
     Repeat {
         atom: Box<Node>,
         min: usize,
@@ -51,11 +56,16 @@ enum Node {
     },
 }
 
-use alloc::boxed::Box;
-
 #[derive(Clone, Debug)]
 pub struct CompiledRegex {
     branches: Vec<Vec<Node>>,
+    num_groups: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MatchState {
+    pos: usize,
+    caps: Vec<Option<(usize, usize)>>,
 }
 
 fn is_word_byte(b: u8) -> bool {
@@ -161,7 +171,9 @@ fn parse_uint_until(pat: &[u8], mut i: usize) -> Option<(Option<usize>, usize)> 
     }
     let mut val = 0usize;
     while i < pat.len() && pat[i].is_ascii_digit() {
-        val = val.saturating_mul(10).saturating_add(usize::from(pat[i] - b'0'));
+        val = val
+            .saturating_mul(10)
+            .saturating_add(usize::from(pat[i] - b'0'));
         i += 1;
     }
     Some((Some(val), i))
@@ -171,6 +183,8 @@ struct Parser<'a> {
     pat: &'a [u8],
     pos: usize,
     syntax: RegexSyntax,
+    next_group: usize,
+    closed_groups: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -244,6 +258,8 @@ impl<'a> Parser<'a> {
                 self.pos += 2;
                 match esc {
                     b'(' => {
+                        self.next_group += 1;
+                        let gid = self.next_group;
                         let inner = self.parse_branches(true)?;
                         if self.pos + 1 >= self.pat.len()
                             || self.pat[self.pos] != b'\\'
@@ -252,7 +268,18 @@ impl<'a> Parser<'a> {
                             return Err(b"Unmatched ( or \\(");
                         }
                         self.pos += 2;
-                        Node::Group(inner)
+                        self.closed_groups = self.closed_groups.max(gid);
+                        Node::Group {
+                            id: gid,
+                            branches: inner,
+                        }
+                    }
+                    b'1'..=b'9' => {
+                        let gid = usize::from(esc - b'0');
+                        if gid > self.closed_groups {
+                            return Err(b"Invalid back reference");
+                        }
+                        Node::Backref(gid)
                     }
                     b'w' => Node::Match(class_bitmap_word(false)),
                     b'W' => Node::Match(class_bitmap_word(true)),
@@ -372,94 +399,121 @@ pub fn compile_regex(pattern: &[u8], syntax: RegexSyntax) -> Result<CompiledRege
         pat: pattern,
         pos: 0,
         syntax,
+        next_group: 0,
+        closed_groups: 0,
     };
     let branches = parser.parse_branches(false)?;
     if parser.pos < pattern.len() {
         return Err(b"Unmatched ) or \\)");
     }
-    Ok(CompiledRegex { branches })
+    Ok(CompiledRegex {
+        branches,
+        num_groups: parser.next_group,
+    })
 }
 
-fn match_branches(branches: &[Vec<Node>], hay: &[u8], pos: usize) -> Option<usize> {
-    let mut best: Option<usize> = None;
-    for branch in branches {
-        for end in match_seq(branch, hay, pos) {
-            best = Some(match best {
-                Some(b) => b.max(end),
-                None => end,
-            });
-        }
+fn push_unique_state(out: &mut Vec<MatchState>, st: MatchState) {
+    if !out.contains(&st) {
+        out.push(st);
     }
-    best
 }
 
-fn match_seq(nodes: &[Node], hay: &[u8], pos: usize) -> Vec<usize> {
-    let mut positions = vec![pos];
+fn match_seq_states(
+    nodes: &[Node],
+    hay: &[u8],
+    init: MatchState,
+    newline_anchor: bool,
+) -> Vec<MatchState> {
+    let mut states = vec![init];
     for node in nodes {
         let mut next = Vec::new();
-        for &p in &positions {
-            match_node(node, hay, p, &mut next);
+        for st in states {
+            match_node_states(node, hay, st, newline_anchor, &mut next);
         }
-        next.sort_unstable();
-        next.dedup();
         if next.is_empty() {
             return next;
         }
-        positions = next;
+        states = next;
     }
-    positions
+    states
 }
 
-fn match_node(node: &Node, hay: &[u8], pos: usize, out: &mut Vec<usize>) {
+fn match_node_states(
+    node: &Node,
+    hay: &[u8],
+    st: MatchState,
+    newline_anchor: bool,
+    out: &mut Vec<MatchState>,
+) {
+    let pos = st.pos;
     match node {
         Node::AnchorStart => {
-            if pos == 0 || hay[pos - 1] == b'\n' {
-                out.push(pos);
+            if pos == 0 || (newline_anchor && hay[pos - 1] == b'\n') {
+                push_unique_state(out, st);
             }
         }
         Node::AnchorEnd => {
-            if pos == hay.len() || hay[pos] == b'\n' {
-                out.push(pos);
+            if pos == hay.len() || (newline_anchor && hay[pos] == b'\n') {
+                push_unique_state(out, st);
             }
         }
         Node::WordBoundary { want_boundary } => {
             let left = pos > 0 && is_word_byte(hay[pos - 1]);
             let right = pos < hay.len() && is_word_byte(hay[pos]);
             if (left != right) == *want_boundary {
-                out.push(pos);
+                push_unique_state(out, st);
             }
         }
         Node::WordStart => {
             let left = pos > 0 && is_word_byte(hay[pos - 1]);
             let right = pos < hay.len() && is_word_byte(hay[pos]);
             if !left && right {
-                out.push(pos);
+                push_unique_state(out, st);
             }
         }
         Node::WordEnd => {
             let left = pos > 0 && is_word_byte(hay[pos - 1]);
             let right = pos < hay.len() && is_word_byte(hay[pos]);
             if left && !right {
-                out.push(pos);
+                push_unique_state(out, st);
             }
         }
         Node::Match(cm) => {
             if pos < hay.len() && cm.matches(hay[pos]) {
-                out.push(pos + 1);
+                let mut ns = st;
+                ns.pos = pos + 1;
+                push_unique_state(out, ns);
             }
         }
-        Node::Group(branches) => {
+        Node::Group { id, branches } => {
+            let gid = *id;
             for br in branches {
-                for end in match_seq(br, hay, pos) {
-                    out.push(end);
+                for mut ns in match_seq_states(br, hay, st.clone(), newline_anchor) {
+                    if gid >= 1 && gid <= ns.caps.len() {
+                        ns.caps[gid - 1] = Some((pos, ns.pos));
+                    }
+                    push_unique_state(out, ns);
+                }
+            }
+        }
+        Node::Backref(gid) => {
+            if *gid >= 1 && *gid <= st.caps.len() {
+                if let Some((s, e)) = st.caps[*gid - 1] {
+                    let sub = &hay[s..e];
+                    if hay[pos..].starts_with(sub) {
+                        let mut ns = st;
+                        ns.pos = pos + sub.len();
+                        push_unique_state(out, ns);
+                    }
                 }
             }
         }
         Node::Repeat { atom, min, max } => {
-            let mut cur = vec![pos];
+            let mut layers: Vec<Vec<MatchState>> = Vec::new();
+            let mut cur = vec![st];
             let mut step = 0usize;
             if *min == 0 {
-                out.extend_from_slice(&cur);
+                layers.push(cur.clone());
             }
             loop {
                 if let Some(mx) = max {
@@ -468,34 +522,75 @@ fn match_node(node: &Node, hay: &[u8], pos: usize, out: &mut Vec<usize>) {
                     }
                 }
                 let mut next = Vec::new();
-                for &p in &cur {
-                    match_node(atom, hay, p, &mut next);
+                for cst in &cur {
+                    match_node_states(atom, hay, cst.clone(), newline_anchor, &mut next);
                 }
-                next.sort_unstable();
-                next.dedup();
                 if next.is_empty() || next == cur {
                     break;
                 }
                 step += 1;
                 if step >= *min {
-                    out.extend_from_slice(&next);
+                    layers.push(next.clone());
                 }
                 cur = next;
+            }
+            // Emit greedy-first so longest repetitions win ties.
+            for layer in layers.into_iter().rev() {
+                for ns in layer {
+                    push_unique_state(out, ns);
+                }
             }
         }
     }
 }
 
+fn match_branches(
+    branches: &[Vec<Node>],
+    hay: &[u8],
+    pos: usize,
+    newline_anchor: bool,
+    num_groups: usize,
+) -> Option<MatchState> {
+    let init = MatchState {
+        pos,
+        caps: vec![None; num_groups],
+    };
+    let mut best: Option<MatchState> = None;
+    for branch in branches {
+        for st in match_seq_states(branch, hay, init.clone(), newline_anchor) {
+            let take = match &best {
+                None => true,
+                Some(b) => st.pos > b.pos,
+            };
+            if take {
+                best = Some(st);
+            }
+        }
+    }
+    best
+}
+
 impl CompiledRegex {
+    pub fn num_groups(&self) -> usize {
+        self.num_groups
+    }
+
     pub fn has_match(&self, hay: &[u8]) -> bool {
         let mut start = 0usize;
         while start <= hay.len() {
-            if match_branches(&self.branches, hay, start).is_some() {
+            if match_branches(&self.branches, hay, start, true, self.num_groups).is_some() {
                 return true;
             }
             start += 1;
         }
         false
+    }
+
+    /// Match anchored at index 0 with `newline_anchor = false` (matching GNU `expr` `re_match`).
+    pub fn match_anchored_expr(&self, hay: &[u8]) -> Option<(usize, Option<(usize, usize)>)> {
+        let st = match_branches(&self.branches, hay, 0, false, self.num_groups)?;
+        let g1 = st.caps.first().copied().flatten();
+        Some((st.pos, g1))
     }
 
     /// Exact equivalent of GNU `re_search(pat, buf, limit, limit - 1, 1 - limit, &regs)` for `tac -r`.
@@ -506,8 +601,8 @@ impl CompiledRegex {
         let sub = &hay[..limit];
         let mut start = limit - 1;
         loop {
-            if let Some(end) = match_branches(&self.branches, sub, start) {
-                return Some((start, end));
+            if let Some(st) = match_branches(&self.branches, sub, start, true, self.num_groups) {
+                return Some((start, st.pos));
             }
             if start == 0 {
                 break;
@@ -523,7 +618,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matches_tac_and_nl_regexes() {
+    fn matches_tac_nl_and_expr_groups() {
         let re = compile_regex(b"[0-9]+", RegexSyntax::GnuDefault).unwrap();
         let hay = b"a1b22c333";
         assert_eq!(re.search_backward(hay, 9), Some((8, 9)));
@@ -535,5 +630,12 @@ mod tests {
         assert!(bre.has_match(b"foobar"));
         assert!(bre.has_match(b"xbar"));
         assert!(!bre.has_match(b"xbarx"));
+
+        let ere = compile_regex(b"[a-z]*\\([0-9]*\\)", RegexSyntax::PosixBasic).unwrap();
+        assert_eq!(ere.num_groups(), 1);
+        assert_eq!(ere.match_anchored_expr(b"abc123"), Some((6, Some((3, 6)))));
+
+        let backref = compile_regex(b"\\(a*\\)\\1", RegexSyntax::PosixBasic).unwrap();
+        assert_eq!(backref.match_anchored_expr(b"aaaa"), Some((4, Some((0, 2)))));
     }
 }

@@ -260,6 +260,7 @@ impl Sys for MockSys {
             return Ok(FileStat {
                 dev: 1,
                 ino: 2,
+                nlink: 1,
                 mode: 0o100644,
                 size: data.len() as i64,
                 blksize: 4096,
@@ -270,6 +271,7 @@ impl Sys for MockSys {
             return Ok(FileStat {
                 dev: 1,
                 ino: 1,
+                nlink: 2,
                 mode: 0o040755,
                 size: 0,
                 blksize: 4096,
@@ -401,6 +403,10 @@ impl Sys for MockSys {
         Ok((self.now_sec, 0))
     }
 
+    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
+        Err(95)
+    }
+
     fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(2)
     }
@@ -446,5 +452,99 @@ impl Sys for MockSys {
     ) -> TimeoutOutcome {
         self.timeout_outcome
             .unwrap_or(TimeoutOutcome::Exited { timed_out: false, code: 0 })
+    }
+
+    fn linkat_follow(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        self.link(oldpath, newpath)
+    }
+
+    fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
+        self.symlinks.insert(linkpath.to_vec(), target.to_vec());
+        Ok(())
+    }
+
+    fn rename_noreplace(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        noreplace: bool,
+    ) -> Result<(), i32> {
+        if noreplace
+            && (self.files.contains_key(newpath)
+                || self.symlinks.contains_key(newpath)
+                || self.dirs.iter().any(|d| d.as_slice() == newpath))
+        {
+            return Err(17);
+        }
+        if let Some(data) = self.files.remove(oldpath) {
+            self.files.insert(newpath.to_vec(), data);
+            Ok(())
+        } else if let Some(tgt) = self.symlinks.remove(oldpath) {
+            self.symlinks.insert(newpath.to_vec(), tgt);
+            Ok(())
+        } else {
+            Err(2)
+        }
+    }
+
+    fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let st = self.stat(path, true)?;
+        let ok = match mode {
+            1 => (st.mode & 0o111) != 0,
+            2 => (st.mode & 0o222) != 0,
+            4 => (st.mode & 0o444) != 0,
+            _ => true,
+        };
+        if ok { Ok(()) } else { Err(13) }
+    }
+
+    fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        if !self.dirs.iter().any(|d| d.as_slice() == path) && path != b"." {
+            return Err(2);
+        }
+        let mut prefix = path.to_vec();
+        if !prefix.ends_with(b"/") {
+            prefix.push(b'/');
+        }
+        let mut out = Vec::new();
+        for k in self.files.keys() {
+            if let Some(rest) = k.strip_prefix(prefix.as_slice()) {
+                if !rest.is_empty() && !rest.contains(&b'/') {
+                    out.push((rest.to_vec(), 8));
+                }
+            }
+        }
+        for k in self.symlinks.keys() {
+            if let Some(rest) = k.strip_prefix(prefix.as_slice()) {
+                if !rest.is_empty() && !rest.contains(&b'/') {
+                    out.push((rest.to_vec(), 10));
+                }
+            }
+        }
+        for d in &self.dirs {
+            if let Some(rest) = d.strip_prefix(prefix.as_slice()) {
+                if !rest.is_empty() && !rest.contains(&b'/') {
+                    out.push((rest.to_vec(), 4));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn open_shred_write(&mut self, _path: &[u8], _force: bool) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn open_dir_readonly(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
+        Ok(())
     }
 }

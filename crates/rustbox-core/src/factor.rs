@@ -63,7 +63,7 @@ impl BigUint {
         }
     }
 
-    fn is_zero(&self) -> bool {
+    pub fn is_zero(&self) -> bool {
         self.limbs.is_empty()
     }
 
@@ -86,7 +86,7 @@ impl BigUint {
         Ordering::Equal
     }
 
-    fn add(&self, other: &Self) -> Self {
+    pub fn add(&self, other: &Self) -> Self {
         let n = self.limbs.len().max(other.limbs.len());
         let mut out = Vec::with_capacity(n + 1);
         let mut carry = 0u128;
@@ -105,7 +105,7 @@ impl BigUint {
         res
     }
 
-    fn sub(&self, other: &Self) -> Self {
+    pub fn sub(&self, other: &Self) -> Self {
         debug_assert!(self.cmp_num(other) != Ordering::Less);
         let mut out = Vec::with_capacity(self.limbs.len());
         let mut borrow = 0u128;
@@ -125,7 +125,7 @@ impl BigUint {
         res
     }
 
-    fn mul(&self, other: &Self) -> Self {
+    pub fn mul(&self, other: &Self) -> Self {
         if self.is_zero() || other.is_zero() {
             return Self::zero();
         }
@@ -222,7 +222,7 @@ impl BigUint {
         res
     }
 
-    fn div_rem(&self, d: &Self) -> (Self, Self) {
+    pub fn div_rem(&self, d: &Self) -> (Self, Self) {
         if self.cmp_num(d) == Ordering::Less {
             return (Self::zero(), self.clone());
         }

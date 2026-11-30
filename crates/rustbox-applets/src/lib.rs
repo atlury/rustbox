@@ -11,18 +11,24 @@ pub mod cat;
 pub mod chroot;
 pub mod comm;
 pub mod common;
+pub mod csplit;
 pub mod dircolors;
 mod dircolors_db;
 pub mod dirname;
 pub mod echo;
+pub mod expand;
+pub mod expr;
 pub mod factor;
 pub mod fmt;
 pub mod fold;
 pub mod groups;
+pub mod head;
 pub mod hostid;
 pub mod hostname;
+pub mod join;
 pub mod kill;
 pub mod link;
+pub mod ln;
 pub mod logname;
 pub mod mkfifo;
 pub mod mknod;
@@ -37,7 +43,9 @@ pub mod printenv;
 pub mod pwd;
 pub mod readlink;
 pub mod realpath;
+pub mod rm;
 pub mod rmdir;
+pub mod shred;
 pub mod shuf;
 pub mod sleep;
 pub mod stdbuf;
@@ -45,6 +53,7 @@ pub mod sum;
 pub mod sync;
 pub mod tac;
 pub mod tee;
+pub mod test_applet;
 pub mod timeout;
 pub mod touch;
 pub mod true_false;
@@ -56,6 +65,7 @@ pub mod uniq;
 pub mod unlink;
 pub mod uptime;
 pub mod users;
+pub mod who;
 pub mod whoami;
 pub mod yes;
 
@@ -76,18 +86,24 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "comm", run: comm::run },
+    NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "dircolors", run: dircolors::run },
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "expand", run: expand::run },
+    NativeApplet { name: "expr", run: expr::run },
     NativeApplet { name: "factor", run: factor::run },
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
     NativeApplet { name: "groups", run: groups::run },
+    NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "link", run: link::run },
+    NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mknod", run: mknod::run },
@@ -102,7 +118,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
+    NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "shred", run: shred::run },
     NativeApplet { name: "shuf", run: shuf::run },
     NativeApplet { name: "sleep", run: sleep::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
@@ -110,6 +128,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "tac", run: tac::run },
     NativeApplet { name: "tee", run: tee::run },
+    NativeApplet { name: "test", run: test_applet::run },
     NativeApplet { name: "timeout", run: timeout::run },
     NativeApplet { name: "touch", run: touch::run },
     NativeApplet { name: "true", run: true_false::run_true },
@@ -121,6 +140,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
     NativeApplet { name: "yes", run: yes::run },
 ];
@@ -152,7 +172,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 54);
+        assert_eq!(NATIVE_APPLETS.len(), 64);
     }
 
     #[test]
@@ -280,5 +300,27 @@ mod tests {
 
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"timeout", b"timeout", &[b"1", b"/bin/true"], &mut sys), Some(0));
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"a\tb\n".to_vec();
+        assert_eq!(dispatch(b"expand", b"expand", &[b"-t", b"4"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"a   b\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(b"expr", b"expr", &[b"abc123", b":", br"[a-z]*\([0-9]*\)"], &mut sys),
+            Some(0)
+        );
+        assert_eq!(sys.stdout, b"123\n");
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"left".to_vec(), b"1 a\n2 b\n".to_vec());
+        sys.files.insert(b"right".to_vec(), b"1 x\n3 y\n".to_vec());
+        assert_eq!(dispatch(b"join", b"join", &[b"left", b"right"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"1 a x\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"test", b"test", &[b"1", b"-lt", b"2"], &mut sys), Some(0));
+        assert_eq!(dispatch(b"test", b"test", &[b"1", b"-eq", b"bad"], &mut sys), Some(2));
     }
 }

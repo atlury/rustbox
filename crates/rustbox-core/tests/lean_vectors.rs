@@ -32,6 +32,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Sum.lean"),
         proofs_dir.join("RustboxCore/Randint.lean"),
         proofs_dir.join("RustboxCore/Relpath.lean"),
+        proofs_dir.join("RustboxCore/Expand.lean"),
+        proofs_dir.join("RustboxCore/ShredExpr.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -250,6 +252,30 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     ] {
         let ok = rustbox_core::relpath::path_prefix(p, q);
         expected.push(format!("pathpfx:{}:{}:{ok}", to_hex(p), to_hex(q)));
+    }
+    for &(col, ts, ext, inc, tabs) in &[
+        (1u64, 8u64, 0u64, 0u64, &[][..]),
+        (0, 0, 0, 0, &[2, 6]),
+        (2, 0, 0, 0, &[2, 6]),
+        (7, 0, 4, 0, &[2, 6]),
+        (7, 0, 0, 4, &[2, 6]),
+        (7, 0, 0, 0, &[2, 6]),
+    ] {
+        let csv: Vec<String> = tabs.iter().map(|t| t.to_string()).collect();
+        let nxt = rustbox_core::expand_tabs::next_tab_column_spec(col, ts, ext, inc, tabs);
+        expected.push(format!("expandtab:{col}:{ts}:{ext}:{inc}:{}:{nxt}", csv.join(",")));
+    }
+    for &(sz, blk) in &[(0u64, 4096u64), (8, 4096), (4096, 4096), (5000, 4096)] {
+        let r = rustbox_core::expr_eval::shred_round_up(sz, blk);
+        expected.push(format!("shredround:{sz}:{blk}:{r}"));
+    }
+    for &pat in &[0x000u32, 0xfff, 0x555, 0x249] {
+        let (b0, b1, b2) = rustbox_core::expr_eval::shred_periodic_bytes(pat);
+        expected.push(format!("shredpat:{pat}:{b0}:{b1}:{b2}"));
+    }
+    for bs in [&b""[..], b"0", b"-0", b"000", b"-", b"01", b"abc"] {
+        let is_null = rustbox_core::expr_eval::expr_is_null_bytes(bs);
+        expected.push(format!("exprnull:{}:{is_null}", to_hex(bs)));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
