@@ -29,6 +29,7 @@ open RustboxCore.UtilLinuxSetarch
 open RustboxCore.UtilLinuxCramfsTerm
 open RustboxCore.UtilLinuxMinixClock
 open RustboxCore.UtilLinuxStoragePriv
+open RustboxCore.UtilLinuxCalMount
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -323,3 +324,12 @@ def main : IO Unit := do
     IO.println s!"colnext:{col.toNat}:{(columnNextTabStop col).toNat}"
   for cap in ([0#32, 1#32, 21#32, 31#32, 32#32, 40#32] : List (BitVec 32)) do
     IO.println s!"capbit:{cap.toNat}:{(capWordIndex cap).toNat}:{(capBitMask cap).toNat}"
+  for (w, l) in ([(20#32, 12#32), (20#32, 13#32), (20#32, 14#32), (27#32, 13#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"calpad:{w.toNat}:{l.toNat}:{(calCenterLead w l).toNat}:{(calCenterTrail w l).toNat}"
+  for (fac, pri) in ([(0#32, 4#32), (1#32, 6#32), (23#32, 7#32)] : List (BitVec 32 × BitVec 32)) do
+    let fl := dmesgKmsgPack fac pri
+    IO.println s!"kmsgfl:{fac.toNat}:{pri.toNat}:{fl.toNat}:{(dmesgKmsgFac fl).toNat}:{(dmesgKmsgPri fl).toNat}"
+  for (s1, s2) in ([(0#32, 0#32), (1#32, 4#32), (8#32, 16#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"fsckst:{s1.toNat}:{s2.toNat}:{(fsckMergeStatus s1 s2).toNat}"
+  for fl in ([0xc0ed0001#32, 0xc0ed1020#32, 0x00001000#32] : List (BitVec 32)) do
+    IO.println s!"mntmagic:{fl.toNat}:{(mountStripMagic fl).toNat}"
