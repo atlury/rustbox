@@ -31,6 +31,7 @@ open RustboxCore.UtilLinuxMinixClock
 open RustboxCore.UtilLinuxStoragePriv
 open RustboxCore.UtilLinuxCalMount
 open RustboxCore.UtilLinuxSwapUnshare
+open RustboxCore.UtilLinuxFdiskLsfd
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -341,3 +342,11 @@ def main : IO Unit := do
     IO.println s!"chfnbit:{c.toNat}:{(chfnRestrictBit c).toNat}"
   for (a, f) in ([(0#32, 0x10000000#32), (0x00020000#32, 0x20000000#32)] : List (BitVec 32 × BitVec 32)) do
     IO.println s!"unsharefl:{a.toNat}:{f.toNat}:{(unshareMergeClone a f).toNat}"
+  for (maj, min) in ([(0#32, 0#32), (8#32, 1#32), (253#32, 16#32), (0x12345#32, 0x6789a#32)] : List (BitVec 32 × BitVec 32)) do
+    let d := linuxMakedev maj min
+    IO.println s!"devt:{maj.toNat}:{min.toNat}:{d.toNat}:{(linuxMajor d).toNat}:{(linuxMinor d).toNat}"
+  for m in ([0o100644#32, 0o040755#32, 0o020666#32] : List (BitVec 32)) do
+    IO.println s!"lsfdft:{m.toNat}:{(lsfdFileTypeBits m).toNat}"
+  for (s, b) in ([(0x00#8, true), (0x80#8, false), (0x7f#8, true)] : List (BitVec 8 × Bool)) do
+    let r := mbrSetBootable s b
+    IO.println s!"mbrboot:{s.toNat}:{b}:{r.toNat}:{mbrPartBootable r}"
