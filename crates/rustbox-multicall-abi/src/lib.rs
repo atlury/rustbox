@@ -312,3 +312,15 @@ export_coreutils_main!(rustbox_partx_main, b"partx");
 export_coreutils_main!(rustbox_setpriv_main, b"setpriv");
 export_coreutils_main!(rustbox_wipefs_main, b"wipefs");
 export_coreutils_main!(rustbox_zramctl_main, b"zramctl");
+
+// util-linux-small-12 (10 applets -> 238 native applets)
+export_coreutils_main!(rustbox_cal_main, b"cal");
+export_coreutils_main!(rustbox_dmesg_main, b"dmesg");
+export_coreutils_main!(rustbox_fsck_minix_main, b"fsck.minix");
+export_coreutils_main!(rustbox_hardlink_main, b"hardlink");
+export_coreutils_main!(rustbox_irqtop_main, b"irqtop");
+export_coreutils_main!(rustbox_lsipc_main, b"lsipc");
+export_coreutils_main!(rustbox_more_main, b"more");
+export_coreutils_main!(rustbox_mount_main, b"mount");
+export_coreutils_main!(rustbox_pg_main, b"pg");
+export_coreutils_main!(rustbox_umount_main, b"umount");

@@ -478,6 +478,25 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let bm = rustbox_core::util_linux::cap_bit_mask(cap);
         expected.push(format!("capbit:{cap}:{wi}:{bm}"));
     }
+    for (w, l) in [(20u32, 12u32), (20, 13), (20, 14), (27, 13)] {
+        let lead = rustbox_core::util_linux::cal_center_lead(w, l);
+        let trail = rustbox_core::util_linux::cal_center_trail(w, l);
+        expected.push(format!("calpad:{w}:{l}:{lead}:{trail}"));
+    }
+    for (fac, pri) in [(0u32, 4u32), (1, 6), (23, 7)] {
+        let fl = rustbox_core::util_linux::dmesg_kmsg_pack(fac, pri);
+        let ufac = rustbox_core::util_linux::dmesg_kmsg_fac(fl);
+        let upri = rustbox_core::util_linux::dmesg_kmsg_pri(fl);
+        expected.push(format!("kmsgfl:{fac}:{pri}:{fl}:{ufac}:{upri}"));
+    }
+    for (s1, s2) in [(0u32, 0u32), (1, 4), (8, 16)] {
+        let m = rustbox_core::util_linux::fsck_merge_status(s1, s2);
+        expected.push(format!("fsckst:{s1}:{s2}:{m}"));
+    }
+    for fl in [0xc0ed_0001u32, 0xc0ed_1020, 0x0000_1000] {
+        let st = rustbox_core::util_linux::mount_strip_magic(fl);
+        expected.push(format!("mntmagic:{fl}:{st}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

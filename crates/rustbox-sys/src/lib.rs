@@ -540,6 +540,15 @@ pub trait Sys {
     fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32>;
     fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32>;
     fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32>;
+    fn mount_fs(
+        &mut self,
+        source: Option<&[u8]>,
+        target: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
+    ) -> Result<(), i32>;
+    fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

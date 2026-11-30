@@ -14,6 +14,29 @@ pub enum RegexSyntax {
     GnuDefault,
     /// `RE_SYNTAX_POSIX_BASIC & ~RE_CONTEXT_INVALID_DUP & ~RE_NO_EMPTY_RANGES` (used by `nl -bp`, `csplit`, `expr`).
     PosixBasic,
+    /// `REG_NEWLINE` variant of POSIX basic regular expressions (`.` does not match `\n`).
+    PosixBasicNewline,
+    /// `REG_EXTENDED` POSIX extended regular expressions (`.` matches `\n`).
+    PosixExtended,
+    /// `REG_EXTENDED | REG_NEWLINE` POSIX extended regular expressions (`.` does not match `\n`).
+    PosixExtendedNewline,
+}
+
+impl RegexSyntax {
+    #[inline]
+    fn is_extended(self) -> bool {
+        matches!(self, Self::PosixExtended | Self::PosixExtendedNewline)
+    }
+
+    #[inline]
+    fn dot_newline(self) -> bool {
+        matches!(self, Self::PosixBasic | Self::PosixExtended)
+    }
+
+    #[inline]
+    fn is_gnu_default(self) -> bool {
+        matches!(self, Self::GnuDefault)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -190,10 +213,16 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     fn parse_branches(&mut self, in_group: bool) -> Result<Vec<Vec<Node>>, &'static [u8]> {
         let mut branches = Vec::new();
+        let is_ere = self.syntax.is_extended();
         loop {
             let seq = self.parse_seq(in_group)?;
             branches.push(seq);
-            if self.pos + 1 < self.pat.len()
+            if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'|' {
+                self.pos += 1;
+                continue;
+            }
+            if !is_ere
+                && self.pos + 1 < self.pat.len()
                 && self.pat[self.pos] == b'\\'
                 && self.pat[self.pos + 1] == b'|'
             {
@@ -209,6 +238,9 @@ impl<'a> Parser<'a> {
         if idx >= self.pat.len() {
             return true;
         }
+        if self.syntax.is_extended() {
+            return self.pat[idx] == b'|' || self.pat[idx] == b')';
+        }
         idx + 1 < self.pat.len()
             && self.pat[idx] == b'\\'
             && (self.pat[idx + 1] == b'|' || self.pat[idx + 1] == b')')
@@ -216,11 +248,23 @@ impl<'a> Parser<'a> {
 
     fn parse_seq(&mut self, in_group: bool) -> Result<Vec<Node>, &'static [u8]> {
         let mut nodes = Vec::new();
-        let dot_newline = matches!(self.syntax, RegexSyntax::PosixBasic);
-        let is_gnu_default = matches!(self.syntax, RegexSyntax::GnuDefault);
+        let dot_newline = self.syntax.dot_newline();
+        let is_gnu_default = self.syntax.is_gnu_default();
+        let is_ere = self.syntax.is_extended();
 
         while self.pos < self.pat.len() {
-            if self.pos + 1 < self.pat.len() && self.pat[self.pos] == b'\\' {
+            if is_ere {
+                let b = self.pat[self.pos];
+                if b == b'|' {
+                    break;
+                }
+                if b == b')' {
+                    if in_group {
+                        break;
+                    }
+                    // POSIX ERE treats unmatched ')' at top level as literal character.
+                }
+            } else if self.pos + 1 < self.pat.len() && self.pat[self.pos] == b'\\' {
                 let esc = self.pat[self.pos + 1];
                 if esc == b'|' {
                     break;
@@ -240,72 +284,117 @@ impl<'a> Parser<'a> {
             } else if self.pat[self.pos] == b'.' {
                 self.pos += 1;
                 Node::Match(CharMatcher::Any { dot_newline })
-            } else if self.pat[self.pos] == b'^' && (is_gnu_default || nodes.is_empty()) {
+            } else if self.pat[self.pos] == b'^' && (is_gnu_default || is_ere || nodes.is_empty())
+            {
                 self.pos += 1;
                 nodes.push(Node::AnchorStart);
                 continue;
             } else if self.pat[self.pos] == b'$'
-                && (is_gnu_default || self.at_branch_end(self.pos + 1))
+                && (is_gnu_default || is_ere || self.at_branch_end(self.pos + 1))
             {
                 self.pos += 1;
                 nodes.push(Node::AnchorEnd);
                 continue;
+            } else if is_ere && self.pat[self.pos] == b'(' {
+                self.pos += 1;
+                self.next_group += 1;
+                let gid = self.next_group;
+                let inner = self.parse_branches(true)?;
+                if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
+                    return Err(b"Unmatched ( or \\(");
+                }
+                self.pos += 1;
+                self.closed_groups = self.closed_groups.max(gid);
+                Node::Group {
+                    id: gid,
+                    branches: inner,
+                }
             } else if self.pat[self.pos] == b'\\' {
                 if self.pos + 1 >= self.pat.len() {
                     return Err(b"Trailing backslash");
                 }
                 let esc = self.pat[self.pos + 1];
                 self.pos += 2;
-                match esc {
-                    b'(' => {
-                        self.next_group += 1;
-                        let gid = self.next_group;
-                        let inner = self.parse_branches(true)?;
-                        if self.pos + 1 >= self.pat.len()
-                            || self.pat[self.pos] != b'\\'
-                            || self.pat[self.pos + 1] != b')'
-                        {
-                            return Err(b"Unmatched ( or \\(");
+                if is_ere {
+                    match esc {
+                        b'w' => Node::Match(class_bitmap_word(false)),
+                        b'W' => Node::Match(class_bitmap_word(true)),
+                        b's' => Node::Match(class_bitmap_space(false)),
+                        b'S' => Node::Match(class_bitmap_space(true)),
+                        b'b' => {
+                            nodes.push(Node::WordBoundary {
+                                want_boundary: true,
+                            });
+                            continue;
                         }
-                        self.pos += 2;
-                        self.closed_groups = self.closed_groups.max(gid);
-                        Node::Group {
-                            id: gid,
-                            branches: inner,
+                        b'B' => {
+                            nodes.push(Node::WordBoundary {
+                                want_boundary: false,
+                            });
+                            continue;
                         }
-                    }
-                    b'1'..=b'9' => {
-                        let gid = usize::from(esc - b'0');
-                        if gid > self.closed_groups {
-                            return Err(b"Invalid back reference");
+                        b'<' => {
+                            nodes.push(Node::WordStart);
+                            continue;
                         }
-                        Node::Backref(gid)
+                        b'>' => {
+                            nodes.push(Node::WordEnd);
+                            continue;
+                        }
+                        other => Node::Match(CharMatcher::Literal(other)),
                     }
-                    b'w' => Node::Match(class_bitmap_word(false)),
-                    b'W' => Node::Match(class_bitmap_word(true)),
-                    b's' => Node::Match(class_bitmap_space(false)),
-                    b'S' => Node::Match(class_bitmap_space(true)),
-                    b'b' => {
-                        nodes.push(Node::WordBoundary {
-                            want_boundary: true,
-                        });
-                        continue;
+                } else {
+                    match esc {
+                        b'(' => {
+                            self.next_group += 1;
+                            let gid = self.next_group;
+                            let inner = self.parse_branches(true)?;
+                            if self.pos + 1 >= self.pat.len()
+                                || self.pat[self.pos] != b'\\'
+                                || self.pat[self.pos + 1] != b')'
+                            {
+                                return Err(b"Unmatched ( or \\(");
+                            }
+                            self.pos += 2;
+                            self.closed_groups = self.closed_groups.max(gid);
+                            Node::Group {
+                                id: gid,
+                                branches: inner,
+                            }
+                        }
+                        b'1'..=b'9' => {
+                            let gid = usize::from(esc - b'0');
+                            if gid > self.closed_groups {
+                                return Err(b"Invalid back reference");
+                            }
+                            Node::Backref(gid)
+                        }
+                        b'w' => Node::Match(class_bitmap_word(false)),
+                        b'W' => Node::Match(class_bitmap_word(true)),
+                        b's' => Node::Match(class_bitmap_space(false)),
+                        b'S' => Node::Match(class_bitmap_space(true)),
+                        b'b' => {
+                            nodes.push(Node::WordBoundary {
+                                want_boundary: true,
+                            });
+                            continue;
+                        }
+                        b'B' => {
+                            nodes.push(Node::WordBoundary {
+                                want_boundary: false,
+                            });
+                            continue;
+                        }
+                        b'<' => {
+                            nodes.push(Node::WordStart);
+                            continue;
+                        }
+                        b'>' => {
+                            nodes.push(Node::WordEnd);
+                            continue;
+                        }
+                        other => Node::Match(CharMatcher::Literal(other)),
                     }
-                    b'B' => {
-                        nodes.push(Node::WordBoundary {
-                            want_boundary: false,
-                        });
-                        continue;
-                    }
-                    b'<' => {
-                        nodes.push(Node::WordStart);
-                        continue;
-                    }
-                    b'>' => {
-                        nodes.push(Node::WordEnd);
-                        continue;
-                    }
-                    other => Node::Match(CharMatcher::Literal(other)),
                 }
             } else {
                 let ch = self.pat[self.pos];
@@ -322,7 +411,7 @@ impl<'a> Parser<'a> {
                         min: 0,
                         max: None,
                     };
-                } else if is_gnu_default
+                } else if (is_gnu_default || is_ere)
                     && self.pos < self.pat.len()
                     && self.pat[self.pos] == b'+'
                 {
@@ -332,7 +421,7 @@ impl<'a> Parser<'a> {
                         min: 1,
                         max: None,
                     };
-                } else if is_gnu_default
+                } else if (is_gnu_default || is_ere)
                     && self.pos < self.pat.len()
                     && self.pat[self.pos] == b'?'
                 {
@@ -343,6 +432,7 @@ impl<'a> Parser<'a> {
                         max: Some(1),
                     };
                 } else if !is_gnu_default
+                    && !is_ere
                     && self.pos + 1 < self.pat.len()
                     && self.pat[self.pos] == b'\\'
                     && (self.pat[self.pos + 1] == b'+' || self.pat[self.pos + 1] == b'?')
@@ -354,7 +444,37 @@ impl<'a> Parser<'a> {
                         min: if op == b'+' { 1 } else { 0 },
                         max: if op == b'+' { None } else { Some(1) },
                     };
-                } else if self.pos + 1 < self.pat.len()
+                } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'{' {
+                    if let Some((min_opt, p1)) = parse_uint_until(self.pat, self.pos + 1) {
+                        if let Some(min_val) = min_opt {
+                            let mut cur = p1;
+                            let max_opt = if cur < self.pat.len() && self.pat[cur] == b',' {
+                                cur += 1;
+                                let (m2, p2) = parse_uint_until(self.pat, cur).unwrap();
+                                cur = p2;
+                                m2
+                            } else {
+                                Some(min_val)
+                            };
+                            if cur < self.pat.len() && self.pat[cur] == b'}' {
+                                if let Some(mx) = max_opt {
+                                    if mx < min_val {
+                                        return Err(b"Invalid content of \\{\\}");
+                                    }
+                                }
+                                self.pos = cur + 1;
+                                node = Node::Repeat {
+                                    atom: Box::new(node),
+                                    min: min_val,
+                                    max: max_opt,
+                                };
+                                continue;
+                            }
+                        }
+                    }
+                    break;
+                } else if !is_ere
+                    && self.pos + 1 < self.pat.len()
                     && self.pat[self.pos] == b'\\'
                     && self.pat[self.pos + 1] == b'{'
                 {
@@ -637,5 +757,13 @@ mod tests {
 
         let backref = compile_regex(b"\\(a*\\)\\1", RegexSyntax::PosixBasic).unwrap();
         assert_eq!(backref.match_anchored_expr(b"aaaa"), Some((4, Some((0, 2)))));
+
+        let posix_ere = compile_regex(b"^(sub|other)/[a-z]+$", RegexSyntax::PosixExtended).unwrap();
+        assert!(posix_ere.has_match(b"sub/file"));
+        assert!(!posix_ere.has_match(b"sub/123"));
+
+        let nl = compile_regex(b"a.b", RegexSyntax::PosixBasicNewline).unwrap();
+        assert!(nl.has_match(b"axb"));
+        assert!(!nl.has_match(b"a\nb"));
     }
 }

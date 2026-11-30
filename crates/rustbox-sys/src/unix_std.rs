@@ -1265,4 +1265,19 @@ impl Sys for UnixStdSys {
     fn capset_v3(&mut self, _data: [(u32, u32, u32); 2]) -> Result<(), i32> {
         Err(38)
     }
+
+    fn mount_fs(
+        &mut self,
+        _source: Option<&[u8]>,
+        _target: &[u8],
+        _fstype: Option<&[u8]>,
+        _flags: u64,
+        _data: Option<&[u8]>,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
+        Err(38)
+    }
 }

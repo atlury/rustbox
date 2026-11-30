@@ -1397,6 +1397,45 @@ pub const fn cap_bit_mask(cap: u32) -> u32 {
     1u32 << (cap & 31)
 }
 
+#[inline]
+pub const fn cal_center_lead(width: u32, len: u32) -> u32 {
+    width.wrapping_sub(len).wrapping_add(1) >> 1
+}
+
+#[inline]
+pub const fn cal_center_trail(width: u32, len: u32) -> u32 {
+    width.wrapping_sub(len) >> 1
+}
+
+#[inline]
+pub const fn dmesg_kmsg_pack(fac: u32, pri: u32) -> u32 {
+    (fac << 3) | (pri & 7)
+}
+
+#[inline]
+pub const fn dmesg_kmsg_fac(faclev: u32) -> u32 {
+    faclev >> 3
+}
+
+#[inline]
+pub const fn dmesg_kmsg_pri(faclev: u32) -> u32 {
+    faclev & 7
+}
+
+#[inline]
+pub const fn fsck_merge_status(s1: u32, s2: u32) -> u32 {
+    s1 | s2
+}
+
+#[inline]
+pub const fn mount_strip_magic(flags: u32) -> u32 {
+    if (flags & 0xffff_0000) == 0xc0ed_0000 {
+        flags & 0x0000_ffff
+    } else {
+        flags
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

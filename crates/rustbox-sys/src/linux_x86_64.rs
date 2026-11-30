@@ -59,6 +59,7 @@ const SYS_PIVOT_ROOT: usize = 155;
 const SYS_PRCTL: usize = 157;
 const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
+const SYS_SYSLOG: usize = 103;
 const SYS_SYNC: usize = 162;
 const SYS_MOUNT: usize = 165;
 const SYS_UMOUNT2: usize = 166;
@@ -5196,5 +5197,42 @@ impl Sys for LinuxX86_64Sys {
             )
         })?;
         Ok(())
+    }
+
+    fn mount_fs(
+        &mut self,
+        source: Option<&[u8]>,
+        target: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
+    ) -> Result<(), i32> {
+        let c_src = source.map(to_c_path).transpose()?;
+        let c_tgt = to_c_path(target)?;
+        let c_fs = fstype.map(to_c_path).transpose()?;
+        let c_data = data.map(to_c_path).transpose()?;
+        cvt(unsafe {
+            syscall5(
+                SYS_MOUNT,
+                c_src.as_ref().map_or(0, |v| v.as_ptr() as usize),
+                c_tgt.as_ptr() as usize,
+                c_fs.as_ref().map_or(0, |v| v.as_ptr() as usize),
+                flags as usize,
+                c_data.as_ref().map_or(0, |v| v.as_ptr() as usize),
+            )
+        })?;
+        Ok(())
+    }
+
+    fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        let n = cvt(unsafe {
+            syscall3(
+                SYS_SYSLOG,
+                syslog_type as isize as usize,
+                buf.as_mut_ptr() as usize,
+                buf.len(),
+            )
+        })?;
+        Ok(n)
     }
 }
