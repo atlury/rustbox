@@ -27,6 +27,7 @@ open RustboxCore.UtilLinuxSys
 open RustboxCore.UtilLinuxFsCol
 open RustboxCore.UtilLinuxSetarch
 open RustboxCore.UtilLinuxCramfsTerm
+open RustboxCore.UtilLinuxMinixClock
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -306,3 +307,11 @@ def main : IO Unit := do
   for (s1, s2) in ([(1#32, 0#32), (0x02f5#32, 0x0ed2#32), (0xffff#32, 0x1234#32)] : List (BitVec 32 × BitVec 32)) do
     let a := adler32Pack s1 s2
     IO.println s!"adlerpack:{s1.toNat}:{s2.toNat}:{a.toNat}:{(adler32S1 a).toNat}:{(adler32S2 a).toNat}"
+  for fd in ([0#32, 3#32, 42#32, 0x1fffffff#32] : List (BitVec 32)) do
+    let cid := fdToClockId fd
+    IO.println s!"fdclk:{fd.toNat}:{cid.toNat}:{(clockIdToFd cid).toNat}"
+  for err in ([0#32, 22#32, 38#32, 0xffff#32] : List (BitVec 32)) do
+    let r := seccompRetErrno err
+    IO.println s!"seccomperr:{err.toNat}:{r.toNat}:{(seccompErrnoData r).toNat}:{(seccompActionClass r).toNat}"
+  for cnt in ([0#32, 1#32, 8192#32, 8193#32, 65535#32] : List (BitVec 32)) do
+    IO.println s!"minixmap:{cnt.toNat}:{(minixMapBlocks cnt).toNat}"
