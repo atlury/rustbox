@@ -17,14 +17,17 @@ pub mod blockdev;
 pub mod cat;
 pub mod chcpu;
 pub mod chgrp;
+pub mod chmem;
 pub mod chmod;
 pub mod choom;
 pub mod chown;
 pub mod chown_common;
 pub mod chroot;
+pub mod chrt;
 pub mod chsh;
 pub mod cksum;
 pub use cksum::run_cksum_c_abi;
+pub mod col;
 pub mod colcrt;
 pub mod colrm;
 pub mod comm;
@@ -51,7 +54,9 @@ pub mod expand;
 pub mod expr;
 pub mod factor;
 pub mod fadvise;
+pub mod fallocate;
 pub mod fdformat;
+pub mod fincore;
 pub mod findfs;
 pub mod flock;
 pub mod fmt;
@@ -81,6 +86,7 @@ pub mod mesg;
 pub mod mkdir;
 pub mod mkfifo;
 pub mod mkfs;
+pub mod mkfs_bfs;
 pub mod mknod;
 pub mod mktemp;
 pub mod mountpoint;
@@ -111,6 +117,7 @@ pub mod realpath;
 pub mod renice;
 pub mod resizepart;
 pub mod rev;
+pub mod rfkill;
 pub mod rm;
 pub mod rmdir;
 pub mod scriptlive;
@@ -145,6 +152,7 @@ pub mod tsort;
 pub mod tty;
 pub mod tunelp;
 pub mod uclampset;
+pub mod ul_getopt;
 pub mod ul_line;
 pub mod ul_rename;
 pub mod uname_arch;
@@ -160,8 +168,10 @@ pub mod vipw;
 pub mod waitpid;
 pub mod wall;
 pub mod wc;
+pub mod whereis;
 pub mod who;
 pub mod whoami;
+pub mod write;
 pub mod yes;
 
 use rustbox_sys::Sys;
@@ -189,12 +199,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chcpu", run: chcpu::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
+    NativeApplet { name: "chmem", run: chmem::run },
     NativeApplet { name: "chmod", run: chmod::run },
     NativeApplet { name: "choom", run: choom::run },
     NativeApplet { name: "chown", run: chown::run },
     NativeApplet { name: "chroot", run: chroot::run },
+    NativeApplet { name: "chrt", run: chrt::run },
     NativeApplet { name: "chsh", run: chsh::run },
     NativeApplet { name: "cksum", run: cksum::run },
+    NativeApplet { name: "col", run: col::run },
     NativeApplet { name: "colcrt", run: colcrt::run },
     NativeApplet { name: "colrm", run: colrm::run },
     NativeApplet { name: "comm", run: comm::run },
@@ -219,14 +232,17 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "expr", run: expr::run },
     NativeApplet { name: "factor", run: factor::run },
     NativeApplet { name: "fadvise", run: fadvise::run },
+    NativeApplet { name: "fallocate", run: fallocate::run },
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fdformat", run: fdformat::run },
+    NativeApplet { name: "fincore", run: fincore::run },
     NativeApplet { name: "findfs", run: findfs::run },
     NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
     NativeApplet { name: "getino", run: getino::run },
+    NativeApplet { name: "getopt", run: ul_getopt::run },
     NativeApplet { name: "groups", run: groups::run },
     NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hostid", run: hostid::run },
@@ -252,6 +268,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mkdir", run: mkdir::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mkfs", run: mkfs::run },
+    NativeApplet { name: "mkfs.bfs", run: mkfs_bfs::run },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "mountpoint", run: mountpoint::run },
@@ -283,6 +300,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "renice", run: renice::run },
     NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
+    NativeApplet { name: "rfkill", run: rfkill::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
@@ -336,8 +354,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "waitpid", run: waitpid::run },
     NativeApplet { name: "wall", run: wall::run },
     NativeApplet { name: "wc", run: wc::run },
+    NativeApplet { name: "whereis", run: whereis::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
+    NativeApplet { name: "write", run: write::run },
     NativeApplet { name: "yes", run: yes::run },
 ];
 
@@ -373,7 +393,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 165);
+        assert_eq!(NATIVE_APPLETS.len(), 175);
     }
 
     #[test]
@@ -650,5 +670,29 @@ mod tests {
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"scriptreplay", b"scriptreplay", &[b"--version"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"scriptreplay from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"one\n\x08X\ntwo\rTHREE\n".to_vec();
+        assert_eq!(dispatch(b"col", b"col", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"one\nX\nt\x08Tw\x08Ho\x08REE\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(b"getopt", b"getopt", &[b"-o", b"ab:", b"--", b"-a", b"-b", b"value", b"tail"], &mut sys),
+            Some(0)
+        );
+        assert_eq!(sys.stdout, b" -a -b 'value' -- 'tail'\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"mkfs.bfs", b"mkfs.bfs", &[b"-V"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"mkfs.bfs from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"chrt", b"chrt", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"chrt from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"rfkill", b"rfkill", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"rfkill from util-linux 2.42.4\n");
     }
 }

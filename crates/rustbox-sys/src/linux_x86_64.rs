@@ -4211,4 +4211,220 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => Err(e),
         }
     }
+
+    fn page_size(&self) -> usize {
+        4096
+    }
+
+    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> {
+        let mut nul = Vec::with_capacity(path.len() + 1);
+        nul.extend_from_slice(path);
+        nul.push(0);
+        let flags = O_RDWR | if create { O_CREAT } else { 0 };
+        let fd = cvt(unsafe {
+            syscall4(SYS_OPENAT, AT_FDCWD as usize, nul.as_ptr() as usize, flags, 0o666)
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn fallocate_fd(
+        &mut self,
+        fd: i32,
+        mode: i32,
+        offset: i64,
+        len: i64,
+        posix_mode: bool,
+    ) -> Result<(), i32> {
+        const SYS_FALLOCATE: usize = 285;
+        let res = cvt(unsafe {
+            syscall4(
+                SYS_FALLOCATE,
+                fd as isize as usize,
+                mode as isize as usize,
+                offset as usize,
+                len as usize,
+            )
+        });
+        match res {
+            Ok(_) => Ok(()),
+            Err(e) if posix_mode && mode == 0 && (e == EOPNOTSUPP || e == ENOSYS) => {
+                let st = self.fstat_fd(fd)?;
+                let target = offset.saturating_add(len);
+                if target > st.size {
+                    cvt(unsafe { syscall2(SYS_FTRUNCATE, fd as isize as usize, target as usize) })?;
+                }
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
+        let pos = cvt(unsafe {
+            syscall3(SYS_LSEEK, fd as isize as usize, offset as usize, whence as isize as usize)
+        })?;
+        Ok(pos as i64)
+    }
+
+    fn cachestat_fd(&self, fd: i32) -> Result<[u64; 5], i32> {
+        const SYS_CACHESTAT: usize = 451;
+        #[repr(C)]
+        struct CachestatRange {
+            off: u64,
+            len: u64,
+        }
+        #[repr(C)]
+        struct Cachestat {
+            nr_cache: u64,
+            nr_dirty: u64,
+            nr_writeback: u64,
+            nr_evicted: u64,
+            nr_recently_evicted: u64,
+        }
+        let range = CachestatRange { off: 0, len: 0 };
+        let mut out = Cachestat {
+            nr_cache: 0,
+            nr_dirty: 0,
+            nr_writeback: 0,
+            nr_evicted: 0,
+            nr_recently_evicted: 0,
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_CACHESTAT,
+                fd as isize as usize,
+                (&range as *const CachestatRange) as usize,
+                (&mut out as *mut Cachestat) as usize,
+                0,
+            )
+        })?;
+        Ok([
+            out.nr_cache,
+            out.nr_dirty,
+            out.nr_writeback,
+            out.nr_evicted,
+            out.nr_recently_evicted,
+        ])
+    }
+
+    fn mincore_resident_pages(
+        &self,
+        fd: i32,
+        file_size: u64,
+        page_size: usize,
+    ) -> Result<u64, (u8, i32)> {
+        const SYS_MMAP: usize = 9;
+        const SYS_MUNMAP: usize = 11;
+        const SYS_MINCORE: usize = 27;
+        const PROT_READ: usize = 1;
+        const MAP_PRIVATE: usize = 2;
+
+        if file_size == 0 || page_size == 0 {
+            return Ok(0);
+        }
+        let window_size = 32768usize.saturating_mul(page_size) as u64;
+        let mut total = 0u64;
+        let mut offset = 0u64;
+        let mut vec = vec![0u8; 32768];
+        while offset < file_size {
+            let chunk_len = (file_size - offset).min(window_size) as usize;
+            let n_pages = chunk_len.div_ceil(page_size);
+            let addr = cvt(unsafe {
+                syscall6(
+                    SYS_MMAP,
+                    0,
+                    chunk_len,
+                    PROT_READ,
+                    MAP_PRIVATE,
+                    fd as isize as usize,
+                    offset as usize,
+                )
+            })
+            .map_err(|e| (0u8, e))?;
+            let mc = cvt(unsafe {
+                syscall3(SYS_MINCORE, addr, chunk_len, vec.as_mut_ptr() as usize)
+            });
+            let _ = unsafe { syscall2(SYS_MUNMAP, addr, chunk_len) };
+            if let Err(e) = mc {
+                return Err((1u8, e));
+            }
+            for &b in &vec[..n_pages] {
+                if (b & 1) != 0 {
+                    total += 1;
+                }
+            }
+            offset += chunk_len as u64;
+        }
+        Ok(total)
+    }
+
+    fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
+        const SYS_SCHED_GET_PRIORITY_MAX: usize = 146;
+        const SYS_SCHED_GET_PRIORITY_MIN: usize = 147;
+        let min = cvt(unsafe { syscall1(SYS_SCHED_GET_PRIORITY_MIN, policy as isize as usize) })? as i32;
+        let max = cvt(unsafe { syscall1(SYS_SCHED_GET_PRIORITY_MAX, policy as isize as usize) })? as i32;
+        Ok((min, max))
+    }
+
+    fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)> {
+        const SYS_SCHED_GETPARAM: usize = 143;
+        const SYS_SCHED_GETSCHEDULER: usize = 145;
+        #[repr(C)]
+        struct SchedParam {
+            sched_priority: i32,
+        }
+        let policy = cvt(unsafe { syscall1(SYS_SCHED_GETSCHEDULER, pid as isize as usize) })
+            .map_err(|e| (0u8, e))? as i32;
+        let mut param = SchedParam { sched_priority: 0 };
+        cvt(unsafe {
+            syscall2(
+                SYS_SCHED_GETPARAM,
+                pid as isize as usize,
+                (&mut param as *mut SchedParam) as usize,
+            )
+        })
+        .map_err(|e| (1u8, e))?;
+        Ok((policy, param.sched_priority))
+    }
+
+    fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32> {
+        const SYS_SCHED_SETSCHEDULER: usize = 144;
+        #[repr(C)]
+        struct SchedParam {
+            sched_priority: i32,
+        }
+        let param = SchedParam { sched_priority: prio };
+        cvt(unsafe {
+            syscall3(
+                SYS_SCHED_SETSCHEDULER,
+                pid as isize as usize,
+                policy as isize as usize,
+                (&param as *const SchedParam) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_rfkill(&mut self, rdonly: bool, nonblock: bool) -> Result<i32, (u8, i32)> {
+        let flags = if rdonly { O_RDONLY } else { O_RDWR };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/dev/rfkill\0".as_ptr() as usize,
+                flags,
+                0,
+            )
+        })
+        .map_err(|e| (0u8, e))? as i32;
+        if nonblock {
+            if let Err(e) = cvt(unsafe {
+                syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, O_NONBLOCK)
+            }) {
+                let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+                return Err((1u8, e));
+            }
+        }
+        Ok(fd)
+    }
 }

@@ -1056,4 +1056,67 @@ impl Sys for MockSys {
     ) -> Result<i32, i32> {
         Ok(0)
     }
+
+    fn page_size(&self) -> usize {
+        4096
+    }
+
+    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> {
+        if !self.files.contains_key(path) {
+            if create {
+                self.files.insert(path.to_vec(), Vec::new());
+            } else {
+                return Err(2);
+            }
+        }
+        Ok(10)
+    }
+
+    fn fallocate_fd(
+        &mut self,
+        _fd: i32,
+        _mode: i32,
+        _offset: i64,
+        _len: i64,
+        _posix_mode: bool,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn lseek_whence(&self, _fd: i32, _offset: i64, _whence: i32) -> Result<i64, i32> {
+        Err(6)
+    }
+
+    fn cachestat_fd(&self, _fd: i32) -> Result<[u64; 5], i32> {
+        Err(38)
+    }
+
+    fn mincore_resident_pages(
+        &self,
+        _fd: i32,
+        _file_size: u64,
+        _page_size: usize,
+    ) -> Result<u64, (u8, i32)> {
+        Ok(0)
+    }
+
+    fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
+        match policy {
+            1 | 2 => Ok((1, 99)),
+            0 | 3 | 5 | 6 => Ok((0, 0)),
+            _ => Err(22),
+        }
+    }
+
+    fn sched_getscheduler_pid(&self, _pid: i32) -> Result<(i32, i32), (u8, i32)> {
+        Ok((0, 0))
+    }
+
+    fn sched_setscheduler_pid(&mut self, _pid: i32, _policy: i32, _prio: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn open_rfkill(&mut self, _rdonly: bool, _nonblock: bool) -> Result<i32, (u8, i32)> {
+        Err((0, 2))
+    }
 }

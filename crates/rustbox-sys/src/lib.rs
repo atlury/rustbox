@@ -411,6 +411,28 @@ pub trait Sys {
         argv: &[&[u8]],
         program_name: &[u8],
     ) -> Result<i32, i32>;
+    fn page_size(&self) -> usize;
+    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32>;
+    fn fallocate_fd(
+        &mut self,
+        fd: i32,
+        mode: i32,
+        offset: i64,
+        len: i64,
+        posix_mode: bool,
+    ) -> Result<(), i32>;
+    fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32>;
+    fn cachestat_fd(&self, fd: i32) -> Result<[u64; 5], i32>;
+    fn mincore_resident_pages(
+        &self,
+        fd: i32,
+        file_size: u64,
+        page_size: usize,
+    ) -> Result<u64, (u8, i32)>;
+    fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32>;
+    fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)>;
+    fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32>;
+    fn open_rfkill(&mut self, rdonly: bool, nonblock: bool) -> Result<i32, (u8, i32)>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

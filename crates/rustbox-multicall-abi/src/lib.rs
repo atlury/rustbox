@@ -263,3 +263,15 @@ export_coreutils_main!(rustbox_namei_main, b"namei");
 export_coreutils_main!(rustbox_readprofile_main, b"readprofile");
 export_coreutils_main!(rustbox_scriptreplay_main, b"scriptreplay");
 export_coreutils_main!(rustbox_wall_main, b"wall");
+
+// util-linux-small-07 (10 applets -> 175 native applets)
+export_coreutils_main!(rustbox_mkfs_bfs_main, b"mkfs.bfs");
+export_coreutils_main!(rustbox_write_main, b"write");
+export_coreutils_main!(rustbox_getopt_main, b"getopt");
+export_coreutils_main!(rustbox_fallocate_main, b"fallocate");
+export_coreutils_main!(rustbox_chrt_main, b"chrt");
+export_coreutils_main!(rustbox_fincore_main, b"fincore");
+export_coreutils_main!(rustbox_whereis_main, b"whereis");
+export_coreutils_main!(rustbox_col_main, b"col");
+export_coreutils_main!(rustbox_chmem_main, b"chmem");
+export_coreutils_main!(rustbox_rfkill_main, b"rfkill");

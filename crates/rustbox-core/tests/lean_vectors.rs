@@ -404,6 +404,24 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let c = rustbox_core::util_linux::ctrl_caret_char(b);
         expected.push(format!("ctrlcaret:{b}:{c}"));
     }
+    for tb in [0u64, 1, 800, 10000, 100000] {
+        let ino = rustbox_core::util_linux::bfs_default_inodes(tb);
+        let blks = rustbox_core::util_linux::bfs_inode_blocks(ino);
+        expected.push(format!("bfsino:{tb}:{ino}:{blks}"));
+    }
+    for c in [0usize, 1, 7, 8, 15] {
+        let nxt = rustbox_core::util_linux::col_tab_advance(c);
+        expected.push(format!("coltab:{c}:{nxt}"));
+    }
+    for (lc, tc) in [(0usize, 8usize), (3, 10), (8, 19)] {
+        let nt = rustbox_core::util_linux::col_tab_count(lc, tc);
+        let ns = rustbox_core::util_linux::col_tab_rem_spaces(tc);
+        expected.push(format!("coltabcmp:{lc}:{tc}:{nt}:{ns}"));
+    }
+    for b in [0x00u8, 0x01, 0x02, 0xfe, 0xff] {
+        let hit = rustbox_core::util_linux::mincore_resident_bit(b);
+        expected.push(format!("mincorebit:{b}:{hit}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

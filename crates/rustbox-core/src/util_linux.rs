@@ -1172,6 +1172,95 @@ pub fn format_ctime_utc(sec: i64) -> Vec<u8> {
     alloc::format!("{wname} {mname} {day:2} {hour:02}:{min:02}:{s:02} {year}").into_bytes()
 }
 
+#[inline]
+pub fn bfs_default_inodes(total_blocks: u64) -> u64 {
+    (8u64.saturating_mul(total_blocks / 800)).clamp(48, 512)
+}
+
+#[inline]
+pub fn bfs_inode_blocks(inodes: u64) -> u64 {
+    inodes.saturating_mul(64).div_ceil(512)
+}
+
+#[inline]
+pub fn col_tab_advance(col: usize) -> usize {
+    (col | 7) + 1
+}
+
+#[inline]
+pub fn col_tab_count(last_col: usize, this_col: usize) -> usize {
+    this_col / 8 - last_col / 8
+}
+
+#[inline]
+pub fn col_tab_rem_spaces(this_col: usize) -> usize {
+    this_col % 8
+}
+
+#[inline]
+pub fn mincore_resident_bit(b: u8) -> bool {
+    (b & 1) != 0
+}
+
+pub fn ul_size_to_human(
+    bytes: u64,
+    three_letter: bool,
+    space_before_suffix: bool,
+    two_digits: bool,
+) -> Vec<u8> {
+    let mut shft = 10u32;
+    while shft <= 60 {
+        if bytes < (1u64 << shft) {
+            break;
+        }
+        shft += 10;
+    }
+    let exp = shft - 10;
+    const LETTERS: &[u8; 7] = b"BKMGTPE";
+    let c = LETTERS[if exp > 0 { (exp / 10) as usize } else { 0 }];
+    let mut dec = if exp > 0 { bytes >> exp } else { bytes };
+    let frac_rem = if exp > 0 { bytes & ((1u64 << exp) - 1) } else { 0 };
+
+    let mut suffix = Vec::with_capacity(4);
+    if space_before_suffix {
+        suffix.push(b' ');
+    }
+    suffix.push(c);
+    if three_letter && c != b'B' {
+        suffix.extend_from_slice(b"iB");
+    }
+
+    let mut frac = 0u64;
+    if frac_rem != 0 {
+        let f3 = if frac_rem >= u64::MAX / 1000 {
+            ((frac_rem / 1024) * 1000) >> (exp - 10)
+        } else {
+            (frac_rem * 1000) >> exp
+        };
+        frac = if two_digits {
+            (f3 + 5) / 10
+        } else {
+            ((f3 + 50) / 100) * 10
+        };
+        if frac == 100 {
+            dec += 1;
+            frac = 0;
+        }
+    }
+
+    let mut out = if frac != 0 {
+        let mut s = alloc::format!("{dec}.{frac:02}").into_bytes();
+        if s.last() == Some(&b'0') {
+            s.pop();
+        }
+        s
+    } else {
+        alloc::format!("{dec}").into_bytes()
+    };
+    out.extend_from_slice(&suffix);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
