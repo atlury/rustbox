@@ -21,6 +21,7 @@ open RustboxCore.ExtFloat
 open RustboxCore.BasencCut
 open RustboxCore.UtilLinuxText
 open RustboxCore.UtilLinuxUuidIso
+open RustboxCore.UtilLinuxBits
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -250,3 +251,12 @@ def main : IO Unit := do
 
   for (c, d) in ([(0#32, 4#32), (1#32, 0#32), (2#32, 7#32), (3#32, 0#32)] : List (BitVec 32 × BitVec 32)) do
     IO.println s!"ioprio:{c.toNat}:{d.toNat}:{(ioprioValue c d).toNat}"
+
+  for (acc, mask) in ([(0xaa#64, 0x02#64), (0x0f0f#64, 0x00ff#64)] : List (BitVec 64 × BitVec 64)) do
+    IO.println s!"bitsop:{acc.toNat}:{mask.toNat}:{(bitsApplyAnd acc mask).toNat}:{(bitsApplyOr acc mask).toNat}:{(bitsApplyXor acc mask).toNat}:{(bitsApplyClear acc mask).toNat}"
+
+  for nib in ([0#64, 3#64, 15#64] : List (BitVec 64)) do
+    IO.println s!"nibble:{nib.toNat}:{(nibbleAt 0x0123456789abcdef#64 nib).toNat}"
+
+  for (col, n) in ([(5, 2), (1, 2), (0, 1)] : List (Nat × Nat)) do
+    IO.println s!"colcrtrub:{col}:{n}:{colcrtRub col n}"
