@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 69 util-linux).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 91 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
@@ -96,6 +96,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("head"),
     native_applet!("hostid"),
     native_applet!("hostname"),
+    native_applet!("i386"),
+    native_applet!("ia64"),
     native_applet!("id"),
     native_applet!("install"),
     native_applet!("ionice"),
@@ -106,6 +108,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("ldattach"),
     native_applet!("line"),
     native_applet!("link"),
+    native_applet!("linux32"),
+    native_applet!("linux64"),
     native_applet!("ln"),
     native_applet!("logname"),
     native_applet!("look"),
@@ -114,6 +118,9 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("mcookie"),
     native_applet!("md5sum"),
     native_applet!("mesg"),
+    native_applet!("mips"),
+    native_applet!("mips32"),
+    native_applet!("mips64"),
     native_applet!("mkdir"),
     native_applet!("mkfifo"),
     native_applet!("mkfs"),
@@ -131,11 +138,17 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("nproc"),
     native_applet!("numfmt"),
     native_applet!("od"),
+    native_applet!("parisc"),
+    native_applet!("parisc32"),
+    native_applet!("parisc64"),
     native_applet!("paste"),
     native_applet!("pathchk"),
     native_applet!("pinky"),
     native_applet!("pipesz"),
     native_applet!("pivot_root"),
+    native_applet!("ppc"),
+    native_applet!("ppc32"),
+    native_applet!("ppc64"),
     native_applet!("pr"),
     native_applet!("printenv"),
     native_applet!("printf"),
@@ -152,9 +165,12 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("rfkill"),
     native_applet!("rm"),
     native_applet!("rmdir"),
+    native_applet!("s390"),
+    native_applet!("s390x"),
     native_applet!("scriptlive"),
     native_applet!("scriptreplay"),
     native_applet!("seq"),
+    native_applet!("setarch"),
     native_applet!("setpgid"),
     native_applet!("setsid"),
     native_applet!("sha1sum"),
@@ -166,6 +182,10 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("shuf"),
     native_applet!("sleep"),
     native_applet!("sort"),
+    native_applet!("sparc"),
+    native_applet!("sparc32"),
+    native_applet!("sparc32bash"),
+    native_applet!("sparc64"),
     native_applet!("split"),
     native_applet!("stat"),
     native_applet!("stdbuf"),
@@ -190,6 +210,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("tunelp"),
     native_applet!("uclampset"),
     native_applet!("uname"),
+    native_applet!("uname26"),
     native_applet!("unexpand"),
     native_applet!("uniq"),
     native_applet!("unlink"),
@@ -207,6 +228,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("who"),
     native_applet!("whoami"),
     native_applet!("write"),
+    native_applet!("x86_64"),
     native_applet!("yes"),
 ];
 
@@ -294,7 +316,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 175);
+        assert_eq!(APPLETS.len(), 197);
         for name in [
             b"arch".as_slice(),
             b"base32",

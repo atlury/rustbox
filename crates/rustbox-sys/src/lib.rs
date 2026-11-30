@@ -433,6 +433,7 @@ pub trait Sys {
     fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)>;
     fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32>;
     fn open_rfkill(&mut self, rdonly: bool, nonblock: bool) -> Result<i32, (u8, i32)>;
+    fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

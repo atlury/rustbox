@@ -123,6 +123,7 @@ pub mod rmdir;
 pub mod scriptlive;
 pub mod scriptreplay;
 pub mod seq;
+pub mod setarch;
 pub mod setpgid;
 pub mod setsid;
 pub mod shred;
@@ -247,6 +248,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "i386", run: setarch::run },
+    NativeApplet { name: "ia64", run: setarch::run },
     NativeApplet { name: "id", run: id::run },
     NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "ionice", run: ionice::run },
@@ -257,6 +260,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ldattach", run: ldattach::run },
     NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
+    NativeApplet { name: "linux32", run: setarch::run },
+    NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "look", run: look::run },
@@ -265,6 +270,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mesg", run: mesg::run },
+    NativeApplet { name: "mips", run: setarch::run },
+    NativeApplet { name: "mips32", run: setarch::run },
+    NativeApplet { name: "mips64", run: setarch::run },
     NativeApplet { name: "mkdir", run: mkdir::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mkfs", run: mkfs::run },
@@ -282,11 +290,17 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "od", run: od::run },
+    NativeApplet { name: "parisc", run: setarch::run },
+    NativeApplet { name: "parisc32", run: setarch::run },
+    NativeApplet { name: "parisc64", run: setarch::run },
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
     NativeApplet { name: "pipesz", run: pipesz::run },
     NativeApplet { name: "pivot_root", run: pivot_root::run },
+    NativeApplet { name: "ppc", run: setarch::run },
+    NativeApplet { name: "ppc32", run: setarch::run },
+    NativeApplet { name: "ppc64", run: setarch::run },
     NativeApplet { name: "pr", run: pr::run },
     NativeApplet { name: "printenv", run: printenv::run },
     NativeApplet { name: "printf", run: printf::run },
@@ -303,9 +317,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rfkill", run: rfkill::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "s390", run: setarch::run },
+    NativeApplet { name: "s390x", run: setarch::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
     NativeApplet { name: "scriptreplay", run: scriptreplay::run },
     NativeApplet { name: "seq", run: seq::run },
+    NativeApplet { name: "setarch", run: setarch::run },
     NativeApplet { name: "setpgid", run: setpgid::run },
     NativeApplet { name: "setsid", run: setsid::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
@@ -317,6 +334,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "shuf", run: shuf::run },
     NativeApplet { name: "sleep", run: sleep::run },
     NativeApplet { name: "sort", run: sort::run },
+    NativeApplet { name: "sparc", run: setarch::run },
+    NativeApplet { name: "sparc32", run: setarch::run },
+    NativeApplet { name: "sparc32bash", run: setarch::run },
+    NativeApplet { name: "sparc64", run: setarch::run },
     NativeApplet { name: "split", run: split::run },
     NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
@@ -341,6 +362,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tunelp", run: tunelp::run },
     NativeApplet { name: "uclampset", run: uclampset::run },
     NativeApplet { name: "uname", run: uname_arch::run_uname },
+    NativeApplet { name: "uname26", run: setarch::run },
     NativeApplet { name: "unexpand", run: unexpand::run },
     NativeApplet { name: "uniq", run: uniq::run },
     NativeApplet { name: "unlink", run: unlink::run },
@@ -358,6 +380,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
     NativeApplet { name: "write", run: write::run },
+    NativeApplet { name: "x86_64", run: setarch::run },
     NativeApplet { name: "yes", run: yes::run },
 ];
 
@@ -393,7 +416,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 175);
+        assert_eq!(NATIVE_APPLETS.len(), 197);
     }
 
     #[test]
@@ -694,5 +717,21 @@ mod tests {
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"rfkill", b"rfkill", &[b"--version"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"rfkill from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"setarch", b"setarch", &[b"--show=0"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"PER_LINUX\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"setarch", b"setarch", &[b"--show=0x00800000"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"PER_LINUX_32BIT\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"x86_64", b"x86_64", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"x86_64 from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"sparc32bash", b"sparc32bash", &[b"--version"], &mut sys), Some(1));
+        assert_eq!(sys.stderr, b"sparc32bash: sparc32bash: Unrecognized architecture\n");
     }
 }

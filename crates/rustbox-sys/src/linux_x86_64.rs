@@ -4427,4 +4427,10 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(fd)
     }
+
+    fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32> {
+        const SYS_PERSONALITY: usize = 135;
+        let ret = cvt(unsafe { syscall1(SYS_PERSONALITY, persona as usize) })?;
+        Ok(ret as i32)
+    }
 }

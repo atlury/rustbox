@@ -48,6 +48,7 @@ pub struct MockSys {
     pub stats: BTreeMap<Vec<u8>, FileStat>,
     pub next_rng: u8,
     pub timeout_outcome: Option<TimeoutOutcome>,
+    pub personality: u32,
 }
 
 impl Sys for MockSys {
@@ -1118,5 +1119,14 @@ impl Sys for MockSys {
 
     fn open_rfkill(&mut self, _rdonly: bool, _nonblock: bool) -> Result<i32, (u8, i32)> {
         Err((0, 2))
+    }
+
+    fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32> {
+        if persona == 0xffff_ffff {
+            return Ok(self.personality as i32);
+        }
+        let prev = self.personality;
+        self.personality = persona as u32;
+        Ok(prev as i32)
     }
 }

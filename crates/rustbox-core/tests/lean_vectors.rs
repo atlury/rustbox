@@ -422,6 +422,16 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let hit = rustbox_core::util_linux::mincore_resident_bit(b);
         expected.push(format!("mincorebit:{b}:{hit}"));
     }
+    for p in [0x0000_0000u32, 0x0080_0000, 0x0400_0008, 0x0802_0008] {
+        let pt = rustbox_core::util_linux::pers_type(p);
+        let po = rustbox_core::util_linux::pers_options(p);
+        expected.push(format!("perstype:{p}:{pt}:{po}"));
+    }
+    for (opts, fl) in [(0x0084_0000u32, 0x0004_0000u32), (0x0c00_0000, 0x0400_0000)] {
+        let clr = rustbox_core::util_linux::pers_clear_opt(opts, fl);
+        let cmb = rustbox_core::util_linux::pers_combine(0x0008, opts);
+        expected.push(format!("persclr:{opts}:{fl}:{clr}:{cmb}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

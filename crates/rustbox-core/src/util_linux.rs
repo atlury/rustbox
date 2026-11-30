@@ -1261,6 +1261,82 @@ pub fn ul_size_to_human(
     out
 }
 
+#[inline]
+pub fn pers_type(p: u32) -> u32 {
+    p & 0x00ff
+}
+
+#[inline]
+pub fn pers_options(p: u32) -> u32 {
+    p & !0x00ff
+}
+
+#[inline]
+pub fn pers_clear_opt(opts: u32, flag: u32) -> u32 {
+    opts & !flag
+}
+
+#[inline]
+pub fn pers_combine(dom: u32, opts: u32) -> u32 {
+    dom | opts
+}
+
+/// Parse a base-16 signed integer clamped like `str2num_or_err(s, 16, errmsg, 0, INT_MAX)`.
+pub fn parse_ul_hex_s32_or_err(
+    program_name: &[u8],
+    arg: &[u8],
+    errmsg: &[u8],
+) -> Result<i32, Vec<u8>> {
+    let s = trim_leading_ws(arg);
+    let (neg, after_sign) = if let Some(rest) = s.strip_prefix(b"-") {
+        (true, rest)
+    } else if let Some(rest) = s.strip_prefix(b"+") {
+        (false, rest)
+    } else {
+        (false, s)
+    };
+    let digits = after_sign
+        .strip_prefix(b"0x")
+        .or_else(|| after_sign.strip_prefix(b"0X"))
+        .unwrap_or(after_sign);
+    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    let mut mag = 0u64;
+    let max_mag = if neg {
+        (i64::MAX as u64) + 1
+    } else {
+        i64::MAX as u64
+    };
+    for &b in digits {
+        let digit = match b {
+            b'0'..=b'9' => (b - b'0') as u64,
+            b'a'..=b'f' => (b - b'a' + 10) as u64,
+            _ => (b - b'A' + 10) as u64,
+        };
+        let Some(next) = mag.checked_mul(16).and_then(|v| v.checked_add(digit)) else {
+            return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+        };
+        if next > max_mag {
+            return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+        }
+        mag = next;
+    }
+    let val = if neg {
+        if mag == (i64::MAX as u64) + 1 {
+            i64::MIN
+        } else {
+            -(mag as i64)
+        }
+    } else {
+        mag as i64
+    };
+    if val > i32::MAX as i64 {
+        return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+    }
+    Ok(val as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

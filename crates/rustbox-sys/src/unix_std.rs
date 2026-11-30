@@ -1061,4 +1061,8 @@ impl Sys for UnixStdSys {
     fn open_rfkill(&mut self, _rdonly: bool, _nonblock: bool) -> Result<i32, (u8, i32)> {
         Err((0, 2))
     }
+
+    fn personality_syscall(&mut self, _persona: u64) -> Result<i32, i32> {
+        Err(38)
+    }
 }

@@ -275,3 +275,6 @@ export_coreutils_main!(rustbox_whereis_main, b"whereis");
 export_coreutils_main!(rustbox_col_main, b"col");
 export_coreutils_main!(rustbox_chmem_main, b"chmem");
 export_coreutils_main!(rustbox_rfkill_main, b"rfkill");
+
+// util-linux-small-08 (setarch + 21 public aliases -> 197 native applets)
+export_coreutils_main!(rustbox_setarch_main, b"setarch");

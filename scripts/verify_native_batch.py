@@ -144,7 +144,7 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    for ulb in ("01", "02", "03", "04", "05", "06", "07"):
+    for ulb in ("01", "02", "03", "04", "05", "06", "07", "08"):
         cmd = ["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py"]
         if ulb == "05":
             cmd.extend(["--exclude", "lastlog2"])
@@ -236,6 +236,28 @@ for case in (
     {{"applet": "col", "arguments": [], "status": 0}},
     {{"applet": "chmem", "arguments": ["--version"], "status": 0}},
     {{"applet": "rfkill", "arguments": ["--version"], "status": 0}},
+    {{"applet": "setarch", "arguments": ["--list"], "status": 0}},
+    {{"applet": "linux32", "arguments": ["/bin/true"], "status": 0}},
+    {{"applet": "linux64", "arguments": ["/bin/true"], "status": 0}},
+    {{"applet": "uname26", "arguments": ["/bin/true"], "status": 0}},
+    {{"applet": "i386", "arguments": ["/bin/true"], "status": 0}},
+    {{"applet": "x86_64", "arguments": ["/bin/true"], "status": 0}},
+    {{"applet": "ia64", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mips", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mips32", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mips64", "arguments": ["--version"], "status": 0}},
+    {{"applet": "parisc", "arguments": ["--version"], "status": 0}},
+    {{"applet": "parisc32", "arguments": ["--version"], "status": 0}},
+    {{"applet": "parisc64", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ppc", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ppc32", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ppc64", "arguments": ["--version"], "status": 0}},
+    {{"applet": "s390", "arguments": ["--version"], "status": 0}},
+    {{"applet": "s390x", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sparc", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sparc32", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sparc32bash", "arguments": ["--version"], "status": 1}},
+    {{"applet": "sparc64", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -355,10 +377,12 @@ PY
         "util_linux_06_gcc": json.loads((out_dir / "diff-ul-06-gcc.json").read_text()),
         "util_linux_07_clang": json.loads((out_dir / "diff-ul-07-clang.json").read_text()),
         "util_linux_07_gcc": json.loads((out_dir / "diff-ul-07-gcc.json").read_text()),
+        "util_linux_08_clang": json.loads((out_dir / "diff-ul-08-clang.json").read_text()),
+        "util_linux_08_gcc": json.loads((out_dir / "diff-ul-08-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-175.json"
+    receipt_path = ROOT / "evidence" / "native-wave-197.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0
