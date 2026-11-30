@@ -11,3 +11,5 @@ import RustboxCore.Base32
 import RustboxCore.Sum
 import RustboxCore.Randint
 import RustboxCore.Relpath
+import RustboxCore.Expand
+import RustboxCore.ShredExpr

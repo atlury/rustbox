@@ -13,6 +13,8 @@ open RustboxCore.Base32
 open RustboxCore.Sum
 open RustboxCore.Randint
 open RustboxCore.Relpath
+open RustboxCore.Expand
+open RustboxCore.ShredExpr
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -150,3 +152,38 @@ def main : IO Unit := do
     ]
   for (p, q) in pathPfxCases do
     IO.println s!"pathpfx:{toHex p}:{toHex q}:{pathPrefix p q}"
+
+  let expandCases : List (Nat × Nat × Nat × Nat × List Nat) :=
+    [ (1, 8, 0, 0, [])
+    , (0, 0, 0, 0, [2, 6])
+    , (2, 0, 0, 0, [2, 6])
+    , (7, 0, 4, 0, [2, 6])
+    , (7, 0, 0, 4, [2, 6])
+    , (7, 0, 0, 0, [2, 6])
+    ]
+  for (col, ts, ext, inc, tabs) in expandCases do
+    let csv := String.intercalate "," (tabs.map toString)
+    let nxt := nextTabColumn col ts ext inc tabs
+    IO.println s!"expandtab:{col}:{ts}:{ext}:{inc}:{csv}:{nxt}"
+
+  let shredRoundCases : List (Nat × Nat) :=
+    [(0, 4096), (8, 4096), (4096, 4096), (5000, 4096)]
+  for (sz, blk) in shredRoundCases do
+    IO.println s!"shredround:{sz}:{blk}:{shredRoundUp sz blk}"
+
+  let shredPatCases : List UInt32 := [0x000, 0xfff, 0x555, 0x249]
+  for pat in shredPatCases do
+    let (b0, b1, b2) := shredPeriodicBytes pat
+    IO.println s!"shredpat:{pat.toNat}:{b0.toNat}:{b1.toNat}:{b2.toNat}"
+
+  let exprNullCases : List (List UInt8) :=
+    [ strBytes ""
+    , strBytes "0"
+    , strBytes "-0"
+    , strBytes "000"
+    , strBytes "-"
+    , strBytes "01"
+    , strBytes "abc"
+    ]
+  for bs in exprNullCases do
+    IO.println s!"exprnull:{toHex bs}:{exprIsNullBytes bs}"
