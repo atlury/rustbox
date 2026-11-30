@@ -28,3 +28,4 @@ import RustboxCore.UtilLinuxCramfsTerm
 import RustboxCore.UtilLinuxMinixClock
 import RustboxCore.UtilLinuxStoragePriv
 import RustboxCore.UtilLinuxCalMount
+import RustboxCore.UtilLinuxSwapUnshare

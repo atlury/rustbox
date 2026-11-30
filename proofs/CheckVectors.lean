@@ -30,6 +30,7 @@ open RustboxCore.UtilLinuxCramfsTerm
 open RustboxCore.UtilLinuxMinixClock
 open RustboxCore.UtilLinuxStoragePriv
 open RustboxCore.UtilLinuxCalMount
+open RustboxCore.UtilLinuxSwapUnshare
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -333,3 +334,10 @@ def main : IO Unit := do
     IO.println s!"fsckst:{s1.toNat}:{s2.toNat}:{(fsckMergeStatus s1 s2).toNat}"
   for fl in ([0xc0ed0001#32, 0xc0ed1020#32, 0x00001000#32] : List (BitVec 32)) do
     IO.println s!"mntmagic:{fl.toNat}:{(mountStripMagic fl).toNat}"
+  for (p, d) in ([(0#32, 0#32), (100#32, 0x10000#32), (0x7fff#32, 0x70000#32)] : List (BitVec 32 × BitVec 32)) do
+    let fl := swapMakeFlags p d
+    IO.println s!"swapfl:{p.toNat}:{d.toNat}:{fl.toNat}:{(swapExtractPrio fl).toNat}:{swapHasPrefer fl}"
+  for c in ([102#8, 114#8, 119#8, 104#8, 120#8] : List (BitVec 8)) do
+    IO.println s!"chfnbit:{c.toNat}:{(chfnRestrictBit c).toNat}"
+  for (a, f) in ([(0#32, 0x10000000#32), (0x00020000#32, 0x20000000#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"unsharefl:{a.toNat}:{f.toNat}:{(unshareMergeClone a f).toNat}"
