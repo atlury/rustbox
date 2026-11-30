@@ -427,6 +427,15 @@ pub fn quote_shell_escape(arg: &[u8], locale: LocaleKind) -> Vec<u8> {
     quote_with_style(arg, QuotingStyle::ShellEscape, locale)
 }
 
+/// GNU `quotef()` / `shell_escape` that switches to `shell_escape_always` when `:` is present.
+pub fn quote_shell_escape_colon(arg: &[u8], locale: LocaleKind) -> Vec<u8> {
+    if arg.contains(&b':') {
+        quote_shell_escape_always(arg, locale)
+    } else {
+        quote_shell_escape(arg, locale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

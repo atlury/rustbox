@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{
+    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+};
 
 #[derive(Default)]
 pub struct MockSys {
@@ -650,5 +652,33 @@ impl Sys for MockSys {
             self.files.insert(path.to_vec(), Vec::new());
         }
         Ok(10)
+    }
+
+    fn execvp_env_full(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_exact: &[(&[u8], &[u8])],
+        _default_sigs: &[i32],
+        _ignore_sigs: &[i32],
+        _block_sigs: &[i32],
+    ) -> i32 {
+        2
+    }
+
+    fn tcgetattr_fd(&self, _fd: i32) -> Result<TermiosState, i32> {
+        Err(25)
+    }
+
+    fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, _state: &TermiosState) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn tiocgwinsz_fd(&self, _fd: i32) -> Result<(u16, u16), i32> {
+        Err(25)
+    }
+
+    fn tiocswinsz_fd(&mut self, _fd: i32, _rows: u16, _cols: u16) -> Result<(), i32> {
+        Err(25)
     }
 }

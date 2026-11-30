@@ -4,7 +4,9 @@ use core::arch::asm;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{
+    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+};
 
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
@@ -98,11 +100,16 @@ const SEEK_END: usize = 2;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
 const TCGETS: usize = 0x5401;
+const TCSETS: usize = 0x5402;
+const TCSETSW: usize = 0x5403;
+const TIOCGWINSZ: usize = 0x5413;
+const TIOCSWINSZ: usize = 0x5414;
 const SIGKILL: i32 = 9;
 const SIGPIPE: usize = 13;
 const SIGCONT: i32 = 18;
 const SIGTTIN: usize = 21;
 const SIGTTOU: usize = 22;
+const SIG_BLOCK: usize = 0;
 const SIG_UNBLOCK: usize = 1;
 const PR_SET_PDEATHSIG: usize = 1;
 const PR_SET_DUMPABLE: usize = 4;
@@ -390,6 +397,116 @@ pub fn reset_sigpipe() {
 
 pub struct LinuxX86_64Sys;
 
+fn execve_with_env_pairs(
+    file: &[u8],
+    argv: &[&[u8]],
+    env_pairs: Vec<(Vec<u8>, Vec<u8>)>,
+    path_lookup: Vec<u8>,
+) -> i32 {
+    if file.is_empty() || file.contains(&0) {
+        return ENOENT;
+    }
+    let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_pairs.len());
+    for (kb, vb) in env_pairs {
+        let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
+        item.extend_from_slice(&kb);
+        item.push(b'=');
+        item.extend_from_slice(&vb);
+        item.push(0);
+        env_cstrs.push(item);
+    }
+    let mut env_ptrs: Vec<*const u8> = env_cstrs.iter().map(|s| s.as_ptr()).collect();
+    env_ptrs.push(core::ptr::null());
+
+    let mut arg_cstrs: Vec<Vec<u8>> = Vec::with_capacity(argv.len());
+    for &a in argv {
+        let mut s = Vec::with_capacity(a.len() + 1);
+        s.extend_from_slice(a);
+        s.push(0);
+        arg_cstrs.push(s);
+    }
+    let mut arg_ptrs: Vec<*const u8> = arg_cstrs.iter().map(|s| s.as_ptr()).collect();
+    arg_ptrs.push(core::ptr::null());
+
+    let try_exec = |path_c: &[u8]| -> i32 {
+        let err = cvt(unsafe {
+            syscall3(
+                SYS_EXECVE,
+                path_c.as_ptr() as usize,
+                arg_ptrs.as_ptr() as usize,
+                env_ptrs.as_ptr() as usize,
+            )
+        })
+        .unwrap_err();
+        if err == ENOEXEC {
+            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
+            sh_args.push(b"/bin/sh\0".as_ptr());
+            sh_args.push(path_c.as_ptr());
+            sh_args.extend_from_slice(&arg_ptrs[1..]);
+            let _ = unsafe {
+                syscall3(
+                    SYS_EXECVE,
+                    b"/bin/sh\0".as_ptr() as usize,
+                    sh_args.as_ptr() as usize,
+                    env_ptrs.as_ptr() as usize,
+                )
+            };
+        }
+        err
+    };
+
+    if file.contains(&b'/') {
+        if let Ok(c) = to_c_path(file) {
+            return try_exec(&c);
+        }
+        return ENOENT;
+    }
+
+    let mut seen_eacces = false;
+    let mut last_err = ENOENT;
+    for dir in path_lookup.split(|&b| b == b':') {
+        let mut full = Vec::with_capacity(dir.len() + 1 + file.len() + 1);
+        if dir.is_empty() {
+            full.extend_from_slice(file);
+        } else {
+            full.extend_from_slice(dir);
+            if !dir.ends_with(b"/") {
+                full.push(b'/');
+            }
+            full.extend_from_slice(file);
+        }
+        full.push(0);
+        let err = try_exec(&full);
+        if err == EACCES {
+            seen_eacces = true;
+            last_err = err;
+        } else if err != ENOENT {
+            return err;
+        }
+    }
+    if seen_eacces { EACCES } else { last_err }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct KernelTermios {
+    c_iflag: u32,
+    c_oflag: u32,
+    c_cflag: u32,
+    c_lflag: u32,
+    c_line: u8,
+    c_cc: [u8; 19],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct KernelWinsize {
+    ws_row: u16,
+    ws_col: u16,
+    ws_xpixel: u16,
+    ws_ypixel: u16,
+}
+
 impl LinuxX86_64Sys {
     pub fn new() -> Self {
         Self
@@ -600,9 +717,6 @@ impl Sys for LinuxX86_64Sys {
         argv: &[&[u8]],
         env_overrides: &[(&[u8], &[u8])],
     ) -> i32 {
-        if file.is_empty() || file.contains(&0) {
-            return ENOENT;
-        }
         let mut env_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         for (k, v) in std::env::vars_os() {
             let kb = k.as_bytes();
@@ -626,86 +740,8 @@ impl Sys for LinuxX86_64Sys {
                 env_pairs.push((ok.to_vec(), ov.to_vec()));
             }
         }
-        let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_pairs.len());
-        for (kb, vb) in env_pairs {
-            let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
-            item.extend_from_slice(&kb);
-            item.push(b'=');
-            item.extend_from_slice(&vb);
-            item.push(0);
-            env_cstrs.push(item);
-        }
-        let mut env_ptrs: Vec<*const u8> = env_cstrs.iter().map(|s| s.as_ptr()).collect();
-        env_ptrs.push(core::ptr::null());
-
-        let mut arg_cstrs: Vec<Vec<u8>> = Vec::with_capacity(argv.len());
-        for &a in argv {
-            let mut s = Vec::with_capacity(a.len() + 1);
-            s.extend_from_slice(a);
-            s.push(0);
-            arg_cstrs.push(s);
-        }
-        let mut arg_ptrs: Vec<*const u8> = arg_cstrs.iter().map(|s| s.as_ptr()).collect();
-        arg_ptrs.push(core::ptr::null());
-
-        let try_exec = |path_c: &[u8]| -> i32 {
-            let err = cvt(unsafe {
-                syscall3(
-                    SYS_EXECVE,
-                    path_c.as_ptr() as usize,
-                    arg_ptrs.as_ptr() as usize,
-                    env_ptrs.as_ptr() as usize,
-                )
-            })
-            .unwrap_err();
-            if err == ENOEXEC {
-                let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
-                sh_args.push(b"/bin/sh\0".as_ptr());
-                sh_args.push(path_c.as_ptr());
-                sh_args.extend_from_slice(&arg_ptrs[1..]);
-                let _ = unsafe {
-                    syscall3(
-                        SYS_EXECVE,
-                        b"/bin/sh\0".as_ptr() as usize,
-                        sh_args.as_ptr() as usize,
-                        env_ptrs.as_ptr() as usize,
-                    )
-                };
-            }
-            err
-        };
-
-        if file.contains(&b'/') {
-            if let Ok(c) = to_c_path(file) {
-                return try_exec(&c);
-            }
-            return ENOENT;
-        }
-
         let path_env = self.env_var(b"PATH").unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
-        let mut seen_eacces = false;
-        let mut last_err = ENOENT;
-        for dir in path_env.split(|&b| b == b':') {
-            let mut full = Vec::with_capacity(dir.len() + 1 + file.len() + 1);
-            if dir.is_empty() {
-                full.extend_from_slice(file);
-            } else {
-                full.extend_from_slice(dir);
-                if !dir.ends_with(b"/") {
-                    full.push(b'/');
-                }
-                full.extend_from_slice(file);
-            }
-            full.push(0);
-            let err = try_exec(&full);
-            if err == EACCES {
-                seen_eacces = true;
-                last_err = err;
-            } else if err != ENOENT {
-                return err;
-            }
-        }
-        if seen_eacces { EACCES } else { last_err }
+        execve_with_env_pairs(file, argv, env_pairs, path_env)
     }
 
     fn nproc(&self, all: bool) -> usize {
@@ -1921,5 +1957,146 @@ impl Sys for LinuxX86_64Sys {
             )
         })?;
         Ok(fd as i32)
+    }
+
+    fn execvp_env_full(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: &[(&[u8], &[u8])],
+        default_sigs: &[i32],
+        ignore_sigs: &[i32],
+        block_sigs: &[i32],
+    ) -> i32 {
+        for &sig in default_sigs {
+            if (1..=64).contains(&sig) {
+                set_signal_disposition(sig as usize, 0);
+            }
+        }
+        for &sig in ignore_sigs {
+            if (1..=64).contains(&sig) {
+                set_signal_disposition(sig as usize, 1);
+            }
+        }
+        if !block_sigs.is_empty() {
+            let mut mask = 0u64;
+            for &sig in block_sigs {
+                if (1..=64).contains(&sig) {
+                    mask |= 1u64 << ((sig - 1) as u32);
+                }
+            }
+            if mask != 0 {
+                let _ = unsafe {
+                    syscall4(
+                        SYS_RT_SIGPROCMASK,
+                        SIG_BLOCK,
+                        (&mask as *const u64) as usize,
+                        0,
+                        8,
+                    )
+                };
+            }
+        }
+        let mut env_pairs = Vec::with_capacity(env_exact.len());
+        let mut path_lookup = None;
+        for &(k, v) in env_exact {
+            if k.contains(&0) || v.contains(&0) {
+                continue;
+            }
+            if k == b"PATH" {
+                path_lookup = Some(v.to_vec());
+            }
+            env_pairs.push((k.to_vec(), v.to_vec()));
+        }
+        let path_env = path_lookup.unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
+        execve_with_env_pairs(file, argv, env_pairs, path_env)
+    }
+
+    fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> {
+        let mut kt = KernelTermios {
+            c_iflag: 0,
+            c_oflag: 0,
+            c_cflag: 0,
+            c_lflag: 0,
+            c_line: 0,
+            c_cc: [0u8; 19],
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                TCGETS,
+                (&mut kt as *mut KernelTermios) as usize,
+            )
+        })?;
+        let mut c_cc = [0u8; 32];
+        c_cc[..19].copy_from_slice(&kt.c_cc);
+        Ok(TermiosState {
+            c_iflag: kt.c_iflag,
+            c_oflag: kt.c_oflag,
+            c_cflag: kt.c_cflag,
+            c_lflag: kt.c_lflag,
+            c_line: kt.c_line,
+            c_cc,
+        })
+    }
+
+    fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32> {
+        let mut c_cc = [0u8; 19];
+        c_cc.copy_from_slice(&state.c_cc[..19]);
+        let kt = KernelTermios {
+            c_iflag: state.c_iflag,
+            c_oflag: state.c_oflag,
+            c_cflag: state.c_cflag,
+            c_lflag: state.c_lflag,
+            c_line: state.c_line,
+            c_cc,
+        };
+        let req = if drain { TCSETSW } else { TCSETS };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                req,
+                (&kt as *const KernelTermios) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> {
+        let mut ws = KernelWinsize {
+            ws_row: 0,
+            ws_col: 0,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                TIOCGWINSZ,
+                (&mut ws as *mut KernelWinsize) as usize,
+            )
+        })?;
+        Ok((ws.ws_row, ws.ws_col))
+    }
+
+    fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32> {
+        let mut ws = KernelWinsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                TIOCSWINSZ,
+                (&mut ws as *mut KernelWinsize) as usize,
+            )
+        })?;
+        Ok(())
     }
 }

@@ -61,7 +61,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn eucjp_err_byte_width(b: u8) -> u64 {
+pub(crate) fn eucjp_err_byte_width(b: u8) -> u64 {
     if matches!(
         b,
         0xa1..=0xa4
@@ -81,7 +81,7 @@ fn eucjp_err_byte_width(b: u8) -> u64 {
     }
 }
 
-fn emit_tab_error(program_name: &[u8], err: TabParseError, locale: LocaleKind, sys: &mut dyn Sys) {
+pub(crate) fn emit_tab_error(program_name: &[u8], err: TabParseError, locale: LocaleKind, sys: &mut dyn Sys) {
     let mut msg = Vec::new();
     match err {
         TabParseError::SlashOnlyLast => {

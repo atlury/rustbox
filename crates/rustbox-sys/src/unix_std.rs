@@ -7,7 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{
+    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+};
 
 pub struct UnixStdSys;
 
@@ -599,5 +601,44 @@ impl Sys for UnixStdSys {
         opts.open(p)
             .map(|f| f.into_raw_fd())
             .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn execvp_env_full(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: &[(&[u8], &[u8])],
+        _default_sigs: &[i32],
+        _ignore_sigs: &[i32],
+        _block_sigs: &[i32],
+    ) -> i32 {
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        cmd.env_clear();
+        for (k, v) in env_exact {
+            cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+        }
+        match cmd.status() {
+            Ok(st) => std::process::exit(st.code().unwrap_or(1)),
+            Err(e) => e.raw_os_error().unwrap_or(2),
+        }
+    }
+
+    fn tcgetattr_fd(&self, _fd: i32) -> Result<TermiosState, i32> {
+        Err(25)
+    }
+
+    fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, _state: &TermiosState) -> Result<(), i32> {
+        Err(25)
+    }
+
+    fn tiocgwinsz_fd(&self, _fd: i32) -> Result<(u16, u16), i32> {
+        Err(25)
+    }
+
+    fn tiocswinsz_fd(&mut self, _fd: i32, _rows: u16, _cols: u16) -> Result<(), i32> {
+        Err(25)
     }
 }

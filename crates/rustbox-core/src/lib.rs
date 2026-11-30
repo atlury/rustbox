@@ -7,6 +7,7 @@ extern crate alloc;
 pub mod argmatch;
 pub mod base32;
 pub mod base64;
+pub mod basenc_codec;
 pub mod diag;
 pub mod digest;
 pub mod echo;

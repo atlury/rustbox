@@ -84,6 +84,16 @@ pub struct StatFsInfo {
     pub namelen: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TermiosState {
+    pub c_iflag: u32,
+    pub c_oflag: u32,
+    pub c_cflag: u32,
+    pub c_lflag: u32,
+    pub c_line: u8,
+    pub c_cc: [u8; 32],
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -217,6 +227,19 @@ pub trait Sys {
         trunc: bool,
         excl: bool,
     ) -> Result<i32, i32>;
+    fn execvp_env_full(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: &[(&[u8], &[u8])],
+        default_sigs: &[i32],
+        ignore_sigs: &[i32],
+        block_sigs: &[i32],
+    ) -> i32;
+    fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32>;
+    fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32>;
+    fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32>;
+    fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

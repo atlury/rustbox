@@ -180,3 +180,15 @@ export_coreutils_main!(single_binary_main_od, b"od");
 export_coreutils_main!(single_binary_main_printf, b"printf");
 export_coreutils_main!(single_binary_main_seq, b"seq");
 export_coreutils_main!(single_binary_main_sort, b"sort");
+
+// coreutils-small-08 (final 10 Coreutils applets -> 106/106)
+export_coreutils_main!(single_binary_main_basenc, b"basenc");
+export_coreutils_main!(single_binary_main_chown, b"chown");
+export_coreutils_main!(single_binary_main_cut, b"cut");
+export_coreutils_main!(single_binary_main_date, b"date");
+export_coreutils_main!(single_binary_main_env, b"env");
+export_coreutils_main!(single_binary_main_pr, b"pr");
+export_coreutils_main!(single_binary_main_ptx, b"ptx");
+export_coreutils_main!(single_binary_main_stty, b"stty");
+export_coreutils_main!(single_binary_main_tr, b"tr");
+export_coreutils_main!(single_binary_main_unexpand, b"unexpand");

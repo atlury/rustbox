@@ -78,7 +78,7 @@ fn help_text(variant: BaseVariant, program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_wrap_cols(arg: &[u8]) -> Option<usize> {
+pub(crate) fn parse_wrap_cols(arg: &[u8]) -> Option<usize> {
     let mut i = 0usize;
     while i < arg.len() && arg[i].is_ascii_whitespace() {
         i += 1;

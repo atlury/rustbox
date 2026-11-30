@@ -1,56 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_missing_operand, format_missing_operand_after,
-    format_version,
+    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
+    format_missing_operand, format_missing_operand_after, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::locale::LocaleKind;
-use rustbox_core::passwd::{lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name};
+use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::Sys;
 
+use crate::chown_common::{
+    CHOWN_CHGRP_SPECS, DEREF_VAL, DerefMode, FROM_VAL, NO_PRESERVE_ROOT_VAL, PRESERVE_ROOT_VAL,
+    REFERENCE_VAL, Verbosity, apply_ownership, parse_from_spec, resolve_gid,
+};
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
-
-const DEREF_VAL: i32 = 256;
-const FROM_VAL: i32 = 257;
-const NO_PRESERVE_ROOT_VAL: i32 = 258;
-const PRESERVE_ROOT_VAL: i32 = 259;
-const REFERENCE_VAL: i32 = 260;
-
-const SPECS: [OptSpec<'static>; 14] = [
-    OptSpec { long: "changes", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "silent", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "quiet", short: None, arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "dereference", short: None, arg_kind: OptArgKind::None, val: DEREF_VAL },
-    OptSpec { long: "no-dereference", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "from", short: None, arg_kind: OptArgKind::Required, val: FROM_VAL },
-    OptSpec { long: "no-preserve-root", short: None, arg_kind: OptArgKind::None, val: NO_PRESERVE_ROOT_VAL },
-    OptSpec { long: "preserve-root", short: None, arg_kind: OptArgKind::None, val: PRESERVE_ROOT_VAL },
-    OptSpec { long: "reference", short: None, arg_kind: OptArgKind::Required, val: REFERENCE_VAL },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Verbosity {
-    Off,
-    Changes,
-    High,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DerefMode {
-    CliOnly,
-    Always,
-    Never,
-}
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -112,196 +75,12 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_u32_strict(raw: &[u8]) -> Option<u32> {
-    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let mut val = 0u32;
-    for &b in raw {
-        val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
-    }
-    Some(val)
-}
-
-fn resolve_gid(spec: &[u8], group_db: &[u8]) -> Option<u32> {
-    if let Some(g) = lookup_group_by_name(group_db, spec) {
-        return Some(g);
-    }
-    parse_u32_strict(spec)
-}
-
-fn resolve_uid(spec: &[u8], passwd_db: &[u8]) -> Option<u32> {
-    if let Some(rec) = lookup_passwd_by_name(passwd_db, spec) {
-        return Some(rec.uid);
-    }
-    parse_u32_strict(spec)
-}
-
-fn format_gid_display(gid: u32, group_db: &[u8]) -> Vec<u8> {
-    if let Some(name) = lookup_group_by_gid(group_db, gid) {
-        name.to_vec()
-    } else {
-        format!("{gid}").into_bytes()
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_chgrp(
-    path: &[u8],
-    is_cli_arg: bool,
-    target_gid: u32,
-    required_uid: Option<u32>,
-    required_gid: Option<u32>,
-    recursive: bool,
-    deref: DerefMode,
-    explicit_deref: Option<bool>,
-    preserve_root: bool,
-    force_silent: bool,
-    verbosity: Verbosity,
-    group_db: &[u8],
-    program_name: &[u8],
-    locale: LocaleKind,
-    sys: &mut dyn Sys,
-) -> bool {
-    let follow_stat = match explicit_deref {
-        Some(true) => is_cli_arg || !recursive || deref == DerefMode::Always,
-        Some(false) => false,
-        None => is_cli_arg && !recursive || (recursive && deref == DerefMode::Always),
-    };
-    let follow_sym = if recursive {
-        match deref {
-            DerefMode::Always => true,
-            DerefMode::CliOnly => is_cli_arg,
-            DerefMode::Never => false,
-        }
-    } else {
-        explicit_deref.unwrap_or(true)
-    };
-    let deref_chown = explicit_deref.unwrap_or(!recursive || follow_sym);
-
-    let lst = match sys.stat(path, false) {
-        Ok(s) => s,
-        Err(errno) => {
-            if !force_silent {
-                let mut msg = Vec::from(&b"cannot access "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-            }
-            return false;
-        }
-    };
-
-    let is_symlink = (lst.mode & 0o170000) == 0o120000;
-    let (eff_stat, is_dir) = if is_symlink && (follow_stat || deref_chown) {
-        match sys.stat(path, true) {
-            Ok(s) => (s, (s.mode & 0o170000) == 0o040000),
-            Err(errno) => {
-                if !force_silent {
-                    let mut msg = Vec::from(&b"cannot dereference "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                }
-                return false;
-            }
-        }
-    } else {
-        (lst, (lst.mode & 0o170000) == 0o040000)
-    };
-
-    let mut ok = true;
-    let uid_matches = required_uid.is_none_or(|u| u == eff_stat.uid);
-    let gid_matches = required_gid.is_none_or(|g| g == eff_stat.gid);
-
-    if uid_matches && gid_matches {
-        let changed = eff_stat.gid != target_gid;
-        if let Err(errno) = sys.chown_path(path, None, Some(target_gid), deref_chown) {
-            if !force_silent {
-                let mut msg = Vec::from(&b"changing group of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-            }
-            ok = false;
-        } else if verbosity == Verbosity::High || (verbosity == Verbosity::Changes && changed) {
-            let old_s = format_gid_display(eff_stat.gid, group_db);
-            let new_s = format_gid_display(target_gid, group_db);
-            let mut msg = Vec::new();
-            if changed {
-                msg.extend_from_slice(b"changed group of ");
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                msg.extend_from_slice(b" from ");
-                msg.extend_from_slice(&old_s);
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(&new_s);
-                msg.push(b'\n');
-            } else {
-                msg.extend_from_slice(b"group of ");
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                msg.extend_from_slice(b" retained as ");
-                msg.extend_from_slice(&new_s);
-                msg.push(b'\n');
-            }
-            let _ = write_stdout_checked(sys, program_name, &msg, 1);
-        }
-    }
-
-    if recursive && is_dir && (!is_symlink || follow_sym) {
-        if preserve_root && path == b"/" {
-            emit_stderr(
-                sys,
-                &format_error(program_name, None, b"it is dangerous to operate recursively on '/'"),
-            );
-            return false;
-        }
-        match sys.read_dir(path) {
-            Ok(mut entries) => {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
-                for (name, _) in entries {
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
-                    }
-                    child.extend_from_slice(&name);
-                    if !apply_chgrp(
-                        &child,
-                        false,
-                        target_gid,
-                        required_uid,
-                        required_gid,
-                        true,
-                        deref,
-                        explicit_deref,
-                        preserve_root,
-                        force_silent,
-                        verbosity,
-                        group_db,
-                        program_name,
-                        locale,
-                        sys,
-                    ) {
-                        ok = false;
-                    }
-                }
-            }
-            Err(errno) => {
-                if !force_silent {
-                    let mut msg = Vec::from(&b"cannot read directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                }
-                ok = false;
-            }
-        }
-    }
-
-    ok
-}
-
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         program_name,
         args,
-        &SPECS,
+        &CHOWN_CHGRP_SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         locale,
@@ -360,47 +139,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let group_db = sys.read_file(b"/etc/group").unwrap_or_default();
     let passwd_db = sys.read_file(b"/etc/passwd").unwrap_or_default();
 
-    let (required_uid, required_gid) = if let Some(raw_from) = from_spec {
-        if let Some(colon) = raw_from.iter().position(|&b| b == b':') {
-            let u_part = &raw_from[..colon];
-            let g_part = &raw_from[colon + 1..];
-            let ru = if u_part.is_empty() {
-                None
-            } else {
-                let Some(u) = resolve_uid(u_part, &passwd_db) else {
-                    let mut msg = Vec::from(&b"invalid user: "[..]);
-                    msg.extend_from_slice(&quote_locale(u_part, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return 1;
-                };
-                Some(u)
-            };
-            let rg = if g_part.is_empty() {
-                None
-            } else {
-                let Some(g) = resolve_gid(g_part, &group_db) else {
-                    let mut msg = Vec::from(&b"invalid group: "[..]);
-                    msg.extend_from_slice(&quote_locale(g_part, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return 1;
-                };
-                Some(g)
-            };
-            (ru, rg)
-        } else if raw_from.is_empty() {
-            (None, None)
-        } else {
-            let Some(u) = resolve_uid(raw_from, &passwd_db) else {
-                let mut msg = Vec::from(&b"invalid user: "[..]);
-                msg.extend_from_slice(&quote_locale(raw_from, locale));
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return 1;
-            };
-            (Some(u), None)
-        }
-    } else {
-        (None, None)
-    };
+    let (required_uid, required_gid) =
+        match parse_from_spec(from_spec, &passwd_db, &group_db, program_name, locale, sys) {
+            Ok(pair) => pair,
+            Err(code) => return code,
+        };
 
     let (target_gid, files): (u32, &[&[u8]]) = if let Some(rf) = reference {
         if parsed.operands.is_empty() {
@@ -437,13 +180,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         (gid, &parsed.operands[1..])
     };
 
-    let _ = append_try_help;
     let mut ok = true;
     for &f in files {
-        if !apply_chgrp(
+        if !apply_ownership(
             f,
             true,
-            target_gid,
+            false,
+            None,
+            Some(target_gid),
             required_uid,
             required_gid,
             recursive,
@@ -452,6 +196,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             preserve_root,
             force_silent,
             verbosity,
+            &passwd_db,
             &group_db,
             program_name,
             locale,

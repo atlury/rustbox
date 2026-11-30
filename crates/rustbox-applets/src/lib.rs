@@ -8,9 +8,12 @@ pub mod b2sum;
 pub mod base32;
 pub mod base64;
 pub mod basename;
+pub mod basenc;
 pub mod cat;
 pub mod chgrp;
 pub mod chmod;
+pub mod chown;
+pub mod chown_common;
 pub mod chroot;
 pub mod cksum;
 pub use cksum::run_cksum_c_abi;
@@ -19,6 +22,8 @@ pub mod common;
 pub mod copy_common;
 pub mod cp;
 pub mod csplit;
+pub mod cut;
+pub mod date;
 pub mod dd;
 pub mod df;
 pub mod dircolors;
@@ -26,6 +31,7 @@ mod dircolors_db;
 pub mod dirname;
 pub mod du;
 pub mod echo;
+pub mod env;
 pub mod expand;
 pub mod expr;
 pub mod factor;
@@ -57,8 +63,10 @@ pub mod od;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
+pub mod pr;
 pub mod printenv;
 pub mod printf;
+pub mod ptx;
 pub mod pwd;
 pub mod readlink;
 pub mod realpath;
@@ -72,6 +80,7 @@ pub mod sort;
 pub mod split;
 pub mod stat;
 pub mod stdbuf;
+pub mod stty;
 pub mod sum;
 pub mod sync;
 pub mod tac;
@@ -80,11 +89,13 @@ pub mod tee;
 pub mod test_applet;
 pub mod timeout;
 pub mod touch;
+pub mod tr;
 pub mod true_false;
 pub mod truncate;
 pub mod tsort;
 pub mod tty;
 pub mod uname_arch;
+pub mod unexpand;
 pub mod uniq;
 pub mod unlink;
 pub mod uptime;
@@ -110,14 +121,18 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "base32", run: base32::run },
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
+    NativeApplet { name: "basenc", run: basenc::run },
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmod", run: chmod::run },
+    NativeApplet { name: "chown", run: chown::run },
     NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "cksum", run: cksum::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
+    NativeApplet { name: "cut", run: cut::run },
+    NativeApplet { name: "date", run: date::run },
     NativeApplet { name: "dd", run: dd::run },
     NativeApplet { name: "df", run: df::run },
     NativeApplet { name: "dir", run: ls::run_dir },
@@ -125,6 +140,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "env", run: env::run },
     NativeApplet { name: "expand", run: expand::run },
     NativeApplet { name: "expr", run: expr::run },
     NativeApplet { name: "factor", run: factor::run },
@@ -158,8 +174,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
+    NativeApplet { name: "pr", run: pr::run },
     NativeApplet { name: "printenv", run: printenv::run },
     NativeApplet { name: "printf", run: printf::run },
+    NativeApplet { name: "ptx", run: ptx::run },
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
@@ -178,6 +196,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "split", run: split::run },
     NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
+    NativeApplet { name: "stty", run: stty::run },
     NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "tac", run: tac::run },
@@ -186,11 +205,13 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "test", run: test_applet::run },
     NativeApplet { name: "timeout", run: timeout::run },
     NativeApplet { name: "touch", run: touch::run },
+    NativeApplet { name: "tr", run: tr::run },
     NativeApplet { name: "true", run: true_false::run_true },
     NativeApplet { name: "truncate", run: truncate::run },
     NativeApplet { name: "tsort", run: tsort::run },
     NativeApplet { name: "tty", run: tty::run },
     NativeApplet { name: "uname", run: uname_arch::run_uname },
+    NativeApplet { name: "unexpand", run: unexpand::run },
     NativeApplet { name: "uniq", run: uniq::run },
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
@@ -234,7 +255,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 96);
+        assert_eq!(NATIVE_APPLETS.len(), 106);
     }
 
     #[test]
@@ -399,5 +420,20 @@ mod tests {
         sys.stdin = b"1\n2\n3\n".to_vec();
         assert_eq!(dispatch(b"tail", b"tail", &[b"-n", b"2"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"2\n3\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abcd".to_vec();
+        assert_eq!(dispatch(b"basenc", b"basenc", &[b"--z85"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"vpA.S\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"a:b:c\n".to_vec();
+        assert_eq!(dispatch(b"cut", b"cut", &[b"-d", b":", b"-f", b"2"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"b\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"alpha beta\n".to_vec();
+        assert_eq!(dispatch(b"tr", b"tr", &[b"a-z", b"A-Z"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"ALPHA BETA\n");
     }
 }
