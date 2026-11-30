@@ -115,6 +115,50 @@ pub struct SchedUclampAttr {
     pub sched_util_max: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BlkZoneInfo {
+    pub start: u64,
+    pub len: u64,
+    pub wp: u64,
+    pub zone_type: u8,
+    pub cond: u8,
+    pub non_seq: u8,
+    pub reset: u8,
+    pub capacity: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RtcDateTime {
+    pub sec: i32,
+    pub min: i32,
+    pub hour: i32,
+    pub mday: i32,
+    pub mon: i32,
+    pub year: i32,
+    pub wday: i32,
+    pub yday: i32,
+    pub isdst: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RtcWkalm {
+    pub enabled: u8,
+    pub pending: u8,
+    pub time: RtcDateTime,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WatchdogDevInfo {
+    pub options: u32,
+    pub firmware_version: u32,
+    pub identity: [u8; 32],
+    pub status: Option<i32>,
+    pub bootstatus: Option<i32>,
+    pub timeout: Option<i32>,
+    pub pretimeout: Option<i32>,
+    pub timeleft: Option<i32>,
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -434,6 +478,38 @@ pub trait Sys {
     fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32>;
     fn open_rfkill(&mut self, rdonly: bool, nonblock: bool) -> Result<i32, (u8, i32)>;
     fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32>;
+    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, excl: bool) -> Result<i32, i32>;
+    fn blkzone_report_ioctl(&self, fd: i32, sector: u64, nr_zones: u32)
+        -> Result<Vec<BlkZoneInfo>, i32>;
+    fn blkzone_range_ioctl(
+        &mut self,
+        fd: i32,
+        op_cmd: u8,
+        sector: u64,
+        nr_sectors: u64,
+    ) -> Result<(), i32>;
+    fn sysv_ipc_rmid(&mut self, kind: u8, id: i32) -> Result<(), i32>;
+    fn sysv_ipc_maxid(&self, kind: u8) -> Result<i32, i32>;
+    fn sysv_ipc_stat_id(&self, kind: u8, idx: i32) -> Result<(i32, i32), i32>;
+    fn posix_ipc_unlink(&mut self, kind: u8, name: &[u8]) -> Result<(), i32>;
+    fn fitrim_ioctl(&mut self, fd: i32, start: u64, len: u64, minlen: u64) -> Result<u64, i32>;
+    fn prlimit64_call(
+        &mut self,
+        pid: i32,
+        resource: i32,
+        new_lim: Option<(u64, u64)>,
+    ) -> Result<(u64, u64), i32>;
+    fn rtc_read_time(&self, fd: i32) -> Result<RtcDateTime, i32>;
+    fn rtc_wkalm_rd(&self, fd: i32) -> Result<RtcWkalm, i32>;
+    fn rtc_wkalm_set(&mut self, fd: i32, enabled: bool, dt: &RtcDateTime) -> Result<(), i32>;
+    fn rtc_alarm_set(&mut self, fd: i32, dt: &RtcDateTime, aie_on: bool) -> Result<(), i32>;
+    fn wdctl_read_info(&self, fd: i32) -> Result<WatchdogDevInfo, (&'static [u8], i32)>;
+    fn wdctl_set_timeout(&mut self, fd: i32, timeout: i32) -> Result<i32, i32>;
+    fn wdctl_set_pretimeout(&mut self, fd: i32, pretimeout: i32) -> Result<i32, i32>;
+    fn wdctl_set_options(&mut self, fd: i32, flags: i32) -> Result<(), i32>;
+    fn wdctl_keepalive(&mut self, fd: i32) -> Result<(), i32>;
+    fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32>;
+    fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -1129,4 +1129,114 @@ impl Sys for MockSys {
         self.personality = persona as u32;
         Ok(prev as i32)
     }
+
+    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, _excl: bool) -> Result<i32, i32> {
+        if write {
+            self.open_file_rdwr(path)
+        } else {
+            self.open_file_read(path)
+        }
+    }
+
+    fn blkzone_report_ioctl(
+        &self,
+        _fd: i32,
+        _sector: u64,
+        _nr_zones: u32,
+    ) -> Result<Vec<crate::BlkZoneInfo>, i32> {
+        Ok(Vec::new())
+    }
+
+    fn blkzone_range_ioctl(
+        &mut self,
+        _fd: i32,
+        _op_cmd: u8,
+        _sector: u64,
+        _nr_sectors: u64,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn sysv_ipc_rmid(&mut self, _kind: u8, _id: i32) -> Result<(), i32> {
+        Err(22)
+    }
+
+    fn sysv_ipc_maxid(&self, _kind: u8) -> Result<i32, i32> {
+        Ok(-1)
+    }
+
+    fn sysv_ipc_stat_id(&self, _kind: u8, _idx: i32) -> Result<(i32, i32), i32> {
+        Err(22)
+    }
+
+    fn posix_ipc_unlink(&mut self, _kind: u8, _name: &[u8]) -> Result<(), i32> {
+        Err(2)
+    }
+
+    fn fitrim_ioctl(&mut self, _fd: i32, _start: u64, _len: u64, _minlen: u64) -> Result<u64, i32> {
+        Err(95)
+    }
+
+    fn prlimit64_call(
+        &mut self,
+        _pid: i32,
+        _resource: i32,
+        new_lim: Option<(u64, u64)>,
+    ) -> Result<(u64, u64), i32> {
+        Ok(new_lim.unwrap_or((u64::MAX, u64::MAX)))
+    }
+
+    fn rtc_read_time(&self, _fd: i32) -> Result<crate::RtcDateTime, i32> {
+        Ok(crate::RtcDateTime::default())
+    }
+
+    fn rtc_wkalm_rd(&self, _fd: i32) -> Result<crate::RtcWkalm, i32> {
+        Ok(crate::RtcWkalm::default())
+    }
+
+    fn rtc_wkalm_set(
+        &mut self,
+        _fd: i32,
+        _enabled: bool,
+        _dt: &crate::RtcDateTime,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn rtc_alarm_set(
+        &mut self,
+        _fd: i32,
+        _dt: &crate::RtcDateTime,
+        _aie_on: bool,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn wdctl_read_info(&self, _fd: i32) -> Result<crate::WatchdogDevInfo, (&'static [u8], i32)> {
+        Ok(crate::WatchdogDevInfo::default())
+    }
+
+    fn wdctl_set_timeout(&mut self, _fd: i32, timeout: i32) -> Result<i32, i32> {
+        Ok(timeout)
+    }
+
+    fn wdctl_set_pretimeout(&mut self, _fd: i32, pretimeout: i32) -> Result<i32, i32> {
+        Ok(pretimeout)
+    }
+
+    fn wdctl_set_options(&mut self, _fd: i32, _flags: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn wdctl_keepalive(&mut self, _fd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn kill_sigqueue(&mut self, pid: i32, sig: i32, _value: i32) -> Result<(), i32> {
+        self.kill_signal(pid, sig)
+    }
+
+    fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
+        Ok(())
+    }
 }

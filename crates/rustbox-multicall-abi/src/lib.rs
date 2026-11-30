@@ -278,3 +278,15 @@ export_coreutils_main!(rustbox_rfkill_main, b"rfkill");
 
 // util-linux-small-08 (setarch + 21 public aliases -> 197 native applets)
 export_coreutils_main!(rustbox_setarch_main, b"setarch");
+
+// util-linux-small-09 (10 applets -> 207 native applets)
+export_coreutils_main!(rustbox_blkzone_main, b"blkzone");
+export_coreutils_main!(rustbox_ipcrm_main, b"ipcrm");
+export_coreutils_main!(rustbox_fstrim_main, b"fstrim");
+export_coreutils_main!(rustbox_prlimit_main, b"prlimit");
+export_coreutils_main!(rustbox_fsck_cramfs_main, b"fsck.cramfs");
+export_coreutils_main!(rustbox_mkfs_cramfs_main, b"mkfs.cramfs");
+export_coreutils_main!(rustbox_kill_main, b"util-linux-kill");
+export_coreutils_main!(rustbox_rtcwake_main, b"rtcwake");
+export_coreutils_main!(rustbox_wdctl_main, b"wdctl");
+export_coreutils_main!(rustbox_ul_main, b"ul");

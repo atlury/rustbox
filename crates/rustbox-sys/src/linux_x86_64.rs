@@ -4433,4 +4433,365 @@ impl Sys for LinuxX86_64Sys {
         let ret = cvt(unsafe { syscall1(SYS_PERSONALITY, persona as usize) })?;
         Ok(ret as i32)
     }
+
+    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, excl: bool) -> Result<i32, i32> {
+        let mut c_path = Vec::with_capacity(path.len() + 1);
+        c_path.extend_from_slice(path);
+        c_path.push(0);
+        let mut flags = if write { O_RDWR } else { O_RDONLY };
+        if excl {
+            flags |= O_EXCL;
+        }
+        let fd = cvt(unsafe { syscall4(SYS_OPENAT, AT_FDCWD as usize, c_path.as_ptr() as usize, flags, 0) })?;
+        Ok(fd as i32)
+    }
+
+    fn blkzone_report_ioctl(
+        &self,
+        fd: i32,
+        sector: u64,
+        nr_zones: u32,
+    ) -> Result<Vec<crate::BlkZoneInfo>, i32> {
+        const BLKREPORTZONE: usize = 0xc010_1282;
+        let cnt = nr_zones.max(1) as usize;
+        let mut buf = vec![0u8; 16 + cnt * 64];
+        buf[0..8].copy_from_slice(&sector.to_le_bytes());
+        buf[8..12].copy_from_slice(&nr_zones.to_le_bytes());
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, BLKREPORTZONE, buf.as_mut_ptr() as usize) })?;
+        let got = u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]) as usize;
+        let actual = got.min(cnt);
+        let mut zones = Vec::with_capacity(actual);
+        for i in 0..actual {
+            let off = 16 + i * 64;
+            let z = &buf[off..off + 64];
+            zones.push(crate::BlkZoneInfo {
+                start: u64::from_le_bytes(z[0..8].try_into().unwrap()),
+                len: u64::from_le_bytes(z[8..16].try_into().unwrap()),
+                wp: u64::from_le_bytes(z[16..24].try_into().unwrap()),
+                zone_type: z[24],
+                cond: z[25],
+                non_seq: z[26],
+                reset: z[27],
+                capacity: u64::from_le_bytes(z[32..40].try_into().unwrap()),
+            });
+        }
+        Ok(zones)
+    }
+
+    fn blkzone_range_ioctl(
+        &mut self,
+        fd: i32,
+        op_cmd: u8,
+        sector: u64,
+        nr_sectors: u64,
+    ) -> Result<(), i32> {
+        let ioc = match op_cmd {
+            0 => 0x4010_1283usize, // BLKRESETZONE
+            1 => 0x4010_1286usize, // BLKOPENZONE
+            2 => 0x4010_1287usize, // BLKCLOSEZONE
+            3 => 0x4010_1288usize, // BLKFINISHZONE
+            _ => return Err(22),
+        };
+        let mut range = [0u8; 16];
+        range[0..8].copy_from_slice(&sector.to_le_bytes());
+        range[8..16].copy_from_slice(&nr_sectors.to_le_bytes());
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc, range.as_mut_ptr() as usize) })?;
+        Ok(())
+    }
+
+    fn sysv_ipc_rmid(&mut self, kind: u8, id: i32) -> Result<(), i32> {
+        const SYS_SHMCTL: usize = 31;
+        const SYS_SEMCTL: usize = 66;
+        const SYS_MSGCTL: usize = 71;
+        const IPC_RMID: usize = 0;
+        match kind {
+            0 => {
+                cvt(unsafe { syscall3(SYS_SHMCTL, id as isize as usize, IPC_RMID, 0) })?;
+            }
+            1 => {
+                cvt(unsafe { syscall3(SYS_MSGCTL, id as isize as usize, IPC_RMID, 0) })?;
+            }
+            2 => {
+                cvt(unsafe { syscall4(SYS_SEMCTL, id as isize as usize, 0, IPC_RMID, 0) })?;
+            }
+            _ => return Err(22),
+        }
+        Ok(())
+    }
+
+    fn sysv_ipc_maxid(&self, kind: u8) -> Result<i32, i32> {
+        const SYS_SHMCTL: usize = 31;
+        const SYS_SEMCTL: usize = 66;
+        const SYS_MSGCTL: usize = 71;
+        let mut buf = [0u8; 256];
+        let ret = match kind {
+            0 => cvt(unsafe { syscall3(SYS_SHMCTL, 0, 14, buf.as_mut_ptr() as usize) })?, // SHM_INFO
+            1 => cvt(unsafe { syscall3(SYS_MSGCTL, 0, 12, buf.as_mut_ptr() as usize) })?, // MSG_INFO
+            2 => cvt(unsafe { syscall4(SYS_SEMCTL, 0, 0, 19, buf.as_mut_ptr() as usize) })?, // SEM_INFO
+            _ => return Err(22),
+        };
+        Ok(ret as i32)
+    }
+
+    fn sysv_ipc_stat_id(&self, kind: u8, idx: i32) -> Result<(i32, i32), i32> {
+        const SYS_SHMCTL: usize = 31;
+        const SYS_SEMCTL: usize = 66;
+        const SYS_MSGCTL: usize = 71;
+        let mut buf = [0u8; 256];
+        let id = match kind {
+            0 => cvt(unsafe {
+                syscall3(SYS_SHMCTL, idx as isize as usize, 13, buf.as_mut_ptr() as usize)
+            })?, // SHM_STAT
+            1 => cvt(unsafe {
+                syscall3(SYS_MSGCTL, idx as isize as usize, 11, buf.as_mut_ptr() as usize)
+            })?, // MSG_STAT
+            2 => cvt(unsafe {
+                syscall4(SYS_SEMCTL, idx as isize as usize, 0, 18, buf.as_mut_ptr() as usize)
+            })?, // SEM_STAT
+            _ => return Err(22),
+        };
+        let key = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]);
+        Ok((id as i32, key))
+    }
+
+    fn posix_ipc_unlink(&mut self, kind: u8, name: &[u8]) -> Result<(), i32> {
+        let stripped = name.strip_prefix(b"/").unwrap_or(name);
+        match kind {
+            0 => {
+                // POSIX shmem lives under /dev/shm/<name>
+                let mut path = Vec::with_capacity(9 + stripped.len() + 1);
+                path.extend_from_slice(b"/dev/shm/");
+                path.extend_from_slice(stripped);
+                path.push(0);
+                cvt(unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, path.as_ptr() as usize, 0) })?;
+            }
+            1 => {
+                // POSIX semaphore lives under /dev/shm/sem.<name>
+                let mut path = Vec::with_capacity(13 + stripped.len() + 1);
+                path.extend_from_slice(b"/dev/shm/sem.");
+                path.extend_from_slice(stripped);
+                path.push(0);
+                cvt(unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, path.as_ptr() as usize, 0) })?;
+            }
+            2 => {
+                // POSIX mqueue uses mq_unlink(stripped)
+                const SYS_MQ_UNLINK: usize = 241;
+                let mut c_name = Vec::with_capacity(stripped.len() + 1);
+                c_name.extend_from_slice(stripped);
+                c_name.push(0);
+                cvt(unsafe { syscall1(SYS_MQ_UNLINK, c_name.as_ptr() as usize) })?;
+            }
+            _ => return Err(22),
+        }
+        Ok(())
+    }
+
+    fn fitrim_ioctl(&mut self, fd: i32, start: u64, len: u64, minlen: u64) -> Result<u64, i32> {
+        const FITRIM: usize = 0xc018_5879;
+        let mut range = [start, len, minlen];
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, FITRIM, range.as_mut_ptr() as usize) })?;
+        Ok(range[1])
+    }
+
+    fn prlimit64_call(
+        &mut self,
+        pid: i32,
+        resource: i32,
+        new_lim: Option<(u64, u64)>,
+    ) -> Result<(u64, u64), i32> {
+        const SYS_PRLIMIT64: usize = 302;
+        let new_arr: [u64; 2];
+        let new_ptr = match new_lim {
+            Some((cur, max)) => {
+                new_arr = [cur, max];
+                new_arr.as_ptr() as usize
+            }
+            None => 0,
+        };
+        let mut old_arr = [0u64; 2];
+        cvt(unsafe {
+            syscall4(
+                SYS_PRLIMIT64,
+                pid as isize as usize,
+                resource as isize as usize,
+                new_ptr,
+                old_arr.as_mut_ptr() as usize,
+            )
+        })?;
+        Ok((old_arr[0], old_arr[1]))
+    }
+
+    fn rtc_read_time(&self, fd: i32) -> Result<crate::RtcDateTime, i32> {
+        const RTC_RD_TIME: usize = 0x8024_7009;
+        let mut buf = [0i32; 9];
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, RTC_RD_TIME, buf.as_mut_ptr() as usize) })?;
+        Ok(crate::RtcDateTime {
+            sec: buf[0],
+            min: buf[1],
+            hour: buf[2],
+            mday: buf[3],
+            mon: buf[4],
+            year: buf[5],
+            wday: buf[6],
+            yday: buf[7],
+            isdst: buf[8],
+        })
+    }
+
+    fn rtc_wkalm_rd(&self, fd: i32) -> Result<crate::RtcWkalm, i32> {
+        const RTC_WKALM_RD: usize = 0x8028_7010;
+        let mut buf = [0u8; 40];
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, RTC_WKALM_RD, buf.as_mut_ptr() as usize) })?;
+        let mut tm = [0i32; 9];
+        for i in 0..9 {
+            let off = 4 + i * 4;
+            tm[i] = i32::from_ne_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
+        }
+        Ok(crate::RtcWkalm {
+            enabled: buf[0],
+            pending: buf[1],
+            time: crate::RtcDateTime {
+                sec: tm[0],
+                min: tm[1],
+                hour: tm[2],
+                mday: tm[3],
+                mon: tm[4],
+                year: tm[5],
+                wday: tm[6],
+                yday: tm[7],
+                isdst: tm[8],
+            },
+        })
+    }
+
+    fn rtc_wkalm_set(
+        &mut self,
+        fd: i32,
+        enabled: bool,
+        dt: &crate::RtcDateTime,
+    ) -> Result<(), i32> {
+        const RTC_WKALM_SET: usize = 0x4028_700f;
+        let mut buf = [0u8; 40];
+        buf[0] = u8::from(enabled);
+        let tm = [dt.sec, dt.min, dt.hour, dt.mday, dt.mon, dt.year, dt.wday, dt.yday, dt.isdst];
+        for (i, v) in tm.iter().enumerate() {
+            buf[4 + i * 4..8 + i * 4].copy_from_slice(&v.to_ne_bytes());
+        }
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, RTC_WKALM_SET, buf.as_mut_ptr() as usize) })?;
+        Ok(())
+    }
+
+    fn rtc_alarm_set(
+        &mut self,
+        fd: i32,
+        dt: &crate::RtcDateTime,
+        aie_on: bool,
+    ) -> Result<(), i32> {
+        const RTC_ALM_SET: usize = 0x4024_7007;
+        const RTC_AIE_ON: usize = 0x7001;
+        const RTC_AIE_OFF: usize = 0x7002;
+        let mut tm = [dt.sec, dt.min, dt.hour, dt.mday, dt.mon, dt.year, dt.wday, dt.yday, dt.isdst];
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, RTC_ALM_SET, tm.as_mut_ptr() as usize) })?;
+        let aie_ioc = if aie_on { RTC_AIE_ON } else { RTC_AIE_OFF };
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, aie_ioc, 0) })?;
+        Ok(())
+    }
+
+    fn wdctl_read_info(&self, fd: i32) -> Result<crate::WatchdogDevInfo, (&'static [u8], i32)> {
+        const WDIOC_GETSUPPORT: usize = 0x8028_5700;
+        const WDIOC_GETSTATUS: usize = 0x8004_5701;
+        const WDIOC_GETBOOTSTATUS: usize = 0x8004_5702;
+        const WDIOC_GETTIMEOUT: usize = 0x8004_5707;
+        const WDIOC_GETPRETIMEOUT: usize = 0x8004_5709;
+        const WDIOC_GETTIMELEFT: usize = 0x8004_570a;
+        let mut ident = [0u8; 40];
+        cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, WDIOC_GETSUPPORT, ident.as_mut_ptr() as usize)
+        })
+        .map_err(|e| (b"cannot read information about watchdog".as_slice(), e))?;
+        let options = u32::from_ne_bytes([ident[0], ident[1], ident[2], ident[3]]);
+        let firmware_version = u32::from_ne_bytes([ident[4], ident[5], ident[6], ident[7]]);
+        let mut identity = [0u8; 32];
+        identity.copy_from_slice(&ident[8..40]);
+        let get_opt_int = |ioc: usize| -> Option<i32> {
+            let mut val = 0i32;
+            cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc, &mut val as *mut i32 as usize) })
+                .ok()
+                .map(|_| val)
+        };
+        Ok(crate::WatchdogDevInfo {
+            options,
+            firmware_version,
+            identity,
+            status: get_opt_int(WDIOC_GETSTATUS),
+            bootstatus: get_opt_int(WDIOC_GETBOOTSTATUS),
+            timeout: get_opt_int(WDIOC_GETTIMEOUT),
+            pretimeout: get_opt_int(WDIOC_GETPRETIMEOUT),
+            timeleft: get_opt_int(WDIOC_GETTIMELEFT),
+        })
+    }
+
+    fn wdctl_set_timeout(&mut self, fd: i32, timeout: i32) -> Result<i32, i32> {
+        const WDIOC_SETTIMEOUT: usize = 0xc004_5706;
+        let mut val = timeout;
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, WDIOC_SETTIMEOUT, &mut val as *mut i32 as usize) })?;
+        Ok(val)
+    }
+
+    fn wdctl_set_pretimeout(&mut self, fd: i32, pretimeout: i32) -> Result<i32, i32> {
+        const WDIOC_SETPRETIMEOUT: usize = 0xc004_5708;
+        let mut val = pretimeout;
+        cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, WDIOC_SETPRETIMEOUT, &mut val as *mut i32 as usize)
+        })?;
+        Ok(val)
+    }
+
+    fn wdctl_set_options(&mut self, fd: i32, flags: i32) -> Result<(), i32> {
+        const WDIOC_SETOPTIONS: usize = 0x8004_5704;
+        let mut val = flags;
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, WDIOC_SETOPTIONS, &mut val as *mut i32 as usize) })?;
+        Ok(())
+    }
+
+    fn wdctl_keepalive(&mut self, fd: i32) -> Result<(), i32> {
+        const WDIOC_KEEPALIVE: usize = 0x8004_5705;
+        let mut dummy = 0i32;
+        cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, WDIOC_KEEPALIVE, &mut dummy as *mut i32 as usize) })?;
+        Ok(())
+    }
+
+    fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32> {
+        const SYS_RT_SIGQUEUEINFO: usize = 129;
+        let mut si = [0u8; 128];
+        si[0..4].copy_from_slice(&sig.to_ne_bytes());
+        si[8..12].copy_from_slice(&(-1i32).to_ne_bytes()); // SI_QUEUE
+        si[16..20].copy_from_slice(&self.getpid().to_ne_bytes());
+        si[20..24].copy_from_slice(&self.getuid().to_ne_bytes());
+        si[24..28].copy_from_slice(&value.to_ne_bytes());
+        cvt(unsafe {
+            syscall3(SYS_RT_SIGQUEUEINFO, pid as isize as usize, sig as isize as usize, si.as_mut_ptr() as usize)
+        })?;
+        Ok(())
+    }
+
+    fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32> {
+        const SYS_PIDFD_SEND_SIGNAL: usize = 424;
+        let mut si = [0u8; 128];
+        let si_ptr = match value {
+            Some(v) => {
+                si[0..4].copy_from_slice(&sig.to_ne_bytes());
+                si[8..12].copy_from_slice(&(-1i32).to_ne_bytes());
+                si[16..20].copy_from_slice(&self.getpid().to_ne_bytes());
+                si[20..24].copy_from_slice(&self.getuid().to_ne_bytes());
+                si[24..28].copy_from_slice(&v.to_ne_bytes());
+                si.as_mut_ptr() as usize
+            }
+            None => 0,
+        };
+        cvt(unsafe {
+            syscall4(SYS_PIDFD_SEND_SIGNAL, pidfd as isize as usize, sig as isize as usize, si_ptr, 0)
+        })?;
+        Ok(())
+    }
 }

@@ -14,6 +14,7 @@ pub mod bits;
 pub mod blkdiscard;
 pub mod blkpr;
 pub mod blockdev;
+pub mod blkzone;
 pub mod cat;
 pub mod chcpu;
 pub mod chgrp;
@@ -61,7 +62,9 @@ pub mod findfs;
 pub mod flock;
 pub mod fmt;
 pub mod fold;
+pub mod fsck_cramfs;
 pub mod fsfreeze;
+pub mod fstrim;
 pub mod getino;
 pub mod groups;
 pub mod head;
@@ -71,6 +74,7 @@ pub mod id;
 pub mod install;
 pub mod ionice;
 pub mod ipcmk;
+pub mod ipcrm;
 pub mod isosize;
 pub mod join;
 pub mod kill;
@@ -87,6 +91,7 @@ pub mod mkdir;
 pub mod mkfifo;
 pub mod mkfs;
 pub mod mkfs_bfs;
+pub mod mkfs_cramfs;
 pub mod mknod;
 pub mod mktemp;
 pub mod mountpoint;
@@ -107,6 +112,7 @@ pub mod pipesz;
 pub mod pivot_root;
 pub mod pr;
 pub mod printenv;
+pub mod prlimit;
 pub mod printf;
 pub mod ptx;
 pub mod pwd;
@@ -117,6 +123,7 @@ pub mod realpath;
 pub mod renice;
 pub mod resizepart;
 pub mod rev;
+pub mod rtcwake;
 pub mod rfkill;
 pub mod rm;
 pub mod rmdir;
@@ -153,7 +160,9 @@ pub mod tsort;
 pub mod tty;
 pub mod tunelp;
 pub mod uclampset;
+pub mod ul_applet;
 pub mod ul_getopt;
+pub mod ul_kill;
 pub mod ul_line;
 pub mod ul_rename;
 pub mod uname_arch;
@@ -169,6 +178,7 @@ pub mod vipw;
 pub mod waitpid;
 pub mod wall;
 pub mod wc;
+pub mod wdctl;
 pub mod whereis;
 pub mod who;
 pub mod whoami;
@@ -196,6 +206,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "bits", run: bits::run },
     NativeApplet { name: "blkdiscard", run: blkdiscard::run },
     NativeApplet { name: "blkpr", run: blkpr::run },
+    NativeApplet { name: "blkzone", run: blkzone::run },
     NativeApplet { name: "blockdev", run: blockdev::run },
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chcpu", run: chcpu::run },
@@ -241,7 +252,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
+    NativeApplet { name: "fsck.cramfs", run: fsck_cramfs::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
+    NativeApplet { name: "fstrim", run: fstrim::run },
     NativeApplet { name: "getino", run: getino::run },
     NativeApplet { name: "getopt", run: ul_getopt::run },
     NativeApplet { name: "groups", run: groups::run },
@@ -254,6 +267,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "ionice", run: ionice::run },
     NativeApplet { name: "ipcmk", run: ipcmk::run },
+    NativeApplet { name: "ipcrm", run: ipcrm::run },
     NativeApplet { name: "isosize", run: isosize::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
@@ -277,6 +291,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mkfs", run: mkfs::run },
     NativeApplet { name: "mkfs.bfs", run: mkfs_bfs::run },
+    NativeApplet { name: "mkfs.cramfs", run: mkfs_cramfs::run },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "mountpoint", run: mountpoint::run },
@@ -304,6 +319,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pr", run: pr::run },
     NativeApplet { name: "printenv", run: printenv::run },
     NativeApplet { name: "printf", run: printf::run },
+    NativeApplet { name: "prlimit", run: prlimit::run },
     NativeApplet { name: "ptx", run: ptx::run },
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "raw", run: raw::run },
@@ -317,6 +333,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rfkill", run: rfkill::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "rtcwake", run: rtcwake::run },
     NativeApplet { name: "s390", run: setarch::run },
     NativeApplet { name: "s390x", run: setarch::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
@@ -361,6 +378,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tty", run: tty::run },
     NativeApplet { name: "tunelp", run: tunelp::run },
     NativeApplet { name: "uclampset", run: uclampset::run },
+    NativeApplet { name: "ul", run: ul_applet::run },
     NativeApplet { name: "uname", run: uname_arch::run_uname },
     NativeApplet { name: "uname26", run: setarch::run },
     NativeApplet { name: "unexpand", run: unexpand::run },
@@ -368,6 +386,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "util-linux-kill", run: ul_kill::run },
     NativeApplet { name: "utmpdump", run: utmpdump::run },
     NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "uuidparse", run: uuidparse::run },
@@ -376,6 +395,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "waitpid", run: waitpid::run },
     NativeApplet { name: "wall", run: wall::run },
     NativeApplet { name: "wc", run: wc::run },
+    NativeApplet { name: "wdctl", run: wdctl::run },
     NativeApplet { name: "whereis", run: whereis::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
@@ -402,7 +422,14 @@ pub fn dispatch(
     } else {
         applet_name
     };
-    find(resolved).map(|a| (a.run)(program_name, args, sys))
+    let effective_prog = if resolved == b"util-linux-kill"
+        && rustbox_core::diag::short_program_name(program_name) == b"util-linux-kill"
+    {
+        b"kill".as_slice()
+    } else {
+        program_name
+    };
+    find(resolved).map(|a| (a.run)(effective_prog, args, sys))
 }
 
 #[cfg(test)]
@@ -416,7 +443,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 197);
+        assert_eq!(NATIVE_APPLETS.len(), 207);
     }
 
     #[test]
@@ -733,5 +760,31 @@ mod tests {
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"sparc32bash", b"sparc32bash", &[b"--version"], &mut sys), Some(1));
         assert_eq!(sys.stderr, b"sparc32bash: sparc32bash: Unrecognized architecture\n");
+
+        for name in [
+            b"blkzone".as_slice(),
+            b"ipcrm".as_slice(),
+            b"fstrim".as_slice(),
+            b"prlimit".as_slice(),
+            b"fsck.cramfs".as_slice(),
+            b"mkfs.cramfs".as_slice(),
+            b"rtcwake".as_slice(),
+            b"wdctl".as_slice(),
+            b"ul".as_slice(),
+        ] {
+            let mut sys = MockSys::default();
+            assert_eq!(dispatch(name, name, &[b"--version"], &mut sys), Some(0));
+            assert!(sys.stdout.ends_with(b" from util-linux 2.42.4\n"));
+        }
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(b"util-linux-kill", b"util-linux-kill", &[b"--version"], &mut sys),
+            Some(0)
+        );
+        assert_eq!(
+            sys.stdout,
+            b"kill from util-linux 2.42.4 (with: sigqueue, pidfd, pidfdino)\n"
+        );
     }
 }

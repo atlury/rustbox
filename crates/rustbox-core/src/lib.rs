@@ -39,3 +39,4 @@ pub mod util_linux;
 pub mod utmp;
 pub mod wc_core;
 pub mod yes;
+pub mod zlib_cramfs;

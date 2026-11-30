@@ -125,6 +125,7 @@ cargo test --workspace --offline
 cargo build --release --offline --target-dir /tmp/rustbox-native-target
 mkdir -p /tmp/rustbox-native-bin
 cp -f /tmp/rustbox-native-target/release/rustbox /tmp/rustbox-native-bin/rustbox
+ln -sf /tmp/rustbox-native-bin/rustbox /tmp/rustbox-native-bin/rustbox-util-linux-small-09
 ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
@@ -144,11 +145,12 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    for ulb in ("01", "02", "03", "04", "05", "06", "07", "08"):
+    for ulb in ("01", "02", "03", "04", "05", "06", "07", "08", "09"):
         cmd = ["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py"]
         if ulb == "05":
             cmd.extend(["--exclude", "lastlog2"])
-        cmd.extend(["--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
+        target_bin = "/tmp/rustbox-native-bin/rustbox-util-linux-small-09" if ulb == "09" else hybrid
+        cmd.extend(["--canonical-directory", udir, "--hybrid", target_bin, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
         jobs.append(cmd)
 
 def run_job(cmd):
@@ -258,6 +260,16 @@ for case in (
     {{"applet": "sparc32", "arguments": ["--version"], "status": 0}},
     {{"applet": "sparc32bash", "arguments": ["--version"], "status": 1}},
     {{"applet": "sparc64", "arguments": ["--version"], "status": 0}},
+    {{"applet": "blkzone", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ipcrm", "arguments": ["--version"], "status": 0}},
+    {{"applet": "fstrim", "arguments": ["--version"], "status": 0}},
+    {{"applet": "prlimit", "arguments": ["--pid", "1", "--nofile"], "status": 0}},
+    {{"applet": "fsck.cramfs", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mkfs.cramfs", "arguments": ["--version"], "status": 0}},
+    {{"applet": "util-linux-kill", "arguments": ["--table"], "status": 0}},
+    {{"applet": "rtcwake", "arguments": ["--version"], "status": 0}},
+    {{"applet": "wdctl", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ul", "arguments": [], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -379,10 +391,12 @@ PY
         "util_linux_07_gcc": json.loads((out_dir / "diff-ul-07-gcc.json").read_text()),
         "util_linux_08_clang": json.loads((out_dir / "diff-ul-08-clang.json").read_text()),
         "util_linux_08_gcc": json.loads((out_dir / "diff-ul-08-gcc.json").read_text()),
+        "util_linux_09_clang": json.loads((out_dir / "diff-ul-09-clang.json").read_text()),
+        "util_linux_09_gcc": json.loads((out_dir / "diff-ul-09-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-197.json"
+    receipt_path = ROOT / "evidence" / "native-wave-207.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

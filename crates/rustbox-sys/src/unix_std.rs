@@ -1065,4 +1065,110 @@ impl Sys for UnixStdSys {
     fn personality_syscall(&mut self, _persona: u64) -> Result<i32, i32> {
         Err(38)
     }
+
+    fn open_blkzone_dev(&mut self, _path: &[u8], _write: bool, _excl: bool) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn blkzone_report_ioctl(
+        &self,
+        _fd: i32,
+        _sector: u64,
+        _nr_zones: u32,
+    ) -> Result<Vec<crate::BlkZoneInfo>, i32> {
+        Err(38)
+    }
+
+    fn blkzone_range_ioctl(
+        &mut self,
+        _fd: i32,
+        _op_cmd: u8,
+        _sector: u64,
+        _nr_sectors: u64,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn sysv_ipc_rmid(&mut self, _kind: u8, _id: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn sysv_ipc_maxid(&self, _kind: u8) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn sysv_ipc_stat_id(&self, _kind: u8, _idx: i32) -> Result<(i32, i32), i32> {
+        Err(38)
+    }
+
+    fn posix_ipc_unlink(&mut self, _kind: u8, _name: &[u8]) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn fitrim_ioctl(&mut self, _fd: i32, _start: u64, _len: u64, _minlen: u64) -> Result<u64, i32> {
+        Err(38)
+    }
+
+    fn prlimit64_call(
+        &mut self,
+        _pid: i32,
+        _resource: i32,
+        _new_lim: Option<(u64, u64)>,
+    ) -> Result<(u64, u64), i32> {
+        Err(38)
+    }
+
+    fn rtc_read_time(&self, _fd: i32) -> Result<crate::RtcDateTime, i32> {
+        Err(38)
+    }
+
+    fn rtc_wkalm_rd(&self, _fd: i32) -> Result<crate::RtcWkalm, i32> {
+        Err(38)
+    }
+
+    fn rtc_wkalm_set(
+        &mut self,
+        _fd: i32,
+        _enabled: bool,
+        _dt: &crate::RtcDateTime,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn rtc_alarm_set(
+        &mut self,
+        _fd: i32,
+        _dt: &crate::RtcDateTime,
+        _aie_on: bool,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn wdctl_read_info(&self, _fd: i32) -> Result<crate::WatchdogDevInfo, (&'static [u8], i32)> {
+        Err((b"cannot read information about watchdog", 38))
+    }
+
+    fn wdctl_set_timeout(&mut self, _fd: i32, _timeout: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn wdctl_set_pretimeout(&mut self, _fd: i32, _pretimeout: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn wdctl_set_options(&mut self, _fd: i32, _flags: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn wdctl_keepalive(&mut self, _fd: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn kill_sigqueue(&mut self, _pid: i32, _sig: i32, _value: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
+        Err(38)
+    }
 }

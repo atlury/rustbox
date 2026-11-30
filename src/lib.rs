@@ -44,6 +44,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("bits"),
     native_applet!("blkdiscard"),
     native_applet!("blkpr"),
+    native_applet!("blkzone"),
     native_applet!("blockdev"),
     native_applet!("cat"),
     native_applet!("chcpu"),
@@ -89,7 +90,9 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("flock"),
     native_applet!("fmt"),
     native_applet!("fold"),
+    native_applet!("fsck.cramfs"),
     native_applet!("fsfreeze"),
+    native_applet!("fstrim"),
     native_applet!("getino"),
     native_applet!("getopt"),
     native_applet!("groups"),
@@ -102,6 +105,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("install"),
     native_applet!("ionice"),
     native_applet!("ipcmk"),
+    native_applet!("ipcrm"),
     native_applet!("isosize"),
     native_applet!("join"),
     native_applet!("kill"),
@@ -125,6 +129,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("mkfifo"),
     native_applet!("mkfs"),
     native_applet!("mkfs.bfs"),
+    native_applet!("mkfs.cramfs"),
     native_applet!("mknod"),
     native_applet!("mktemp"),
     native_applet!("mountpoint"),
@@ -152,6 +157,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("pr"),
     native_applet!("printenv"),
     native_applet!("printf"),
+    native_applet!("prlimit"),
     native_applet!("ptx"),
     native_applet!("pwd"),
     native_applet!("raw"),
@@ -165,6 +171,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("rfkill"),
     native_applet!("rm"),
     native_applet!("rmdir"),
+    native_applet!("rtcwake"),
     native_applet!("s390"),
     native_applet!("s390x"),
     native_applet!("scriptlive"),
@@ -209,6 +216,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("tty"),
     native_applet!("tunelp"),
     native_applet!("uclampset"),
+    native_applet!("ul"),
     native_applet!("uname"),
     native_applet!("uname26"),
     native_applet!("unexpand"),
@@ -216,6 +224,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("unlink"),
     native_applet!("uptime"),
     native_applet!("users"),
+    native_applet!("util-linux-kill"),
     native_applet!("utmpdump"),
     native_applet!("uuidgen"),
     native_applet!("uuidparse"),
@@ -224,6 +233,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("waitpid"),
     native_applet!("wall"),
     native_applet!("wc"),
+    native_applet!("wdctl"),
     native_applet!("whereis"),
     native_applet!("who"),
     native_applet!("whoami"),
@@ -292,6 +302,21 @@ pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
             args_start: 2,
         };
     }
+    if invoked.starts_with(b"rustbox-util-linux-small-") {
+        let Some(first) = raw_args.get(1) else {
+            return Invocation::Usage;
+        };
+        let applet = if first == b"kill" {
+            b"util-linux-kill".as_slice()
+        } else {
+            first.as_slice()
+        };
+        return Invocation::Run {
+            applet,
+            program_name: first,
+            args_start: 2,
+        };
+    }
 
     Invocation::Run {
         applet: invoked,
@@ -316,7 +341,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 197);
+        assert_eq!(APPLETS.len(), 207);
         for name in [
             b"arch".as_slice(),
             b"base32",
@@ -403,6 +428,20 @@ mod tests {
                 applet: b"basename",
                 program_name: b"/tmp/link/basename",
                 args_start: 1,
+            }
+        );
+
+        let a4 = vec![
+            b"/tmp/rustbox-util-linux-small-09".to_vec(),
+            b"kill".to_vec(),
+            b"--table".to_vec(),
+        ];
+        assert_eq!(
+            parse_invocation(&a4),
+            Invocation::Run {
+                applet: b"util-linux-kill",
+                program_name: b"kill",
+                args_start: 2,
             }
         );
     }

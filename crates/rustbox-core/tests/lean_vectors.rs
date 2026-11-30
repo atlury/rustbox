@@ -432,6 +432,22 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let cmb = rustbox_core::util_linux::pers_combine(0x0008, opts);
         expected.push(format!("persclr:{opts}:{fl}:{clr}:{cmb}"));
     }
+    for (nl, off) in [(0u32, 19u32), (1, 23), (63, 0x03ff_ffff)] {
+        let w2 = rustbox_core::zlib_cramfs::cramfs_pack_word2(nl, off);
+        let unl = rustbox_core::zlib_cramfs::cramfs_unpack_namelen(w2);
+        let uoff = rustbox_core::zlib_cramfs::cramfs_unpack_offset(w2);
+        expected.push(format!("cramfsw2:{nl}:{off}:{w2}:{unl}:{uoff}"));
+    }
+    for n in [0u32, 1, 4, 5, 7, 16] {
+        let al = rustbox_core::zlib_cramfs::cramfs_align4(n);
+        expected.push(format!("cramfsalign:{n}:{al}"));
+    }
+    for (s1, s2) in [(1u32, 0u32), (0x02f5, 0x0ed2), (0xffff, 0x1234)] {
+        let a = rustbox_core::zlib_cramfs::adler32_pack(s1, s2);
+        let us1 = rustbox_core::zlib_cramfs::adler32_s1(a);
+        let us2 = rustbox_core::zlib_cramfs::adler32_s2(a);
+        expected.push(format!("adlerpack:{s1}:{s2}:{a}:{us1}:{us2}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
