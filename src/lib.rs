@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 30 util-linux).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 40 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
@@ -41,13 +41,16 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("base64"),
     native_applet!("basename"),
     native_applet!("basenc"),
+    native_applet!("bits"),
     native_applet!("cat"),
     native_applet!("chgrp"),
     native_applet!("chmod"),
     native_applet!("choom"),
     native_applet!("chown"),
     native_applet!("chroot"),
+    native_applet!("chsh"),
     native_applet!("cksum"),
+    native_applet!("colcrt"),
     native_applet!("colrm"),
     native_applet!("comm"),
     native_applet!("copyfilerange"),
@@ -76,6 +79,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("fmt"),
     native_applet!("fold"),
     native_applet!("fsfreeze"),
+    native_applet!("getino"),
     native_applet!("groups"),
     native_applet!("head"),
     native_applet!("hostid"),
@@ -83,6 +87,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("id"),
     native_applet!("install"),
     native_applet!("ionice"),
+    native_applet!("ipcmk"),
     native_applet!("isosize"),
     native_applet!("join"),
     native_applet!("kill"),
@@ -100,6 +105,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("mkfs"),
     native_applet!("mknod"),
     native_applet!("mktemp"),
+    native_applet!("mountpoint"),
     native_applet!("mv"),
     native_applet!("newgrp"),
     native_applet!("nice"),
@@ -144,10 +150,12 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("stty"),
     native_applet!("sum"),
     native_applet!("swaplabel"),
+    native_applet!("swapoff"),
     native_applet!("switch_root"),
     native_applet!("sync"),
     native_applet!("tac"),
     native_applet!("tail"),
+    native_applet!("taskset"),
     native_applet!("tee"),
     native_applet!("test"),
     native_applet!("timeout"),
@@ -157,6 +165,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("truncate"),
     native_applet!("tsort"),
     native_applet!("tty"),
+    native_applet!("uclampset"),
     native_applet!("uname"),
     native_applet!("unexpand"),
     native_applet!("uniq"),
@@ -165,6 +174,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("users"),
     native_applet!("uuidgen"),
     native_applet!("vdir"),
+    native_applet!("waitpid"),
     native_applet!("wc"),
     native_applet!("who"),
     native_applet!("whoami"),
@@ -255,7 +265,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 136);
+        assert_eq!(APPLETS.len(), 146);
         for name in [
             b"arch".as_slice(),
             b"base32",

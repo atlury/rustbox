@@ -228,3 +228,15 @@ export_coreutils_main!(rustbox_renice_main, b"renice");
 export_coreutils_main!(rustbox_ionice_main, b"ionice");
 export_coreutils_main!(rustbox_fdformat_main, b"fdformat");
 export_coreutils_main!(rustbox_copyfilerange_main, b"copyfilerange");
+
+// util-linux-small-04 (10 applets -> 146 native applets)
+export_coreutils_main!(rustbox_taskset_main, b"taskset");
+export_coreutils_main!(rustbox_mountpoint_main, b"mountpoint");
+export_coreutils_main!(rustbox_chsh_main, b"chsh");
+export_coreutils_main!(rustbox_waitpid_main, b"waitpid");
+export_coreutils_main!(rustbox_colcrt_main, b"colcrt");
+export_coreutils_main!(rustbox_getino_main, b"getino");
+export_coreutils_main!(rustbox_ipcmk_main, b"ipcmk");
+export_coreutils_main!(rustbox_bits_main, b"bits");
+export_coreutils_main!(rustbox_swapoff_main, b"swapoff");
+export_coreutils_main!(rustbox_uclampset_main, b"uclampset");

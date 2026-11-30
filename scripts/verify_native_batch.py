@@ -144,7 +144,7 @@ for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
     jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
     jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
 for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
-    for ulb in ("01", "02", "03"):
+    for ulb in ("01", "02", "03", "04"):
         jobs.append(["python3", f"/work/tests/util-linux-small-{{ulb}}-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
 
 def run_job(cmd):
@@ -193,6 +193,16 @@ for case in (
     {{"applet": "ionice", "arguments": ["--version"], "status": 0}},
     {{"applet": "fdformat", "arguments": ["--version"], "status": 0}},
     {{"applet": "copyfilerange", "arguments": ["--version"], "status": 0}},
+    {{"applet": "taskset", "arguments": ["--version"], "status": 0}},
+    {{"applet": "mountpoint", "arguments": ["/"], "status": 0}},
+    {{"applet": "chsh", "arguments": ["--list-shells"], "status": 0}},
+    {{"applet": "waitpid", "arguments": ["--exited", "999999"], "status": 0}},
+    {{"applet": "colcrt", "arguments": [], "status": 0}},
+    {{"applet": "getino", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ipcmk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "bits", "arguments": ["0xeec2"], "status": 0}},
+    {{"applet": "swapoff", "arguments": ["--version"], "status": 0}},
+    {{"applet": "uclampset", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -304,10 +314,12 @@ PY
         "util_linux_02_gcc": json.loads((out_dir / "diff-ul-02-gcc.json").read_text()),
         "util_linux_03_clang": json.loads((out_dir / "diff-ul-03-clang.json").read_text()),
         "util_linux_03_gcc": json.loads((out_dir / "diff-ul-03-gcc.json").read_text()),
+        "util_linux_04_clang": json.loads((out_dir / "diff-ul-04-clang.json").read_text()),
+        "util_linux_04_gcc": json.loads((out_dir / "diff-ul-04-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-136.json"
+    receipt_path = ROOT / "evidence" / "native-wave-146.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

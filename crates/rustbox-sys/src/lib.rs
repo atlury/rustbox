@@ -102,6 +102,19 @@ pub struct FloppyParam {
     pub track: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SchedUclampAttr {
+    pub sched_policy: u32,
+    pub sched_flags: u64,
+    pub sched_nice: i32,
+    pub sched_priority: u32,
+    pub sched_runtime: u64,
+    pub sched_deadline: u64,
+    pub sched_period: u64,
+    pub sched_util_min: u32,
+    pub sched_util_max: u32,
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -300,6 +313,25 @@ pub trait Sys {
     fn floppy_get_prm(&self, fd: i32) -> Result<FloppyParam, i32>;
     fn floppy_format_beg_end(&mut self, fd: i32, begin: bool) -> Result<(), i32>;
     fn floppy_format_track(&mut self, fd: i32, head: u32, track: u32) -> Result<(), i32>;
+    fn getpid(&self) -> i32;
+    fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32>;
+    fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32>;
+    fn sched_getattr_pid(&self, pid: i32) -> Result<SchedUclampAttr, i32>;
+    fn sched_setattr_pid(&mut self, pid: i32, attr: &SchedUclampAttr) -> Result<(), i32>;
+    fn pidfd_open_pid(&self, pid: i32) -> Result<i32, i32>;
+    fn fstatfs_type(&self, fd: i32) -> Result<u64, i32>;
+    fn pidfd_ns_ioctl(&self, pidfd: i32, cmd: u64) -> Result<i32, i32>;
+    fn timerfd_open_monotonic(&mut self, sec: i64, nsec: i64)
+        -> Result<i32, (&'static [u8], i32)>;
+    fn epoll_create_cloexec(&mut self) -> Result<i32, i32>;
+    fn epoll_add_in(&mut self, epfd: i32, fd: i32, tag: u64) -> Result<(), i32>;
+    fn epoll_del_fd(&mut self, epfd: i32, fd: i32) -> Result<(), i32>;
+    fn epoll_wait_one(&mut self, epfd: i32) -> Result<u64, i32>;
+    fn sysv_shmget(&mut self, key: i32, size: usize, shmflg: i32) -> Result<i32, i32>;
+    fn sysv_msgget(&mut self, key: i32, msgflg: i32) -> Result<i32, i32>;
+    fn sysv_semget(&mut self, key: i32, nsems: i32, semflg: i32) -> Result<i32, i32>;
+    fn posix_mq_create(&mut self, name: &[u8], mode: u32) -> Result<(), i32>;
+    fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

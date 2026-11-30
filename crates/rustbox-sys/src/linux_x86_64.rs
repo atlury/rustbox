@@ -5,8 +5,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
-    FileKind, FileStat, FloppyParam, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState,
-    TimeoutOutcome, UtsName,
+    FileKind, FileStat, FloppyParam, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, Sys,
+    TermiosState, TimeoutOutcome, UtsName,
 };
 
 const SYS_READ: usize = 0;
@@ -18,6 +18,7 @@ const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
 const SYS_PREAD64: usize = 17;
+const SYS_SHMGET: usize = 29;
 const SYS_DUP2: usize = 33;
 const SYS_NANOSLEEP: usize = 35;
 const SYS_GETPID: usize = 39;
@@ -26,6 +27,8 @@ const SYS_EXECVE: usize = 59;
 const SYS_WAIT4: usize = 61;
 const SYS_KILL: usize = 62;
 const SYS_UNAME: usize = 63;
+const SYS_SEMGET: usize = 64;
+const SYS_MSGGET: usize = 68;
 const SYS_FCNTL: usize = 72;
 const SYS_FSYNC: usize = 74;
 const SYS_FDATASYNC: usize = 75;
@@ -59,13 +62,18 @@ const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
 const SYS_MOUNT: usize = 165;
 const SYS_UMOUNT2: usize = 166;
+const SYS_SWAPOFF: usize = 168;
 const SYS_REBOOT: usize = 169;
 const SYS_SETHOSTNAME: usize = 170;
+const SYS_SCHED_SETAFFINITY: usize = 203;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_FADVISE64: usize = 221;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_GETDENTS64: usize = 217;
 const SYS_EXIT_GROUP: usize = 231;
+const SYS_EPOLL_WAIT: usize = 232;
+const SYS_EPOLL_CTL: usize = 233;
+const SYS_MQ_OPEN: usize = 240;
 const SYS_IOPRIO_SET: usize = 251;
 const SYS_IOPRIO_GET: usize = 252;
 const SYS_OPENAT: usize = 257;
@@ -81,8 +89,13 @@ const SYS_FCHMODAT: usize = 268;
 const SYS_FACCESSAT: usize = 269;
 const SYS_PPOLL: usize = 271;
 const SYS_UTIMENSAT: usize = 280;
+const SYS_TIMERFD_CREATE: usize = 283;
+const SYS_TIMERFD_SETTIME: usize = 286;
+const SYS_EPOLL_CREATE1: usize = 291;
 const SYS_PIPE2: usize = 293;
 const SYS_SYNCFS: usize = 306;
+const SYS_SCHED_SETATTR: usize = 314;
+const SYS_SCHED_GETATTR: usize = 315;
 const SYS_RENAMEAT2: usize = 316;
 const SYS_GETRANDOM: usize = 318;
 const SYS_COPY_FILE_RANGE: usize = 326;
@@ -2736,6 +2749,298 @@ impl Sys for LinuxX86_64Sys {
                 (&descr as *const FormatDescr) as usize,
             )
         })?;
+        Ok(())
+    }
+
+    fn getpid(&self) -> i32 {
+        unsafe { syscall0(SYS_GETPID) as i32 }
+    }
+
+    fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_SCHED_GETAFFINITY,
+                pid as isize as usize,
+                mask.len(),
+                mask.as_mut_ptr() as usize,
+            )
+        })
+    }
+
+    fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_SCHED_SETAFFINITY,
+                pid as isize as usize,
+                mask.len(),
+                mask.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn sched_getattr_pid(&self, pid: i32) -> Result<SchedUclampAttr, i32> {
+        #[repr(C)]
+        struct RawSchedAttr {
+            size: u32,
+            sched_policy: u32,
+            sched_flags: u64,
+            sched_nice: i32,
+            sched_priority: u32,
+            sched_runtime: u64,
+            sched_deadline: u64,
+            sched_period: u64,
+            sched_util_min: u32,
+            sched_util_max: u32,
+        }
+        let mut raw = RawSchedAttr {
+            size: core::mem::size_of::<RawSchedAttr>() as u32,
+            sched_policy: 0,
+            sched_flags: 0,
+            sched_nice: 0,
+            sched_priority: 0,
+            sched_runtime: 0,
+            sched_deadline: 0,
+            sched_period: 0,
+            sched_util_min: 0,
+            sched_util_max: 0,
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_SCHED_GETATTR,
+                pid as isize as usize,
+                (&mut raw as *mut RawSchedAttr) as usize,
+                core::mem::size_of::<RawSchedAttr>(),
+                0,
+            )
+        })?;
+        Ok(SchedUclampAttr {
+            sched_policy: raw.sched_policy,
+            sched_flags: raw.sched_flags,
+            sched_nice: raw.sched_nice,
+            sched_priority: raw.sched_priority,
+            sched_runtime: raw.sched_runtime,
+            sched_deadline: raw.sched_deadline,
+            sched_period: raw.sched_period,
+            sched_util_min: raw.sched_util_min,
+            sched_util_max: raw.sched_util_max,
+        })
+    }
+
+    fn sched_setattr_pid(&mut self, pid: i32, attr: &SchedUclampAttr) -> Result<(), i32> {
+        #[repr(C)]
+        struct RawSchedAttr {
+            size: u32,
+            sched_policy: u32,
+            sched_flags: u64,
+            sched_nice: i32,
+            sched_priority: u32,
+            sched_runtime: u64,
+            sched_deadline: u64,
+            sched_period: u64,
+            sched_util_min: u32,
+            sched_util_max: u32,
+        }
+        let raw = RawSchedAttr {
+            size: core::mem::size_of::<RawSchedAttr>() as u32,
+            sched_policy: attr.sched_policy,
+            sched_flags: attr.sched_flags,
+            sched_nice: attr.sched_nice,
+            sched_priority: attr.sched_priority,
+            sched_runtime: attr.sched_runtime,
+            sched_deadline: attr.sched_deadline,
+            sched_period: attr.sched_period,
+            sched_util_min: attr.sched_util_min,
+            sched_util_max: attr.sched_util_max,
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_SCHED_SETATTR,
+                pid as isize as usize,
+                (&raw as *const RawSchedAttr) as usize,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn pidfd_open_pid(&self, pid: i32) -> Result<i32, i32> {
+        cvt(unsafe { syscall2(SYS_PIDFD_OPEN, pid as isize as usize, 0) }).map(|fd| fd as i32)
+    }
+
+    fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> {
+        let mut buf = [0u64; 16];
+        cvt(unsafe {
+            syscall2(
+                SYS_FSTATFS,
+                fd as isize as usize,
+                buf.as_mut_ptr() as usize,
+            )
+        })?;
+        Ok(buf[0])
+    }
+
+    fn pidfd_ns_ioctl(&self, pidfd: i32, cmd: u64) -> Result<i32, i32> {
+        cvt(unsafe { syscall3(SYS_IOCTL, pidfd as isize as usize, cmd as usize, 0) })
+            .map(|fd| fd as i32)
+    }
+
+    fn timerfd_open_monotonic(
+        &mut self,
+        sec: i64,
+        nsec: i64,
+    ) -> Result<i32, (&'static [u8], i32)> {
+        const TFD_CLOEXEC: usize = 0o2000000;
+        let fd = cvt(unsafe { syscall2(SYS_TIMERFD_CREATE, CLOCK_MONOTONIC, TFD_CLOEXEC) })
+            .map_err(|e| (&b"could not create timerfd"[..], e))? as i32;
+        #[repr(C)]
+        struct RawItimerspec {
+            it_interval: Timespec,
+            it_value: Timespec,
+        }
+        let timer = RawItimerspec {
+            it_interval: Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: Timespec {
+                tv_sec: sec,
+                tv_nsec: nsec,
+            },
+        };
+        if let Err(e) = cvt(unsafe {
+            syscall4(
+                SYS_TIMERFD_SETTIME,
+                fd as isize as usize,
+                0,
+                (&timer as *const RawItimerspec) as usize,
+                0,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err((b"could not set timer", e));
+        }
+        Ok(fd)
+    }
+
+    fn epoll_create_cloexec(&mut self) -> Result<i32, i32> {
+        const EPOLL_CLOEXEC: usize = 0o2000000;
+        cvt(unsafe { syscall1(SYS_EPOLL_CREATE1, EPOLL_CLOEXEC) }).map(|fd| fd as i32)
+    }
+
+    fn epoll_add_in(&mut self, epfd: i32, fd: i32, tag: u64) -> Result<(), i32> {
+        const EPOLL_CTL_ADD: usize = 1;
+        const EPOLLIN: u32 = 1;
+        #[repr(C, packed)]
+        struct RawEpollEvent {
+            events: u32,
+            data: u64,
+        }
+        let mut ev = RawEpollEvent {
+            events: EPOLLIN,
+            data: tag,
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_EPOLL_CTL,
+                epfd as isize as usize,
+                EPOLL_CTL_ADD,
+                fd as isize as usize,
+                (&mut ev as *mut RawEpollEvent) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn epoll_del_fd(&mut self, epfd: i32, fd: i32) -> Result<(), i32> {
+        const EPOLL_CTL_DEL: usize = 2;
+        cvt(unsafe {
+            syscall4(
+                SYS_EPOLL_CTL,
+                epfd as isize as usize,
+                EPOLL_CTL_DEL,
+                fd as isize as usize,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn epoll_wait_one(&mut self, epfd: i32) -> Result<u64, i32> {
+        #[repr(C, packed)]
+        struct RawEpollEvent {
+            events: u32,
+            data: u64,
+        }
+        let mut ev = RawEpollEvent { events: 0, data: 0 };
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_EPOLL_WAIT,
+                    epfd as isize as usize,
+                    (&mut ev as *mut RawEpollEvent) as usize,
+                    1,
+                    (-1isize) as usize,
+                )
+            }) {
+                Ok(_) => return Ok(ev.data),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn sysv_shmget(&mut self, key: i32, size: usize, shmflg: i32) -> Result<i32, i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_SHMGET,
+                key as isize as usize,
+                size,
+                shmflg as isize as usize,
+            )
+        })
+        .map(|id| id as i32)
+    }
+
+    fn sysv_msgget(&mut self, key: i32, msgflg: i32) -> Result<i32, i32> {
+        cvt(unsafe { syscall2(SYS_MSGGET, key as isize as usize, msgflg as isize as usize) })
+            .map(|id| id as i32)
+    }
+
+    fn sysv_semget(&mut self, key: i32, nsems: i32, semflg: i32) -> Result<i32, i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_SEMGET,
+                key as isize as usize,
+                nsems as isize as usize,
+                semflg as isize as usize,
+            )
+        })
+        .map(|id| id as i32)
+    }
+
+    fn posix_mq_create(&mut self, name: &[u8], mode: u32) -> Result<(), i32> {
+        let stripped = name.strip_prefix(b"/").unwrap_or(name);
+        if stripped.is_empty() || stripped.contains(&b'/') || stripped.contains(&0) {
+            return Err(22);
+        }
+        let c_name = to_c_path(stripped)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_MQ_OPEN,
+                c_name.as_ptr() as usize,
+                O_RDWR | O_CREAT,
+                (mode & 0o7777) as usize,
+                0,
+            )
+        })? as i32;
+        let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        Ok(())
+    }
+
+    fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe { syscall1(SYS_SWAPOFF, c_path.as_ptr() as usize) })?;
         Ok(())
     }
 }

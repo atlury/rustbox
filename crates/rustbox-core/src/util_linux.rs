@@ -495,6 +495,414 @@ pub fn uuid_v7_time(secs: i64, nsec: i64, rand10: [u8; 10]) -> [u8; 16] {
     uu
 }
 
+#[inline]
+pub fn bits_apply_and(acc: u64, mask: u64) -> u64 {
+    acc & mask
+}
+
+#[inline]
+pub fn bits_apply_or(acc: u64, mask: u64) -> u64 {
+    acc | mask
+}
+
+#[inline]
+pub fn bits_apply_xor(acc: u64, mask: u64) -> u64 {
+    acc ^ mask
+}
+
+#[inline]
+pub fn bits_apply_clear(acc: u64, mask: u64) -> u64 {
+    acc & !mask
+}
+
+#[inline]
+pub fn nibble_at(word: u64, nib: u64) -> u64 {
+    (word >> ((nib & 15) << 2)) & 0xf
+}
+
+#[inline]
+pub fn colcrt_rub(col: usize, n: usize) -> usize {
+    col.saturating_sub(n)
+}
+
+#[inline]
+pub fn cpuset_nbits(width: usize) -> usize {
+    let words = width.div_ceil(64).max(1);
+    words * 64
+}
+
+#[inline]
+fn hex_char_val(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[inline]
+pub fn bitset_get(words: &[u64], bit: usize) -> bool {
+    let w = bit / 64;
+    w < words.len() && ((words[w] >> (bit % 64)) & 1) != 0
+}
+
+#[inline]
+pub fn bitset_set(words: &mut [u64], bit: usize) {
+    let w = bit / 64;
+    if w < words.len() {
+        words[w] |= 1u64 << (bit % 64);
+    }
+}
+
+pub fn bitset_clear(words: &mut [u64], bit: usize) {
+    let w = bit / 64;
+    if w < words.len() {
+        words[w] &= !(1u64 << (bit % 64));
+    }
+}
+
+pub fn cpumask_parse(mut s: &[u8], nbits: usize) -> Result<Vec<u64>, ()> {
+    let mut words = alloc::vec![0u64; nbits.div_ceil(64).max(1)];
+    if s.len() > 1 && s.starts_with(b"0x") {
+        s = &s[2..];
+    }
+    let mut idx = s.len();
+    let mut cpu = 0usize;
+    while idx > 0 {
+        idx -= 1;
+        if s[idx] == b',' {
+            if idx == 0 {
+                return Err(());
+            }
+            idx -= 1;
+        }
+        let val = hex_char_val(s[idx]).ok_or(())?;
+        for b in 0..4usize {
+            if (val & (1 << b)) != 0 && cpu + b < nbits {
+                bitset_set(&mut words, cpu + b);
+            }
+        }
+        cpu += 4;
+    }
+    Ok(words)
+}
+
+fn parse_dec_u32_prefix(s: &[u8]) -> Option<(u32, usize)> {
+    if s.is_empty() || !s[0].is_ascii_digit() {
+        return None;
+    }
+    let mut idx = 0usize;
+    let mut val = 0u64;
+    while idx < s.len() && s[idx].is_ascii_digit() {
+        val = val.wrapping_mul(10).wrapping_add((s[idx] - b'0') as u64);
+        idx += 1;
+    }
+    Some((val as u32, idx))
+}
+
+pub fn cpulist_parse(s: &[u8], nbits: usize, fail: bool) -> (Vec<u64>, i32) {
+    let mut words = alloc::vec![0u64; nbits.div_ceil(64).max(1)];
+    if s.is_empty() {
+        return (words, 1);
+    }
+    for tok in s.split(|&b| b == b',') {
+        let Some((mut a, used_a)) = parse_dec_u32_prefix(tok) else {
+            return (words, 1);
+        };
+        let mut rest = &tok[used_a..];
+        let mut b = a;
+        let mut stride = 1u32;
+        if let Some(after_dash) = rest.strip_prefix(b"-") {
+            let Some((b_val, used_b)) = parse_dec_u32_prefix(after_dash) else {
+                return (words, 1);
+            };
+            b = b_val;
+            rest = &after_dash[used_b..];
+            if let Some(after_colon) = rest.strip_prefix(b":") {
+                let Some((s_val, used_s)) = parse_dec_u32_prefix(after_colon) else {
+                    return (words, 1);
+                };
+                if s_val == 0 {
+                    return (words, 1);
+                }
+                stride = s_val;
+                rest = &after_colon[used_s..];
+            }
+        }
+        if !rest.is_empty() || a > b {
+            return (words, 1);
+        }
+        while a <= b {
+            if (a as usize) >= nbits {
+                if fail {
+                    return (words, 2);
+                } else {
+                    break;
+                }
+            }
+            bitset_set(&mut words, a as usize);
+            match a.checked_add(stride) {
+                Some(next) => a = next,
+                None => break,
+            }
+        }
+    }
+    (words, 0)
+}
+
+pub fn cpumask_create_raw(words: &[u64], nbits: usize) -> Vec<u8> {
+    let total_nibbles = (nbits / 4).max(1);
+    let mut out = Vec::with_capacity(total_nibbles);
+    let mut nib = total_nibbles;
+    while nib > 0 {
+        nib -= 1;
+        let bit_base = nib * 4;
+        let word = words.get(bit_base / 64).copied().unwrap_or(0);
+        let val = nibble_at(word, ((bit_base % 64) / 4) as u64) as u8;
+        out.push(ul_hex_enc_nibble(val));
+    }
+    out
+}
+
+pub fn cpumask_create(words: &[u64], nbits: usize) -> Vec<u8> {
+    let raw = cpumask_create_raw(words, nbits);
+    let start = raw.iter().position(|&b| b != b'0').unwrap_or(raw.len() - 1);
+    raw[start..].to_vec()
+}
+
+fn find_next_bit(words: &[u64], start: usize, nbits: usize) -> usize {
+    let mut i = start;
+    while i < nbits {
+        if bitset_get(words, i) {
+            return i;
+        }
+        i += 1;
+    }
+    nbits
+}
+
+fn append_usize_dec(out: &mut Vec<u8>, mut v: usize) {
+    if v == 0 {
+        out.push(b'0');
+        return;
+    }
+    let start = out.len();
+    while v > 0 {
+        out.push(b'0' + (v % 10) as u8);
+        v /= 10;
+    }
+    out[start..].reverse();
+}
+
+pub fn cpulist_create(words: &[u64], nbits: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut next = 0usize;
+    loop {
+        let a = find_next_bit(words, next, nbits);
+        if a >= nbits {
+            break;
+        }
+        next = find_next_bit(words, a + 1, nbits);
+        if next == nbits {
+            append_usize_dec(&mut out, a);
+            out.push(b',');
+        } else {
+            let mut b = next;
+            let s = b - a;
+            loop {
+                next = find_next_bit(words, b + 1, nbits);
+                if next < nbits && next - b == s {
+                    b = next;
+                } else {
+                    break;
+                }
+            }
+            if b - a == s {
+                append_usize_dec(&mut out, a);
+                out.push(b',');
+                next = b;
+            } else if s == 1 {
+                append_usize_dec(&mut out, a);
+                out.push(b'-');
+                append_usize_dec(&mut out, b);
+                out.push(b',');
+            } else {
+                append_usize_dec(&mut out, a);
+                out.push(b'-');
+                append_usize_dec(&mut out, b);
+                out.push(b':');
+                append_usize_dec(&mut out, s);
+                out.push(b',');
+            }
+        }
+    }
+    if out.last() == Some(&b',') {
+        out.pop();
+    }
+    out
+}
+
+pub fn parse_ul_pid_str(s: &[u8], allow_zero: bool, allow_neg: bool) -> Result<(i32, u64), i32> {
+    if s.is_empty() {
+        return Err(22);
+    }
+    let trimmed = trim_leading_ws(s);
+    if trimmed.is_empty() {
+        return Err(22);
+    }
+    let (neg, digits_start) = if let Some(r) = trimmed.strip_prefix(b"-") {
+        (true, r)
+    } else if let Some(r) = trimmed.strip_prefix(b"+") {
+        (false, r)
+    } else {
+        (false, trimmed)
+    };
+    let dlen = digits_start.iter().take_while(|b| b.is_ascii_digit()).count();
+    if dlen == 0 {
+        return Err(22);
+    }
+    let limit = if neg { (i32::MAX as u64) + 1 } else { i32::MAX as u64 };
+    let mut mag = 0u64;
+    for &b in &digits_start[..dlen] {
+        let Some(nxt) = mag.checked_mul(10).and_then(|v| v.checked_add((b - b'0') as u64)) else {
+            return Err(34);
+        };
+        if nxt > limit {
+            return Err(34);
+        }
+        mag = nxt;
+    }
+    let pid = if neg {
+        if mag == (i32::MAX as u64) + 1 {
+            i32::MIN
+        } else {
+            -(mag as i32)
+        }
+    } else {
+        mag as i32
+    };
+    if pid == 0 && !allow_zero {
+        return Err(34);
+    }
+    if pid < 0 && !allow_neg {
+        return Err(34);
+    }
+    let rest = &digits_start[dlen..];
+    if rest.is_empty() {
+        return Ok((pid, 0));
+    }
+    if let Some(ino_s) = rest.strip_prefix(b":") {
+        if pid <= 0 {
+            return Err(22);
+        }
+        let ino_trimmed = trim_leading_ws(ino_s);
+        let ino_digits = ino_trimmed.strip_prefix(b"+").unwrap_or(ino_trimmed);
+        if ino_digits.is_empty() || !ino_digits.iter().all(|b| b.is_ascii_digit()) {
+            return Err(22);
+        }
+        let mut ino = 0u64;
+        for &b in ino_digits {
+            ino = ino
+                .checked_mul(10)
+                .and_then(|v| v.checked_add((b - b'0') as u64))
+                .ok_or(34)?;
+        }
+        if ino == 0 {
+            return Err(34);
+        }
+        return Ok((pid, ino));
+    }
+    Err(22)
+}
+
+pub fn parse_ul_s64_range_or_err(
+    program_name: &[u8],
+    arg: &[u8],
+    errmsg: &[u8],
+    min: i64,
+    max: i64,
+) -> Result<i64, Vec<u8>> {
+    let s = trim_leading_ws(arg);
+    let (neg, digits) = if let Some(r) = s.strip_prefix(b"-") {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix(b"+") {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    let limit = if neg { (i64::MAX as u64) + 1 } else { i64::MAX as u64 };
+    let mut mag = 0u64;
+    for &b in digits {
+        let Some(nxt) = mag.checked_mul(10).and_then(|v| v.checked_add((b - b'0') as u64)) else {
+            return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+        };
+        if nxt > limit {
+            return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+        }
+        mag = nxt;
+    }
+    let val = if neg {
+        if mag == (i64::MAX as u64) + 1 {
+            i64::MIN
+        } else {
+            -(mag as i64)
+        }
+    } else {
+        mag as i64
+    };
+    if val < min || val > max {
+        return Err(format_parse_err(program_name, errmsg, arg, Some(34)));
+    }
+    Ok(val)
+}
+
+pub fn parse_ul_timespec_or_err(
+    program_name: &[u8],
+    arg: &[u8],
+    errmsg: &[u8],
+) -> Result<(i64, i64), Vec<u8>> {
+    let s = trim_leading_ws(arg);
+    if s.is_empty() {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    let s = s.strip_prefix(b"+").unwrap_or(s);
+    let (int_part, frac_part) = match s.iter().position(|&b| b == b'.') {
+        Some(pos) => (&s[..pos], Some(&s[pos + 1..])),
+        None => (s, None),
+    };
+    if int_part.is_empty() && frac_part.map(|f| f.is_empty()).unwrap_or(true) {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    if !int_part.iter().all(|b| b.is_ascii_digit()) {
+        return Err(format_parse_err(program_name, errmsg, arg, None));
+    }
+    let mut sec = 0i64;
+    for &b in int_part {
+        sec = sec
+            .checked_mul(10)
+            .and_then(|v| v.checked_add((b - b'0') as i64))
+            .ok_or_else(|| format_parse_err(program_name, errmsg, arg, Some(34)))?;
+    }
+    let mut nsec = 0i64;
+    if let Some(frac) = frac_part {
+        if !frac.iter().all(|b| b.is_ascii_digit()) {
+            return Err(format_parse_err(program_name, errmsg, arg, None));
+        }
+        let mut mul = 100_000_000i64;
+        for &b in frac {
+            if mul > 0 {
+                nsec += ((b - b'0') as i64) * mul;
+                mul /= 10;
+            }
+        }
+    }
+    Ok((sec, nsec))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +930,10 @@ mod tests {
             format_ul_exclusive_err(b"/usr/bin/uuidgen", b"md5", b"sha1"),
             b"uuidgen: options --md5 and --sha1 cannot be combined\n"
         );
+        let (w, rc) = cpulist_parse(b"1,6,7,9-11,13-15", 64, true);
+        assert_eq!(rc, 0);
+        assert_eq!(cpumask_create(&w, 64), b"eec2");
+        assert_eq!(cpulist_create(&w, 64), b"1,6,7,9-11,13-15");
+        assert_eq!(cpumask_parse(b"0xeec2", 64).unwrap(), w);
     }
 }

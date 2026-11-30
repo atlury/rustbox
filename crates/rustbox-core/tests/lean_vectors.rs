@@ -361,6 +361,21 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         assert_eq!(rustbox_core::util_linux::ioprio_data(p), d);
         expected.push(format!("ioprio:{c}:{d}:{p}"));
     }
+    for (acc, mask) in [(0xaau64, 0x02u64), (0x0f0f, 0x00ff)] {
+        let a = rustbox_core::util_linux::bits_apply_and(acc, mask);
+        let o = rustbox_core::util_linux::bits_apply_or(acc, mask);
+        let x = rustbox_core::util_linux::bits_apply_xor(acc, mask);
+        let cl = rustbox_core::util_linux::bits_apply_clear(acc, mask);
+        expected.push(format!("bitsop:{acc}:{mask}:{a}:{o}:{x}:{cl}"));
+    }
+    for nib in [0u64, 3, 15] {
+        let v = rustbox_core::util_linux::nibble_at(0x0123456789abcdef, nib);
+        expected.push(format!("nibble:{nib}:{v}"));
+    }
+    for (col, n) in [(5usize, 2usize), (1, 2), (0, 1)] {
+        let r = rustbox_core::util_linux::colcrt_rub(col, n);
+        expected.push(format!("colcrtrub:{col}:{n}:{r}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

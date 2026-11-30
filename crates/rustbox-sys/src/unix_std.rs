@@ -8,8 +8,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FileKind, FileStat, FloppyParam, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState,
-    TimeoutOutcome, UtsName,
+    FileKind, FileStat, FloppyParam, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, Sys,
+    TermiosState, TimeoutOutcome, UtsName,
 };
 
 pub struct UnixStdSys;
@@ -772,5 +772,81 @@ impl Sys for UnixStdSys {
 
     fn floppy_format_track(&mut self, _fd: i32, _head: u32, _track: u32) -> Result<(), i32> {
         Err(25)
+    }
+
+    fn getpid(&self) -> i32 {
+        std::process::id() as i32
+    }
+
+    fn sched_getaffinity_bytes(&self, _pid: i32, _mask: &mut [u8]) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn sched_setaffinity_bytes(&mut self, _pid: i32, _mask: &[u8]) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn sched_getattr_pid(&self, _pid: i32) -> Result<SchedUclampAttr, i32> {
+        Err(38)
+    }
+
+    fn sched_setattr_pid(&mut self, _pid: i32, _attr: &SchedUclampAttr) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn pidfd_open_pid(&self, _pid: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn fstatfs_type(&self, _fd: i32) -> Result<u64, i32> {
+        Err(38)
+    }
+
+    fn pidfd_ns_ioctl(&self, _pidfd: i32, _cmd: u64) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn timerfd_open_monotonic(
+        &mut self,
+        _sec: i64,
+        _nsec: i64,
+    ) -> Result<i32, (&'static [u8], i32)> {
+        Err((b"could not create timerfd", 38))
+    }
+
+    fn epoll_create_cloexec(&mut self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn epoll_add_in(&mut self, _epfd: i32, _fd: i32, _tag: u64) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn epoll_del_fd(&mut self, _epfd: i32, _fd: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn epoll_wait_one(&mut self, _epfd: i32) -> Result<u64, i32> {
+        Err(38)
+    }
+
+    fn sysv_shmget(&mut self, _key: i32, _size: usize, _shmflg: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn sysv_msgget(&mut self, _key: i32, _msgflg: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn sysv_semget(&mut self, _key: i32, _nsems: i32, _semflg: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn posix_mq_create(&mut self, _name: &[u8], _mode: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
+        Err(38)
     }
 }
