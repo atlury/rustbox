@@ -448,6 +448,21 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let us2 = rustbox_core::zlib_cramfs::adler32_s2(a);
         expected.push(format!("adlerpack:{s1}:{s2}:{a}:{us1}:{us2}"));
     }
+    for fd in [0u32, 3, 42, 0x1fff_ffff] {
+        let cid = rustbox_core::util_linux::fd_to_clockid(fd);
+        let ufd = rustbox_core::util_linux::clockid_to_fd(cid);
+        expected.push(format!("fdclk:{fd}:{cid}:{ufd}"));
+    }
+    for err in [0u32, 22, 38, 0xffff] {
+        let r = rustbox_core::util_linux::seccomp_ret_errno(err);
+        let d = rustbox_core::util_linux::seccomp_errno_data(r);
+        let c = rustbox_core::util_linux::seccomp_action_class(r);
+        expected.push(format!("seccomperr:{err}:{r}:{d}:{c}"));
+    }
+    for cnt in [0u32, 1, 8192, 8193, 65535] {
+        let m = rustbox_core::util_linux::minix_map_blocks(cnt);
+        expected.push(format!("minixmap:{cnt}:{m}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

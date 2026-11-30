@@ -1171,4 +1171,41 @@ impl Sys for UnixStdSys {
     fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
         Err(38)
     }
+
+    fn enosys_environ_addr(&self) -> u64 {
+        0
+    }
+
+    fn enosys_exec(&mut self, _bpf_insns: &[u8], _file: &[u8], _argv: &[&[u8]]) -> (u8, i32) {
+        (1, 38)
+    }
+
+    fn sysv_ipc_ctl_buf(&self, _kind: u8, _id: i32, _cmd: i32) -> Result<(i32, [u8; 256]), i32> {
+        Err(38)
+    }
+
+    fn clock_gettime_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
+        Err(38)
+    }
+
+    fn clock_getres_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
+        Err(38)
+    }
+
+    fn unix_stream_call_uuidd(
+        &mut self,
+        _socket_path: &[u8],
+        _req: &[u8],
+        _max_reply: usize,
+    ) -> Result<Vec<u8>, (&'static [u8], i32)> {
+        Err((b"connect", 2))
+    }
+
+    fn tioclinux_ioctl(&mut self, _fd: i32, _arg: &mut [u8]) -> Result<i32, i32> {
+        Err(25)
+    }
+
+    fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
+        Err(38)
+    }
 }

@@ -290,3 +290,15 @@ export_coreutils_main!(rustbox_kill_main, b"util-linux-kill");
 export_coreutils_main!(rustbox_rtcwake_main, b"rtcwake");
 export_coreutils_main!(rustbox_wdctl_main, b"wdctl");
 export_coreutils_main!(rustbox_ul_main, b"ul");
+
+// util-linux-small-10 (11 applets -> 218 native applets)
+export_coreutils_main!(rustbox_enosys_main, b"enosys");
+export_coreutils_main!(rustbox_ipcs_main, b"ipcs");
+export_coreutils_main!(rustbox_last_main, b"last");
+export_coreutils_main!(rustbox_lsclocks_main, b"lsclocks");
+export_coreutils_main!(rustbox_lslocks_main, b"lslocks");
+export_coreutils_main!(rustbox_lsmem_main, b"lsmem");
+export_coreutils_main!(rustbox_mkfs_minix_main, b"mkfs.minix");
+export_coreutils_main!(rustbox_mkswap_main, b"mkswap");
+export_coreutils_main!(rustbox_setterm_main, b"setterm");
+export_coreutils_main!(rustbox_uuidd_main, b"uuidd");

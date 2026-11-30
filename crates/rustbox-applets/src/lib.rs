@@ -49,6 +49,7 @@ mod dircolors_db;
 pub mod dirname;
 pub mod du;
 pub mod echo;
+pub mod enosys;
 pub mod env;
 pub mod exch;
 pub mod expand;
@@ -75,16 +76,21 @@ pub mod install;
 pub mod ionice;
 pub mod ipcmk;
 pub mod ipcrm;
+pub mod ipcs;
 pub mod isosize;
 pub mod join;
 pub mod kill;
+pub mod last;
 pub mod ldattach;
 pub mod link;
 pub mod ln;
 pub mod logname;
 pub mod look;
 pub mod ls;
+pub mod lsclocks;
 pub mod lsirq;
+pub mod lslocks;
+pub mod lsmem;
 pub mod mcookie;
 pub mod mesg;
 pub mod mkdir;
@@ -92,7 +98,9 @@ pub mod mkfifo;
 pub mod mkfs;
 pub mod mkfs_bfs;
 pub mod mkfs_cramfs;
+pub mod mkfs_minix;
 pub mod mknod;
+pub mod mkswap;
 pub mod mktemp;
 pub mod mountpoint;
 pub mod mv;
@@ -133,6 +141,7 @@ pub mod seq;
 pub mod setarch;
 pub mod setpgid;
 pub mod setsid;
+pub mod setterm;
 pub mod shred;
 pub mod shuf;
 pub mod sleep;
@@ -172,6 +181,7 @@ pub mod unlink;
 pub mod uptime;
 pub mod users;
 pub mod utmpdump;
+pub mod uuidd;
 pub mod uuidgen;
 pub mod uuidparse;
 pub mod vipw;
@@ -238,6 +248,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "enosys", run: enosys::run },
     NativeApplet { name: "env", run: env::run },
     NativeApplet { name: "exch", run: exch::run },
     NativeApplet { name: "expand", run: expand::run },
@@ -268,9 +279,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ionice", run: ionice::run },
     NativeApplet { name: "ipcmk", run: ipcmk::run },
     NativeApplet { name: "ipcrm", run: ipcrm::run },
+    NativeApplet { name: "ipcs", run: ipcs::run },
     NativeApplet { name: "isosize", run: isosize::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
+    NativeApplet { name: "last", run: last::run },
+    NativeApplet { name: "lastb", run: last::run },
     NativeApplet { name: "ldattach", run: ldattach::run },
     NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
@@ -280,7 +294,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "look", run: look::run },
     NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "lsclocks", run: lsclocks::run },
     NativeApplet { name: "lsirq", run: lsirq::run },
+    NativeApplet { name: "lslocks", run: lslocks::run },
+    NativeApplet { name: "lsmem", run: lsmem::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mesg", run: mesg::run },
@@ -292,7 +309,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mkfs", run: mkfs::run },
     NativeApplet { name: "mkfs.bfs", run: mkfs_bfs::run },
     NativeApplet { name: "mkfs.cramfs", run: mkfs_cramfs::run },
+    NativeApplet { name: "mkfs.minix", run: mkfs_minix::run },
     NativeApplet { name: "mknod", run: mknod::run },
+    NativeApplet { name: "mkswap", run: mkswap::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "mountpoint", run: mountpoint::run },
     NativeApplet { name: "mv", run: mv::run },
@@ -342,6 +361,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "setarch", run: setarch::run },
     NativeApplet { name: "setpgid", run: setpgid::run },
     NativeApplet { name: "setsid", run: setsid::run },
+    NativeApplet { name: "setterm", run: setterm::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
     NativeApplet { name: "sha224sum", run: cksum::run_sha224sum },
     NativeApplet { name: "sha256sum", run: cksum::run_sha256sum },
@@ -388,6 +408,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "users", run: users::run },
     NativeApplet { name: "util-linux-kill", run: ul_kill::run },
     NativeApplet { name: "utmpdump", run: utmpdump::run },
+    NativeApplet { name: "uuidd", run: uuidd::run },
     NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "uuidparse", run: uuidparse::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
@@ -443,7 +464,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 207);
+        assert_eq!(NATIVE_APPLETS.len(), 218);
     }
 
     #[test]
@@ -785,6 +806,29 @@ mod tests {
         assert_eq!(
             sys.stdout,
             b"kill from util-linux 2.42.4 (with: sigqueue, pidfd, pidfdino)\n"
+        );
+
+        for name in [
+            b"enosys".as_slice(),
+            b"ipcs".as_slice(),
+            b"last".as_slice(),
+            b"lastb".as_slice(),
+            b"lsclocks".as_slice(),
+            b"lslocks".as_slice(),
+            b"lsmem".as_slice(),
+            b"mkfs.minix".as_slice(),
+            b"setterm".as_slice(),
+            b"uuidd".as_slice(),
+        ] {
+            let mut sys = MockSys::default();
+            assert_eq!(dispatch(name, name, &[b"--version"], &mut sys), Some(0));
+            assert!(sys.stdout.ends_with(b" from util-linux 2.42.4\n"));
+        }
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"mkswap", b"mkswap", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(
+            sys.stdout,
+            b"mkswap from util-linux 2.42.4 (features: extends-check, nocow, fallocate, blkid-check, uuid)\n"
         );
     }
 }

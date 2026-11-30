@@ -1337,6 +1337,36 @@ pub fn parse_ul_hex_s32_or_err(
     Ok(val as i32)
 }
 
+#[inline]
+pub const fn fd_to_clockid(fd: u32) -> u32 {
+    ((!fd) << 3) | 3
+}
+
+#[inline]
+pub const fn clockid_to_fd(clk: u32) -> u32 {
+    (!clk) >> 3
+}
+
+#[inline]
+pub const fn seccomp_ret_errno(err: u32) -> u32 {
+    0x0005_0000 | (err & 0xffff)
+}
+
+#[inline]
+pub const fn seccomp_errno_data(ret: u32) -> u32 {
+    ret & 0xffff
+}
+
+#[inline]
+pub const fn seccomp_action_class(ret: u32) -> u32 {
+    ret & 0xffff_0000
+}
+
+#[inline]
+pub const fn minix_map_blocks(count: u32) -> u32 {
+    count.wrapping_add(8191) >> 13
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

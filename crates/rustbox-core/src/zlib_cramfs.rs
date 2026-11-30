@@ -709,9 +709,15 @@ fn deflate_fixed_lz77(src: &[u8]) -> Vec<u8> {
 pub struct TerminfoCaps {
     pub over_strike: bool,
     pub transparent_underline: bool,
+    pub cols: Option<i32>,
+    pub clear: Option<Vec<u8>>,
+    pub ed: Option<Vec<u8>>,
+    pub civis: Option<Vec<u8>>,
     pub cub1: Option<Vec<u8>>,
+    pub cnorm: Option<Vec<u8>>,
     pub cuf1: Option<Vec<u8>>,
     pub cuu1: Option<Vec<u8>>,
+    pub blink: Option<Vec<u8>>,
     pub bold: Option<Vec<u8>>,
     pub dim: Option<Vec<u8>>,
     pub rev: Option<Vec<u8>>,
@@ -720,6 +726,8 @@ pub struct TerminfoCaps {
     pub sgr0: Option<Vec<u8>>,
     pub rmso: Option<Vec<u8>>,
     pub rmul: Option<Vec<u8>>,
+    pub is2: Option<Vec<u8>>,
+    pub rs1: Option<Vec<u8>>,
     pub uc: Option<Vec<u8>>,
 }
 
@@ -790,7 +798,12 @@ pub fn parse_terminfo_caps(data: &[u8]) -> Option<TerminfoCaps> {
     if !(name_sz + bool_cnt).is_multiple_of(2) {
         pos += 1;
     }
-    pos = pos.checked_add(num_cnt.checked_mul(num_width)?)?;
+    let num_len = num_cnt.checked_mul(num_width)?;
+    if pos.checked_add(num_len)? > data.len() {
+        return None;
+    }
+    let nums = &data[pos..pos + num_len];
+    pos += num_len;
     let str_offs_len = str_cnt.checked_mul(2)?;
     if pos.checked_add(str_offs_len)? > data.len() {
         return None;
@@ -803,6 +816,19 @@ pub fn parse_terminfo_caps(data: &[u8]) -> Option<TerminfoCaps> {
     let str_tbl = &data[pos..pos + str_sz];
 
     let get_bool = |idx: usize| -> bool { bools.get(idx).copied().unwrap_or(0) == 1 };
+    let get_num = |idx: usize| -> Option<i32> {
+        if idx >= num_cnt {
+            return None;
+        }
+        let v = if num_width == 4 {
+            let o = idx * 4;
+            i32::from_le_bytes([nums[o], nums[o + 1], nums[o + 2], nums[o + 3]])
+        } else {
+            let o = idx * 2;
+            i16::from_le_bytes([nums[o], nums[o + 1]]) as i32
+        };
+        if v < 0 { None } else { Some(v) }
+    };
     let get_str = |idx: usize| -> Option<Vec<u8>> {
         if idx >= str_cnt {
             return None;
@@ -826,9 +852,15 @@ pub fn parse_terminfo_caps(data: &[u8]) -> Option<TerminfoCaps> {
     Some(TerminfoCaps {
         over_strike: get_bool(15),
         transparent_underline: get_bool(19),
+        cols: get_num(0),
+        clear: get_str(5),
+        ed: get_str(7),
+        civis: get_str(13),
         cub1: get_str(14),
+        cnorm: get_str(16),
         cuf1: get_str(17),
         cuu1: get_str(19),
+        blink: get_str(26),
         bold: get_str(27),
         dim: get_str(30),
         rev: get_str(34),
@@ -837,6 +869,8 @@ pub fn parse_terminfo_caps(data: &[u8]) -> Option<TerminfoCaps> {
         sgr0: get_str(39),
         rmso: get_str(43),
         rmul: get_str(44),
+        is2: get_str(49),
+        rs1: get_str(122),
         uc: get_str(136),
     })
 }

@@ -510,6 +510,19 @@ pub trait Sys {
     fn wdctl_keepalive(&mut self, fd: i32) -> Result<(), i32>;
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32>;
     fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32>;
+    fn enosys_environ_addr(&self) -> u64;
+    fn enosys_exec(&mut self, bpf_insns: &[u8], file: &[u8], argv: &[&[u8]]) -> (u8, i32);
+    fn sysv_ipc_ctl_buf(&self, kind: u8, id: i32, cmd: i32) -> Result<(i32, [u8; 256]), i32>;
+    fn clock_gettime_id(&self, clock_id: i32) -> Result<(i64, i64), i32>;
+    fn clock_getres_id(&self, clock_id: i32) -> Result<(i64, i64), i32>;
+    fn unix_stream_call_uuidd(
+        &mut self,
+        socket_path: &[u8],
+        req: &[u8],
+        max_reply: usize,
+    ) -> Result<Vec<u8>, (&'static [u8], i32)>;
+    fn tioclinux_ioctl(&mut self, fd: i32, arg: &mut [u8]) -> Result<i32, i32>;
+    fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

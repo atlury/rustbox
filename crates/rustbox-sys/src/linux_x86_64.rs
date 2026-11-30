@@ -4794,4 +4794,182 @@ impl Sys for LinuxX86_64Sys {
         })?;
         Ok(())
     }
+
+    fn enosys_environ_addr(&self) -> u64 {
+        unsafe extern "C" {
+            static environ: *const *const u8;
+        }
+        (unsafe { environ }) as usize as u64
+    }
+
+    fn enosys_exec(&mut self, bpf_insns: &[u8], file: &[u8], argv: &[&[u8]]) -> (u8, i32) {
+        const SYS_PRCTL: usize = 157;
+        const SYS_SECCOMP: usize = 317;
+        const PR_GET_SECCOMP: usize = 21;
+        const PR_SET_SECCOMP: usize = 22;
+        const PR_SET_NO_NEW_PRIVS: usize = 38;
+        const SECCOMP_MODE_FILTER: usize = 2;
+        const SECCOMP_SET_MODE_FILTER: usize = 1;
+        const SECCOMP_FILTER_FLAG_SPEC_ALLOW: usize = 4;
+
+        if let Err(22) = cvt(unsafe { syscall1(SYS_PRCTL, PR_GET_SECCOMP) }) {
+            return (1, 22);
+        }
+        if let Err(e) = cvt(unsafe { syscall5(SYS_PRCTL, PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }) {
+            return (2, e);
+        }
+        #[repr(C)]
+        struct SockFprog {
+            len: u16,
+            filter: *const u8,
+        }
+        let prog = SockFprog {
+            len: (bpf_insns.len() / 8) as u16,
+            filter: bpf_insns.as_ptr(),
+        };
+        let prog_ptr = (&prog as *const SockFprog) as usize;
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_SECCOMP, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, prog_ptr)
+        }) {
+            if cvt(unsafe { syscall3(SYS_SECCOMP, SECCOMP_SET_MODE_FILTER, 0, prog_ptr) }).is_err()
+                && cvt(unsafe { syscall3(SYS_PRCTL, PR_SET_SECCOMP, SECCOMP_MODE_FILTER, prog_ptr) })
+                    .is_err()
+            {
+                return (3, e);
+            }
+        }
+        let rc = self.execvp(file, argv);
+        (4, rc)
+    }
+
+    fn sysv_ipc_ctl_buf(&self, kind: u8, id: i32, cmd: i32) -> Result<(i32, [u8; 256]), i32> {
+        const SYS_SHMCTL: usize = 31;
+        const SYS_SEMCTL: usize = 66;
+        const SYS_MSGCTL: usize = 71;
+        let mut buf = [0u8; 256];
+        let ret = match kind {
+            0 => cvt(unsafe {
+                syscall3(SYS_SHMCTL, id as isize as usize, cmd as isize as usize, buf.as_mut_ptr() as usize)
+            })?,
+            1 => cvt(unsafe {
+                syscall3(SYS_MSGCTL, id as isize as usize, cmd as isize as usize, buf.as_mut_ptr() as usize)
+            })?,
+            2 => cvt(unsafe {
+                syscall4(SYS_SEMCTL, id as isize as usize, 0, cmd as isize as usize, buf.as_mut_ptr() as usize)
+            })?,
+            _ => return Err(22),
+        };
+        Ok((ret as i32, buf))
+    }
+
+    fn clock_gettime_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
+        const SYS_CLOCK_GETTIME: usize = 228;
+        let mut ts = [0i64; 2];
+        cvt(unsafe { syscall2(SYS_CLOCK_GETTIME, clock_id as isize as usize, ts.as_mut_ptr() as usize) })?;
+        Ok((ts[0], ts[1]))
+    }
+
+    fn clock_getres_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
+        const SYS_CLOCK_GETRES: usize = 229;
+        let mut ts = [0i64; 2];
+        cvt(unsafe { syscall2(SYS_CLOCK_GETRES, clock_id as isize as usize, ts.as_mut_ptr() as usize) })?;
+        Ok((ts[0], ts[1]))
+    }
+
+    fn unix_stream_call_uuidd(
+        &mut self,
+        socket_path: &[u8],
+        req: &[u8],
+        max_reply: usize,
+    ) -> Result<Vec<u8>, (&'static [u8], i32)> {
+        const SYS_READ: usize = 0;
+        const SYS_WRITE: usize = 1;
+        const SYS_SOCKET: usize = 41;
+        const SYS_CONNECT: usize = 42;
+        if socket_path.len() >= 108 {
+            return Err((b"connect", 36));
+        }
+        let s = cvt(unsafe { syscall3(SYS_SOCKET, 1, 1, 0) })
+            .map_err(|e| (b"socket".as_slice(), e))? as i32;
+        let mut addr = [0u8; 110];
+        addr[0..2].copy_from_slice(&1u16.to_ne_bytes());
+        addr[2..2 + socket_path.len()].copy_from_slice(socket_path);
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_CONNECT, s as isize as usize, addr.as_ptr() as usize, addr.len())
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+            return Err((b"connect", e));
+        }
+        let mut woff = 0usize;
+        while woff < req.len() {
+            match cvt(unsafe {
+                syscall3(SYS_WRITE, s as isize as usize, req[woff..].as_ptr() as usize, req.len() - woff)
+            }) {
+                Ok(0) => break,
+                Ok(n) => woff += n,
+                Err(4) => continue,
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    return Err((b"write", e));
+                }
+            }
+        }
+        let mut rlen_buf = [0u8; 4];
+        let mut roff = 0usize;
+        while roff < 4 {
+            match cvt(unsafe {
+                syscall3(SYS_READ, s as isize as usize, rlen_buf[roff..].as_mut_ptr() as usize, 4 - roff)
+            }) {
+                Ok(0) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    return Err((b"read count", 0));
+                }
+                Ok(n) => roff += n,
+                Err(4) => continue,
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    return Err((b"read count", e));
+                }
+            }
+        }
+        let reply_len = i32::from_ne_bytes(rlen_buf);
+        if reply_len < 0 || (reply_len as usize) > max_reply {
+            let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+            return Err((b"bad response length", 0));
+        }
+        let mut reply = vec![0u8; reply_len as usize];
+        let mut got = 0usize;
+        while got < reply.len() {
+            match cvt(unsafe {
+                syscall3(SYS_READ, s as isize as usize, reply[got..].as_mut_ptr() as usize, reply.len() - got)
+            }) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(4) => continue,
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    return Err((b"read", e));
+                }
+            }
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+        reply.truncate(got);
+        Ok(reply)
+    }
+
+    fn tioclinux_ioctl(&mut self, fd: i32, arg: &mut [u8]) -> Result<i32, i32> {
+        const TIOCLINUX: usize = 0x541c;
+        let ret = cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, TIOCLINUX, arg.as_mut_ptr() as usize)
+        })?;
+        Ok(ret as i32)
+    }
+
+    fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32> {
+        const SYS_SYSLOG: usize = 103;
+        let ret = cvt(unsafe {
+            syscall3(SYS_SYSLOG, syslog_type as isize as usize, 0, level as isize as usize)
+        })?;
+        Ok(ret as i32)
+    }
 }
