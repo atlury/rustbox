@@ -17,6 +17,7 @@ open RustboxCore.Expand
 open RustboxCore.ShredExpr
 open RustboxCore.CksumNumfmt
 open RustboxCore.WcStat
+open RustboxCore.ExtFloat
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -212,3 +213,9 @@ def main : IO Unit := do
 
   for u in ([0o022, 0o027, 0o077, 0o000] : List UInt32) do
     IO.println s!"mkdirmode:{u.toNat}:{(mkdirDefaultMode u).toNat}"
+
+  for b in ([0x0000#16, 0x0100#16, 0x3f80#16, 0xbf80#16, 0x7fc0#16] : List (BitVec 16)) do
+    IO.println s!"bf16:{b.toNat}:{(bf16ToF32Bits b).toNat}"
+
+  for (f, i, p) in ([(16, 15, 16), (8, 5, 8), (4, 2, 12), (4, 0, 12)] : List (Nat × Nat × Nat)) do
+    IO.println s!"odpad:{f}:{i}:{p}:{odPadAt f i p}"
