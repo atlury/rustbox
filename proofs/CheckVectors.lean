@@ -24,6 +24,7 @@ open RustboxCore.UtilLinuxUuidIso
 open RustboxCore.UtilLinuxBits
 open RustboxCore.UtilLinuxParse
 open RustboxCore.UtilLinuxSys
+open RustboxCore.UtilLinuxFsCol
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -277,3 +278,15 @@ def main : IO Unit := do
 
   for b in ([0x00#8, 0x07#8, 0x1b#8, 0x7f#8] : List (BitVec 8)) do
     IO.println s!"ctrlcaret:{b.toNat}:{(ctrlCaretChar b).toNat}"
+
+  for tb in [0, 1, 800, 10000, 100000] do
+    IO.println s!"bfsino:{tb}:{bfsDefaultInodes tb}:{bfsInodeBlocks (bfsDefaultInodes tb)}"
+
+  for c in ([0#64, 1#64, 7#64, 8#64, 15#64] : List (BitVec 64)) do
+    IO.println s!"coltab:{c.toNat}:{(colTabAdvance c).toNat}"
+
+  for (lc, tc) in ([(0, 8), (3, 10), (8, 19)] : List (Nat × Nat)) do
+    IO.println s!"coltabcmp:{lc}:{tc}:{colTabCount lc tc}:{colTabRemSpaces tc}"
+
+  for b in ([0x00#8, 0x01#8, 0x02#8, 0xfe#8, 0xff#8] : List (BitVec 8)) do
+    IO.println s!"mincorebit:{b.toNat}:{mincoreResidentBit b}"
