@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 499-applet hybrid multicall binary with 64 pointer-free native applets."""
+"""Link and verify the 499-applet hybrid multicall binary with 74 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -49,9 +49,15 @@ small04_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/co
 small05_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a"
 small06_path = str(build / "src/.rustbox-namespaced-06-libcoreutils_small_06_normalized_reachable.a")
 small07_path = str(build / "src/.rustbox-namespaced-07-libcoreutils_small_07_normalized_reachable.a")
+small09_path = str(build / "src/.rustbox-namespaced-09-libcoreutils_small_09_normalized_reachable.a")
+small10_path = str(build / "src/.rustbox-namespaced-10-libcoreutils_small_10_normalized_reachable.a")
 small12_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-12-stable/target/release/libcoreutils_small_12_reachable.a"
 small13_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-13-stable/target/release/libcoreutils_small_13_reachable.a"
 small18_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-18-stable/target/release/libcoreutils_small_18_normalized_reachable.a"
+small22_path = "/work/work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-22-stable/target/release/libcoreutils_small_22_normalized_reachable.a"
+singlebin_test_path = "src/libsinglebin_test.a"
+singlebin_cksum_path = "src/libsinglebin_cksum.a"
+cksum_bridge_path = str(build / "src/.rustbox-all-bridge-libsinglebin_cksum.a")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -83,7 +89,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         raise RuntimeError("expected coreutils_small_01_reachable objects to remove")
     subprocess.run(["ar", "d", str(rt_small01), *drop_s01], check=True)
 
-    # 5. Rewrite LOAD inputs: drop true-false, small-02, small-04, small-05, small-06, small-07, small-12, small-13, small-18 completely;
+    # 5. Rewrite LOAD inputs: drop true-false, small-02, 04, 05, 06, 07, 09, 10, 12, 13, 18, 22, libsinglebin_test.a;
     # swap small-01 for slim_abi + runtime_only.
     inputs = []
     seen_small01 = 0
@@ -93,9 +99,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_small05 = 0
     dropped_small06 = 0
     dropped_small07 = 0
+    dropped_small09 = 0
+    dropped_small10 = 0
     dropped_small12 = 0
     dropped_small13 = 0
     dropped_small18 = 0
+    dropped_small22 = 0
+    dropped_singlebin_test = 0
+    dropped_singlebin_cksum = 0
+    dropped_cksum_bridge = 0
     for item in loads[first:last]:
         if ".so." in item:
             continue
@@ -119,6 +131,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == small07_path:
             dropped_small07 += 1
             continue
+        elif item == small09_path:
+            dropped_small09 += 1
+            continue
+        elif item == small10_path:
+            dropped_small10 += 1
+            continue
         elif item == small12_path:
             dropped_small12 += 1
             continue
@@ -127,6 +145,18 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             continue
         elif item == small18_path:
             dropped_small18 += 1
+            continue
+        elif item == small22_path:
+            dropped_small22 += 1
+            continue
+        elif item == singlebin_test_path:
+            dropped_singlebin_test += 1
+            continue
+        elif item == singlebin_cksum_path:
+            dropped_singlebin_cksum += 1
+            continue
+        elif item == cksum_bridge_path:
+            dropped_cksum_bridge += 1
             continue
         elif item == small01_path:
             seen_small01 += 1
@@ -143,13 +173,19 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_small05 != 1
         or dropped_small06 != 1
         or dropped_small07 != 1
+        or dropped_small09 != 1
+        or dropped_small10 != 1
         or dropped_small12 != 1
         or dropped_small13 != 1
         or dropped_small18 != 1
+        or dropped_small22 != 1
+        or dropped_singlebin_test != 1
+        or dropped_singlebin_cksum != 6
+        or dropped_cksum_bridge != 1
         or seen_small01 < 1
     ):
         raise RuntimeError(
-            (dropped_true_false, dropped_small02, dropped_small04, dropped_small05, dropped_small06, dropped_small07, dropped_small12, dropped_small13, dropped_small18, seen_small01)
+            (dropped_true_false, dropped_small02, dropped_small04, dropped_small05, dropped_small06, dropped_small07, dropped_small09, dropped_small10, dropped_small12, dropped_small13, dropped_small18, dropped_small22, dropped_singlebin_test, dropped_singlebin_cksum, dropped_cksum_bridge, seen_small01)
         )
 
     # Link and test entirely inside container-local /tmp/ for fast execution.
@@ -167,11 +203,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     )
     subprocess.run(["strip", "-s", "-o", str(stripped), str(unstripped)], check=True)
 
-    # 6. Verify symbols: all 64 native entrypoints present, zero c2rust residue for replaced batches.
+    # 6. Verify symbols: all 74 native entrypoints present, zero c2rust residue for replaced batches.
     syms = subprocess.run(
         ["nm", "-n", str(unstripped)], check=True, text=True, stdout=subprocess.PIPE
     ).stdout
-    native_64 = [
+    native_74 = [
         "true", "false",
         "basename", "dirname", "hostid", "link", "logname",
         "printenv", "tty", "unlink", "whoami", "yes",
@@ -183,9 +219,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "base32", "chroot", "fold", "kill", "paste", "rmdir", "sum", "tee", "touch", "uname",
         "cat", "dircolors", "fmt", "nl", "pinky", "realpath", "shuf", "tac", "timeout", "uniq",
         "csplit", "expand", "expr", "head", "join", "ln", "rm", "shred", "test", "who",
+        "[", "b2sum", "chmod", "dd", "df", "du", "split", "tail", "cksum", "numfmt",
     ]
-    for applet in native_64:
-        expected_sym = f"single_binary_main_{applet}"
+    for applet in native_74:
+        sym_name = "lbracket" if applet == "[" else applet
+        expected_sym = f"single_binary_main_{sym_name}"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
     for forbidden in (
@@ -196,17 +234,20 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "coreutils_small_05_normalized_reachable",
         "coreutils_small_06_normalized_reachable",
         "coreutils_small_07_normalized_reachable",
+        "coreutils_small_09_normalized_reachable",
+        "coreutils_small_10_normalized_reachable",
         "coreutils_small_12_reachable",
         "coreutils_small_13_reachable",
         "coreutils_small_18_normalized_reachable",
+        "coreutils_small_22_normalized_reachable",
     ):
         if forbidden in syms:
             raise RuntimeError(f"forbidden c2rust symbol residue found: {forbidden}")
     if "rustbox_applets" not in syms:
         raise RuntimeError("expected rustbox_applets symbols in hybrid multicall")
 
-    # 7. Run Coreutils batch 01, 02, 04 (no-SELinux), 05, 06, 07, 12, 13 & 18 differential tests (Clang + GCC)!
-    for batch in ("01", "02", "05", "06", "07", "12", "13", "18"):
+    # 7. Run Coreutils differential tests (Clang + GCC)!
+    for batch in ("01", "02", "05", "06", "07", "09", "10", "12", "13", "18", "22"):
         for label, oracle in (
             ("clang", "/rustbox-coreutils/canonical-clang-no-security-compdb/src/coreutils"),
             ("gcc", "/rustbox-coreutils/canonical-gcc-no-security-compdb/src/coreutils"),
@@ -265,8 +306,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         smoke_checks.append(argv[1])
 
     report = {
-        "native_applets_in_multicall": len(native_64),
-        "c2rust_raw_pointers_eliminated": 24522,
+        "native_applets_in_multicall": len(native_74),
+        "c2rust_raw_pointers_eliminated": 31931,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -278,9 +319,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libcoreutils_small_05_normalized_reachable.a",
             ".rustbox-namespaced-06-libcoreutils_small_06_normalized_reachable.a",
             ".rustbox-namespaced-07-libcoreutils_small_07_normalized_reachable.a",
+            ".rustbox-namespaced-09-libcoreutils_small_09_normalized_reachable.a",
+            ".rustbox-namespaced-10-libcoreutils_small_10_normalized_reachable.a",
             "libcoreutils_small_12_reachable.a",
             "libcoreutils_small_13_reachable.a",
             "libcoreutils_small_18_normalized_reachable.a",
+            "libcoreutils_small_22_normalized_reachable.a",
+            "libsinglebin_test.a",
+            "libsinglebin_cksum.a",
+            ".rustbox-all-bridge-libsinglebin_cksum.a",
         ],
         "true_false_clang": json.loads((receipt_dir / "diff-tf-clang.json").read_text()),
         "true_false_gcc": json.loads((receipt_dir / "diff-tf-gcc.json").read_text()),
@@ -296,17 +343,23 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "batch_06_gcc": json.loads((receipt_dir / "diff-06-gcc.json").read_text()),
         "batch_07_clang": json.loads((receipt_dir / "diff-07-clang.json").read_text()),
         "batch_07_gcc": json.loads((receipt_dir / "diff-07-gcc.json").read_text()),
+        "batch_09_clang": json.loads((receipt_dir / "diff-09-clang.json").read_text()),
+        "batch_09_gcc": json.loads((receipt_dir / "diff-09-gcc.json").read_text()),
+        "batch_10_clang": json.loads((receipt_dir / "diff-10-clang.json").read_text()),
+        "batch_10_gcc": json.loads((receipt_dir / "diff-10-gcc.json").read_text()),
         "batch_12_clang": json.loads((receipt_dir / "diff-12-clang.json").read_text()),
         "batch_12_gcc": json.loads((receipt_dir / "diff-12-gcc.json").read_text()),
         "batch_13_clang": json.loads((receipt_dir / "diff-13-clang.json").read_text()),
         "batch_13_gcc": json.loads((receipt_dir / "diff-13-gcc.json").read_text()),
         "batch_18_clang": json.loads((receipt_dir / "diff-18-clang.json").read_text()),
         "batch_18_gcc": json.loads((receipt_dir / "diff-18-gcc.json").read_text()),
+        "batch_22_clang": json.loads((receipt_dir / "diff-22-clang.json").read_text()),
+        "batch_22_gcc": json.loads((receipt_dir / "diff-22-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-64-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-74-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

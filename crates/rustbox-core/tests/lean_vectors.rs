@@ -277,6 +277,29 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let is_null = rustbox_core::expr_eval::expr_is_null_bytes(bs);
         expected.push(format!("exprnull:{}:{is_null}", to_hex(bs)));
     }
+    for bs in [&b""[..], b"abc\n", &[0, 255, 97, 98, 99]] {
+        expected.push(format!(
+            "crc32posix:{}:{}",
+            to_hex(bs),
+            rustbox_core::digest::crc32_posix(bs)
+        ));
+        expected.push(format!(
+            "crc32ieee:{}:{}",
+            to_hex(bs),
+            rustbox_core::digest::crc32b_ieee(bs)
+        ));
+    }
+    for &(val, base) in &[
+        (1000u64, 1000u64),
+        (1499, 1000),
+        (1500, 1000),
+        (1024, 1024),
+        (999500, 1000),
+    ] {
+        let down = (val * 10) / base;
+        let up = (val * 10 + base - 1) / base;
+        expected.push(format!("numfmtscale:{val}:{base}:{down}:{up}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

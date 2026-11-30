@@ -107,7 +107,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         .as_bytes(),
     );
     append_usage_builtin_warning(&mut out, "test and/or [");
-    append_ancillary_info(&mut out, "[");
+    append_ancillary_info(&mut out, "test");
     let _ = program_name;
     out
 }
@@ -549,4 +549,8 @@ pub fn run_mode(program_name: &[u8], args: &[&[u8]], mode: TestMode, sys: &mut d
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     run_mode(program_name, args, TestMode::Test, sys)
+}
+
+pub fn run_bracket(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    run_mode(program_name, args, TestMode::Lbracket, sys)
 }

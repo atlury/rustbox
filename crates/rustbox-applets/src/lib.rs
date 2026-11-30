@@ -4,17 +4,24 @@
 
 extern crate alloc;
 
+pub mod b2sum;
 pub mod base32;
 pub mod base64;
 pub mod basename;
 pub mod cat;
+pub mod chmod;
 pub mod chroot;
+pub mod cksum;
+pub use cksum::run_cksum_c_abi;
 pub mod comm;
 pub mod common;
 pub mod csplit;
+pub mod dd;
+pub mod df;
 pub mod dircolors;
 mod dircolors_db;
 pub mod dirname;
+pub mod du;
 pub mod echo;
 pub mod expand;
 pub mod expr;
@@ -36,6 +43,7 @@ pub mod mktemp;
 pub mod nice;
 pub mod nl;
 pub mod nproc;
+pub mod numfmt;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
@@ -48,10 +56,12 @@ pub mod rmdir;
 pub mod shred;
 pub mod shuf;
 pub mod sleep;
+pub mod split;
 pub mod stdbuf;
 pub mod sum;
 pub mod sync;
 pub mod tac;
+pub mod tail;
 pub mod tee;
 pub mod test_applet;
 pub mod timeout;
@@ -79,16 +89,23 @@ pub struct NativeApplet {
 }
 
 pub static NATIVE_APPLETS: &[NativeApplet] = &[
+    NativeApplet { name: "[", run: test_applet::run_bracket },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
+    NativeApplet { name: "b2sum", run: b2sum::run },
     NativeApplet { name: "base32", run: base32::run },
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "cat", run: cat::run },
+    NativeApplet { name: "chmod", run: chmod::run },
     NativeApplet { name: "chroot", run: chroot::run },
+    NativeApplet { name: "cksum", run: cksum::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "csplit", run: csplit::run },
+    NativeApplet { name: "dd", run: dd::run },
+    NativeApplet { name: "df", run: df::run },
     NativeApplet { name: "dircolors", run: dircolors::run },
     NativeApplet { name: "dirname", run: dirname::run },
+    NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
     NativeApplet { name: "expand", run: expand::run },
     NativeApplet { name: "expr", run: expr::run },
@@ -111,6 +128,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nl", run: nl::run },
     NativeApplet { name: "nproc", run: nproc::run },
+    NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
@@ -123,10 +141,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "shred", run: shred::run },
     NativeApplet { name: "shuf", run: shuf::run },
     NativeApplet { name: "sleep", run: sleep::run },
+    NativeApplet { name: "split", run: split::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
     NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "tac", run: tac::run },
+    NativeApplet { name: "tail", run: tail::run },
     NativeApplet { name: "tee", run: tee::run },
     NativeApplet { name: "test", run: test_applet::run },
     NativeApplet { name: "timeout", run: timeout::run },
@@ -172,7 +192,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 64);
+        assert_eq!(NATIVE_APPLETS.len(), 74);
     }
 
     #[test]
@@ -322,5 +342,20 @@ mod tests {
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"test", b"test", &[b"1", b"-lt", b"2"], &mut sys), Some(0));
         assert_eq!(dispatch(b"test", b"test", &[b"1", b"-eq", b"bad"], &mut sys), Some(2));
+        assert_eq!(dispatch(b"[", b"[", &[b"x", b"]"], &mut sys), Some(0));
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abc\n".to_vec();
+        assert_eq!(dispatch(b"cksum", b"cksum", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"1112837078 4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"numfmt", b"numfmt", &[b"--to=si", b"1000"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"1.0k\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"1\n2\n3\n".to_vec();
+        assert_eq!(dispatch(b"tail", b"tail", &[b"-n", b"2"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"2\n3\n");
     }
 }

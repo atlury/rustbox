@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 #[derive(Default)]
 pub struct MockSys {
@@ -546,5 +546,44 @@ impl Sys for MockSys {
 
     fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
         Ok(())
+    }
+
+    fn statfs_info(&self, _path: &[u8]) -> Result<StatFsInfo, i32> {
+        Ok(StatFsInfo {
+            f_type: 0xef53,
+            bsize: 4096,
+            frsize: 4096,
+            blocks: 1000,
+            bfree: 500,
+            bavail: 450,
+            files: 1000,
+            ffree: 900,
+        })
+    }
+
+    fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        if !self.files.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+            && !self.stats.contains_key(path)
+        {
+            return Err(2);
+        }
+        self.chmod_calls.push((path.to_vec(), mode & 0o7777));
+        Ok(())
+    }
+
+    fn open_dd_output(
+        &mut self,
+        _path: &[u8],
+        _creat: bool,
+        _excl: bool,
+        _trunc: bool,
+        _append: bool,
+    ) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
+        Ok(0)
     }
 }

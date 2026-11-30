@@ -2,8 +2,15 @@
 
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-unsafe fn run_c_applet(applet: &[u8], argc: c_int, argv: *const *const c_char) -> c_int {
+#[unsafe(no_mangle)]
+pub static cksum_algorithm: AtomicU32 = AtomicU32::new(2);
+
+unsafe fn run_c_with<F>(argc: c_int, argv: *const *const c_char, f: F) -> c_int
+where
+    F: FnOnce(&[u8], &[&[u8]], &mut rustbox_sys::OsSys) -> i32,
+{
     rustbox_sys::reset_sigpipe();
     if argc <= 0 || argv.is_null() {
         return 1;
@@ -25,7 +32,15 @@ unsafe fn run_c_applet(applet: &[u8], argc: c_int, argv: *const *const c_char) -
         i += 1;
     }
     let mut sys = rustbox_sys::OsSys::new();
-    rustbox_applets::dispatch(applet, program_name, &raw_args, &mut sys).unwrap_or(1)
+    f(program_name, &raw_args, &mut sys)
+}
+
+unsafe fn run_c_applet(applet: &[u8], argc: c_int, argv: *const *const c_char) -> c_int {
+    unsafe {
+        run_c_with(argc, argv, |program_name, raw_args, sys| {
+            rustbox_applets::dispatch(applet, program_name, raw_args, sys).unwrap_or(1)
+        })
+    }
 }
 
 macro_rules! export_coreutils_main {
@@ -114,3 +129,28 @@ export_coreutils_main!(single_binary_main_rm, b"rm");
 export_coreutils_main!(single_binary_main_shred, b"shred");
 export_coreutils_main!(single_binary_main_test, b"test");
 export_coreutils_main!(single_binary_main_who, b"who");
+
+// coreutils-small-09 (8 applets) + coreutils-small-10 (cksum) + coreutils-small-22 (numfmt)
+export_coreutils_main!(single_binary_main_lbracket, b"[");
+export_coreutils_main!(single_binary_main_b2sum, b"b2sum");
+export_coreutils_main!(single_binary_main_chmod, b"chmod");
+export_coreutils_main!(single_binary_main_dd, b"dd");
+export_coreutils_main!(single_binary_main_df, b"df");
+export_coreutils_main!(single_binary_main_du, b"du");
+export_coreutils_main!(single_binary_main_split, b"split");
+export_coreutils_main!(single_binary_main_tail, b"tail");
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn single_binary_main_cksum(
+    argc: c_int,
+    argv: *const *const c_char,
+) -> c_int {
+    let alg_id = cksum_algorithm.swap(2, Ordering::SeqCst);
+    unsafe {
+        run_c_with(argc, argv, |program_name, raw_args, sys| {
+            rustbox_applets::run_cksum_c_abi(alg_id, program_name, raw_args, sys)
+        })
+    }
+}
+
+export_coreutils_main!(single_binary_main_numfmt, b"numfmt");

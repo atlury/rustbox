@@ -4,7 +4,7 @@ use core::arch::asm;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
@@ -14,6 +14,7 @@ const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
+const SYS_DUP2: usize = 33;
 const SYS_NANOSLEEP: usize = 35;
 const SYS_GETPID: usize = 39;
 const SYS_FORK: usize = 57;
@@ -302,6 +303,7 @@ fn decode_file_stat(st: &[u8; 144]) -> FileStat {
         gid: u32::from_le_bytes(st[32..36].try_into().unwrap()),
         size: i64::from_le_bytes(st[48..56].try_into().unwrap()),
         blksize: i64::from_le_bytes(st[56..64].try_into().unwrap()),
+        blocks_512: i64::from_le_bytes(st[64..72].try_into().unwrap()),
         atime_sec: i64::from_le_bytes(st[72..80].try_into().unwrap()),
         atime_nsec: i64::from_le_bytes(st[80..88].try_into().unwrap()),
         mtime_sec: i64::from_le_bytes(st[88..96].try_into().unwrap()),
@@ -1628,5 +1630,153 @@ impl Sys for LinuxX86_64Sys {
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
         let nr = if data_only { SYS_FDATASYNC } else { SYS_FSYNC };
         cvt(unsafe { syscall1(nr, fd as isize as usize) }).map(|_| ())
+    }
+
+    fn statfs_info(&self, path: &[u8]) -> Result<StatFsInfo, i32> {
+        let c_path = to_c_path(path)?;
+        let mut sfs = [0u8; 120];
+        cvt(unsafe {
+            syscall2(SYS_STATFS, c_path.as_ptr() as usize, sfs.as_mut_ptr() as usize)
+        })?;
+        Ok(StatFsInfo {
+            f_type: u64::from_le_bytes(sfs[0..8].try_into().unwrap()),
+            bsize: u64::from_le_bytes(sfs[8..16].try_into().unwrap()),
+            blocks: u64::from_le_bytes(sfs[16..24].try_into().unwrap()),
+            bfree: u64::from_le_bytes(sfs[24..32].try_into().unwrap()),
+            bavail: u64::from_le_bytes(sfs[32..40].try_into().unwrap()),
+            files: u64::from_le_bytes(sfs[40..48].try_into().unwrap()),
+            ffree: u64::from_le_bytes(sfs[48..56].try_into().unwrap()),
+            frsize: u64::from_le_bytes(sfs[64..72].try_into().unwrap()),
+        })
+    }
+
+    fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_FCHMODAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_dd_output(
+        &mut self,
+        path: &[u8],
+        creat: bool,
+        excl: bool,
+        trunc: bool,
+        append: bool,
+    ) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let mut flags = O_RDWR | O_CLOEXEC;
+        if creat {
+            flags |= O_CREAT;
+        }
+        if excl {
+            flags |= O_EXCL;
+        }
+        if trunc {
+            flags |= O_TRUNC;
+        }
+        if append {
+            flags |= O_APPEND;
+        }
+        let mut fd_res = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                0o666,
+            )
+        });
+        if fd_res.is_err() {
+            let mut wr_flags = O_WRONLY | O_CLOEXEC;
+            if creat {
+                wr_flags |= O_CREAT;
+            }
+            if excl {
+                wr_flags |= O_EXCL;
+            }
+            if trunc {
+                wr_flags |= O_TRUNC;
+            }
+            if append {
+                wr_flags |= O_APPEND;
+            }
+            fd_res = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    c_path.as_ptr() as usize,
+                    wr_flags,
+                    0o666,
+                )
+            });
+        }
+        Ok(fd_res? as i32)
+    }
+
+    fn run_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], input: &[u8]) -> Result<i32, i32> {
+        let mut pipe_fds = [0i32; 2];
+        cvt(unsafe {
+            syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC)
+        })?;
+        let pid_res = cvt(unsafe { syscall0(SYS_FORK) });
+        let pid = match pid_res {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                return Err(e);
+            }
+        };
+        if pid == 0 {
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            let _ = unsafe { syscall2(SYS_DUP2, pipe_fds[0] as isize as usize, 0) };
+            if pipe_fds[0] > 0 {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            }
+            let code = self.execvp_with_env(
+                b"/bin/sh",
+                &[b"/bin/sh", b"-c", shell_cmd],
+                &[(b"FILE", file_env)],
+            );
+            unsafe { syscall1(SYS_EXIT_GROUP, code as isize as usize) };
+            loop {}
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+        let wr_res = write_all_fd(pipe_fds[1], input);
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+        let mut status = 0i32;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    pid as isize as usize,
+                    (&mut status as *mut i32) as usize,
+                    0,
+                    0,
+                )
+            }) {
+                Ok(_) => break,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if let Err(e) = wr_res {
+            if e != 32 {
+                return Err(e);
+            }
+        }
+        if (status & 0x7f) == 0 {
+            Ok((status >> 8) & 0xff)
+        } else {
+            Ok(128 + (status & 0x7f))
+        }
     }
 }

@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
+use crate::{FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 pub struct UnixStdSys;
 
@@ -219,6 +219,7 @@ impl Sys for UnixStdSys {
             gid: meta.gid(),
             size: meta.size() as i64,
             blksize: meta.blksize() as i64,
+            blocks_512: meta.blocks() as i64,
             atime_sec: meta.atime(),
             atime_nsec: meta.atime_nsec(),
             mtime_sec: meta.mtime(),
@@ -518,5 +519,31 @@ impl Sys for UnixStdSys {
 
     fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
         Err(9)
+    }
+
+    fn statfs_info(&self, _path: &[u8]) -> Result<StatFsInfo, i32> {
+        Err(95)
+    }
+
+    fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        use std::os::unix::fs::PermissionsExt;
+        let p = Path::new(OsStr::from_bytes(path));
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o7777))
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn open_dd_output(
+        &mut self,
+        _path: &[u8],
+        _creat: bool,
+        _excl: bool,
+        _trunc: bool,
+        _append: bool,
+    ) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
+        Err(95)
     }
 }

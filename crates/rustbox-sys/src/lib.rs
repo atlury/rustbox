@@ -58,10 +58,23 @@ pub struct FileStat {
     pub gid: u32,
     pub size: i64,
     pub blksize: i64,
+    pub blocks_512: i64,
     pub atime_sec: i64,
     pub atime_nsec: i64,
     pub mtime_sec: i64,
     pub mtime_nsec: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatFsInfo {
+    pub f_type: u64,
+    pub bsize: u64,
+    pub frsize: u64,
+    pub blocks: u64,
+    pub bfree: u64,
+    pub bavail: u64,
+    pub files: u64,
+    pub ffree: u64,
 }
 
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
@@ -168,6 +181,17 @@ pub trait Sys {
     fn open_shred_write(&mut self, path: &[u8], force: bool) -> Result<i32, i32>;
     fn open_dir_readonly(&mut self, path: &[u8]) -> Result<i32, i32>;
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32>;
+    fn statfs_info(&self, path: &[u8]) -> Result<StatFsInfo, i32>;
+    fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32>;
+    fn open_dd_output(
+        &mut self,
+        path: &[u8],
+        creat: bool,
+        excl: bool,
+        trunc: bool,
+        append: bool,
+    ) -> Result<i32, i32>;
+    fn run_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], input: &[u8]) -> Result<i32, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
