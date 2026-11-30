@@ -55,6 +55,7 @@ const SYS_EXIT_GROUP: usize = 231;
 const SYS_OPENAT: usize = 257;
 const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
+const SYS_FCHOWNAT: usize = 260;
 const SYS_NEWFSTATAT: usize = 262;
 const SYS_UNLINKAT: usize = 263;
 const SYS_LINKAT: usize = 265;
@@ -68,6 +69,7 @@ const SYS_PIPE2: usize = 293;
 const SYS_SYNCFS: usize = 306;
 const SYS_RENAMEAT2: usize = 316;
 const SYS_GETRANDOM: usize = 318;
+const SYS_STATX: usize = 332;
 const SYS_PIDFD_OPEN: usize = 434;
 const SYS_FACCESSAT2: usize = 439;
 
@@ -76,6 +78,8 @@ const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 const AT_REMOVEDIR: usize = 0x200;
 const AT_EACCESS: usize = 0x200;
 const AT_SYMLINK_FOLLOW: usize = 0x400;
+const AT_EMPTY_PATH: usize = 0x1000;
+const STATX_BTIME: usize = 0x0800;
 const O_RDONLY: usize = 0;
 const O_WRONLY: usize = 1;
 const O_RDWR: usize = 2;
@@ -301,6 +305,7 @@ fn decode_file_stat(st: &[u8; 144]) -> FileStat {
         mode: u32::from_le_bytes(st[24..28].try_into().unwrap()),
         uid: u32::from_le_bytes(st[28..32].try_into().unwrap()),
         gid: u32::from_le_bytes(st[32..36].try_into().unwrap()),
+        rdev: u64::from_le_bytes(st[40..48].try_into().unwrap()),
         size: i64::from_le_bytes(st[48..56].try_into().unwrap()),
         blksize: i64::from_le_bytes(st[56..64].try_into().unwrap()),
         blocks_512: i64::from_le_bytes(st[64..72].try_into().unwrap()),
@@ -308,6 +313,32 @@ fn decode_file_stat(st: &[u8; 144]) -> FileStat {
         atime_nsec: i64::from_le_bytes(st[80..88].try_into().unwrap()),
         mtime_sec: i64::from_le_bytes(st[88..96].try_into().unwrap()),
         mtime_nsec: i64::from_le_bytes(st[96..104].try_into().unwrap()),
+        ctime_sec: i64::from_le_bytes(st[104..112].try_into().unwrap()),
+        ctime_nsec: i64::from_le_bytes(st[112..120].try_into().unwrap()),
+        btime_sec: None,
+        btime_nsec: 0,
+    }
+}
+
+fn fill_btime(fs: &mut FileStat, dirfd: isize, c_path_ptr: usize, flags: usize) {
+    let mut stx = [0u8; 256];
+    if cvt(unsafe {
+        syscall5(
+            SYS_STATX,
+            dirfd as usize,
+            c_path_ptr,
+            flags,
+            STATX_BTIME,
+            stx.as_mut_ptr() as usize,
+        )
+    })
+    .is_ok()
+    {
+        let mask = u32::from_le_bytes(stx[0..4].try_into().unwrap());
+        if (mask & (STATX_BTIME as u32)) != 0 {
+            fs.btime_sec = Some(i64::from_le_bytes(stx[80..88].try_into().unwrap()));
+            fs.btime_nsec = i64::from(u32::from_le_bytes(stx[88..92].try_into().unwrap()));
+        }
     }
 }
 
@@ -907,7 +938,9 @@ impl Sys for LinuxX86_64Sys {
                 flags,
             )
         })?;
-        Ok(decode_file_stat(&st))
+        let mut out = decode_file_stat(&st);
+        fill_btime(&mut out, AT_FDCWD, c_path.as_ptr() as usize, flags);
+        Ok(out)
     }
 
     fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32> {
@@ -1026,7 +1059,9 @@ impl Sys for LinuxX86_64Sys {
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
         let mut st = [0u8; 144];
         cvt(unsafe { syscall2(SYS_FSTAT, fd as isize as usize, st.as_mut_ptr() as usize) })?;
-        Ok(decode_file_stat(&st))
+        let mut out = decode_file_stat(&st);
+        fill_btime(&mut out, fd as isize, b"\0".as_ptr() as usize, AT_EMPTY_PATH);
+        Ok(out)
     }
 
     fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
@@ -1646,7 +1681,9 @@ impl Sys for LinuxX86_64Sys {
             bavail: u64::from_le_bytes(sfs[32..40].try_into().unwrap()),
             files: u64::from_le_bytes(sfs[40..48].try_into().unwrap()),
             ffree: u64::from_le_bytes(sfs[48..56].try_into().unwrap()),
-            frsize: u64::from_le_bytes(sfs[64..72].try_into().unwrap()),
+            fsid: u64::from_le_bytes(sfs[56..64].try_into().unwrap()),
+            namelen: u64::from_le_bytes(sfs[64..72].try_into().unwrap()),
+            frsize: u64::from_le_bytes(sfs[72..80].try_into().unwrap()),
         })
     }
 
@@ -1778,5 +1815,68 @@ impl Sys for LinuxX86_64Sys {
         } else {
             Ok(128 + (status & 0x7f))
         }
+    }
+
+    fn chown_path(
+        &mut self,
+        path: &[u8],
+        uid: Option<u32>,
+        gid: Option<u32>,
+        deref: bool,
+    ) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
+        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
+        let flags = if deref { 0 } else { AT_SYMLINK_NOFOLLOW };
+        cvt(unsafe {
+            syscall5(
+                SYS_FCHOWNAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                raw_uid,
+                raw_gid,
+                flags,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_nohup_out(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+                0o600,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_DUP2, oldfd as isize as usize, newfd as isize as usize) })?;
+        Ok(())
+    }
+
+    fn cpu_avx_support(&self) -> (bool, bool) {
+        let mut avx2 = std::arch::is_x86_feature_detected!("avx2");
+        let mut avx512 = std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("avx512bw");
+        if let Some(tunables) = self.env_var(b"GLIBC_TUNABLES") {
+            for item in tunables.split(|&b| b == b':') {
+                if let Some(rest) = item.strip_prefix(b"glibc.cpu.hwcaps=") {
+                    for tok in rest.split(|&b| b == b',') {
+                        if tok == b"-AVX2" {
+                            avx2 = false;
+                        } else if tok == b"-AVX512F" || tok == b"-AVX512BW" {
+                            avx512 = false;
+                        }
+                    }
+                }
+            }
+        }
+        (avx2, avx512)
     }
 }

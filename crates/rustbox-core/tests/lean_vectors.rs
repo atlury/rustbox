@@ -34,6 +34,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Relpath.lean"),
         proofs_dir.join("RustboxCore/Expand.lean"),
         proofs_dir.join("RustboxCore/ShredExpr.lean"),
+        proofs_dir.join("RustboxCore/CksumNumfmt.lean"),
+        proofs_dir.join("RustboxCore/WcStat.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -299,6 +301,18 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let down = (val * 10) / base;
         let up = (val * 10 + base - 1) / base;
         expected.push(format!("numfmtscale:{val}:{base}:{down}:{up}"));
+    }
+    for col in [0usize, 1, 7, 8, 9, 15] {
+        let nxt = rustbox_core::wc_core::wc_tab_advance(col);
+        expected.push(format!("wctab:{col}:{nxt}"));
+    }
+    for m in [0o100644u32, 0o120777, 0o040755, 0o004755] {
+        let perm = rustbox_core::wc_core::stat_perm_bits(m);
+        expected.push(format!("statperm:{m}:{perm}"));
+    }
+    for u in [0o022u32, 0o027, 0o077, 0o000] {
+        let dm = rustbox_core::wc_core::mkdir_default_mode(u);
+        expected.push(format!("mkdirmode:{u}:{dm}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

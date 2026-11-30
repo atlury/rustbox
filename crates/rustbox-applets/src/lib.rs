@@ -9,6 +9,7 @@ pub mod base32;
 pub mod base64;
 pub mod basename;
 pub mod cat;
+pub mod chgrp;
 pub mod chmod;
 pub mod chroot;
 pub mod cksum;
@@ -32,16 +33,20 @@ pub mod groups;
 pub mod head;
 pub mod hostid;
 pub mod hostname;
+pub mod id;
 pub mod join;
 pub mod kill;
 pub mod link;
 pub mod ln;
 pub mod logname;
+pub mod ls;
+pub mod mkdir;
 pub mod mkfifo;
 pub mod mknod;
 pub mod mktemp;
 pub mod nice;
 pub mod nl;
+pub mod nohup;
 pub mod nproc;
 pub mod numfmt;
 pub mod paste;
@@ -57,6 +62,7 @@ pub mod shred;
 pub mod shuf;
 pub mod sleep;
 pub mod split;
+pub mod stat;
 pub mod stdbuf;
 pub mod sum;
 pub mod sync;
@@ -75,6 +81,7 @@ pub mod uniq;
 pub mod unlink;
 pub mod uptime;
 pub mod users;
+pub mod wc;
 pub mod who;
 pub mod whoami;
 pub mod yes;
@@ -96,6 +103,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "cat", run: cat::run },
+    NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmod", run: chmod::run },
     NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "cksum", run: cksum::run },
@@ -103,6 +111,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "dd", run: dd::run },
     NativeApplet { name: "df", run: df::run },
+    NativeApplet { name: "dir", run: ls::run_dir },
     NativeApplet { name: "dircolors", run: dircolors::run },
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "du", run: du::run },
@@ -117,16 +126,21 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "id", run: id::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
+    NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "md5sum", run: cksum::run_md5sum },
+    NativeApplet { name: "mkdir", run: mkdir::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nl", run: nl::run },
+    NativeApplet { name: "nohup", run: nohup::run },
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "paste", run: paste::run },
@@ -138,10 +152,16 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "realpath", run: realpath::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
+    NativeApplet { name: "sha224sum", run: cksum::run_sha224sum },
+    NativeApplet { name: "sha256sum", run: cksum::run_sha256sum },
+    NativeApplet { name: "sha384sum", run: cksum::run_sha384sum },
+    NativeApplet { name: "sha512sum", run: cksum::run_sha512sum },
     NativeApplet { name: "shred", run: shred::run },
     NativeApplet { name: "shuf", run: shuf::run },
     NativeApplet { name: "sleep", run: sleep::run },
     NativeApplet { name: "split", run: split::run },
+    NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
     NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "sync", run: sync::run },
@@ -160,6 +180,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
+    NativeApplet { name: "vdir", run: ls::run_vdir },
+    NativeApplet { name: "wc", run: wc::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
     NativeApplet { name: "yes", run: yes::run },
@@ -192,7 +214,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 74);
+        assert_eq!(NATIVE_APPLETS.len(), 89);
     }
 
     #[test]

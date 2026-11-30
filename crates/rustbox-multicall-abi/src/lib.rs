@@ -154,3 +154,20 @@ pub unsafe extern "C" fn single_binary_main_cksum(
 }
 
 export_coreutils_main!(single_binary_main_numfmt, b"numfmt");
+
+// coreutils-small-03 (10 applets) + coreutils-small-11 (4 applets) + coreutils-small-17 (wc)
+export_coreutils_main!(single_binary_main_chgrp, b"chgrp");
+export_coreutils_main!(single_binary_main_dir, b"dir");
+export_coreutils_main!(single_binary_main_md5sum, b"md5sum");
+export_coreutils_main!(single_binary_main_nohup, b"nohup");
+export_coreutils_main!(single_binary_main_sha1sum, b"sha1sum");
+export_coreutils_main!(single_binary_main_sha224sum, b"sha224sum");
+export_coreutils_main!(single_binary_main_sha256sum, b"sha256sum");
+export_coreutils_main!(single_binary_main_sha384sum, b"sha384sum");
+export_coreutils_main!(single_binary_main_sha512sum, b"sha512sum");
+export_coreutils_main!(single_binary_main_vdir, b"vdir");
+export_coreutils_main!(single_binary_main_id, b"id");
+export_coreutils_main!(single_binary_main_ls, b"ls");
+export_coreutils_main!(single_binary_main_mkdir, b"mkdir");
+export_coreutils_main!(single_binary_main_stat, b"stat");
+export_coreutils_main!(single_binary_main_wc, b"wc");

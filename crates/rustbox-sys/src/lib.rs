@@ -56,6 +56,7 @@ pub struct FileStat {
     pub mode: u32,
     pub uid: u32,
     pub gid: u32,
+    pub rdev: u64,
     pub size: i64,
     pub blksize: i64,
     pub blocks_512: i64,
@@ -63,6 +64,10 @@ pub struct FileStat {
     pub atime_nsec: i64,
     pub mtime_sec: i64,
     pub mtime_nsec: i64,
+    pub ctime_sec: i64,
+    pub ctime_nsec: i64,
+    pub btime_sec: Option<i64>,
+    pub btime_nsec: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,6 +80,8 @@ pub struct StatFsInfo {
     pub bavail: u64,
     pub files: u64,
     pub ffree: u64,
+    pub fsid: u64,
+    pub namelen: u64,
 }
 
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
@@ -192,6 +199,16 @@ pub trait Sys {
         append: bool,
     ) -> Result<i32, i32>;
     fn run_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], input: &[u8]) -> Result<i32, i32>;
+    fn chown_path(
+        &mut self,
+        path: &[u8],
+        uid: Option<u32>,
+        gid: Option<u32>,
+        deref: bool,
+    ) -> Result<(), i32>;
+    fn open_nohup_out(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32>;
+    fn cpu_avx_support(&self) -> (bool, bool);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

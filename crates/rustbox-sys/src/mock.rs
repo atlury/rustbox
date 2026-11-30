@@ -558,6 +558,8 @@ impl Sys for MockSys {
             bavail: 450,
             files: 1000,
             ffree: 900,
+            fsid: 1,
+            namelen: 255,
         })
     }
 
@@ -585,5 +587,33 @@ impl Sys for MockSys {
 
     fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
         Ok(0)
+    }
+
+    fn chown_path(
+        &mut self,
+        path: &[u8],
+        _uid: Option<u32>,
+        _gid: Option<u32>,
+        _deref: bool,
+    ) -> Result<(), i32> {
+        if !self.files.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+            && !self.stats.contains_key(path)
+        {
+            return Err(2);
+        }
+        Ok(())
+    }
+
+    fn open_nohup_out(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn dup2_fd(&mut self, _oldfd: i32, _newfd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn cpu_avx_support(&self) -> (bool, bool) {
+        (false, false)
     }
 }

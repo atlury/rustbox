@@ -33,4 +33,5 @@ pub mod sleep;
 pub mod sum;
 pub mod tsort;
 pub mod utmp;
+pub mod wc_core;
 pub mod yes;

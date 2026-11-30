@@ -343,7 +343,7 @@ removed additional helpers in 58 of those archives. The declaration cleanup
 covers 89 archives, including 20 E2fsprogs engines. Across the linked applet
 sources the raw-pointer type count fell from **1,379,960 to 747,302**.
 Counting byte-identical Rust files once gives **528,925** remaining occurrences.
-74 GNU Coreutils applets (`true`, `false`, and batches 01, 02, 04, 05, 06, 07, 09, 10, 12, 13, 18, and 22; `runcon` excluded) are now certified pointer-free in `#![no_std]` `#![forbid(unsafe_code)]` Rust backed by Lean 4 proofs.
+89 GNU Coreutils applets (`true`, `false`, and batches 01, 02, 03, 04, 05, 06, 07, 09, 10, 11, 12, 13, 17, 18, and 22; `runcon` excluded) are now certified pointer-free in `#![no_std]` `#![forbid(unsafe_code)]` Rust backed by Lean 4 proofs.
 
 Development builds have separate compiler counts. This query reports the lowest
 verified source count separately for the original, five-package and ten-package
@@ -2678,6 +2678,8 @@ The cold declaration builds for badblocks, tune2fs, netshaper matched the origin
 Adding the byte-identical Gawk archive removed 85 more duplicate raw-pointer types in variadic declarations, bringing the verified compiler count to **701,041**. The incremental selector can now replace a weaker set of declarations or layouts on the same archive. It checks the gain against the whole build and charges back the previous reduction. On badblocks, the 534 declaration occurrences displaced a layout that already saved 25. Use `scripts/extend_pointer_selection.py --replace-weaker` to reproduce that selection. [Combined Gawk and E2fsprogs recount](evidence/dsfield-gawk-e2fs-merged.json)
 
 <a id="combined-pointer-checkpoints"></a>
+
+89 GNU Coreutils applets (batches 03, 11, and 17: `chgrp`, `dir`, `id`, `ls`, `md5sum`, `mkdir`, `nohup`, `sha1sum`, `sha224sum`, `sha256sum`, `sha384sum`, `sha512sum`, `stat`, `vdir`, `wc` enrolled alongside `true`, `false`, batches 01–02, 04 without SELinux `runcon`, 05–07, 09–10, 12–13, 18, and 22) now run in `#![no_std]` `#![forbid(unsafe_code)]` safe Rust (0 raw pointers and 0 `unsafe` across 115 safe files, plus 19 `sorry`-free Lean 4 proof files including `WcStat` `wc` tab-stop advancement, `stat` permission mask idempotence/bounds, and `mkdir` default mode bounds), eliminating 36,934 `c2rust` raw-pointer occurrences across 23 unplugged Coreutils archives/objects in the 499-applet hybrid multicall (25,038,264 stripped bytes; 21,140/21,140 Clang+GCC differential cases and 86/86 Valgrind checks passed). [Standalone & Valgrind checks](evidence/native-coreutils-wave-89.json) · [499-applet hybrid multicall checks](evidence/hybrid-multicall-89-native.json).
 
 74 GNU Coreutils applets (batches 09, 10, and 22: `[`, `b2sum`, `chmod`, `cksum`, `dd`, `df`, `du`, `numfmt`, `split`, `tail` enrolled alongside `true`, `false`, batches 01–02, 04 without SELinux `runcon`, 05–07, 12–13, and 18) now run in `#![no_std]` `#![forbid(unsafe_code)]` safe Rust (0 raw pointers and 0 `unsafe` across 107 safe files, plus 18 `sorry`-free Lean 4 proof files including `CksumNumfmt` CRC-32 XOR decomposition / involution and `numfmt` tenths rounding bounds), eliminating 31,931 `c2rust` raw-pointer occurrences across 15 unplugged Coreutils archives in the 499-applet hybrid multicall (25,060,064 stripped bytes; 17,060/17,060 Clang+GCC differential cases and 71/71 Valgrind checks passed). [Standalone & Valgrind checks](evidence/native-coreutils-wave-74.json) · [499-applet hybrid multicall checks](evidence/hybrid-multicall-74-native.json).
 

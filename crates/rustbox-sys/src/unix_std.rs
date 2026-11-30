@@ -217,6 +217,7 @@ impl Sys for UnixStdSys {
             mode: meta.mode(),
             uid: meta.uid(),
             gid: meta.gid(),
+            rdev: meta.rdev(),
             size: meta.size() as i64,
             blksize: meta.blksize() as i64,
             blocks_512: meta.blocks() as i64,
@@ -224,6 +225,10 @@ impl Sys for UnixStdSys {
             atime_nsec: meta.atime_nsec(),
             mtime_sec: meta.mtime(),
             mtime_nsec: meta.mtime_nsec(),
+            ctime_sec: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+            btime_sec: None,
+            btime_nsec: 0,
         })
     }
 
@@ -545,5 +550,27 @@ impl Sys for UnixStdSys {
 
     fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
         Err(95)
+    }
+
+    fn chown_path(
+        &mut self,
+        _path: &[u8],
+        _uid: Option<u32>,
+        _gid: Option<u32>,
+        _deref: bool,
+    ) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn open_nohup_out(&mut self, _path: &[u8]) -> Result<i32, i32> {
+        Err(95)
+    }
+
+    fn dup2_fd(&mut self, _oldfd: i32, _newfd: i32) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn cpu_avx_support(&self) -> (bool, bool) {
+        (false, false)
     }
 }
