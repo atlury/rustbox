@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 132 util-linux).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 142 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
@@ -50,6 +50,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("cal"),
     native_applet!("cat"),
     native_applet!("chcpu"),
+    native_applet!("chfn"),
     native_applet!("chgrp"),
     native_applet!("chmem"),
     native_applet!("chmod"),
@@ -96,6 +97,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("flock"),
     native_applet!("fmt"),
     native_applet!("fold"),
+    native_applet!("fsck"),
     native_applet!("fsck.cramfs"),
     native_applet!("fsck.minix"),
     native_applet!("fsfreeze"),
@@ -105,8 +107,10 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("groups"),
     native_applet!("hardlink"),
     native_applet!("head"),
+    native_applet!("hexdump"),
     native_applet!("hostid"),
     native_applet!("hostname"),
+    native_applet!("hwclock"),
     native_applet!("i386"),
     native_applet!("ia64"),
     native_applet!("id"),
@@ -133,10 +137,13 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("losetup"),
     native_applet!("ls"),
     native_applet!("lsclocks"),
+    native_applet!("lscpu"),
     native_applet!("lsipc"),
     native_applet!("lsirq"),
     native_applet!("lslocks"),
+    native_applet!("lslogins"),
     native_applet!("lsmem"),
+    native_applet!("lsns"),
     native_applet!("mcookie"),
     native_applet!("md5sum"),
     native_applet!("mesg"),
@@ -199,6 +206,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("rtcwake"),
     native_applet!("s390"),
     native_applet!("s390x"),
+    native_applet!("script"),
     native_applet!("scriptlive"),
     native_applet!("scriptreplay"),
     native_applet!("seq"),
@@ -227,6 +235,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("sum"),
     native_applet!("swaplabel"),
     native_applet!("swapoff"),
+    native_applet!("swapon"),
     native_applet!("switch_root"),
     native_applet!("sync"),
     native_applet!("tac"),
@@ -250,6 +259,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("unexpand"),
     native_applet!("uniq"),
     native_applet!("unlink"),
+    native_applet!("unshare"),
     native_applet!("uptime"),
     native_applet!("users"),
     native_applet!("util-linux-kill"),
@@ -372,7 +382,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 238);
+        assert_eq!(APPLETS.len(), 248);
         for name in [
             b"arch".as_slice(),
             b"base32",

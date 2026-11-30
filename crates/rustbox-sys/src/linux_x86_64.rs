@@ -63,6 +63,7 @@ const SYS_SYSLOG: usize = 103;
 const SYS_SYNC: usize = 162;
 const SYS_MOUNT: usize = 165;
 const SYS_UMOUNT2: usize = 166;
+const SYS_SWAPON: usize = 167;
 const SYS_SWAPOFF: usize = 168;
 const SYS_REBOOT: usize = 169;
 const SYS_SETHOSTNAME: usize = 170;
@@ -89,6 +90,7 @@ const SYS_READLINKAT: usize = 267;
 const SYS_FCHMODAT: usize = 268;
 const SYS_FACCESSAT: usize = 269;
 const SYS_PPOLL: usize = 271;
+const SYS_UNSHARE: usize = 272;
 const SYS_UTIMENSAT: usize = 280;
 const SYS_TIMERFD_CREATE: usize = 283;
 const SYS_TIMERFD_SETTIME: usize = 286;
@@ -5234,5 +5236,228 @@ impl Sys for LinuxX86_64Sys {
             )
         })?;
         Ok(n)
+    }
+
+    fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe { syscall2(SYS_SWAPON, c_path.as_ptr() as usize, swapflags as isize as usize) })?;
+        Ok(())
+    }
+
+    fn unshare_flags(&mut self, flags: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall1(SYS_UNSHARE, flags as isize as usize) })?;
+        Ok(())
+    }
+
+    fn run_pty_script(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        exec_argv: Option<&[&[u8]]>,
+        echo: bool,
+        out_fd: Option<i32>,
+        max_bytes: Option<u64>,
+        flush: bool,
+    ) -> Result<(i32, bool), (&'static [u8], i32)> {
+        const TIOCSPTLCK: usize = 0x4004_5431;
+        const TIOCGPTN: usize = 0x8004_5430;
+        const ECHO_FLAG: u32 = 0o10;
+        const SIGTERM: usize = 15;
+
+        let master = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/dev/ptmx\0".as_ptr() as usize,
+                O_RDWR | O_NOCTTY | O_CLOEXEC,
+                0,
+            )
+        })
+        .map_err(|e| (&b"failed to create pseudo-terminal"[..], e))? as i32;
+
+        let unlock: i32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCSPTLCK,
+                (&unlock as *const i32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err((b"failed to create pseudo-terminal", e));
+        }
+
+        let mut pty_nr: u32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCGPTN,
+                (&mut pty_nr as *mut u32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err((b"failed to create pseudo-terminal", e));
+        }
+
+        let slave_path = format!("/dev/pts/{pty_nr}\0");
+        let slave = match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                slave_path.as_ptr() as usize,
+                O_RDWR | O_NOCTTY,
+                0,
+            )
+        }) {
+            Ok(fd) => fd as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err((b"failed to create pseudo-terminal", e));
+            }
+        };
+
+        if let Ok(mut tio) = self.tcgetattr_fd(slave) {
+            if echo {
+                tio.c_lflag |= ECHO_FLAG;
+            } else {
+                tio.c_lflag &= !ECHO_FLAG;
+            }
+            let _ = self.tcsetattr_fd(slave, false, &tio);
+        }
+
+        let child = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(0) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                if let Some(ofd) = out_fd {
+                    if ofd > 2 {
+                        let _ = unsafe { syscall1(SYS_CLOSE, ofd as isize as usize) };
+                    }
+                }
+                let _ = unsafe { syscall0(SYS_SETSID) };
+                let _ = unsafe { syscall3(SYS_IOCTL, slave as isize as usize, TIOCSCTTY, 0) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 0) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 1) };
+                let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 2) };
+                if slave > 2 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+                }
+                let err = if let Some(argv) = exec_argv {
+                    if argv.is_empty() {
+                        ENOENT
+                    } else {
+                        self.execvp(argv[0], argv)
+                    }
+                } else {
+                    let shname = shell.rsplit(|&b| b == b'/').next().unwrap_or(shell);
+                    match command {
+                        Some(cmd) => self.execvp(shell, &[shname, b"-c", cmd]),
+                        None => self.execvp(shell, &[shname, b"-i"]),
+                    }
+                };
+                let code = if err == ENOENT { 127 } else { 126 };
+                unsafe { syscall1(SYS_EXIT_GROUP, code) };
+                loop {}
+            }
+            Ok(pid) => pid as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err((b"cannot create child process", e));
+            }
+        };
+
+        let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+
+        #[repr(C)]
+        struct PollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        let mut buf = [0u8; 4096];
+        let mut written_bytes = 0u64;
+        let mut limit_exceeded = false;
+        let mut stdin_open = command.is_none() && exec_argv.is_none();
+
+        loop {
+            let mut pfds = [
+                PollFd { fd: master, events: POLLIN, revents: 0 },
+                PollFd { fd: 0, events: POLLIN, revents: 0 },
+            ];
+            let nfds = if stdin_open { 2 } else { 1 };
+            match cvt(unsafe { syscall5(SYS_PPOLL, pfds.as_mut_ptr() as usize, nfds, 0, 0, 8) }) {
+                Ok(0) => continue,
+                Ok(_) => {
+                    if stdin_open && pfds[1].revents != 0 {
+                        match cvt(unsafe { syscall3(SYS_READ, 0, buf.as_mut_ptr() as usize, buf.len()) }) {
+                            Ok(0) | Err(_) => {
+                                stdin_open = false;
+                            }
+                            Ok(n) => {
+                                let _ = write_all_fd(master, &buf[..n]);
+                            }
+                        }
+                    }
+                    if pfds[0].revents != 0 {
+                        match cvt(unsafe {
+                            syscall3(SYS_READ, master as isize as usize, buf.as_mut_ptr() as usize, buf.len())
+                        }) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                let chunk = &buf[..n];
+                                let _ = write_all_fd(1, chunk);
+                                if let Some(ofd) = out_fd {
+                                    if let Some(limit) = max_bytes {
+                                        let next_total = written_bytes.saturating_add(chunk.len() as u64);
+                                        if next_total > limit {
+                                            let rem = (limit - written_bytes) as usize;
+                                            if rem > 0 {
+                                                let _ = write_all_fd(ofd, &chunk[..rem]);
+                                            }
+                                            limit_exceeded = true;
+                                            let _ = unsafe { syscall2(SYS_KILL, child as isize as usize, SIGTERM) };
+                                            break;
+                                        }
+                                        written_bytes = next_total;
+                                    }
+                                    let _ = write_all_fd(ofd, chunk);
+                                    if flush {
+                                        let _ = unsafe { syscall1(SYS_FSYNC, ofd as isize as usize) };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(e) if e == EINTR => continue,
+                Err(_) => break,
+            }
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+        let mut wstatus: i32 = 0;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    child as isize as usize,
+                    (&mut wstatus as *mut i32) as usize,
+                    0,
+                    0,
+                )
+            }) {
+                Ok(_) => break,
+                Err(e) if e == EINTR => continue,
+                Err(_) => break,
+            }
+        }
+        let code = if (wstatus & 0x7f) == 0 {
+            (wstatus >> 8) & 0xff
+        } else {
+            128 + (wstatus & 0x7f)
+        };
+        Ok((code, limit_exceeded))
     }
 }

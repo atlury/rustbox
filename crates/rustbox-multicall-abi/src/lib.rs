@@ -324,3 +324,15 @@ export_coreutils_main!(rustbox_more_main, b"more");
 export_coreutils_main!(rustbox_mount_main, b"mount");
 export_coreutils_main!(rustbox_pg_main, b"pg");
 export_coreutils_main!(rustbox_umount_main, b"umount");
+
+// util-linux-small-13 (10 applets)
+export_coreutils_main!(rustbox_chfn_main, b"chfn");
+export_coreutils_main!(rustbox_fsck_main, b"fsck");
+export_coreutils_main!(rustbox_hexdump_main, b"hexdump");
+export_coreutils_main!(rustbox_hwclock_main, b"hwclock");
+export_coreutils_main!(rustbox_lscpu_main, b"lscpu");
+export_coreutils_main!(rustbox_lslogins_main, b"lslogins");
+export_coreutils_main!(rustbox_lsns_main, b"lsns");
+export_coreutils_main!(rustbox_script_main, b"script");
+export_coreutils_main!(rustbox_swapon_main, b"swapon");
+export_coreutils_main!(rustbox_unshare_main, b"unshare");

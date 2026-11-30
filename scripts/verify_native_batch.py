@@ -160,6 +160,10 @@ with ThreadPoolExecutor(max_workers=6) as pool:
     for fut in [pool.submit(run_job, cmd) for cmd in jobs]:
         fut.result()
 
+# Run util-linux-small-13 sequentially so upstream canonical lsns does not race parallel workers in /proc.
+for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
+    run_job(["python3", "/work/tests/util-linux-small-13-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-13-{{label}}.json"])
+
 vg_cases = []
 for batch in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"):
     manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
@@ -301,6 +305,16 @@ for case in (
     {{"applet": "mount", "arguments": ["--version"], "status": 0}},
     {{"applet": "pg", "arguments": ["--version"], "status": 0}},
     {{"applet": "umount", "arguments": ["--version"], "status": 0}},
+    {{"applet": "chfn", "arguments": ["--version"], "status": 0}},
+    {{"applet": "fsck", "arguments": ["--version"], "status": 0}},
+    {{"applet": "hexdump", "arguments": ["--version"], "status": 0}},
+    {{"applet": "hwclock", "arguments": ["--predict", "--date", "2020-01-02 03:04:05"], "status": 0}},
+    {{"applet": "lscpu", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lslogins", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lsns", "arguments": ["--version"], "status": 0}},
+    {{"applet": "script", "arguments": ["--version"], "status": 0}},
+    {{"applet": "swapon", "arguments": ["--show"], "status": 0}},
+    {{"applet": "unshare", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -430,10 +444,12 @@ PY
         "util_linux_11_gcc": json.loads((out_dir / "diff-ul-11-gcc.json").read_text()),
         "util_linux_12_clang": json.loads((out_dir / "diff-ul-12-clang.json").read_text()),
         "util_linux_12_gcc": json.loads((out_dir / "diff-ul-12-gcc.json").read_text()),
+        "util_linux_13_clang": json.loads((out_dir / "diff-ul-13-clang.json").read_text()),
+        "util_linux_13_gcc": json.loads((out_dir / "diff-ul-13-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-238.json"
+    receipt_path = ROOT / "evidence" / "native-wave-248.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

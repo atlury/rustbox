@@ -1280,4 +1280,25 @@ impl Sys for UnixStdSys {
     fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
         Err(38)
     }
+
+    fn swapon_path(&mut self, _path: &[u8], _swapflags: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn unshare_flags(&mut self, _flags: i32) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn run_pty_script(
+        &mut self,
+        _shell: &[u8],
+        _command: Option<&[u8]>,
+        _exec_argv: Option<&[&[u8]]>,
+        _echo: bool,
+        _out_fd: Option<i32>,
+        _max_bytes: Option<u64>,
+        _flush: bool,
+    ) -> Result<(i32, bool), (&'static [u8], i32)> {
+        Err((b"failed to create pseudo-terminal", 38))
+    }
 }

@@ -549,6 +549,19 @@ pub trait Sys {
         data: Option<&[u8]>,
     ) -> Result<(), i32>;
     fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32>;
+    fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32>;
+    fn unshare_flags(&mut self, flags: i32) -> Result<(), i32>;
+    #[allow(clippy::too_many_arguments)]
+    fn run_pty_script(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        exec_argv: Option<&[&[u8]]>,
+        echo: bool,
+        out_fd: Option<i32>,
+        max_bytes: Option<u64>,
+        flush: bool,
+    ) -> Result<(i32, bool), (&'static [u8], i32)>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -1436,6 +1436,37 @@ pub const fn mount_strip_magic(flags: u32) -> u32 {
     }
 }
 
+#[inline]
+pub const fn swap_make_flags(prio: u32, discard: u32) -> u32 {
+    0x8000 | (prio & 0x7fff) | (discard & 0x7_0000)
+}
+
+#[inline]
+pub const fn swap_extract_prio(flags: u32) -> u32 {
+    flags & 0x7fff
+}
+
+#[inline]
+pub const fn swap_has_prefer(flags: u32) -> bool {
+    (flags & 0x8000) != 0
+}
+
+#[inline]
+pub const fn chfn_restrict_bit(code: u8) -> u32 {
+    match code {
+        b'f' => 1,
+        b'r' => 2,
+        b'w' => 4,
+        b'h' => 8,
+        _ => 0,
+    }
+}
+
+#[inline]
+pub const fn unshare_merge_clone(acc: u32, flag: u32) -> u32 {
+    acc | flag
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

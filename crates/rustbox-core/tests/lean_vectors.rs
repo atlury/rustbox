@@ -497,6 +497,20 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let st = rustbox_core::util_linux::mount_strip_magic(fl);
         expected.push(format!("mntmagic:{fl}:{st}"));
     }
+    for (p, d) in [(0u32, 0u32), (100, 0x1_0000), (0x7fff, 0x7_0000)] {
+        let fl = rustbox_core::util_linux::swap_make_flags(p, d);
+        let pr = rustbox_core::util_linux::swap_extract_prio(fl);
+        let hp = rustbox_core::util_linux::swap_has_prefer(fl);
+        expected.push(format!("swapfl:{p}:{d}:{fl}:{pr}:{hp}"));
+    }
+    for c in [b'f', b'r', b'w', b'h', b'x'] {
+        let bit = rustbox_core::util_linux::chfn_restrict_bit(c);
+        expected.push(format!("chfnbit:{c}:{bit}"));
+    }
+    for (a, f) in [(0u32, 0x1000_0000u32), (0x0002_0000, 0x2000_0000)] {
+        let m = rustbox_core::util_linux::unshare_merge_clone(a, f);
+        expected.push(format!("unsharefl:{a}:{f}:{m}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

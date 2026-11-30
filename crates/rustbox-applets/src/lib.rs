@@ -19,6 +19,7 @@ pub mod blkzone;
 pub mod cal;
 pub mod cat;
 pub mod chcpu;
+pub mod chfn;
 pub mod chgrp;
 pub mod chmem;
 pub mod chmod;
@@ -68,6 +69,7 @@ pub mod findfs;
 pub mod flock;
 pub mod fmt;
 pub mod fold;
+pub mod fsck;
 pub mod fsck_cramfs;
 pub mod fsck_minix;
 pub mod fsfreeze;
@@ -76,8 +78,10 @@ pub mod getino;
 pub mod groups;
 pub mod hardlink;
 pub mod head;
+pub mod hexdump;
 pub mod hostid;
 pub mod hostname;
+pub mod hwclock;
 pub mod id;
 pub mod install;
 pub mod ionice;
@@ -98,10 +102,13 @@ pub mod look;
 pub mod losetup;
 pub mod ls;
 pub mod lsclocks;
+pub mod lscpu;
 pub mod lsipc;
 pub mod lsirq;
 pub mod lslocks;
+pub mod lslogins;
 pub mod lsmem;
+pub mod lsns;
 pub mod mcookie;
 pub mod mesg;
 pub mod mkdir;
@@ -151,6 +158,7 @@ pub mod rtcwake;
 pub mod rfkill;
 pub mod rm;
 pub mod rmdir;
+pub mod script;
 pub mod scriptlive;
 pub mod scriptreplay;
 pub mod seq;
@@ -170,6 +178,7 @@ pub mod stty;
 pub mod sum;
 pub mod swaplabel;
 pub mod swapoff;
+pub mod swapon;
 pub mod switch_root;
 pub mod sync;
 pub mod tac;
@@ -196,6 +205,7 @@ pub mod uname_arch;
 pub mod unexpand;
 pub mod uniq;
 pub mod unlink;
+pub mod unshare;
 pub mod uptime;
 pub mod users;
 pub mod utmpdump;
@@ -242,6 +252,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cal", run: cal::run },
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chcpu", run: chcpu::run },
+    NativeApplet { name: "chfn", run: chfn::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmem", run: chmem::run },
     NativeApplet { name: "chmod", run: chmod::run },
@@ -288,6 +299,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
+    NativeApplet { name: "fsck", run: fsck::run },
     NativeApplet { name: "fsck.cramfs", run: fsck_cramfs::run },
     NativeApplet { name: "fsck.minix", run: fsck_minix::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
@@ -297,8 +309,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "groups", run: groups::run },
     NativeApplet { name: "hardlink", run: hardlink::run },
     NativeApplet { name: "head", run: head::run },
+    NativeApplet { name: "hexdump", run: hexdump::run },
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
+    NativeApplet { name: "hwclock", run: hwclock::run },
     NativeApplet { name: "i386", run: setarch::run },
     NativeApplet { name: "ia64", run: setarch::run },
     NativeApplet { name: "id", run: id::run },
@@ -325,10 +339,13 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "losetup", run: losetup::run },
     NativeApplet { name: "ls", run: ls::run_ls },
     NativeApplet { name: "lsclocks", run: lsclocks::run },
+    NativeApplet { name: "lscpu", run: lscpu::run },
     NativeApplet { name: "lsipc", run: lsipc::run },
     NativeApplet { name: "lsirq", run: lsirq::run },
     NativeApplet { name: "lslocks", run: lslocks::run },
+    NativeApplet { name: "lslogins", run: lslogins::run },
     NativeApplet { name: "lsmem", run: lsmem::run },
+    NativeApplet { name: "lsns", run: lsns::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mesg", run: mesg::run },
@@ -391,6 +408,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rtcwake", run: rtcwake::run },
     NativeApplet { name: "s390", run: setarch::run },
     NativeApplet { name: "s390x", run: setarch::run },
+    NativeApplet { name: "script", run: script::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
     NativeApplet { name: "scriptreplay", run: scriptreplay::run },
     NativeApplet { name: "seq", run: seq::run },
@@ -419,6 +437,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "sum", run: sum::run },
     NativeApplet { name: "swaplabel", run: swaplabel::run },
     NativeApplet { name: "swapoff", run: swapoff::run },
+    NativeApplet { name: "swapon", run: swapon::run },
     NativeApplet { name: "switch_root", run: switch_root::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "tac", run: tac::run },
@@ -442,6 +461,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unexpand", run: unexpand::run },
     NativeApplet { name: "uniq", run: uniq::run },
     NativeApplet { name: "unlink", run: unlink::run },
+    NativeApplet { name: "unshare", run: unshare::run },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "users", run: users::run },
     NativeApplet { name: "util-linux-kill", run: ul_kill::run },
@@ -504,7 +524,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 238);
+        assert_eq!(NATIVE_APPLETS.len(), 248);
     }
 
     #[test]
