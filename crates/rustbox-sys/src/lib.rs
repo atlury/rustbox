@@ -209,6 +209,14 @@ pub trait Sys {
     fn open_nohup_out(&mut self, path: &[u8]) -> Result<i32, i32>;
     fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32>;
     fn cpu_avx_support(&self) -> (bool, bool);
+    fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32>;
+    fn open_create_mode(
+        &mut self,
+        path: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

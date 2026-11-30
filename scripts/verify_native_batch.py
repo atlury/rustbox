@@ -129,7 +129,7 @@ ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
 
-for batch in 01 02 03 05 06 07 09 10 11 12 13 17 18 22; do
+for batch in 01 02 03 05 06 07 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do
   python3 /work/tests/coreutils_small_${{batch}}_differential.py \
     --canonical {CLANG_ORACLE} \
     --hybrid /tmp/rustbox-native-bin/rustbox \
@@ -168,7 +168,7 @@ binary = "/tmp/rustbox-native-bin/rustbox"
 passed = 0
 with tempfile.TemporaryDirectory() as td:
     td_path = Path(td)
-    for batch in ("01", "02", "03", "04", "05", "06", "07", "09", "10", "11", "12", "13", "17", "18", "22"):
+    for batch in ("01", "02", "03", "04", "05", "06", "07", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"):
         manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
         for case in manifest["valgrind_cases"]:
             if case["applet"] == "runcon":
@@ -242,16 +242,30 @@ PY
         "batch_12_gcc": json.loads((out_dir / "diff-12-gcc.json").read_text()),
         "batch_13_clang": json.loads((out_dir / "diff-13-clang.json").read_text()),
         "batch_13_gcc": json.loads((out_dir / "diff-13-gcc.json").read_text()),
+        "batch_14_clang": json.loads((out_dir / "diff-14-clang.json").read_text()),
+        "batch_14_gcc": json.loads((out_dir / "diff-14-gcc.json").read_text()),
+        "batch_15_clang": json.loads((out_dir / "diff-15-clang.json").read_text()),
+        "batch_15_gcc": json.loads((out_dir / "diff-15-gcc.json").read_text()),
+        "batch_16_clang": json.loads((out_dir / "diff-16-clang.json").read_text()),
+        "batch_16_gcc": json.loads((out_dir / "diff-16-gcc.json").read_text()),
         "batch_17_clang": json.loads((out_dir / "diff-17-clang.json").read_text()),
         "batch_17_gcc": json.loads((out_dir / "diff-17-gcc.json").read_text()),
         "batch_18_clang": json.loads((out_dir / "diff-18-clang.json").read_text()),
         "batch_18_gcc": json.loads((out_dir / "diff-18-gcc.json").read_text()),
+        "batch_19_clang": json.loads((out_dir / "diff-19-clang.json").read_text()),
+        "batch_19_gcc": json.loads((out_dir / "diff-19-gcc.json").read_text()),
+        "batch_20_clang": json.loads((out_dir / "diff-20-clang.json").read_text()),
+        "batch_20_gcc": json.loads((out_dir / "diff-20-gcc.json").read_text()),
+        "batch_21_clang": json.loads((out_dir / "diff-21-clang.json").read_text()),
+        "batch_21_gcc": json.loads((out_dir / "diff-21-gcc.json").read_text()),
         "batch_22_clang": json.loads((out_dir / "diff-22-clang.json").read_text()),
         "batch_22_gcc": json.loads((out_dir / "diff-22-gcc.json").read_text()),
+        "batch_23_clang": json.loads((out_dir / "diff-23-clang.json").read_text()),
+        "batch_23_gcc": json.loads((out_dir / "diff-23-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-coreutils-wave-89.json"
+    receipt_path = ROOT / "evidence" / "native-coreutils-wave-96.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

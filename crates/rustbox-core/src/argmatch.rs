@@ -40,7 +40,7 @@ pub fn argmatch<T: Copy + PartialEq>(
 
 /// Format the GNU `XARGMATCH` invalid/ambiguous diagnostic plus valid-arguments list
 /// and `Try '...' --help` footer.
-pub fn format_argmatch_error<T>(
+pub fn format_argmatch_error<T: PartialEq>(
     program_name: &[u8],
     context: &[u8],
     arg: &[u8],
@@ -58,9 +58,20 @@ pub fn format_argmatch_error<T>(
     msg.extend_from_slice(&quote_locale(context, locale));
     let mut out = format_error(program_name, None, &msg);
     out.extend_from_slice(b"Valid arguments are:\n");
-    for &(name, _) in candidates {
+    let mut emitted = alloc::vec![false; candidates.len()];
+    for (idx, &(name, ref val)) in candidates.iter().enumerate() {
+        if emitted[idx] {
+            continue;
+        }
         out.extend_from_slice(b"  - ");
         out.extend_from_slice(&quote_locale(name, locale));
+        for j in (idx + 1)..candidates.len() {
+            if !emitted[j] && candidates[j].1 == *val {
+                emitted[j] = true;
+                out.extend_from_slice(b", ");
+                out.extend_from_slice(&quote_locale(candidates[j].0, locale));
+            }
+        }
         out.push(b'\n');
     }
     append_try_help(&mut out, program_name);

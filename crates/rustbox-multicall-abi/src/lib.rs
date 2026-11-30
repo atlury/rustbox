@@ -171,3 +171,12 @@ export_coreutils_main!(single_binary_main_ls, b"ls");
 export_coreutils_main!(single_binary_main_mkdir, b"mkdir");
 export_coreutils_main!(single_binary_main_stat, b"stat");
 export_coreutils_main!(single_binary_main_wc, b"wc");
+
+// coreutils-small-14, 15, 16, 19, 20, 21, 23 (7 applets)
+export_coreutils_main!(single_binary_main_cp, b"cp");
+export_coreutils_main!(single_binary_main_ginstall, b"install");
+export_coreutils_main!(single_binary_main_mv, b"mv");
+export_coreutils_main!(single_binary_main_od, b"od");
+export_coreutils_main!(single_binary_main_printf, b"printf");
+export_coreutils_main!(single_binary_main_seq, b"seq");
+export_coreutils_main!(single_binary_main_sort, b"sort");

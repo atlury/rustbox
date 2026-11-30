@@ -616,4 +616,39 @@ impl Sys for MockSys {
     fn cpu_avx_support(&self) -> (bool, bool) {
         (false, false)
     }
+
+    fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
+        match (self.files.remove(oldpath), self.files.remove(newpath)) {
+            (Some(a), Some(b)) => {
+                self.files.insert(oldpath.to_vec(), b);
+                self.files.insert(newpath.to_vec(), a);
+                Ok(())
+            }
+            (a, b) => {
+                if let Some(v) = a {
+                    self.files.insert(oldpath.to_vec(), v);
+                }
+                if let Some(v) = b {
+                    self.files.insert(newpath.to_vec(), v);
+                }
+                Err(2)
+            }
+        }
+    }
+
+    fn open_create_mode(
+        &mut self,
+        path: &[u8],
+        _mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        if excl && self.files.contains_key(path) {
+            return Err(17);
+        }
+        if trunc || !self.files.contains_key(path) {
+            self.files.insert(path.to_vec(), Vec::new());
+        }
+        Ok(10)
+    }
 }

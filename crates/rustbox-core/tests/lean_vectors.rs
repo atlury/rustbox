@@ -36,6 +36,7 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/ShredExpr.lean"),
         proofs_dir.join("RustboxCore/CksumNumfmt.lean"),
         proofs_dir.join("RustboxCore/WcStat.lean"),
+        proofs_dir.join("RustboxCore/ExtFloat.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -313,6 +314,14 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     for u in [0o022u32, 0o027, 0o077, 0o000] {
         let dm = rustbox_core::wc_core::mkdir_default_mode(u);
         expected.push(format!("mkdirmode:{u}:{dm}"));
+    }
+    for b in [0x0000u16, 0x0100, 0x3f80, 0xbf80, 0x7fc0] {
+        let w = rustbox_core::extfloat80::bf16_to_f32_bits(b);
+        expected.push(format!("bf16:{b}:{w}"));
+    }
+    for &(f, i, p) in &[(16usize, 15usize, 16usize), (8, 5, 8), (4, 2, 12), (4, 0, 12)] {
+        let pad = rustbox_core::extfloat80::od_pad_at(f, i, p);
+        expected.push(format!("odpad:{f}:{i}:{p}:{pad}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

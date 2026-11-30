@@ -573,4 +573,31 @@ impl Sys for UnixStdSys {
     fn cpu_avx_support(&self) -> (bool, bool) {
         (false, false)
     }
+
+    fn rename_exchange(&mut self, _oldpath: &[u8], _newpath: &[u8]) -> Result<(), i32> {
+        Err(95)
+    }
+
+    fn open_create_mode(
+        &mut self,
+        path: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::IntoRawFd;
+        let p = Path::new(OsStr::from_bytes(path));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).mode(mode & 0o7777);
+        if trunc {
+            opts.truncate(true);
+        }
+        if excl {
+            opts.create_new(true);
+        }
+        opts.open(p)
+            .map(|f| f.into_raw_fd())
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
 }

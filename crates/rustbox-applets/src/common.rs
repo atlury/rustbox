@@ -433,3 +433,64 @@ pub fn read_yesno(sys: &mut dyn Sys) -> bool {
     }
     matches!(first, Some(b'y' | b'Y'))
 }
+
+fn locale_numeric_raw(sys: &dyn Sys) -> Option<Vec<u8>> {
+    sys.env_var(b"LC_ALL")
+        .filter(|v| !v.is_empty())
+        .or_else(|| sys.env_var(b"LC_NUMERIC").filter(|v| !v.is_empty()))
+        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()))
+}
+
+pub fn locale_decimal_point(sys: &dyn Sys) -> u8 {
+    match locale_numeric_raw(sys) {
+        Some(v) if v.starts_with(b"fr_") || v.starts_with(b"tr_") => b',',
+        _ => b'.',
+    }
+}
+
+pub fn locale_thousands_sep(sys: &dyn Sys) -> Option<u8> {
+    let raw = locale_numeric_raw(sys)?;
+    if raw == b"C" || raw == b"POSIX" || raw.starts_with(b"C.") {
+        return None;
+    }
+    if raw.starts_with(b"tr_") {
+        return Some(b'.');
+    }
+    if raw.starts_with(b"fr_") {
+        // Multi-byte UTF-8 NBSP separator is ignored by GNU sort (thousands_sep = NON_CHAR).
+        if raw.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
+            || raw.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
+        {
+            return None;
+        }
+        return Some(0xa0);
+    }
+    if raw.starts_with(b"en_") || raw.starts_with(b"ja_") {
+        return Some(b',');
+    }
+    None
+}
+
+pub const BACKUP_SUFFIX_NOTE: &[u8] = concat!(
+    "\nThe backup suffix is '~', unless set with --suffix or SIMPLE_BACKUP_SUFFIX.\n",
+    "The version control method may be selected via the --backup option or through\n",
+    "the VERSION_CONTROL environment variable.  Here are the values:\n\n",
+    "  none, off       never make backups (even if --backup is given)\n",
+    "  numbered, t     make numbered backups\n",
+    "  existing, nil   numbered if numbered backups exist, simple otherwise\n",
+    "  simple, never   always make simple backups\n",
+)
+.as_bytes();
+
+pub const UPDATE_PARAMETERS_NOTE: &[u8] = concat!(
+    "\nUPDATE controls which existing files in the destination are replaced.\n",
+    "'all' is the default operation when an --update option is not specified,\n",
+    "and results in all existing files in the destination being replaced.\n",
+    "'none' is like the --no-clobber option, in that no files in the\n",
+    "destination are replaced, and skipped files do not induce a failure.\n",
+    "'none-fail' also ensures no files are replaced in the destination,\n",
+    "but any skipped files are diagnosed and induce a failure.\n",
+    "'older' is the default operation when --update is specified, and results\n",
+    "in files being replaced if they're older than the corresponding source file.\n",
+)
+.as_bytes();

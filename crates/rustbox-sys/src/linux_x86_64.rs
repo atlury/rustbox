@@ -1879,4 +1879,47 @@ impl Sys for LinuxX86_64Sys {
         }
         (avx2, avx512)
     }
+
+    fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
+        let c_old = to_c_path(oldpath)?;
+        let c_new = to_c_path(newpath)?;
+        cvt(unsafe {
+            syscall5(
+                SYS_RENAMEAT2,
+                AT_FDCWD as usize,
+                c_old.as_ptr() as usize,
+                AT_FDCWD as usize,
+                c_new.as_ptr() as usize,
+                2, // RENAME_EXCHANGE
+            )
+        })?;
+        Ok(())
+    }
+
+    fn open_create_mode(
+        &mut self,
+        path: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let mut flags = O_WRONLY | O_CREAT | O_CLOEXEC;
+        if trunc {
+            flags |= O_TRUNC;
+        }
+        if excl {
+            flags |= O_EXCL;
+        }
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(fd as i32)
+    }
 }

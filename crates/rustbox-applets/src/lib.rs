@@ -16,6 +16,8 @@ pub mod cksum;
 pub use cksum::run_cksum_c_abi;
 pub mod comm;
 pub mod common;
+pub mod copy_common;
+pub mod cp;
 pub mod csplit;
 pub mod dd;
 pub mod df;
@@ -34,6 +36,7 @@ pub mod head;
 pub mod hostid;
 pub mod hostname;
 pub mod id;
+pub mod install;
 pub mod join;
 pub mod kill;
 pub mod link;
@@ -44,23 +47,28 @@ pub mod mkdir;
 pub mod mkfifo;
 pub mod mknod;
 pub mod mktemp;
+pub mod mv;
 pub mod nice;
 pub mod nl;
 pub mod nohup;
 pub mod nproc;
 pub mod numfmt;
+pub mod od;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
 pub mod printenv;
+pub mod printf;
 pub mod pwd;
 pub mod readlink;
 pub mod realpath;
 pub mod rm;
 pub mod rmdir;
+pub mod seq;
 pub mod shred;
 pub mod shuf;
 pub mod sleep;
+pub mod sort;
 pub mod split;
 pub mod stat;
 pub mod stdbuf;
@@ -108,6 +116,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "cksum", run: cksum::run },
     NativeApplet { name: "comm", run: comm::run },
+    NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "dd", run: dd::run },
     NativeApplet { name: "df", run: df::run },
@@ -127,6 +136,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "hostid", run: hostid::run },
     NativeApplet { name: "hostname", run: hostname::run },
     NativeApplet { name: "id", run: id::run },
+    NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "link", run: link::run },
@@ -138,20 +148,24 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
+    NativeApplet { name: "mv", run: mv::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nl", run: nl::run },
     NativeApplet { name: "nohup", run: nohup::run },
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "numfmt", run: numfmt::run },
+    NativeApplet { name: "od", run: od::run },
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
     NativeApplet { name: "printenv", run: printenv::run },
+    NativeApplet { name: "printf", run: printf::run },
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
+    NativeApplet { name: "seq", run: seq::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
     NativeApplet { name: "sha224sum", run: cksum::run_sha224sum },
     NativeApplet { name: "sha256sum", run: cksum::run_sha256sum },
@@ -160,6 +174,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "shred", run: shred::run },
     NativeApplet { name: "shuf", run: shuf::run },
     NativeApplet { name: "sleep", run: sleep::run },
+    NativeApplet { name: "sort", run: sort::run },
     NativeApplet { name: "split", run: split::run },
     NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
@@ -200,7 +215,12 @@ pub fn dispatch(
     args: &[&[u8]],
     sys: &mut dyn Sys,
 ) -> Option<i32> {
-    find(applet_name).map(|a| (a.run)(program_name, args, sys))
+    let resolved = if applet_name == b"ginstall" {
+        b"install".as_slice()
+    } else {
+        applet_name
+    };
+    find(resolved).map(|a| (a.run)(program_name, args, sys))
 }
 
 #[cfg(test)]
@@ -214,7 +234,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 89);
+        assert_eq!(NATIVE_APPLETS.len(), 96);
     }
 
     #[test]
