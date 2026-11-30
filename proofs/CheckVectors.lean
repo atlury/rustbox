@@ -18,6 +18,7 @@ open RustboxCore.ShredExpr
 open RustboxCore.CksumNumfmt
 open RustboxCore.WcStat
 open RustboxCore.ExtFloat
+open RustboxCore.BasencCut
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -219,3 +220,11 @@ def main : IO Unit := do
 
   for (f, i, p) in ([(16, 15, 16), (8, 5, 8), (4, 2, 12), (4, 0, 12)] : List (Nat × Nat × Nat)) do
     IO.println s!"odpad:{f}:{i}:{p}:{odPadAt f i p}"
+
+  for b in ([0x00, 0x41, 0x9f, 0xff] : List UInt8) do
+    let hi := b16EncNibble (b >>> 4)
+    let lo := b16EncNibble b
+    IO.println s!"b16:{b.toNat}:{hi.toNat}:{lo.toNat}"
+
+  for (lo, hi, pos) in ([(1, 3, 0), (1, 3, 2), (2, 0, 5), (2, 4, 5)] : List (Nat × Nat × Nat)) do
+    IO.println s!"cutrange:{lo}:{hi}:{pos}:{cutRangeContains lo hi pos}"
