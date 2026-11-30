@@ -1,0 +1,58 @@
+import Std.Tactic.BVDecide
+
+namespace RustboxCore.UtilLinuxSys
+
+def modeFileType (m : BitVec 32) : BitVec 32 :=
+  m &&& 0xF000#32
+
+def bswap32 (x : BitVec 32) : BitVec 32 :=
+  ((x &&& 0xff#32) <<< 24) |||
+  ((x &&& 0xff00#32) <<< 8) |||
+  ((x >>> 8) &&& 0xff00#32) |||
+  ((x >>> 24) &&& 0xff#32)
+
+def profileUpperHalf (x : BitVec 32) : Bool :=
+  (x &&& 0xffff0000#32) != 0#32
+
+def profileLowerHalf (x : BitVec 32) : Bool :=
+  (x &&& 0x0000ffff#32) != 0#32
+
+def ctrlCaretChar (b : BitVec 8) : BitVec 8 :=
+  b ^^^ 0x40#8
+
+theorem modeFileType_idempotent (m : BitVec 32) :
+    modeFileType (modeFileType m) = modeFileType m := by
+  unfold modeFileType
+  bv_decide
+
+theorem modeFileType_bounds (m : BitVec 32) :
+    modeFileType m ≤ 0xF000#32 := by
+  unfold modeFileType
+  bv_decide
+
+theorem bswap32_involution (x : BitVec 32) :
+    bswap32 (bswap32 x) = x := by
+  unfold bswap32
+  bv_decide
+
+theorem profileZero_neither :
+    profileUpperHalf 0#32 = false ∧ profileLowerHalf 0#32 = false := by
+  unfold profileUpperHalf profileLowerHalf
+  decide
+
+theorem ctrlCaretChar_involution (b : BitVec 8) :
+    ctrlCaretChar (ctrlCaretChar b) = b := by
+  unfold ctrlCaretChar
+  bv_decide
+
+theorem ctrlCaretChar_printable_c0 (b : BitVec 8) (h : b < 0x20#8) :
+    0x40#8 ≤ ctrlCaretChar b ∧ ctrlCaretChar b ≤ 0x5f#8 := by
+  unfold ctrlCaretChar
+  bv_decide
+
+theorem ctrlCaretChar_del :
+    ctrlCaretChar 0x7f#8 = 0x3f#8 := by
+  unfold ctrlCaretChar
+  bv_decide
+
+end RustboxCore.UtilLinuxSys
