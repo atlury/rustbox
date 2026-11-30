@@ -32,6 +32,7 @@ open RustboxCore.UtilLinuxStoragePriv
 open RustboxCore.UtilLinuxCalMount
 open RustboxCore.UtilLinuxSwapUnshare
 open RustboxCore.UtilLinuxFdiskLsfd
+open RustboxCore.PosixAclKmod
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -350,3 +351,10 @@ def main : IO Unit := do
   for (s, b) in ([(0x00#8, true), (0x80#8, false), (0x7f#8, true)] : List (BitVec 8 × Bool)) do
     let r := mbrSetBootable s b
     IO.println s!"mbrboot:{s.toNat}:{b}:{r.toNat}:{mbrPartBootable r}"
+  for (t, p, idv) in ([(1#16, 6#16, 0xffffffff#32), (2#16, 7#16, 12345#32), (8#16, 5#16, 1000#32)] : List (BitVec 16 × BitVec 16 × BitVec 32)) do
+    let w := aclPackEntry t p idv
+    IO.println s!"aclpack:{t.toNat}:{p.toNat}:{idv.toNat}:{w.toNat}:{(aclUnpackTag w).toNat}:{(aclUnpackPerm w).toNat}:{(aclUnpackId w).toNat}"
+  for (p, m) in ([(7#8, 4#8), (6#8, 5#8), (2#8, 6#8)] : List (BitVec 8 × BitVec 8)) do
+    IO.println s!"acleff:{p.toNat}:{m.toNat}:{(aclEffectivePerm p m).toNat}:{(aclMergeMask p m).toNat}"
+  for b in ([45#8, 95#8, 97#8, 48#8] : List (BitVec 8)) do
+    IO.println s!"kmodnorm:{b.toNat}:{(kmodNormByte b).toNat}"
