@@ -19,6 +19,7 @@ open RustboxCore.CksumNumfmt
 open RustboxCore.WcStat
 open RustboxCore.ExtFloat
 open RustboxCore.BasencCut
+open RustboxCore.UtilLinuxText
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -228,3 +229,11 @@ def main : IO Unit := do
 
   for (lo, hi, pos) in ([(1, 3, 0), (1, 3, 2), (2, 0, 5), (2, 4, 5)] : List (Nat × Nat × Nat)) do
     IO.println s!"cutrange:{lo}:{hi}:{pos}:{cutRangeContains lo hi pos}"
+
+  for b in ([0x00, 0x41, 0x9f, 0xff] : List UInt8) do
+    let hi := ulHexEncNibble (b >>> 4)
+    let lo := ulHexEncNibble b
+    IO.println s!"ulhex:{b.toNat}:{hi.toNat}:{lo.toNat}"
+
+  for ct in ([0, 1, 7, 8, 9, 15] : List UInt64) do
+    IO.println s!"colrmtab:{ct.toNat}:{(colrmTabAdvance ct).toNat}"
