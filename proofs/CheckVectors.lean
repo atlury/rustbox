@@ -25,6 +25,7 @@ open RustboxCore.UtilLinuxBits
 open RustboxCore.UtilLinuxParse
 open RustboxCore.UtilLinuxSys
 open RustboxCore.UtilLinuxFsCol
+open RustboxCore.UtilLinuxSetarch
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -290,3 +291,9 @@ def main : IO Unit := do
 
   for b in ([0x00#8, 0x01#8, 0x02#8, 0xfe#8, 0xff#8] : List (BitVec 8)) do
     IO.println s!"mincorebit:{b.toNat}:{mincoreResidentBit b}"
+
+  for p in ([0x00000000#32, 0x00800000#32, 0x04000008#32, 0x08020008#32] : List (BitVec 32)) do
+    IO.println s!"perstype:{p.toNat}:{(persType p).toNat}:{(persOptions p).toNat}"
+
+  for (opts, fl) in ([(0x00840000#32, 0x00040000#32), (0x0c000000#32, 0x04000000#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"persclr:{opts.toNat}:{fl.toNat}:{(persClearOpt opts fl).toNat}:{(persCombine 0x0008#32 opts).toNat}"
