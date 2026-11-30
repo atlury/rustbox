@@ -9,3 +9,5 @@ import RustboxCore.Base64
 import RustboxCore.Factor
 import RustboxCore.Base32
 import RustboxCore.Sum
+import RustboxCore.Randint
+import RustboxCore.Relpath

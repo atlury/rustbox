@@ -11,6 +11,8 @@ open RustboxCore.Base64
 open RustboxCore.Factor
 open RustboxCore.Base32
 open RustboxCore.Sum
+open RustboxCore.Randint
+open RustboxCore.Relpath
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -127,3 +129,24 @@ def main : IO Unit := do
   let sumInputs : List (List UInt8) := [[], strBytes "abc\n", [0, 255, 100, 97, 116, 97]]
   for xs in sumInputs do
     IO.println s!"sum:{toHex xs}:{(bsdSum xs).toNat}:{(sysvSum xs).toNat}"
+
+  let randpermCases : List (Nat × Nat) := [(0, 10), (3, 5), (7, 21), (1, 1), (0, 0)]
+  for (h, n) in randpermCases do
+    IO.println s!"randperm:{h}:{n}:{randpermBound h n}"
+
+  let catByteCases : List (Bool × UInt8) :=
+    [ (false, 0), (false, 9), (true, 9), (false, 32), (false, 65)
+    , (false, 127), (false, 128), (false, 160), (false, 255)
+    ]
+  for (st, b) in catByteCases do
+    IO.println s!"catbyte:{st}:{b.toNat}:{toHex (catShowByte st b)}"
+
+  let pathPfxCases : List (List UInt8 × List UInt8) :=
+    [ (strBytes "/", strBytes "/a")
+    , (strBytes "/", strBytes "//a")
+    , (strBytes "//", strBytes "//a")
+    , (strBytes "/a/b", strBytes "/a/b/c")
+    , (strBytes "/a/b", strBytes "/a/bc")
+    ]
+  for (p, q) in pathPfxCases do
+    IO.println s!"pathpfx:{toHex p}:{toHex q}:{pathPrefix p q}"
