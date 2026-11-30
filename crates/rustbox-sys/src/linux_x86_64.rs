@@ -3500,4 +3500,715 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(wstatus)
     }
+
+    fn prctl_sched_core(&mut self, cmd: i32, pid: i32, scope: i32) -> Result<u64, i32> {
+        const PR_SCHED_CORE: usize = 62;
+        const PR_SCHED_CORE_GET: i32 = 0;
+        let mut cookie: u64 = 0;
+        let arg5 = if cmd == PR_SCHED_CORE_GET {
+            (&mut cookie as *mut u64) as usize
+        } else {
+            0
+        };
+        cvt(unsafe {
+            syscall5(
+                SYS_PRCTL,
+                PR_SCHED_CORE,
+                cmd as isize as usize,
+                pid as isize as usize,
+                scope as isize as usize,
+                arg5,
+            )
+        })?;
+        Ok(cookie)
+    }
+
+    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let mut nul = Vec::with_capacity(path.len() + 1);
+        nul.extend_from_slice(path);
+        nul.push(0);
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                nul.as_ptr() as usize,
+                O_WRONLY | O_CLOEXEC,
+                0,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32> {
+        let mut nul = Vec::with_capacity(path.len() + 1);
+        nul.extend_from_slice(path);
+        nul.push(0);
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                nul.as_ptr() as usize,
+                O_WRONLY | O_NONBLOCK | O_CLOEXEC,
+                0,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn read_zcat_file(&mut self, path: &[u8]) -> Result<Vec<u8>, i32> {
+        let mut pipe_fds = [-1i32; 2];
+        cvt(unsafe { syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC) })?;
+        match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(0) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                if pipe_fds[1] != 1 {
+                    let _ = unsafe { syscall2(SYS_DUP2, pipe_fds[1] as isize as usize, 1) };
+                    let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                }
+                let _ = self.execvp(b"zcat", &[b"zcat", path]);
+                unsafe { syscall1(SYS_EXIT_GROUP, 1) };
+                loop {}
+            }
+            Ok(pid) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                let mut out = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    match self.read_fd(pipe_fds[0], &mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => out.extend_from_slice(&buf[..n]),
+                        Err(e) => {
+                            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                            let mut wst = 0i32;
+                            let _ = unsafe {
+                                syscall4(SYS_WAIT4, pid as usize, (&mut wst as *mut i32) as usize, 0, 0)
+                            };
+                            return Err(e);
+                        }
+                    }
+                }
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let mut wst = 0i32;
+                let _ = unsafe {
+                    syscall4(SYS_WAIT4, pid as usize, (&mut wst as *mut i32) as usize, 0, 0)
+                };
+                if ((wst & 0x7f) != 0) || (((wst >> 8) & 0xff) != 0) {
+                    return Err(ENOENT);
+                }
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                Err(e)
+            }
+        }
+    }
+
+    fn set_stdin_nonblock(&mut self, enable: bool, restore_flags: Option<i32>) -> Result<i32, i32> {
+        if let Some(flags) = restore_flags {
+            cvt(unsafe { syscall3(SYS_FCNTL, 0, F_SETFL, flags as isize as usize) })?;
+            return Ok(flags);
+        }
+        let saved = cvt(unsafe { syscall3(SYS_FCNTL, 0, F_GETFL, 0) })? as i32;
+        let next = if enable {
+            saved | (O_NONBLOCK as i32)
+        } else {
+            saved & !(O_NONBLOCK as i32)
+        };
+        cvt(unsafe { syscall3(SYS_FCNTL, 0, F_SETFL, next as isize as usize) })?;
+        Ok(saved)
+    }
+
+    fn blkpr_ioctl(
+        &mut self,
+        fd: i32,
+        cmd_id: u8,
+        key: u64,
+        oldkey: u64,
+        pr_type: u32,
+        flags: u32,
+    ) -> Result<i32, i32> {
+        #[repr(C)]
+        struct PrRegistration {
+            old_key: u64,
+            new_key: u64,
+            flags: u32,
+            pad: u32,
+        }
+        #[repr(C)]
+        struct PrReservation {
+            key: u64,
+            pr_type: u32,
+            flags: u32,
+        }
+        #[repr(C)]
+        struct PrPreempt {
+            old_key: u64,
+            new_key: u64,
+            pr_type: u32,
+            flags: u32,
+        }
+        #[repr(C)]
+        struct PrClear {
+            key: u64,
+            flags: u32,
+            pad: u32,
+        }
+        let ret = match cmd_id {
+            0 => {
+                let mut arg = PrRegistration {
+                    old_key: oldkey,
+                    new_key: key,
+                    flags,
+                    pad: 0,
+                };
+                cvt(unsafe {
+                    syscall3(SYS_IOCTL, fd as isize as usize, 0x4018_70c8, (&mut arg as *mut PrRegistration) as usize)
+                })?
+            }
+            1 | 2 => {
+                let req = if cmd_id == 1 { 0x4010_70c9 } else { 0x4010_70ca };
+                let mut arg = PrReservation {
+                    key,
+                    pr_type,
+                    flags,
+                };
+                cvt(unsafe {
+                    syscall3(SYS_IOCTL, fd as isize as usize, req, (&mut arg as *mut PrReservation) as usize)
+                })?
+            }
+            3 | 4 => {
+                let req = if cmd_id == 3 { 0x4018_70cb } else { 0x4018_70cc };
+                let mut arg = PrPreempt {
+                    old_key: oldkey,
+                    new_key: key,
+                    pr_type,
+                    flags,
+                };
+                cvt(unsafe {
+                    syscall3(SYS_IOCTL, fd as isize as usize, req, (&mut arg as *mut PrPreempt) as usize)
+                })?
+            }
+            5 => {
+                let mut arg = PrClear { key, flags, pad: 0 };
+                cvt(unsafe {
+                    syscall3(SYS_IOCTL, fd as isize as usize, 0x4010_70cd, (&mut arg as *mut PrClear) as usize)
+                })?
+            }
+            _ => return Err(22),
+        };
+        Ok(ret as i32)
+    }
+
+    fn ldattach_run(
+        &mut self,
+        dev: &[u8],
+        ldisc: i32,
+        speed: i32,
+        bits: u8,
+        parity: u8,
+        stop: u8,
+        set_iflag: u32,
+        clr_iflag: u32,
+        intro: Option<&[u8]>,
+        pause_secs: u32,
+        gsm_mtu: u32,
+        debug: bool,
+        _prog_name: &[u8],
+    ) -> Result<(), (u8, i32)> {
+        const SYS_PAUSE: usize = 34;
+        const TIOCSETD: usize = 0x5423;
+        const TCGETS2: usize = 0x802c_542a;
+        const TCSETSF2: usize = 0x402c_542e;
+        const GSMIOC_GETCONF: usize = 0x804c_4700;
+        const GSMIOC_SETCONF: usize = 0x404c_4701;
+        const N_GSM0710: i32 = 21;
+        #[repr(C)]
+        struct KernelTermios2 {
+            c_iflag: u32,
+            c_oflag: u32,
+            c_cflag: u32,
+            c_lflag: u32,
+            c_line: u8,
+            c_cc: [u8; 19],
+            c_ispeed: u32,
+            c_ospeed: u32,
+        }
+        #[repr(C)]
+        struct GsmConfig {
+            adaption: u32,
+            encapsulation: u32,
+            initiator: u32,
+            t1: u32,
+            t2: u32,
+            t3: u32,
+            n2: u32,
+            mru: u32,
+            mtu: u32,
+            k: u32,
+            i: u32,
+            unused: [u32; 8],
+        }
+
+        let mut nul = Vec::with_capacity(dev.len() + 1);
+        nul.extend_from_slice(dev);
+        nul.push(0);
+        let fd = cvt(unsafe {
+            syscall4(SYS_OPENAT, AT_FDCWD as usize, nul.as_ptr() as usize, O_RDWR | O_NOCTTY, 0)
+        })
+        .map_err(|e| (0u8, e))? as i32;
+
+        if self.tcgetattr_fd(fd).is_err() {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err((1u8, ENOTTY));
+        }
+
+        let mut kt2 = KernelTermios2 {
+            c_iflag: 0,
+            c_oflag: 0,
+            c_cflag: 0,
+            c_lflag: 0,
+            c_line: 0,
+            c_cc: [0u8; 19],
+            c_ispeed: 0,
+            c_ospeed: 0,
+        };
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, TCGETS2, (&mut kt2 as *mut KernelTermios2) as usize)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err((2u8, e));
+        }
+
+        // cfmakeraw
+        kt2.c_iflag &= !(0x0001 | 0x0002 | 0x0008 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0400);
+        kt2.c_oflag &= !0x0001;
+        kt2.c_lflag &= !(0x0008 | 0x0040 | 0x0002 | 0x0001 | 0x8000);
+        kt2.c_cflag &= !(48 | 256);
+        kt2.c_cflag |= 48;
+        if speed != 0 {
+            kt2.c_cflag &= !0o010017;
+            kt2.c_cflag |= 0o010000; // BOTHER
+            kt2.c_ispeed = speed as u32;
+            kt2.c_ospeed = speed as u32;
+        }
+        match stop {
+            b'1' => kt2.c_cflag &= !64,
+            b'2' => kt2.c_cflag |= 64,
+            _ => {}
+        }
+        match bits {
+            b'7' => kt2.c_cflag = (kt2.c_cflag & !48) | 32,
+            b'8' => kt2.c_cflag = (kt2.c_cflag & !48) | 48,
+            _ => {}
+        }
+        match parity {
+            b'n' => kt2.c_cflag &= !(256 | 512),
+            b'e' => {
+                kt2.c_cflag |= 256;
+                kt2.c_cflag &= !512;
+            }
+            b'o' => kt2.c_cflag |= 256 | 512,
+            _ => {}
+        }
+        kt2.c_cflag |= 128; // CREAD
+        kt2.c_iflag |= set_iflag;
+        kt2.c_iflag &= !clr_iflag;
+
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, TCSETSF2, (&kt2 as *const KernelTermios2) as usize)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err((3u8, e));
+        }
+
+        if let Some(cmd) = intro {
+            if !cmd.is_empty() {
+                if let Err(e) = write_all_fd(fd, cmd) {
+                    let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+                    return Err((4u8, e));
+                }
+                if pause_secs > 0 {
+                    let _ = self.nanosleep(u64::from(pause_secs), 0);
+                }
+            }
+        }
+
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, TIOCSETD, (&ldisc as *const i32) as usize)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            return Err((5u8, e));
+        }
+
+        if ldisc == N_GSM0710 {
+            let mut gc = GsmConfig {
+                adaption: 0,
+                encapsulation: 0,
+                initiator: 0,
+                t1: 0,
+                t2: 0,
+                t3: 0,
+                n2: 0,
+                mru: 0,
+                mtu: 0,
+                k: 0,
+                i: 0,
+                unused: [0u32; 8],
+            };
+            let _ = unsafe {
+                syscall3(SYS_IOCTL, fd as isize as usize, GSMIOC_GETCONF, (&mut gc as *mut GsmConfig) as usize)
+            };
+            gc.initiator = 1;
+            gc.encapsulation = 0;
+            gc.mru = gsm_mtu;
+            gc.mtu = gsm_mtu;
+            let _ = unsafe {
+                syscall3(SYS_IOCTL, fd as isize as usize, GSMIOC_SETCONF, (&gc as *const GsmConfig) as usize)
+            };
+        }
+
+        if !debug {
+            match cvt(unsafe { syscall0(SYS_FORK) }) {
+                Ok(0) => {
+                    let _ = unsafe { syscall0(SYS_SETSID) };
+                    if let Ok(nullfd) = cvt(unsafe {
+                        syscall4(SYS_OPENAT, AT_FDCWD as usize, b"/dev/null\0".as_ptr() as usize, O_RDWR, 0)
+                    }) {
+                        let nfd = nullfd as i32;
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 0) };
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 1) };
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 2) };
+                        if nfd > 2 {
+                            let _ = unsafe { syscall1(SYS_CLOSE, nfd as isize as usize) };
+                        }
+                    }
+                }
+                Ok(_) => unsafe { syscall1(SYS_EXIT_GROUP, 0); loop {} },
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+                    return Err((6u8, e));
+                }
+            }
+        }
+        let _ = unsafe { syscall0(SYS_PAUSE) };
+        let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        Ok(())
+    }
+
+    fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32> {
+        let mut nul = Vec::with_capacity(path.len() + 1);
+        nul.extend_from_slice(path);
+        nul.push(0);
+        let flags = O_RDONLY | if nonblock { O_NONBLOCK } else { 0 };
+        let fd = cvt(unsafe { syscall4(SYS_OPENAT, AT_FDCWD as usize, nul.as_ptr() as usize, flags, 0) })?;
+        Ok(fd as i32)
+    }
+
+    fn blockdev_ioctl_typed(
+        &mut self,
+        fd: i32,
+        ioc: u64,
+        kind: u8,
+        init_val: i64,
+        noptr: bool,
+    ) -> Result<u64, i32> {
+        match kind {
+            0 => {
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, 0) })?;
+                Ok(0)
+            }
+            1 => {
+                let mut v = init_val as u16;
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, (&mut v as *mut u16) as usize) })?;
+                Ok(u64::from(v))
+            }
+            2 => {
+                let mut v = init_val as i32;
+                let arg = if noptr { v as isize as usize } else { (&mut v as *mut i32) as usize };
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, arg) })?;
+                Ok(v as i64 as u64)
+            }
+            3 => {
+                let mut v = init_val as u32;
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, (&mut v as *mut u32) as usize) })?;
+                Ok(u64::from(v))
+            }
+            4 => {
+                let mut v = init_val as i64;
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, (&mut v as *mut i64) as usize) })?;
+                Ok(v as u64)
+            }
+            5 | 7 => {
+                let mut v = init_val as u64;
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, (&mut v as *mut u64) as usize) })?;
+                Ok(v)
+            }
+            6 => {
+                let mut v = init_val;
+                cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, ioc as usize, (&mut v as *mut i64) as usize) })?;
+                Ok(v as u64)
+            }
+            _ => Err(22),
+        }
+    }
+
+    fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> {
+        const BLKGETSIZE64: usize = 0x8008_1272;
+        const BLKGETSIZE: usize = 0x1260;
+        let mut bytes = 0u64;
+        if cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, BLKGETSIZE64, (&mut bytes as *mut u64) as usize)
+        })
+        .is_ok()
+        {
+            return Ok(bytes);
+        }
+        let mut sects = 0u64;
+        cvt(unsafe {
+            syscall3(SYS_IOCTL, fd as isize as usize, BLKGETSIZE, (&mut sects as *mut u64) as usize)
+        })?;
+        Ok(sects << 9)
+    }
+
+    fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32> {
+        const EISDIR: i32 = 21;
+        let mut nul = Vec::with_capacity(path.len() + 1);
+        nul.extend_from_slice(path);
+        nul.push(0);
+        let access_flag = match mode_kind {
+            1 => O_WRONLY,
+            2 => O_RDWR,
+            _ => O_RDONLY,
+        };
+        let fl = access_flag | O_NOCTTY | O_CREAT;
+        match cvt(unsafe { syscall4(SYS_OPENAT, AT_FDCWD as usize, nul.as_ptr() as usize, fl, 0o666) }) {
+            Ok(fd) => Ok((fd as i32, mode_kind)),
+            Err(e) if e == EISDIR => {
+                let fd = cvt(unsafe {
+                    syscall4(SYS_OPENAT, AT_FDCWD as usize, nul.as_ptr() as usize, O_RDONLY | O_NOCTTY, 0)
+                })?;
+                Ok((fd as i32, 0))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn acquire_file_lock(
+        &mut self,
+        fd: i32,
+        use_fcntl_ofd: bool,
+        op: i32,
+        nonblock: bool,
+        start: i64,
+        len: i64,
+        timeout: Option<(i64, i64)>,
+    ) -> Result<(), i32> {
+        use core::sync::atomic::{AtomicBool, Ordering};
+        const SYS_SETITIMER: usize = 38;
+        const SYS_FLOCK: usize = 73;
+        const SIGALRM: usize = 14;
+        const SA_RESTORER: usize = 0x0400_0000;
+        const ETIMEDOUT: i32 = 110;
+        const F_OFD_SETLK: usize = 37;
+        const F_OFD_SETLKW: usize = 38;
+
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        #[repr(C)]
+        struct Itimerval {
+            it_interval_sec: i64,
+            it_interval_usec: i64,
+            it_value_sec: i64,
+            it_value_usec: i64,
+        }
+        #[repr(C)]
+        struct RawFlock {
+            l_type: i16,
+            l_whence: i16,
+            l_start: i64,
+            l_len: i64,
+            l_pid: i32,
+        }
+
+        static TIMEOUT_EXPIRED: AtomicBool = AtomicBool::new(false);
+        extern "C" fn on_alarm(_sig: i32) {
+            TIMEOUT_EXPIRED.store(true, Ordering::SeqCst);
+        }
+        #[unsafe(naked)]
+        unsafe extern "C" fn rt_sigreturn_trampoline() {
+            core::arch::naked_asm!("mov rax, 15", "syscall");
+        }
+
+        let mut old_sa = KernelSigaction {
+            sa_handler: 0,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let mut old_it = Itimerval {
+            it_interval_sec: 0,
+            it_interval_usec: 0,
+            it_value_sec: 0,
+            it_value_usec: 0,
+        };
+        let mut armed = false;
+        TIMEOUT_EXPIRED.store(false, Ordering::SeqCst);
+
+        if let Some((sec, usec)) = timeout {
+            let new_sa = KernelSigaction {
+                sa_handler: on_alarm as *const () as usize,
+                sa_flags: SA_RESTORER,
+                sa_restorer: rt_sigreturn_trampoline as *const () as usize,
+                sa_mask: 0,
+            };
+            cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    SIGALRM,
+                    (&new_sa as *const KernelSigaction) as usize,
+                    (&mut old_sa as *mut KernelSigaction) as usize,
+                    8,
+                )
+            })?;
+            let new_it = Itimerval {
+                it_interval_sec: 0,
+                it_interval_usec: 0,
+                it_value_sec: sec,
+                it_value_usec: usec,
+            };
+            if let Err(e) = cvt(unsafe {
+                syscall3(
+                    SYS_SETITIMER,
+                    0,
+                    (&new_it as *const Itimerval) as usize,
+                    (&mut old_it as *mut Itimerval) as usize,
+                )
+            }) {
+                let _ = unsafe {
+                    syscall4(
+                        SYS_RT_SIGACTION,
+                        SIGALRM,
+                        (&old_sa as *const KernelSigaction) as usize,
+                        0,
+                        8,
+                    )
+                };
+                return Err(e);
+            }
+            armed = true;
+        }
+
+        let res = loop {
+            let step = if !use_fcntl_ofd {
+                let how = op | if nonblock { 4 } else { 0 };
+                cvt(unsafe { syscall2(SYS_FLOCK, fd as isize as usize, how as isize as usize) })
+            } else {
+                let l_type = match op {
+                    1 => 0i16, // F_RDLCK
+                    2 => 1i16, // F_WRLCK
+                    _ => 2i16, // F_UNLCK
+                };
+                let arg = RawFlock {
+                    l_type,
+                    l_whence: 0,
+                    l_start: start,
+                    l_len: len,
+                    l_pid: 0,
+                };
+                let cmd = if nonblock { F_OFD_SETLK } else { F_OFD_SETLKW };
+                cvt(unsafe {
+                    syscall3(SYS_FCNTL, fd as isize as usize, cmd, (&arg as *const RawFlock) as usize)
+                })
+            };
+            match res_step(step) {
+                Ok(()) => break Ok(()),
+                Err(e) if e == EINTR => {
+                    if TIMEOUT_EXPIRED.load(Ordering::SeqCst) {
+                        break Err(ETIMEDOUT);
+                    }
+                    continue;
+                }
+                Err(e) => break Err(e),
+            }
+        };
+
+        fn res_step(r: Result<usize, i32>) -> Result<(), i32> {
+            r.map(|_| ())
+        }
+
+        if armed {
+            let _ = unsafe {
+                syscall3(
+                    SYS_SETITIMER,
+                    0,
+                    (&old_it as *const Itimerval) as usize,
+                    0,
+                )
+            };
+            let _ = unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    SIGALRM,
+                    (&old_sa as *const KernelSigaction) as usize,
+                    0,
+                    8,
+                )
+            };
+        }
+        res
+    }
+
+    fn fork_exec_wait_flock(
+        &mut self,
+        close_fd: Option<i32>,
+        cmd: &[u8],
+        argv: &[&[u8]],
+        _program_name: &[u8],
+    ) -> Result<i32, i32> {
+        const SIGCHLD: usize = 17;
+        set_signal_disposition(SIGCHLD, 0);
+        match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(0) => {
+                if let Some(fd) = close_fd {
+                    let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+                }
+                let e = self.execvp(cmd, argv);
+                let code = if e == 12 { 71 } else { 69 };
+                unsafe { syscall1(SYS_EXIT_GROUP, code) };
+                loop {}
+            }
+            Ok(pid) => {
+                let mut wstatus: i32 = 0;
+                loop {
+                    match cvt(unsafe {
+                        syscall4(
+                            SYS_WAIT4,
+                            pid as usize,
+                            (&mut wstatus as *mut i32) as usize,
+                            0,
+                            0,
+                        )
+                    }) {
+                        Ok(_) => {
+                            let sig = wstatus & 0x7f;
+                            if sig == 0 {
+                                return Ok((wstatus >> 8) & 0xff);
+                            }
+                            return Ok(sig + 128);
+                        }
+                        Err(e) if e == EINTR => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
 }

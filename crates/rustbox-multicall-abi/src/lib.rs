@@ -251,3 +251,15 @@ export_coreutils_main!(rustbox_uuidparse_main, b"uuidparse");
 export_coreutils_main!(rustbox_utmpdump_main, b"utmpdump");
 export_coreutils_main!(rustbox_scriptlive_main, b"scriptlive");
 export_coreutils_main!(rustbox_vipw_main, b"vipw");
+
+// util-linux-small-06 (10 applets -> 165 native applets)
+export_coreutils_main!(rustbox_blkpr_main, b"blkpr");
+export_coreutils_main!(rustbox_blockdev_main, b"blockdev");
+export_coreutils_main!(rustbox_chcpu_main, b"chcpu");
+export_coreutils_main!(rustbox_coresched_main, b"coresched");
+export_coreutils_main!(rustbox_flock_main, b"flock");
+export_coreutils_main!(rustbox_ldattach_main, b"ldattach");
+export_coreutils_main!(rustbox_namei_main, b"namei");
+export_coreutils_main!(rustbox_readprofile_main, b"readprofile");
+export_coreutils_main!(rustbox_scriptreplay_main, b"scriptreplay");
+export_coreutils_main!(rustbox_wall_main, b"wall");

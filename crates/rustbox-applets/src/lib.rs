@@ -12,7 +12,10 @@ pub mod basename;
 pub mod basenc;
 pub mod bits;
 pub mod blkdiscard;
+pub mod blkpr;
+pub mod blockdev;
 pub mod cat;
+pub mod chcpu;
 pub mod chgrp;
 pub mod chmod;
 pub mod choom;
@@ -28,6 +31,7 @@ pub mod comm;
 pub mod common;
 pub mod copy_common;
 pub mod copyfilerange;
+pub mod coresched;
 pub mod cp;
 pub mod csplit;
 pub mod ctrlaltdel;
@@ -49,6 +53,7 @@ pub mod factor;
 pub mod fadvise;
 pub mod fdformat;
 pub mod findfs;
+pub mod flock;
 pub mod fmt;
 pub mod fold;
 pub mod fsfreeze;
@@ -64,6 +69,7 @@ pub mod ipcmk;
 pub mod isosize;
 pub mod join;
 pub mod kill;
+pub mod ldattach;
 pub mod link;
 pub mod ln;
 pub mod logname;
@@ -79,6 +85,7 @@ pub mod mknod;
 pub mod mktemp;
 pub mod mountpoint;
 pub mod mv;
+pub mod namei;
 pub mod newgrp;
 pub mod nice;
 pub mod nl;
@@ -99,6 +106,7 @@ pub mod ptx;
 pub mod pwd;
 pub mod raw;
 pub mod readlink;
+pub mod readprofile;
 pub mod realpath;
 pub mod renice;
 pub mod resizepart;
@@ -106,6 +114,7 @@ pub mod rev;
 pub mod rm;
 pub mod rmdir;
 pub mod scriptlive;
+pub mod scriptreplay;
 pub mod seq;
 pub mod setpgid;
 pub mod setsid;
@@ -149,6 +158,7 @@ pub mod uuidgen;
 pub mod uuidparse;
 pub mod vipw;
 pub mod waitpid;
+pub mod wall;
 pub mod wc;
 pub mod who;
 pub mod whoami;
@@ -174,7 +184,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "basenc", run: basenc::run },
     NativeApplet { name: "bits", run: bits::run },
     NativeApplet { name: "blkdiscard", run: blkdiscard::run },
+    NativeApplet { name: "blkpr", run: blkpr::run },
+    NativeApplet { name: "blockdev", run: blockdev::run },
     NativeApplet { name: "cat", run: cat::run },
+    NativeApplet { name: "chcpu", run: chcpu::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmod", run: chmod::run },
     NativeApplet { name: "choom", run: choom::run },
@@ -186,6 +199,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "colrm", run: colrm::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "copyfilerange", run: copyfilerange::run },
+    NativeApplet { name: "coresched", run: coresched::run },
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
@@ -208,6 +222,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fdformat", run: fdformat::run },
     NativeApplet { name: "findfs", run: findfs::run },
+    NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
@@ -223,6 +238,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "isosize", run: isosize::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
+    NativeApplet { name: "ldattach", run: ldattach::run },
     NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "ln", run: ln::run },
@@ -240,6 +256,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mktemp", run: mktemp::run },
     NativeApplet { name: "mountpoint", run: mountpoint::run },
     NativeApplet { name: "mv", run: mv::run },
+    NativeApplet { name: "namei", run: namei::run },
     NativeApplet { name: "newgrp", run: newgrp::run },
     NativeApplet { name: "nice", run: nice::run },
     NativeApplet { name: "nl", run: nl::run },
@@ -260,6 +277,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "raw", run: raw::run },
     NativeApplet { name: "readlink", run: readlink::run },
+    NativeApplet { name: "readprofile", run: readprofile::run },
     NativeApplet { name: "realpath", run: realpath::run },
     NativeApplet { name: "rename", run: ul_rename::run },
     NativeApplet { name: "renice", run: renice::run },
@@ -268,6 +286,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
+    NativeApplet { name: "scriptreplay", run: scriptreplay::run },
     NativeApplet { name: "seq", run: seq::run },
     NativeApplet { name: "setpgid", run: setpgid::run },
     NativeApplet { name: "setsid", run: setsid::run },
@@ -315,6 +334,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "vdir", run: ls::run_vdir },
     NativeApplet { name: "vipw", run: vipw::run },
     NativeApplet { name: "waitpid", run: waitpid::run },
+    NativeApplet { name: "wall", run: wall::run },
     NativeApplet { name: "wc", run: wc::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
@@ -353,7 +373,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 155);
+        assert_eq!(NATIVE_APPLETS.len(), 165);
     }
 
     #[test]
@@ -605,5 +625,30 @@ mod tests {
             sys.stdout,
             b"550e8400-e29b-41d4-a716-446655440000  DCE       random\n"
         );
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"coresched", b"coresched", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"coresched from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"chcpu", b"chcpu", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"chcpu from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"file".to_vec(), b"x".to_vec());
+        assert_eq!(dispatch(b"namei", b"namei", &[b"file"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"f: file\n - file\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"flock", b"flock", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"flock from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"blockdev", b"blockdev", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"blockdev from util-linux 2.42.4\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"scriptreplay", b"scriptreplay", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"scriptreplay from util-linux 2.42.4\n");
     }
 }

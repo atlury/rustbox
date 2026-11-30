@@ -907,4 +907,102 @@ impl Sys for UnixStdSys {
     ) -> Result<i32, (&'static [u8], i32)> {
         Err((b"failed to create pseudo-terminal", 38))
     }
+
+    fn prctl_sched_core(&mut self, _cmd: i32, _pid: i32, _scope: i32) -> Result<u64, i32> {
+        Err(22)
+    }
+
+    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
+        self.open_write_target(path, false)
+    }
+
+    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32> {
+        self.open_write_target(path, false)
+    }
+
+    fn read_zcat_file(&mut self, _path: &[u8]) -> Result<Vec<u8>, i32> {
+        Err(38)
+    }
+
+    fn set_stdin_nonblock(&mut self, _enable: bool, _restore_flags: Option<i32>) -> Result<i32, i32> {
+        Ok(0)
+    }
+
+    fn blkpr_ioctl(
+        &mut self,
+        _fd: i32,
+        _cmd_id: u8,
+        _key: u64,
+        _oldkey: u64,
+        _pr_type: u32,
+        _flags: u32,
+    ) -> Result<i32, i32> {
+        Err(25)
+    }
+
+    fn ldattach_run(
+        &mut self,
+        _dev: &[u8],
+        _ldisc: i32,
+        _speed: i32,
+        _bits: u8,
+        _parity: u8,
+        _stop: u8,
+        _set_iflag: u32,
+        _clr_iflag: u32,
+        _intro: Option<&[u8]>,
+        _pause_secs: u32,
+        _gsm_mtu: u32,
+        _debug: bool,
+        _prog_name: &[u8],
+    ) -> Result<(), (u8, i32)> {
+        Err((1, 25))
+    }
+
+    fn open_ro_flags(&mut self, path: &[u8], _nonblock: bool) -> Result<i32, i32> {
+        self.open_file_read(path)
+    }
+
+    fn blockdev_ioctl_typed(
+        &mut self,
+        _fd: i32,
+        _ioc: u64,
+        _kind: u8,
+        _init_val: i64,
+        _noptr: bool,
+    ) -> Result<u64, i32> {
+        Err(25)
+    }
+
+    fn blkdev_get_size_bytes(&self, _fd: i32) -> Result<u64, i32> {
+        Err(25)
+    }
+
+    fn open_flock_file(&mut self, path: &[u8], _mode_kind: u8) -> Result<(i32, u8), i32> {
+        let fd = self.open_create_mode(path, 0o666, false, false)?;
+        Ok((fd, 0))
+    }
+
+    fn acquire_file_lock(
+        &mut self,
+        _fd: i32,
+        _use_fcntl_ofd: bool,
+        _op: i32,
+        _nonblock: bool,
+        _start: i64,
+        _len: i64,
+        _timeout: Option<(i64, i64)>,
+    ) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn fork_exec_wait_flock(
+        &mut self,
+        _close_fd: Option<i32>,
+        _cmd: &[u8],
+        _argv: &[&[u8]],
+        _program_name: &[u8],
+    ) -> Result<i32, i32> {
+        Err(38)
+    }
 }

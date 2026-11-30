@@ -1045,6 +1045,133 @@ pub fn parse_ul_f64_or_err(
     Err(format_parse_err(program_name, errmsg, arg, None))
 }
 
+#[inline]
+pub fn mode_file_type(m: u32) -> u32 {
+    m & 0o170000
+}
+
+pub fn xstrmode_bytes(mode: u32) -> [u8; 10] {
+    let ftype = match mode_file_type(mode) {
+        0o040000 => b'd',
+        0o120000 => b'l',
+        0o020000 => b'c',
+        0o060000 => b'b',
+        0o140000 => b's',
+        0o010000 => b'p',
+        0o100000 => b'-',
+        _ => b'?',
+    };
+    [
+        ftype,
+        if (mode & 0o400) != 0 { b'r' } else { b'-' },
+        if (mode & 0o200) != 0 { b'w' } else { b'-' },
+        if (mode & 0o4000) != 0 {
+            if (mode & 0o100) != 0 { b's' } else { b'S' }
+        } else if (mode & 0o100) != 0 {
+            b'x'
+        } else {
+            b'-'
+        },
+        if (mode & 0o040) != 0 { b'r' } else { b'-' },
+        if (mode & 0o020) != 0 { b'w' } else { b'-' },
+        if (mode & 0o2000) != 0 {
+            if (mode & 0o010) != 0 { b's' } else { b'S' }
+        } else if (mode & 0o010) != 0 {
+            b'x'
+        } else {
+            b'-'
+        },
+        if (mode & 0o004) != 0 { b'r' } else { b'-' },
+        if (mode & 0o002) != 0 { b'w' } else { b'-' },
+        if (mode & 0o1000) != 0 {
+            if (mode & 0o001) != 0 { b't' } else { b'T' }
+        } else if (mode & 0o001) != 0 {
+            b'x'
+        } else {
+            b'-'
+        },
+    ]
+}
+
+#[inline]
+pub fn bswap32(x: u32) -> u32 {
+    x.swap_bytes()
+}
+
+#[inline]
+pub fn profile_upper_half(x: u32) -> bool {
+    (x & 0xffff_0000) != 0
+}
+
+#[inline]
+pub fn profile_lower_half(x: u32) -> bool {
+    (x & 0x0000_ffff) != 0
+}
+
+#[inline]
+pub fn ctrl_caret_char(b: u8) -> u8 {
+    b ^ 0x40
+}
+
+pub fn fputs_careful_append(
+    out: &mut Vec<u8>,
+    s: &[u8],
+    ctrl: u8,
+    cr_lf: bool,
+    soft_width: usize,
+) {
+    let mut col: isize = 0;
+    let sw = soft_width as isize;
+    for &b in s {
+        if b == b'\t' {
+            col += (7 - col.rem_euclid(8)) - 1;
+        } else if b == b'\r' {
+            col = -1;
+        } else if b == 0x07 {
+            col -= 1;
+        }
+
+        if (sw > 0 && col >= sw) || b == b'\n' {
+            if sw > 0 {
+                let pad = (sw - col).max(0) as usize;
+                out.resize(out.len() + pad, b' ');
+                col = 0;
+            }
+            if cr_lf {
+                out.extend_from_slice(b"\r\n");
+            } else {
+                out.push(b'\n');
+            }
+            if b == b'\n' {
+                continue;
+            }
+        }
+
+        if (0x20..=0x7e).contains(&b) || matches!(b, 0x07 | b'\t' | b'\r') {
+            out.push(b);
+            col += 1;
+        } else if !b.is_ascii() {
+            out.extend_from_slice(alloc::format!("\\{b:3o}").as_bytes());
+            col += 4;
+        } else {
+            out.push(ctrl);
+            out.push(ctrl_caret_char(b));
+            col += 2;
+        }
+    }
+}
+
+pub fn format_ctime_utc(sec: i64) -> Vec<u8> {
+    const WDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (year, month, day, hour, min, s, wday) = utc_parts_from_unix(sec);
+    let wname = WDAYS.get(wday).copied().unwrap_or("???");
+    let mname = MONTHS.get((month as usize).saturating_sub(1)).copied().unwrap_or("???");
+    alloc::format!("{wname} {mname} {day:2} {hour:02}:{min:02}:{s:02} {year}").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

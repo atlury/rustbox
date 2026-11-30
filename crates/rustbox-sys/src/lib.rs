@@ -351,6 +351,66 @@ pub trait Sys {
         echo: bool,
         steps: &[(u64, u32, Vec<u8>)],
     ) -> Result<i32, (&'static [u8], i32)>;
+    fn prctl_sched_core(&mut self, cmd: i32, pid: i32, scope: i32) -> Result<u64, i32>;
+    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32>;
+    fn read_zcat_file(&mut self, path: &[u8]) -> Result<Vec<u8>, i32>;
+    fn set_stdin_nonblock(&mut self, enable: bool, restore_flags: Option<i32>) -> Result<i32, i32>;
+    fn blkpr_ioctl(
+        &mut self,
+        fd: i32,
+        cmd_id: u8,
+        key: u64,
+        oldkey: u64,
+        pr_type: u32,
+        flags: u32,
+    ) -> Result<i32, i32>;
+    #[allow(clippy::too_many_arguments)]
+    fn ldattach_run(
+        &mut self,
+        dev: &[u8],
+        ldisc: i32,
+        speed: i32,
+        bits: u8,
+        parity: u8,
+        stop: u8,
+        set_iflag: u32,
+        clr_iflag: u32,
+        intro: Option<&[u8]>,
+        pause_secs: u32,
+        gsm_mtu: u32,
+        debug: bool,
+        prog_name: &[u8],
+    ) -> Result<(), (u8, i32)>;
+    fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32>;
+    fn blockdev_ioctl_typed(
+        &mut self,
+        fd: i32,
+        ioc: u64,
+        kind: u8,
+        init_val: i64,
+        noptr: bool,
+    ) -> Result<u64, i32>;
+    fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32>;
+    fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32>;
+    #[allow(clippy::too_many_arguments)]
+    fn acquire_file_lock(
+        &mut self,
+        fd: i32,
+        use_fcntl_ofd: bool,
+        op: i32,
+        nonblock: bool,
+        start: i64,
+        len: i64,
+        timeout: Option<(i64, i64)>,
+    ) -> Result<(), i32>;
+    fn fork_exec_wait_flock(
+        &mut self,
+        close_fd: Option<i32>,
+        cmd: &[u8],
+        argv: &[&[u8]],
+        program_name: &[u8],
+    ) -> Result<i32, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
