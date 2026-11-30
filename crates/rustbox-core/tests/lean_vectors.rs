@@ -30,6 +30,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/Factor.lean"),
         proofs_dir.join("RustboxCore/Base32.lean"),
         proofs_dir.join("RustboxCore/Sum.lean"),
+        proofs_dir.join("RustboxCore/Randint.lean"),
+        proofs_dir.join("RustboxCore/Relpath.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -219,6 +221,35 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let (bsd, _) = rustbox_core::sum::bsd_sum(xs);
         let (sysv, _) = rustbox_core::sum::sysv_sum(xs);
         expected.push(format!("sum:{}:{bsd}:{sysv}", to_hex(xs)));
+    }
+    for &(h, n) in &[(0usize, 10usize), (3, 5), (7, 21), (1, 1), (0, 0)] {
+        let bound = rustbox_core::randint::randperm_bound(h, n);
+        expected.push(format!("randperm:{h}:{n}:{bound}"));
+    }
+    for &(st, b) in &[
+        (false, 0u8),
+        (false, 9),
+        (true, 9),
+        (false, 32),
+        (false, 65),
+        (false, 127),
+        (false, 128),
+        (false, 160),
+        (false, 255),
+    ] {
+        let mut buf = Vec::new();
+        rustbox_core::relpath::cat_show_byte(st, b, &mut buf);
+        expected.push(format!("catbyte:{st}:{b}:{}", to_hex(&buf)));
+    }
+    for &(p, q) in &[
+        (&b"/"[..], &b"/a"[..]),
+        (b"/", b"//a"),
+        (b"//", b"//a"),
+        (b"/a/b", b"/a/b/c"),
+        (b"/a/b", b"/a/bc"),
+    ] {
+        let ok = rustbox_core::relpath::path_prefix(p, q);
+        expected.push(format!("pathpfx:{}:{}:{ok}", to_hex(p), to_hex(q)));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

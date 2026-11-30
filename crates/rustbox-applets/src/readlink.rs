@@ -7,18 +7,12 @@ use rustbox_core::diag::{
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_with_style;
-use rustbox_sys::{FileKind, Sys};
+use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
+    CanMode, canonicalize_path, current_locale, emit_stderr, is_posixly_correct,
+    resolve_quoting_style, write_stdout_checked,
 };
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CanMode {
-    Existing,
-    AllButLast,
-    Missing,
-}
 
 const SPECS: [OptSpec<'static>; 8] = [
     OptSpec { long: "canonicalize", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
@@ -66,123 +60,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "readlink");
     out
-}
-
-fn pop_component(path: &mut Vec<u8>) {
-    if path.len() <= 1 {
-        return;
-    }
-    while path.len() > 1 && path[path.len() - 1] != b'/' {
-        path.pop();
-    }
-    if path.len() > 1 && path[path.len() - 1] == b'/' {
-        path.pop();
-    }
-}
-
-fn push_component(path: &mut Vec<u8>, comp: &[u8]) {
-    if path.len() > 1 || path.last() != Some(&b'/') {
-        path.push(b'/');
-    }
-    path.extend_from_slice(comp);
-}
-
-fn canonicalize(fname: &[u8], mode: CanMode, sys: &dyn Sys) -> Result<Vec<u8>, i32> {
-    if fname.is_empty() {
-        return Err(2); // ENOENT
-    }
-    let mut rname: Vec<u8> = if fname[0] == b'/' {
-        b"/".to_vec()
-    } else {
-        let cwd = sys.getcwd()?;
-        if cwd.is_empty() { b"/".to_vec() } else { cwd }
-    };
-
-    let mut queue: Vec<u8> = fname.to_vec();
-    let mut pos = 0usize;
-    let mut num_links = 0usize;
-    let mut missing_prefix = false;
-
-    while pos < queue.len() {
-        while pos < queue.len() && queue[pos] == b'/' {
-            pos += 1;
-        }
-        if pos >= queue.len() {
-            break;
-        }
-        let end = queue[pos..]
-            .iter()
-            .position(|&b| b == b'/')
-            .map(|rel| pos + rel)
-            .unwrap_or(queue.len());
-        let comp = &queue[pos..end];
-        let mut next_pos = end;
-        while next_pos < queue.len() && queue[next_pos] == b'/' {
-            next_pos += 1;
-        }
-        let has_more = next_pos < queue.len();
-        pos = end;
-
-        if comp == b"." {
-            continue;
-        }
-        if comp == b".." {
-            pop_component(&mut rname);
-            continue;
-        }
-
-        push_component(&mut rname, comp);
-        if missing_prefix {
-            continue;
-        }
-
-        match sys.lstat_kind(&rname) {
-            Ok(FileKind::Symlink) => {
-                num_links += 1;
-                if num_links > 40 {
-                    return Err(40); // ELOOP
-                }
-                let target = sys.readlink(&rname)?;
-                if target.is_empty() {
-                    return Err(2);
-                }
-                if target[0] == b'/' {
-                    rname = b"/".to_vec();
-                } else {
-                    pop_component(&mut rname);
-                }
-                let mut rebuilt = target;
-                rebuilt.extend_from_slice(&queue[pos..]);
-                queue = rebuilt;
-                pos = 0;
-            }
-            Ok(FileKind::Dir) => {}
-            Ok(FileKind::Other) => {
-                if has_more {
-                    return Err(20); // ENOTDIR
-                }
-            }
-            Err(e) => {
-                if e != 2 {
-                    return Err(e);
-                }
-                match mode {
-                    CanMode::Existing => return Err(2),
-                    CanMode::AllButLast => {
-                        if has_more {
-                            return Err(2);
-                        }
-                        missing_prefix = true;
-                    }
-                    CanMode::Missing => {
-                        missing_prefix = true;
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(rname)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -266,7 +143,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     for &fname in &parsed.operands {
         let res = match can_mode {
-            Some(m) => canonicalize(fname, m, sys),
+            Some(m) => canonicalize_path(fname, m, false, sys),
             None => sys.readlink(fname),
         };
         match res {

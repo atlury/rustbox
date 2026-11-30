@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 pub struct UnixStdSys;
 
@@ -368,5 +368,74 @@ impl Sys for UnixStdSys {
 
     fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
         Err(1)
+    }
+
+    fn lseek_cur(&self, _fd: i32) -> Result<i64, i32> {
+        Err(29)
+    }
+
+    fn lseek_set(&self, _fd: i32, _offset: i64) -> Result<i64, i32> {
+        Err(29)
+    }
+
+    fn stdout_is_append(&self) -> bool {
+        false
+    }
+
+    fn run_with_timeout(
+        &mut self,
+        command: &[u8],
+        argv: &[&[u8]],
+        timeout: Option<(u64, u32)>,
+        _kill_after: Option<(u64, u32)>,
+        _term_signal: i32,
+        _foreground: bool,
+        verbose_term_msg: Option<&[u8]>,
+        _verbose_kill_msg: Option<&[u8]>,
+    ) -> TimeoutOutcome {
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(command));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return TimeoutOutcome::ExecFailed(e.raw_os_error().unwrap_or(2)),
+        };
+        if let Some((sec, nsec)) = timeout {
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::new(sec, nsec);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(st)) => {
+                        return TimeoutOutcome::Exited {
+                            timed_out: false,
+                            code: st.code().unwrap_or(1),
+                        };
+                    }
+                    Ok(None) => {
+                        if std::time::Instant::now() >= deadline {
+                            if let Some(msg) = verbose_term_msg {
+                                let _ = self.write_stderr(msg);
+                            }
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return TimeoutOutcome::Exited {
+                                timed_out: true,
+                                code: 124,
+                            };
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(e) => return TimeoutOutcome::WaitFailed(e.raw_os_error().unwrap_or(10)),
+                }
+            }
+        }
+        match child.wait() {
+            Ok(st) => TimeoutOutcome::Exited {
+                timed_out: false,
+                code: st.code().unwrap_or(1),
+            },
+            Err(e) => TimeoutOutcome::WaitFailed(e.raw_os_error().unwrap_or(10)),
+        }
     }
 }

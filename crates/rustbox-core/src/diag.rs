@@ -231,6 +231,7 @@ pub fn append_strerror(out: &mut Vec<u8>, errno: i32) {
         38 => b"Function not implemented",
         39 => b"Directory not empty",
         40 => b"Too many levels of symbolic links",
+        75 => b"Value too large for defined data type",
         84 => b"Invalid or incomplete multibyte or wide character",
         95 => b"Operation not supported",
         _ => {

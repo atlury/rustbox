@@ -4,7 +4,7 @@ use core::arch::asm;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
@@ -12,9 +12,13 @@ const SYS_CLOSE: usize = 3;
 const SYS_FSTAT: usize = 5;
 const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
+const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
 const SYS_NANOSLEEP: usize = 35;
+const SYS_GETPID: usize = 39;
+const SYS_FORK: usize = 57;
 const SYS_EXECVE: usize = 59;
+const SYS_WAIT4: usize = 61;
 const SYS_KILL: usize = 62;
 const SYS_UNAME: usize = 63;
 const SYS_FCNTL: usize = 72;
@@ -31,17 +35,21 @@ const SYS_GETGID: usize = 104;
 const SYS_SETUID: usize = 105;
 const SYS_SETGID: usize = 106;
 const SYS_GETEGID: usize = 108;
+const SYS_SETPGID: usize = 109;
+const SYS_GETPPID: usize = 110;
 const SYS_GETGROUPS: usize = 115;
 const SYS_SETGROUPS: usize = 116;
 const SYS_STATFS: usize = 137;
 const SYS_GETPRIORITY: usize = 140;
 const SYS_SETPRIORITY: usize = 141;
+const SYS_PRCTL: usize = 157;
 const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
 const SYS_SETHOSTNAME: usize = 170;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_CLOCK_GETTIME: usize = 228;
+const SYS_EXIT_GROUP: usize = 231;
 const SYS_OPENAT: usize = 257;
 const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
@@ -49,9 +57,12 @@ const SYS_NEWFSTATAT: usize = 262;
 const SYS_UNLINKAT: usize = 263;
 const SYS_READLINKAT: usize = 267;
 const SYS_FCHMODAT: usize = 268;
+const SYS_PPOLL: usize = 271;
 const SYS_UTIMENSAT: usize = 280;
+const SYS_PIPE2: usize = 293;
 const SYS_SYNCFS: usize = 306;
 const SYS_GETRANDOM: usize = 318;
+const SYS_PIDFD_OPEN: usize = 434;
 
 const AT_FDCWD: isize = -100;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
@@ -65,11 +76,22 @@ const O_TRUNC: usize = 0o1000;
 const O_APPEND: usize = 0o2000;
 const O_NONBLOCK: usize = 0o4000;
 const O_CLOEXEC: usize = 0o2000000;
+const SEEK_SET: usize = 0;
+const SEEK_CUR: usize = 1;
 const SEEK_END: usize = 2;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
 const TCGETS: usize = 0x5401;
+const SIGKILL: i32 = 9;
 const SIGPIPE: usize = 13;
+const SIGCONT: i32 = 18;
+const SIGTTIN: usize = 21;
+const SIGTTOU: usize = 22;
+const SIG_UNBLOCK: usize = 1;
+const PR_SET_PDEATHSIG: usize = 1;
+const PR_SET_DUMPABLE: usize = 4;
+const CLOCK_MONOTONIC: usize = 1;
+const POLLIN: i16 = 1;
 const S_IFIFO: u32 = 0o010000;
 const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
@@ -84,6 +106,21 @@ const EOPNOTSUPP: i32 = 95;
 struct Timespec {
     tv_sec: i64,
     tv_nsec: i64,
+}
+
+#[inline]
+unsafe fn syscall0(nr: usize) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
 }
 
 #[inline]
@@ -148,6 +185,33 @@ unsafe fn syscall4(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isi
             in("rsi") a2,
             in("rdx") a3,
             in("r10") a4,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[inline]
+unsafe fn syscall5(
+    nr: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+) -> isize {
+    let ret: isize;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") nr as isize => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
             out("rcx") _,
             out("r11") _,
             options(nostack)
@@ -1086,5 +1150,257 @@ impl Sys for LinuxX86_64Sys {
         };
         cvt(unsafe { syscall2(SYS_SETGROUPS, gids.len(), ptr) })?;
         Ok(())
+    }
+
+    fn lseek_cur(&self, fd: i32) -> Result<i64, i32> {
+        let pos = cvt(unsafe { syscall3(SYS_LSEEK, fd as isize as usize, 0, SEEK_CUR) })?;
+        Ok(pos as i64)
+    }
+
+    fn lseek_set(&self, fd: i32, offset: i64) -> Result<i64, i32> {
+        let pos = cvt(unsafe {
+            syscall3(SYS_LSEEK, fd as isize as usize, offset as isize as usize, SEEK_SET)
+        })?;
+        Ok(pos as i64)
+    }
+
+    fn stdout_is_append(&self) -> bool {
+        match cvt(unsafe { syscall2(SYS_FCNTL, 1, F_GETFL) }) {
+            Ok(flags) => (flags & O_APPEND) != 0,
+            Err(_) => false,
+        }
+    }
+
+    fn run_with_timeout(
+        &mut self,
+        command: &[u8],
+        argv: &[&[u8]],
+        timeout: Option<(u64, u32)>,
+        kill_after: Option<(u64, u32)>,
+        term_signal: i32,
+        foreground: bool,
+        verbose_term_msg: Option<&[u8]>,
+        verbose_kill_msg: Option<&[u8]>,
+    ) -> TimeoutOutcome {
+        let _ = self.flush_stdout();
+        if !foreground {
+            let _ = unsafe { syscall2(SYS_SETPGID, 0, 0) };
+        }
+        set_signal_disposition(SIGTTIN, 1);
+        set_signal_disposition(SIGTTOU, 1);
+
+        let mut pipe_fds = [-1i32; 2];
+        if let Err(e) = cvt(unsafe {
+            syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC)
+        }) {
+            return TimeoutOutcome::ForkFailed(e);
+        }
+
+        let timeout_pid = unsafe { syscall0(SYS_GETPID) } as i32;
+        let child_pid_res = cvt(unsafe { syscall0(SYS_FORK) });
+        let child_pid = match child_pid_res {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                return TimeoutOutcome::ForkFailed(e);
+            }
+        };
+
+        if child_pid == 0 {
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            let _ = unsafe { syscall2(SYS_PRCTL, PR_SET_PDEATHSIG, term_signal as isize as usize) };
+            if (unsafe { syscall0(SYS_GETPPID) } as i32) != timeout_pid {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                unsafe { syscall1(SYS_EXIT_GROUP, 125) };
+            }
+            set_signal_disposition(SIGTTIN, 0);
+            set_signal_disposition(SIGTTOU, 0);
+            let errno = self.execvp(command, argv);
+            let _ = write_all_fd(pipe_fds[1], &errno.to_le_bytes());
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            let code = if errno == ENOENT { 127usize } else { 126usize };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            unreachable!();
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+        let mut exec_err_buf = [0u8; 4];
+        let mut exec_err_read = 0usize;
+        while exec_err_read < 4 {
+            match read_from_fd(pipe_fds[0], &mut exec_err_buf[exec_err_read..]) {
+                Ok(0) => break,
+                Ok(n) => exec_err_read += n,
+                Err(_) => break,
+            }
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+
+        let wait_child = |pid: i32| -> Result<i32, i32> {
+            let mut wstatus: i32 = 0;
+            loop {
+                match cvt(unsafe {
+                    syscall4(
+                        SYS_WAIT4,
+                        pid as isize as usize,
+                        (&mut wstatus as *mut i32) as usize,
+                        0,
+                        0,
+                    )
+                }) {
+                    Ok(_) => return Ok(wstatus),
+                    Err(e) if e == EINTR => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+
+        if exec_err_read == 4 {
+            let exec_errno = i32::from_le_bytes(exec_err_buf);
+            let _ = wait_child(child_pid);
+            return TimeoutOutcome::ExecFailed(exec_errno);
+        }
+
+        let mut timed_out = false;
+        if let Some(dur) = timeout {
+            let pidfd = match cvt(unsafe {
+                syscall2(SYS_PIDFD_OPEN, child_pid as isize as usize, 0)
+            }) {
+                Ok(fd) => fd as i32,
+                Err(e) => return TimeoutOutcome::WaitFailed(e),
+            };
+
+            let wait_pidfd = |fd: i32, d: (u64, u32)| -> bool {
+                #[repr(C)]
+                struct PollFd {
+                    fd: i32,
+                    events: i16,
+                    revents: i16,
+                }
+                let mut now = Timespec { tv_sec: 0, tv_nsec: 0 };
+                let _ = unsafe {
+                    syscall2(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, (&mut now as *mut Timespec) as usize)
+                };
+                let add_sec = i64::try_from(d.0).unwrap_or(i64::MAX / 4).min(i64::MAX / 4);
+                let mut dl_nsec = now.tv_nsec + i64::from(d.1);
+                let mut dl_sec = now.tv_sec.saturating_add(add_sec);
+                if dl_nsec >= 1_000_000_000 {
+                    dl_sec = dl_sec.saturating_add(1);
+                    dl_nsec -= 1_000_000_000;
+                }
+                loop {
+                    let mut cur = Timespec { tv_sec: 0, tv_nsec: 0 };
+                    let _ = unsafe {
+                        syscall2(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, (&mut cur as *mut Timespec) as usize)
+                    };
+                    if cur.tv_sec > dl_sec || (cur.tv_sec == dl_sec && cur.tv_nsec >= dl_nsec) {
+                        return false;
+                    }
+                    let mut rem_sec = dl_sec - cur.tv_sec;
+                    let mut rem_nsec = dl_nsec - cur.tv_nsec;
+                    if rem_nsec < 0 {
+                        rem_sec -= 1;
+                        rem_nsec += 1_000_000_000;
+                    }
+                    let rem = Timespec {
+                        tv_sec: rem_sec,
+                        tv_nsec: rem_nsec,
+                    };
+                    let mut pfd = PollFd {
+                        fd,
+                        events: POLLIN,
+                        revents: 0,
+                    };
+                    match cvt(unsafe {
+                        syscall5(
+                            SYS_PPOLL,
+                            (&mut pfd as *mut PollFd) as usize,
+                            1,
+                            (&rem as *const Timespec) as usize,
+                            0,
+                            8,
+                        )
+                    }) {
+                        Ok(0) => return false,
+                        Ok(_) => return true,
+                        Err(e) if e == EINTR => continue,
+                        Err(_) => return false,
+                    }
+                }
+            };
+
+            let send_target_sig = |sig: i32| {
+                let _ = unsafe {
+                    syscall2(SYS_KILL, child_pid as isize as usize, sig as isize as usize)
+                };
+                if !foreground {
+                    if sig != SIGKILL {
+                        set_signal_disposition(sig as usize, 1);
+                    }
+                    let _ = unsafe { syscall2(SYS_KILL, 0, sig as isize as usize) };
+                    if sig != SIGKILL && sig != SIGCONT {
+                        let _ = unsafe {
+                            syscall2(SYS_KILL, child_pid as isize as usize, SIGCONT as usize)
+                        };
+                        set_signal_disposition(SIGCONT as usize, 1);
+                        let _ = unsafe { syscall2(SYS_KILL, 0, SIGCONT as usize) };
+                    }
+                }
+            };
+
+            if !wait_pidfd(pidfd, dur) {
+                timed_out = true;
+                if let Some(msg) = verbose_term_msg {
+                    let _ = write_all_fd(2, msg);
+                }
+                send_target_sig(term_signal);
+                if let Some(ka) = kill_after {
+                    if !wait_pidfd(pidfd, ka) {
+                        if let Some(kmsg) = verbose_kill_msg {
+                            let _ = write_all_fd(2, kmsg);
+                        }
+                        send_target_sig(SIGKILL);
+                    }
+                }
+            }
+            let _ = unsafe { syscall1(SYS_CLOSE, pidfd as isize as usize) };
+        }
+
+        let wstatus = match wait_child(child_pid) {
+            Ok(st) => st,
+            Err(e) => return TimeoutOutcome::WaitFailed(e),
+        };
+
+        if (wstatus & 0x7f) == 0 {
+            TimeoutOutcome::Exited {
+                timed_out,
+                code: (wstatus >> 8) & 0xff,
+            }
+        } else {
+            let sig = wstatus & 0x7f;
+            let coredump = (wstatus & 0x80) != 0;
+            if !timed_out && sig > 0 && sig <= 64 {
+                let _ = unsafe { syscall2(SYS_PRCTL, PR_SET_DUMPABLE, 0) };
+                set_signal_disposition(sig as usize, 0);
+                let mask: u64 = 1u64 << ((sig - 1) as u32);
+                let _ = unsafe {
+                    syscall4(
+                        SYS_RT_SIGPROCMASK,
+                        SIG_UNBLOCK,
+                        (&mask as *const u64) as usize,
+                        0,
+                        8,
+                    )
+                };
+                let _ = unsafe {
+                    syscall2(SYS_KILL, timeout_pid as isize as usize, sig as isize as usize)
+                };
+            }
+            TimeoutOutcome::Signaled {
+                timed_out,
+                sig,
+                coredump,
+            }
+        }
     }
 }

@@ -39,6 +39,15 @@ pub enum SyncStep {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeoutOutcome {
+    ExecFailed(i32),
+    ForkFailed(i32),
+    WaitFailed(i32),
+    Exited { timed_out: bool, code: i32 },
+    Signaled { timed_out: bool, sig: i32, coredump: bool },
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileStat {
     pub dev: u64,
@@ -126,6 +135,21 @@ pub trait Sys {
     fn setuid(&mut self, uid: u32) -> Result<(), i32>;
     fn setgid(&mut self, gid: u32) -> Result<(), i32>;
     fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32>;
+    fn lseek_cur(&self, fd: i32) -> Result<i64, i32>;
+    fn lseek_set(&self, fd: i32, offset: i64) -> Result<i64, i32>;
+    fn stdout_is_append(&self) -> bool;
+    #[allow(clippy::too_many_arguments)]
+    fn run_with_timeout(
+        &mut self,
+        command: &[u8],
+        argv: &[&[u8]],
+        timeout: Option<(u64, u32)>,
+        kill_after: Option<(u64, u32)>,
+        term_signal: i32,
+        foreground: bool,
+        verbose_term_msg: Option<&[u8]>,
+        verbose_kill_msg: Option<&[u8]>,
+    ) -> TimeoutOutcome;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

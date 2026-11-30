@@ -9,6 +9,9 @@ pub struct PasswdRecord<'a> {
     pub name: &'a [u8],
     pub uid: u32,
     pub gid: u32,
+    pub gecos: &'a [u8],
+    pub dir: &'a [u8],
+    pub shell: &'a [u8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,18 +54,23 @@ pub fn parse_loginuid(bytes: &[u8]) -> Option<u32> {
 }
 
 fn parse_passwd_record(line: &[u8]) -> Option<PasswdRecord<'_>> {
-    // Format: name:password:uid:gid:...
-    let c1 = line.iter().position(|&b| b == b':')?;
-    let name = &line[..c1];
-    let rest1 = &line[c1 + 1..];
-    let c2 = rest1.iter().position(|&b| b == b':')?;
-    let rest2 = &rest1[c2 + 1..];
-    let c3 = rest2.iter().position(|&b| b == b':')?;
-    let uid = parse_u32_ascii(&rest2[..c3])?;
-    let rest3 = &rest2[c3 + 1..];
-    let c4 = rest3.iter().position(|&b| b == b':').unwrap_or(rest3.len());
-    let gid = parse_u32_ascii(&rest3[..c4])?;
-    Some(PasswdRecord { name, uid, gid })
+    // Format: name:password:uid:gid:gecos:dir:shell
+    let mut fields = line.split(|&b| b == b':');
+    let name = fields.next()?;
+    let _passwd = fields.next()?;
+    let uid = parse_u32_ascii(fields.next()?)?;
+    let gid = parse_u32_ascii(fields.next()?)?;
+    let gecos = fields.next().unwrap_or(b"");
+    let dir = fields.next().unwrap_or(b"");
+    let shell = fields.next().unwrap_or(b"");
+    Some(PasswdRecord {
+        name,
+        uid,
+        gid,
+        gecos,
+        dir,
+        shell,
+    })
 }
 
 /// Look up `uid` in `/etc/passwd` bytes and return the full record.

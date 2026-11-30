@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, UtsName};
+use crate::{FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName};
 
 #[derive(Default)]
 pub struct MockSys {
@@ -44,6 +44,7 @@ pub struct MockSys {
     pub groups: Vec<u32>,
     pub stats: BTreeMap<Vec<u8>, FileStat>,
     pub next_rng: u8,
+    pub timeout_outcome: Option<TimeoutOutcome>,
 }
 
 impl Sys for MockSys {
@@ -418,5 +419,32 @@ impl Sys for MockSys {
 
     fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
         Ok(())
+    }
+
+    fn lseek_cur(&self, _fd: i32) -> Result<i64, i32> {
+        Err(29)
+    }
+
+    fn lseek_set(&self, _fd: i32, _offset: i64) -> Result<i64, i32> {
+        Err(29)
+    }
+
+    fn stdout_is_append(&self) -> bool {
+        false
+    }
+
+    fn run_with_timeout(
+        &mut self,
+        _command: &[u8],
+        _argv: &[&[u8]],
+        _timeout: Option<(u64, u32)>,
+        _kill_after: Option<(u64, u32)>,
+        _term_signal: i32,
+        _foreground: bool,
+        _verbose_term_msg: Option<&[u8]>,
+        _verbose_kill_msg: Option<&[u8]>,
+    ) -> TimeoutOutcome {
+        self.timeout_outcome
+            .unwrap_or(TimeoutOutcome::Exited { timed_out: false, code: 0 })
     }
 }

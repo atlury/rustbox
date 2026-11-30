@@ -8,10 +8,10 @@ use rustbox_core::diag::{
 };
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
-use rustbox_core::signal::{SIGNUM_BOUND, SIGTERM, operand2sig, sig2str, strsignal};
+use rustbox_core::signal::{SIGNUM_BOUND, SIGTERM, sig2str, strsignal};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, parse_sig_or_err, write_stdout_checked};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -66,23 +66,6 @@ fn emit_try_error(program_name: &[u8], body: &[u8], sys: &mut dyn Sys) -> i32 {
     append_try_help(&mut msg, program_name);
     emit_stderr(sys, &msg);
     1
-}
-
-fn parse_sig_or_err(
-    program_name: &[u8],
-    spec: &[u8],
-    locale: LocaleKind,
-    sys: &mut dyn Sys,
-) -> Option<i32> {
-    match operand2sig(spec) {
-        Some(n) => Some(n),
-        None => {
-            let mut msg = quote_locale(spec, locale);
-            msg.extend_from_slice(b": invalid signal");
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            None
-        }
-    }
 }
 
 fn parse_pid_i32(raw: &[u8]) -> Option<i32> {
@@ -142,7 +125,7 @@ fn list_signals(
             }
         } else {
             for &op in operands {
-                let Some(sig) = parse_sig_or_err(program_name, op, locale, sys) else {
+                let Some(sig) = parse_sig_or_err(program_name, op, locale, false, sys) else {
                     ok = false;
                     continue;
                 };
@@ -164,7 +147,7 @@ fn list_signals(
         }
     } else {
         for &op in operands {
-            let Some(sig) = parse_sig_or_err(program_name, op, locale, sys) else {
+            let Some(sig) = parse_sig_or_err(program_name, op, locale, false, sys) else {
                 ok = false;
                 continue;
             };
@@ -328,7 +311,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     body.extend_from_slice(b": multiple signals specified");
                     return emit_try_error(program_name, &body, sys);
                 }
-                let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, sys) else {
+                let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, false, sys) else {
                     return 1;
                 };
                 signum = n;
@@ -351,7 +334,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 body.extend_from_slice(b": multiple signals specified");
                 return emit_try_error(program_name, &body, sys);
             }
-            let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, sys) else {
+            let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, false, sys) else {
                 return 1;
             };
             signum = n;
@@ -366,7 +349,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 body.extend_from_slice(b": multiple signals specified");
                 return emit_try_error(program_name, &body, sys);
             }
-            let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, sys) else {
+            let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, false, sys) else {
                 return 1;
             };
             signum = n;
@@ -417,7 +400,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         body.extend_from_slice(b": multiple signals specified");
                         return emit_try_error(program_name, &body, sys);
                     }
-                    let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, sys) else {
+                    let Some(n) = parse_sig_or_err(program_name, sig_arg, locale, false, sys) else {
                         return 1;
                     };
                     signum = n;

@@ -26,6 +26,8 @@ pub enum GetoptMode {
     StopAtFirstNonOpt,
     /// Permute non-options to the end unless `POSIXLY_CORRECT` is set.
     Permute,
+    /// Equivalent to leading `'-'` in optstring: emit non-options in order as `val = 1` unless `POSIXLY_CORRECT`.
+    ReturnInOrder,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +123,13 @@ pub fn parse_getopt_long<'a>(
                     idx += 1;
                 }
                 break;
+            } else if mode == GetoptMode::ReturnInOrder {
+                events.push(OptEvent::Option {
+                    val: 1,
+                    arg: Some(arg),
+                });
+                idx += 1;
+                continue;
             } else {
                 operands.push(arg);
                 idx += 1;

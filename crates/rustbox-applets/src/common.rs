@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::format_error;
+use rustbox_core::diag::{append_try_help, format_error};
 use rustbox_core::getopt::{OptArgKind, OptSpec};
 use rustbox_core::locale::{LocaleKind, detect_locale};
 use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style};
-use rustbox_sys::Sys;
+use rustbox_core::quote::quote_locale;
+use rustbox_core::signal::operand2sig;
+use rustbox_sys::{FileKind, Sys};
 
 pub fn current_locale(sys: &dyn Sys) -> LocaleKind {
     let lc_all = sys.env_var(b"LC_ALL");
@@ -178,5 +180,204 @@ pub fn read_input_or_stdin(path: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>, i3
         read_all_stdin(sys)
     } else {
         sys.read_file(path)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CanMode {
+    Existing,
+    AllButLast,
+    Missing,
+}
+
+pub fn pop_path_component(path: &mut Vec<u8>) {
+    if path.len() <= 1 {
+        return;
+    }
+    while path.len() > 1 && path[path.len() - 1] != b'/' {
+        path.pop();
+    }
+    if path.len() > 1 && path[path.len() - 1] == b'/' {
+        path.pop();
+    }
+}
+
+pub fn push_path_component(path: &mut Vec<u8>, comp: &[u8]) {
+    if path.len() > 1 || path.last() != Some(&b'/') {
+        path.push(b'/');
+    }
+    path.extend_from_slice(comp);
+}
+
+fn suffix_requires_dir_check(mut end: &[u8]) -> bool {
+    while let Some(&b) = end.first() {
+        if b != b'/' {
+            break;
+        }
+        end = &end[1..];
+        if end.is_empty() {
+            return true;
+        }
+        if end[0] == b'.' {
+            let after_dot = &end[1..];
+            if after_dot.is_empty() || after_dot[0] == b'/' {
+                return true;
+            }
+            if after_dot[0] == b'.' && (after_dot.len() == 1 || after_dot[1] == b'/') {
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+    false
+}
+
+/// Shared gnulib-compatible `canonicalize_filename_mode` used by `readlink` and `realpath`.
+pub fn canonicalize_path(
+    fname: &[u8],
+    mode: CanMode,
+    nolinks: bool,
+    sys: &dyn Sys,
+) -> Result<Vec<u8>, i32> {
+    if fname.is_empty() {
+        return Err(2);
+    }
+    let mut rname: Vec<u8> = if fname[0] == b'/' {
+        b"/".to_vec()
+    } else {
+        let cwd = sys.getcwd()?;
+        if cwd.is_empty() { b"/".to_vec() } else { cwd }
+    };
+
+    let mut queue: Vec<u8> = fname.to_vec();
+    let mut pos = 0usize;
+    let mut num_links = 0usize;
+    let mut missing_prefix = false;
+
+    while pos < queue.len() {
+        while pos < queue.len() && queue[pos] == b'/' {
+            pos += 1;
+        }
+        if pos >= queue.len() {
+            break;
+        }
+        let end = queue[pos..]
+            .iter()
+            .position(|&b| b == b'/')
+            .map(|rel| pos + rel)
+            .unwrap_or(queue.len());
+        let comp = &queue[pos..end];
+        let mut next_pos = end;
+        while next_pos < queue.len() && queue[next_pos] == b'/' {
+            next_pos += 1;
+        }
+        let has_more = next_pos < queue.len();
+        let req_dir = suffix_requires_dir_check(&queue[end..]);
+        pos = end;
+
+        if comp == b"." {
+            continue;
+        }
+        if comp == b".." {
+            pop_path_component(&mut rname);
+            continue;
+        }
+
+        push_path_component(&mut rname, comp);
+        if missing_prefix {
+            continue;
+        }
+
+        if nolinks {
+            if mode == CanMode::Missing {
+                continue;
+            }
+            if req_dir {
+                match sys.stat(&rname, true) {
+                    Ok(st) if (st.mode & 0o170000) == 0o040000 => {}
+                    Ok(_) => return Err(20),
+                    Err(e) => return Err(e),
+                }
+            } else if !has_more {
+                if let Err(e) = sys.lstat_kind(&rname) {
+                    if e == 2 && mode == CanMode::AllButLast {
+                        missing_prefix = true;
+                    } else {
+                        return Err(e);
+                    }
+                }
+            }
+            continue;
+        }
+
+        match sys.lstat_kind(&rname) {
+            Ok(FileKind::Symlink) => {
+                num_links += 1;
+                if num_links > 40 {
+                    return Err(40);
+                }
+                let target = sys.readlink(&rname)?;
+                if target.is_empty() {
+                    return Err(2);
+                }
+                if target[0] == b'/' {
+                    rname = b"/".to_vec();
+                } else {
+                    pop_path_component(&mut rname);
+                }
+                let mut rebuilt = target;
+                rebuilt.extend_from_slice(&queue[pos..]);
+                queue = rebuilt;
+                pos = 0;
+            }
+            Ok(FileKind::Dir) => {}
+            Ok(FileKind::Other) => {
+                if req_dir || has_more {
+                    return Err(20);
+                }
+            }
+            Err(e) => {
+                if e != 2 {
+                    return Err(e);
+                }
+                match mode {
+                    CanMode::Existing => return Err(2),
+                    CanMode::AllButLast => {
+                        if req_dir || has_more {
+                            return Err(2);
+                        }
+                        missing_prefix = true;
+                    }
+                    CanMode::Missing => {
+                        missing_prefix = true;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(rname)
+}
+
+pub fn parse_sig_or_err(
+    program_name: &[u8],
+    spec: &[u8],
+    locale: LocaleKind,
+    include_try_help: bool,
+    sys: &mut dyn Sys,
+) -> Option<i32> {
+    match operand2sig(spec) {
+        Some(n) => Some(n),
+        None => {
+            let mut msg = quote_locale(spec, locale);
+            msg.extend_from_slice(b": invalid signal");
+            let mut full = format_error(program_name, None, &msg);
+            if include_try_help {
+                append_try_help(&mut full, program_name);
+            }
+            emit_stderr(sys, &full);
+            None
+        }
     }
 }

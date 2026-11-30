@@ -64,17 +64,22 @@ pub fn parse_sleep_duration(arg: &[u8]) -> Option<(u64, u32)> {
     if rest.is_empty() {
         return None;
     }
+    let mut is_neg = false;
     if rest[0] == b'+' {
         rest = &rest[1..];
         if rest.is_empty() {
             return None;
         }
     } else if rest[0] == b'-' {
-        return None;
+        is_neg = true;
+        rest = &rest[1..];
+        if rest.is_empty() {
+            return None;
+        }
     }
 
     if eq_ascii_ignore_case(rest, b"inf") || eq_ascii_ignore_case(rest, b"infinity") {
-        return Some((u64::MAX, 999_999_999));
+        return if is_neg { None } else { Some((u64::MAX, 999_999_999)) };
     }
 
     // Parse [digits][.digits][e[+-]digits]
@@ -146,12 +151,15 @@ pub fn parse_sleep_duration(arg: &[u8]) -> Option<(u64, u32)> {
     if mant_len == 0 {
         return Some((0, 0));
     }
+    if is_neg {
+        return None;
+    }
 
     // Value = 0.(mant_digits[0..mant_len]) * 10^(decimal_shift + exp) seconds.
-    // Convert to nanoseconds = Value * mult * 10^9.
+    // Convert to nanoseconds = Value * mult * 10^9, rounding strictly positive sub-ns to 1 ns.
     let total_exp = decimal_shift.saturating_add(exp).saturating_add(9);
     if total_exp <= 0 {
-        return Some((0, 0));
+        return Some((0, 1));
     }
     let scale_pow = total_exp as usize;
     if scale_pow > 30 {

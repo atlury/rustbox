@@ -10,7 +10,9 @@ pub const UTMP_USER_PROCESS: i16 = 7;
 pub struct UtmpEntry {
     pub ut_type: i16,
     pub pid: i32,
+    pub line: Vec<u8>,
     pub user: Vec<u8>,
+    pub host: Vec<u8>,
     pub tv_sec: i64,
 }
 
@@ -27,12 +29,16 @@ pub fn parse_utmp_records(bytes: &[u8]) -> Vec<UtmpEntry> {
         let rec = &bytes[off..off + UTMP_RECORD_SIZE];
         let ut_type = i16::from_le_bytes([rec[0], rec[1]]);
         let pid = i32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
+        let line = cstr_slice(&rec[8..40]).to_vec();
         let user = cstr_slice(&rec[44..76]).to_vec();
+        let host = cstr_slice(&rec[76..332]).to_vec();
         let tv_sec = i32::from_le_bytes([rec[340], rec[341], rec[342], rec[343]]) as i64;
         entries.push(UtmpEntry {
             ut_type,
             pid,
+            line,
             user,
+            host,
             tv_sec,
         });
         off += UTMP_RECORD_SIZE;
@@ -98,6 +104,26 @@ pub fn parse_proc_loadavg(bytes: &[u8]) -> Option<[u32; 3]> {
         idx += 1;
     }
     Some(out)
+}
+
+pub const MONTH_ABBR: [&[u8; 3]; 12] = [
+    b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
+];
+
+pub fn unix_to_ymd_hms_utc(unix_secs: i64) -> (i64, u8, u8, u8, u8, u8) {
+    let days = unix_secs.div_euclid(86400);
+    let (h, m, s) = hms_utc(unix_secs);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
+    let year = y + i64::from(month <= 2);
+    (year, month, d, h, m, s)
 }
 
 pub fn hms_utc(unix_secs: i64) -> (u8, u8, u8) {

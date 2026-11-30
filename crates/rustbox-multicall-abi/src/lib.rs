@@ -90,3 +90,15 @@ export_coreutils_main!(single_binary_main_sum, b"sum");
 export_coreutils_main!(single_binary_main_tee, b"tee");
 export_coreutils_main!(single_binary_main_touch, b"touch");
 export_coreutils_main!(single_binary_main_uname, b"uname");
+
+// coreutils-small-06 (10 applets)
+export_coreutils_main!(single_binary_main_cat, b"cat");
+export_coreutils_main!(single_binary_main_dircolors, b"dircolors");
+export_coreutils_main!(single_binary_main_fmt, b"fmt");
+export_coreutils_main!(single_binary_main_nl, b"nl");
+export_coreutils_main!(single_binary_main_pinky, b"pinky");
+export_coreutils_main!(single_binary_main_realpath, b"realpath");
+export_coreutils_main!(single_binary_main_shuf, b"shuf");
+export_coreutils_main!(single_binary_main_tac, b"tac");
+export_coreutils_main!(single_binary_main_timeout, b"timeout");
+export_coreutils_main!(single_binary_main_uniq, b"uniq");
