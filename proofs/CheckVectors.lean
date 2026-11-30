@@ -22,6 +22,7 @@ open RustboxCore.BasencCut
 open RustboxCore.UtilLinuxText
 open RustboxCore.UtilLinuxUuidIso
 open RustboxCore.UtilLinuxBits
+open RustboxCore.UtilLinuxParse
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -260,3 +261,9 @@ def main : IO Unit := do
 
   for (col, n) in ([(5, 2), (1, 2), (0, 1)] : List (Nat × Nat)) do
     IO.println s!"colcrtrub:{col}:{n}:{colcrtRub col n}"
+
+  for (b8, b6) in ([(0x00#8, 0x11#8), (0xa7#8, 0x44#8), (0xc0#8, 0x70#8), (0xe0#8, 0xf3#8)] : List (BitVec 8 × BitVec 8)) do
+    IO.println s!"uuidvt:{b8.toNat}:{b6.toNat}:{(uuidVariantCode b8).toNat}:{(uuidVersionNibble b6).toNat}"
+
+  for (wm, hl, wh, nh) in ([(3, 7, 9, false), (3, 7, 9, true), (36, 4, 37, false), (0, 4, 31, true)] : List (Nat × Nat × Nat × Bool)) do
+    IO.println s!"scolsw:{wm}:{hl}:{wh}:{nh}:{scolsColumnWidth wm hl wh nh}"
