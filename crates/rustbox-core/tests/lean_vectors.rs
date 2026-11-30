@@ -38,6 +38,7 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/WcStat.lean"),
         proofs_dir.join("RustboxCore/ExtFloat.lean"),
         proofs_dir.join("RustboxCore/BasencCut.lean"),
+        proofs_dir.join("RustboxCore/UtilLinuxText.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -332,6 +333,15 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     for &(lo, hi, pos) in &[(1usize, 3usize, 0usize), (1, 3, 2), (2, 0, 5), (2, 4, 5)] {
         let inside = rustbox_core::basenc_codec::cut_range_contains(lo, hi, pos);
         expected.push(format!("cutrange:{lo}:{hi}:{pos}:{inside}"));
+    }
+    for b in [0x00u8, 0x41, 0x9f, 0xff] {
+        let hi = rustbox_core::util_linux::ul_hex_enc_nibble(b >> 4);
+        let lo = rustbox_core::util_linux::ul_hex_enc_nibble(b);
+        expected.push(format!("ulhex:{b}:{hi}:{lo}"));
+    }
+    for ct in [0u64, 1, 7, 8, 9, 15] {
+        let adv = rustbox_core::util_linux::colrm_tab_advance(ct);
+        expected.push(format!("colrmtab:{ct}:{adv}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

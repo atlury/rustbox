@@ -58,7 +58,7 @@ fn is_unicode_space(ch: u32, posixly_correct: bool) -> bool {
 }
 
 #[inline]
-fn unicode_char_width(ch: u32) -> usize {
+pub fn unicode_char_width(ch: u32) -> usize {
     if ch < 0x20 || (0x7f..=0x9f).contains(&ch) || ch == 0x00ad {
         return 0;
     }

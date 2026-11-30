@@ -40,6 +40,9 @@ const SYS_SETGID: usize = 106;
 const SYS_GETEGID: usize = 108;
 const SYS_SETPGID: usize = 109;
 const SYS_GETPPID: usize = 110;
+const SYS_GETPGRP: usize = 111;
+const SYS_SETSID: usize = 112;
+const SYS_GETPGID: usize = 121;
 const SYS_GETGROUPS: usize = 115;
 const SYS_SETGROUPS: usize = 116;
 const SYS_STATFS: usize = 137;
@@ -49,8 +52,10 @@ const SYS_PRCTL: usize = 157;
 const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
 const SYS_SYNC: usize = 162;
+const SYS_REBOOT: usize = 169;
 const SYS_SETHOSTNAME: usize = 170;
 const SYS_SCHED_GETAFFINITY: usize = 204;
+const SYS_FADVISE64: usize = 221;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_GETDENTS64: usize = 217;
 const SYS_EXIT_GROUP: usize = 231;
@@ -102,6 +107,8 @@ const F_SETFL: usize = 4;
 const TCGETS: usize = 0x5401;
 const TCSETS: usize = 0x5402;
 const TCSETSW: usize = 0x5403;
+const TIOCSCTTY: usize = 0x540E;
+const TIOCSPGRP: usize = 0x5410;
 const TIOCGWINSZ: usize = 0x5413;
 const TIOCSWINSZ: usize = 0x5414;
 const SIGKILL: i32 = 9;
@@ -111,6 +118,7 @@ const SIGTTIN: usize = 21;
 const SIGTTOU: usize = 22;
 const SIG_BLOCK: usize = 0;
 const SIG_UNBLOCK: usize = 1;
+const SIG_SETMASK: usize = 2;
 const PR_SET_PDEATHSIG: usize = 1;
 const PR_SET_DUMPABLE: usize = 4;
 const CLOCK_MONOTONIC: usize = 1;
@@ -2098,5 +2106,137 @@ impl Sys for LinuxX86_64Sys {
             )
         })?;
         Ok(())
+    }
+
+    fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall4(
+                SYS_FADVISE64,
+                fd as isize as usize,
+                offset as usize,
+                len as usize,
+                advice as isize as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn reboot_cad(&mut self, hard: bool) -> Result<(), i32> {
+        let cmd = if hard { 0x89abcdefusize } else { 0usize };
+        cvt(unsafe { syscall4(SYS_REBOOT, 0xfee1deadusize, 672274793usize, cmd, 0) })?;
+        Ok(())
+    }
+
+    fn setpgid_self(&mut self, foreground: bool) -> Result<(), (&'static [u8], i32)> {
+        if let Err(e) = cvt(unsafe { syscall2(SYS_SETPGID, 0, 0) }) {
+            return Err((b"setpgid failed", e));
+        }
+        if foreground {
+            if let Ok(c_tty) = to_c_path(b"/dev/tty") {
+                if let Ok(fd) = cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        c_tty.as_ptr() as usize,
+                        O_RDONLY | O_CLOEXEC,
+                        0,
+                    )
+                }) {
+                    let block_mask: u64 = 1u64 << (SIGTTOU - 1);
+                    let mut old_mask: u64 = 0;
+                    if let Err(e) = cvt(unsafe {
+                        syscall4(
+                            SYS_RT_SIGPROCMASK,
+                            SIG_BLOCK,
+                            (&block_mask as *const u64) as usize,
+                            (&mut old_mask as *mut u64) as usize,
+                            8,
+                        )
+                    }) {
+                        let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+                        return Err((b"sigprocmask failed", e));
+                    }
+                    let pgrp = unsafe { syscall1(SYS_GETPGID, 0) } as i32;
+                    if let Err(e) = cvt(unsafe {
+                        syscall3(
+                            SYS_IOCTL,
+                            fd,
+                            TIOCSPGRP,
+                            (&pgrp as *const i32) as usize,
+                        )
+                    }) {
+                        let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+                        return Err((b"tcsetpgrp failed", e));
+                    }
+                    if let Err(e) = cvt(unsafe {
+                        syscall4(
+                            SYS_RT_SIGPROCMASK,
+                            SIG_SETMASK,
+                            (&old_mask as *const u64) as usize,
+                            0,
+                            8,
+                        )
+                    }) {
+                        let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+                        return Err((b"sigprocmask failed", e));
+                    }
+                    let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn setsid_exec(
+        &mut self,
+        force_fork: bool,
+        wait_child: bool,
+        ctty: bool,
+        file: &[u8],
+        argv: &[&[u8]],
+    ) -> Result<i32, (&'static [u8], i32)> {
+        let pid = unsafe { syscall0(SYS_GETPID) } as isize;
+        let pgrp = unsafe { syscall0(SYS_GETPGRP) } as isize;
+        if force_fork || pgrp == pid {
+            let child_pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+                Ok(p) => p as i32,
+                Err(e) => return Err((b"fork", e)),
+            };
+            if child_pid > 0 {
+                if !wait_child {
+                    return Ok(0);
+                }
+                let mut status = 0i32;
+                loop {
+                    match cvt(unsafe {
+                        syscall4(
+                            SYS_WAIT4,
+                            child_pid as isize as usize,
+                            (&mut status as *mut i32) as usize,
+                            0,
+                            0,
+                        )
+                    }) {
+                        Ok(_) => break,
+                        Err(EINTR) => continue,
+                        Err(e) => return Err((b"wait", e)),
+                    }
+                }
+                if (status & 0x7f) == 0 {
+                    return Ok((status >> 8) & 0xff);
+                }
+                return Err((b"child did not exit normally", child_pid));
+            }
+        }
+        if let Err(e) = cvt(unsafe { syscall0(SYS_SETSID) }) {
+            return Err((b"setsid failed", e));
+        }
+        if ctty {
+            if let Err(e) = cvt(unsafe { syscall3(SYS_IOCTL, 0, TIOCSCTTY, 1) }) {
+                return Err((b"failed to set the controlling terminal", e));
+            }
+        }
+        let err = self.execvp_with_env(file, argv, &[]);
+        Err((b"exec", err))
     }
 }

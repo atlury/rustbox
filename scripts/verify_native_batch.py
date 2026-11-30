@@ -128,86 +128,99 @@ cp -f /tmp/rustbox-native-target/release/rustbox /tmp/rustbox-native-bin/rustbox
 ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
-
-for batch in 01 02 03 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do
-  python3 /work/tests/coreutils_small_${{batch}}_differential.py \
-    --canonical {CLANG_ORACLE} \
-    --hybrid /tmp/rustbox-native-bin/rustbox \
-    --output /work/{rel_out}/diff-${{batch}}-clang.json
-  python3 /work/tests/coreutils_small_${{batch}}_differential.py \
-    --canonical {GCC_ORACLE} \
-    --hybrid /tmp/rustbox-native-bin/rustbox \
-    --output /work/{rel_out}/diff-${{batch}}-gcc.json
-done
-python3 /work/tests/coreutils_small_04_differential.py \
-  --exclude runcon --relocate-stdbuf \
-  --canonical {CLANG_ORACLE} \
-  --hybrid /tmp/rustbox-native-bin/rustbox \
-  --output /work/{rel_out}/diff-04-clang.json
-python3 /work/tests/coreutils_small_04_differential.py \
-  --exclude runcon --relocate-stdbuf \
-  --canonical {GCC_ORACLE} \
-  --hybrid /tmp/rustbox-native-bin/rustbox \
-  --output /work/{rel_out}/diff-04-gcc.json
-python3 /work/tests/coreutils_true_false_differential.py \
-  --canonical {CLANG_ORACLE} \
-  --hybrid /tmp/rustbox-native-bin/rustbox \
-  --output /work/{rel_out}/diff-tf-clang.json
-python3 /work/tests/coreutils_true_false_differential.py \
-  --canonical {GCC_ORACLE} \
-  --hybrid /tmp/rustbox-native-bin/rustbox \
-  --output /work/{rel_out}/diff-tf-gcc.json
-
 cp -f /rustbox-coreutils/canonical-clang-no-security-compdb/src/libstdbuf.so /tmp/rustbox-native-bin/libstdbuf.so
 
 python3 - <<'PY'
 import json, os, subprocess, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-binary = "/tmp/rustbox-native-bin/rustbox"
-passed = 0
+hybrid = "/tmp/rustbox-native-bin/rustbox"
+jobs = []
+for batch in ("01", "02", "03", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"):
+    for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
+        jobs.append(["python3", f"/work/tests/coreutils_small_{{batch}}_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-{{batch}}-{{label}}.json"])
+for label, oracle in (("clang", "{CLANG_ORACLE}"), ("gcc", "{GCC_ORACLE}")):
+    jobs.append(["python3", "/work/tests/coreutils_small_04_differential.py", "--exclude", "runcon", "--relocate-stdbuf", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-04-{{label}}.json"])
+    jobs.append(["python3", "/work/tests/coreutils_true_false_differential.py", "--canonical", oracle, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-tf-{{label}}.json"])
+for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("gcc", "/rustbox-util-linux/canonical-gcc-compdb")):
+    jobs.append(["python3", "/work/tests/util-linux-small-01-differential.py", "--canonical-directory", udir, "--hybrid", hybrid, "--output", f"/work/{rel_out}/diff-ul-01-{{label}}.json"])
+
+def run_job(cmd):
+    subprocess.run(cmd, check=True)
+
+with ThreadPoolExecutor(max_workers=6) as pool:
+    for fut in [pool.submit(run_job, cmd) for cmd in jobs]:
+        fut.result()
+
+vg_cases = []
+for batch in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"):
+    manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
+    for case in manifest["valgrind_cases"]:
+        if case["applet"] == "runcon":
+            continue
+        vg_cases.append(("coreutils", case))
+
+for case in (
+    {{"applet": "line", "arguments": ["--version"], "status": 0}},
+    {{"applet": "setpgid", "arguments": ["--version"], "status": 0}},
+    {{"applet": "exch", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ctrlaltdel", "arguments": [], "status": 0}},
+    {{"applet": "setsid", "arguments": ["--version"], "status": 0}},
+    {{"applet": "choom", "arguments": ["-p", "1"], "status": 0}},
+    {{"applet": "fadvise", "arguments": ["--version"], "status": 0}},
+    {{"applet": "colrm", "arguments": [], "status": 0}},
+    {{"applet": "mcookie", "arguments": [], "status": 0}},
+    {{"applet": "rev", "arguments": [], "status": 0}},
+):
+    vg_cases.append(("ul", case))
+
 with tempfile.TemporaryDirectory() as td:
     td_path = Path(td)
-    for batch in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"):
-        manifest = json.loads(Path(f"/work/batches/coreutils-small-{{batch}}.json").read_text())
-        for case in manifest["valgrind_cases"]:
-            if case["applet"] == "runcon":
-                continue
-            case_dir = td_path / f"case-{{passed}}"
-            case_dir.mkdir()
-            setup = case.get("setup")
-            if setup == "link":
-                (case_dir / "source").write_bytes(b"payload")
-            elif setup == "unlink":
-                (case_dir / "victim").write_bytes(b"payload")
-            elif setup == "file":
-                (case_dir / "file").write_bytes(b"payload")
-            elif setup == "comm":
-                (case_dir / "left").write_bytes(b"alpha\\ncommon\\n")
-                (case_dir / "right").write_bytes(b"beta\\ncommon\\n")
-            vg_log = case_dir / "valgrind.log"
-            cmd = [
-                "valgrind", "--error-exitcode=99", "--leak-check=full", "--show-leak-kinds=all",
-                f"--log-file={{vg_log}}",
-                binary, f"--coreutils-prog={{case['applet']}}", *case["arguments"]
-            ]
-            res = subprocess.run(
-                cmd,
-                cwd=case_dir,
-                env=dict(os.environ, ENV_TEST="1"),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-            )
-            if res.returncode != case["status"]:
-                raise AssertionError((case, res.returncode, res.stderr, vg_log.read_text(errors="replace")))
-            vg_text = vg_log.read_text(errors="replace")
-            if "ERROR SUMMARY:" in vg_text and "ERROR SUMMARY: 0 errors" not in vg_text:
-                raise AssertionError((case, "valgrind errors", vg_text))
-            for kind in ("definitely lost:", "indirectly lost:", "possibly lost:"):
-                for line in vg_text.splitlines():
-                    if kind in line and f"{{kind}} 0 bytes" not in line:
-                        raise AssertionError((case, kind, line))
-            passed += 1
+
+    def run_vg(item):
+        idx, (pkg, case) = item
+        case_dir = td_path / f"case-{{idx}}"
+        case_dir.mkdir()
+        setup = case.get("setup")
+        if setup == "link":
+            (case_dir / "source").write_bytes(b"payload")
+        elif setup == "unlink":
+            (case_dir / "victim").write_bytes(b"payload")
+        elif setup == "file":
+            (case_dir / "file").write_bytes(b"payload")
+        elif setup == "comm":
+            (case_dir / "left").write_bytes(b"alpha\\ncommon\\n")
+            (case_dir / "right").write_bytes(b"beta\\ncommon\\n")
+        vg_log = case_dir / "valgrind.log"
+        prog_args = [f"--coreutils-prog={{case['applet']}}", *case["arguments"]] if pkg == "coreutils" else [case["applet"], *case["arguments"]]
+        cmd = [
+            "valgrind", "--error-exitcode=99", "--leak-check=full", "--show-leak-kinds=all",
+            f"--log-file={{vg_log}}",
+            hybrid, *prog_args
+        ]
+        res = subprocess.run(
+            cmd,
+            cwd=case_dir,
+            env=dict(os.environ, ENV_TEST="1"),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+        )
+        if res.returncode != case["status"]:
+            raise AssertionError((case, res.returncode, res.stderr, vg_log.read_text(errors="replace")))
+        vg_text = vg_log.read_text(errors="replace")
+        if "ERROR SUMMARY:" in vg_text and "ERROR SUMMARY: 0 errors" not in vg_text:
+            raise AssertionError((case, "valgrind errors", vg_text))
+        for kind in ("definitely lost:", "indirectly lost:", "possibly lost:"):
+            for line in vg_text.splitlines():
+                if kind in line and f"{{kind}} 0 bytes" not in line:
+                    raise AssertionError((case, kind, line))
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for fut in [pool.submit(run_vg, item) for item in enumerate(vg_cases)]:
+            fut.result()
+
+    passed = len(vg_cases)
 Path("/work/{rel_out}/valgrind.json").write_text(json.dumps({{"cases": passed, "passed": passed}}, indent=2) + "\\n")
 print("Valgrind:", json.dumps({{"cases": passed, "passed": passed}}))
 PY
@@ -264,10 +277,12 @@ PY
         "batch_22_gcc": json.loads((out_dir / "diff-22-gcc.json").read_text()),
         "batch_23_clang": json.loads((out_dir / "diff-23-clang.json").read_text()),
         "batch_23_gcc": json.loads((out_dir / "diff-23-gcc.json").read_text()),
+        "util_linux_01_clang": json.loads((out_dir / "diff-ul-01-clang.json").read_text()),
+        "util_linux_01_gcc": json.loads((out_dir / "diff-ul-01-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-coreutils-wave-106.json"
+    receipt_path = ROOT / "evidence" / "native-wave-116.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

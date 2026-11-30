@@ -12,16 +12,19 @@ pub mod basenc;
 pub mod cat;
 pub mod chgrp;
 pub mod chmod;
+pub mod choom;
 pub mod chown;
 pub mod chown_common;
 pub mod chroot;
 pub mod cksum;
 pub use cksum::run_cksum_c_abi;
+pub mod colrm;
 pub mod comm;
 pub mod common;
 pub mod copy_common;
 pub mod cp;
 pub mod csplit;
+pub mod ctrlaltdel;
 pub mod cut;
 pub mod date;
 pub mod dd;
@@ -32,9 +35,11 @@ pub mod dirname;
 pub mod du;
 pub mod echo;
 pub mod env;
+pub mod exch;
 pub mod expand;
 pub mod expr;
 pub mod factor;
+pub mod fadvise;
 pub mod fmt;
 pub mod fold;
 pub mod groups;
@@ -49,6 +54,7 @@ pub mod link;
 pub mod ln;
 pub mod logname;
 pub mod ls;
+pub mod mcookie;
 pub mod mkdir;
 pub mod mkfifo;
 pub mod mknod;
@@ -70,9 +76,12 @@ pub mod ptx;
 pub mod pwd;
 pub mod readlink;
 pub mod realpath;
+pub mod rev;
 pub mod rm;
 pub mod rmdir;
 pub mod seq;
+pub mod setpgid;
+pub mod setsid;
 pub mod shred;
 pub mod shuf;
 pub mod sleep;
@@ -94,6 +103,7 @@ pub mod true_false;
 pub mod truncate;
 pub mod tsort;
 pub mod tty;
+pub mod ul_line;
 pub mod uname_arch;
 pub mod unexpand;
 pub mod uniq;
@@ -125,12 +135,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "chgrp", run: chgrp::run },
     NativeApplet { name: "chmod", run: chmod::run },
+    NativeApplet { name: "choom", run: choom::run },
     NativeApplet { name: "chown", run: chown::run },
     NativeApplet { name: "chroot", run: chroot::run },
     NativeApplet { name: "cksum", run: cksum::run },
+    NativeApplet { name: "colrm", run: colrm::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
+    NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
     NativeApplet { name: "cut", run: cut::run },
     NativeApplet { name: "date", run: date::run },
     NativeApplet { name: "dd", run: dd::run },
@@ -141,9 +154,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
     NativeApplet { name: "env", run: env::run },
+    NativeApplet { name: "exch", run: exch::run },
     NativeApplet { name: "expand", run: expand::run },
     NativeApplet { name: "expr", run: expr::run },
     NativeApplet { name: "factor", run: factor::run },
+    NativeApplet { name: "fadvise", run: fadvise::run },
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
@@ -155,10 +170,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "join", run: join::run },
     NativeApplet { name: "kill", run: kill::run },
+    NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mkdir", run: mkdir::run },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
@@ -181,9 +198,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pwd", run: pwd::run },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "realpath", run: realpath::run },
+    NativeApplet { name: "rev", run: rev::run },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "seq", run: seq::run },
+    NativeApplet { name: "setpgid", run: setpgid::run },
+    NativeApplet { name: "setsid", run: setsid::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
     NativeApplet { name: "sha224sum", run: cksum::run_sha224sum },
     NativeApplet { name: "sha256sum", run: cksum::run_sha256sum },
@@ -255,7 +275,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 106);
+        assert_eq!(NATIVE_APPLETS.len(), 116);
     }
 
     #[test]
@@ -435,5 +455,26 @@ mod tests {
         sys.stdin = b"alpha beta\n".to_vec();
         assert_eq!(dispatch(b"tr", b"tr", &[b"a-z", b"A-Z"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"ALPHA BETA\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abcdef\n".to_vec();
+        assert_eq!(dispatch(b"colrm", b"colrm", &[b"2", b"4"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"aef\n");
+
+        let mut sys = MockSys::default();
+        sys.stdin = b"abc\ndef\n".to_vec();
+        assert_eq!(dispatch(b"rev", b"rev", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"cba\nfed\n");
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"left".to_vec(), b"L".to_vec());
+        sys.files.insert(b"right".to_vec(), b"R".to_vec());
+        assert_eq!(dispatch(b"exch", b"exch", &[b"left", b"right"], &mut sys), Some(0));
+        assert_eq!(sys.files.get(b"left".as_slice()), Some(&b"R".to_vec()));
+        assert_eq!(sys.files.get(b"right".as_slice()), Some(&b"L".to_vec()));
+
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"mcookie", b"mcookie", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout.len(), 33);
     }
 }

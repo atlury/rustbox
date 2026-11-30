@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106/106 GNU Coreutils).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 10 util-linux).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("arch"),
@@ -43,12 +43,15 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("cat"),
     native_applet!("chgrp"),
     native_applet!("chmod"),
+    native_applet!("choom"),
     native_applet!("chown"),
     native_applet!("chroot"),
     native_applet!("cksum"),
+    native_applet!("colrm"),
     native_applet!("comm"),
     native_applet!("cp"),
     native_applet!("csplit"),
+    native_applet!("ctrlaltdel"),
     native_applet!("cut"),
     native_applet!("date"),
     native_applet!("dd"),
@@ -59,9 +62,11 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("du"),
     native_applet!("echo"),
     native_applet!("env"),
+    native_applet!("exch"),
     native_applet!("expand"),
     native_applet!("expr"),
     native_applet!("factor"),
+    native_applet!("fadvise"),
     native_applet!("false"),
     native_applet!("fmt"),
     native_applet!("fold"),
@@ -73,10 +78,12 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("install"),
     native_applet!("join"),
     native_applet!("kill"),
+    native_applet!("line"),
     native_applet!("link"),
     native_applet!("ln"),
     native_applet!("logname"),
     native_applet!("ls"),
+    native_applet!("mcookie"),
     native_applet!("md5sum"),
     native_applet!("mkdir"),
     native_applet!("mkfifo"),
@@ -99,9 +106,12 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("pwd"),
     native_applet!("readlink"),
     native_applet!("realpath"),
+    native_applet!("rev"),
     native_applet!("rm"),
     native_applet!("rmdir"),
     native_applet!("seq"),
+    native_applet!("setpgid"),
+    native_applet!("setsid"),
     native_applet!("sha1sum"),
     native_applet!("sha224sum"),
     native_applet!("sha256sum"),
@@ -225,7 +235,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 106);
+        assert_eq!(APPLETS.len(), 116);
         for name in [
             b"arch".as_slice(),
             b"base32",

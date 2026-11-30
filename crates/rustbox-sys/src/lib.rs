@@ -240,6 +240,17 @@ pub trait Sys {
     fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32>;
     fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32>;
     fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32>;
+    fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32>;
+    fn reboot_cad(&mut self, hard: bool) -> Result<(), i32>;
+    fn setpgid_self(&mut self, foreground: bool) -> Result<(), (&'static [u8], i32)>;
+    fn setsid_exec(
+        &mut self,
+        force_fork: bool,
+        wait_child: bool,
+        ctty: bool,
+        file: &[u8],
+        argv: &[&[u8]],
+    ) -> Result<i32, (&'static [u8], i32)>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -192,3 +192,15 @@ export_coreutils_main!(single_binary_main_ptx, b"ptx");
 export_coreutils_main!(single_binary_main_stty, b"stty");
 export_coreutils_main!(single_binary_main_tr, b"tr");
 export_coreutils_main!(single_binary_main_unexpand, b"unexpand");
+
+// util-linux-small-01 (10 applets -> 116 native applets)
+export_coreutils_main!(rustbox_line_main, b"line");
+export_coreutils_main!(rustbox_setpgid_main, b"setpgid");
+export_coreutils_main!(rustbox_exch_main, b"exch");
+export_coreutils_main!(rustbox_ctrlaltdel_main, b"ctrlaltdel");
+export_coreutils_main!(rustbox_setsid_main, b"setsid");
+export_coreutils_main!(rustbox_choom_main, b"choom");
+export_coreutils_main!(rustbox_fadvise_main, b"fadvise");
+export_coreutils_main!(rustbox_colrm_main, b"colrm");
+export_coreutils_main!(rustbox_mcookie_main, b"mcookie");
+export_coreutils_main!(rustbox_rev_main, b"rev");

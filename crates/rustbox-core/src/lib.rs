@@ -35,6 +35,7 @@ pub mod size;
 pub mod sleep;
 pub mod sum;
 pub mod tsort;
+pub mod util_linux;
 pub mod utmp;
 pub mod wc_core;
 pub mod yes;

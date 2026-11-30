@@ -641,4 +641,27 @@ impl Sys for UnixStdSys {
     fn tiocswinsz_fd(&mut self, _fd: i32, _rows: u16, _cols: u16) -> Result<(), i32> {
         Err(25)
     }
+
+    fn fadvise_fd(&mut self, _fd: i32, _offset: i64, _len: i64, _advice: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn reboot_cad(&mut self, _hard: bool) -> Result<(), i32> {
+        Err(1)
+    }
+
+    fn setpgid_self(&mut self, _foreground: bool) -> Result<(), (&'static [u8], i32)> {
+        Err((b"setpgid failed", 95))
+    }
+
+    fn setsid_exec(
+        &mut self,
+        _force_fork: bool,
+        _wait_child: bool,
+        _ctty: bool,
+        _file: &[u8],
+        _argv: &[&[u8]],
+    ) -> Result<i32, (&'static [u8], i32)> {
+        Err((b"setsid failed", 95))
+    }
 }
