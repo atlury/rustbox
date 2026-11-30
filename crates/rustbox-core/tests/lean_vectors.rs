@@ -463,6 +463,21 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let m = rustbox_core::util_linux::minix_map_blocks(cnt);
         expected.push(format!("minixmap:{cnt}:{m}"));
     }
+    for (fac, lvl) in [(0u32, 0u32), (1, 5), (20, 3), (0x03ff, 7)] {
+        let pri = rustbox_core::util_linux::syslog_make_pri(fac, lvl);
+        let f = rustbox_core::util_linux::syslog_pri_facility(pri);
+        let l = rustbox_core::util_linux::syslog_pri_level(pri);
+        expected.push(format!("syslogpri:{fac}:{lvl}:{pri}:{f}:{l}"));
+    }
+    for col in [0u32, 1, 7, 8, 15, 79] {
+        let next = rustbox_core::util_linux::column_next_tab_stop(col);
+        expected.push(format!("colnext:{col}:{next}"));
+    }
+    for cap in [0u32, 1, 21, 31, 32, 40] {
+        let wi = rustbox_core::util_linux::cap_word_index(cap);
+        let bm = rustbox_core::util_linux::cap_bit_mask(cap);
+        expected.push(format!("capbit:{cap}:{wi}:{bm}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

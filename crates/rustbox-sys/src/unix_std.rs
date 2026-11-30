@@ -1208,4 +1208,61 @@ impl Sys for UnixStdSys {
     fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
         Err(38)
     }
+
+    fn unix_socket_connect(&mut self, _socket_path: &[u8], _sock_mode: u8) -> Result<i32, i32> {
+        Err(2)
+    }
+
+    fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn fchdir_fd(&mut self, _fd: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn fork_exec_wait_ns(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_exact: Option<&[(&[u8], &[u8])]>,
+    ) -> Result<i32, (u8, i32)> {
+        Err((0, 38))
+    }
+
+    fn prctl_op(&mut self, _option: i32, _arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        let u = self.getuid();
+        let e = self.geteuid();
+        Ok((u, e, e))
+    }
+
+    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        let g = self.getgid();
+        let e = self.getegid();
+        Ok((g, e, e))
+    }
+
+    fn setresuid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn setresgid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn capget_v3(&self, _pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
+        Err(38)
+    }
+
+    fn capset_v3(&mut self, _data: [(u32, u32, u32); 2]) -> Result<(), i32> {
+        Err(38)
+    }
 }

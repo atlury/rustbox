@@ -523,6 +523,23 @@ pub trait Sys {
     ) -> Result<Vec<u8>, (&'static [u8], i32)>;
     fn tioclinux_ioctl(&mut self, fd: i32, arg: &mut [u8]) -> Result<i32, i32>;
     fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32>;
+    fn unix_socket_connect(&mut self, socket_path: &[u8], sock_mode: u8) -> Result<i32, i32>;
+    fn setns_fd(&mut self, fd: i32, nstype: i32) -> Result<(), i32>;
+    fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32>;
+    fn fork_exec_wait_ns(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+    ) -> Result<i32, (u8, i32)>;
+    fn prctl_op(&mut self, option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> Result<i32, i32>;
+    fn prctl_get_pdeathsig(&self) -> Result<i32, i32>;
+    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32>;
+    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32>;
+    fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32>;
+    fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32>;
+    fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32>;
+    fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

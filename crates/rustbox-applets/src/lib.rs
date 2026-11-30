@@ -12,6 +12,7 @@ pub mod basename;
 pub mod basenc;
 pub mod bits;
 pub mod blkdiscard;
+pub mod blkid;
 pub mod blkpr;
 pub mod blockdev;
 pub mod blkzone;
@@ -31,6 +32,7 @@ pub use cksum::run_cksum_c_abi;
 pub mod col;
 pub mod colcrt;
 pub mod colrm;
+pub mod column;
 pub mod comm;
 pub mod common;
 pub mod copy_common;
@@ -49,6 +51,7 @@ mod dircolors_db;
 pub mod dirname;
 pub mod du;
 pub mod echo;
+pub mod eject;
 pub mod enosys;
 pub mod env;
 pub mod exch;
@@ -84,8 +87,10 @@ pub mod last;
 pub mod ldattach;
 pub mod link;
 pub mod ln;
+pub mod logger;
 pub mod logname;
 pub mod look;
+pub mod losetup;
 pub mod ls;
 pub mod lsclocks;
 pub mod lsirq;
@@ -111,8 +116,10 @@ pub mod nl;
 pub mod nohup;
 pub mod nologin;
 pub mod nproc;
+pub mod nsenter;
 pub mod numfmt;
 pub mod od;
+pub mod partx;
 pub mod paste;
 pub mod pathchk;
 pub mod pinky;
@@ -140,6 +147,7 @@ pub mod scriptreplay;
 pub mod seq;
 pub mod setarch;
 pub mod setpgid;
+pub mod setpriv;
 pub mod setsid;
 pub mod setterm;
 pub mod shred;
@@ -192,8 +200,10 @@ pub mod wdctl;
 pub mod whereis;
 pub mod who;
 pub mod whoami;
+pub mod wipefs;
 pub mod write;
 pub mod yes;
+pub mod zramctl;
 
 use rustbox_sys::Sys;
 
@@ -215,6 +225,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "basenc", run: basenc::run },
     NativeApplet { name: "bits", run: bits::run },
     NativeApplet { name: "blkdiscard", run: blkdiscard::run },
+    NativeApplet { name: "blkid", run: blkid::run },
     NativeApplet { name: "blkpr", run: blkpr::run },
     NativeApplet { name: "blkzone", run: blkzone::run },
     NativeApplet { name: "blockdev", run: blockdev::run },
@@ -232,6 +243,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "col", run: col::run },
     NativeApplet { name: "colcrt", run: colcrt::run },
     NativeApplet { name: "colrm", run: colrm::run },
+    NativeApplet { name: "column", run: column::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "copyfilerange", run: copyfilerange::run },
     NativeApplet { name: "coresched", run: coresched::run },
@@ -248,6 +260,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "eject", run: eject::run },
     NativeApplet { name: "enosys", run: enosys::run },
     NativeApplet { name: "env", run: env::run },
     NativeApplet { name: "exch", run: exch::run },
@@ -291,8 +304,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "linux32", run: setarch::run },
     NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
+    NativeApplet { name: "logger", run: logger::run },
     NativeApplet { name: "logname", run: logname::run },
     NativeApplet { name: "look", run: look::run },
+    NativeApplet { name: "losetup", run: losetup::run },
     NativeApplet { name: "ls", run: ls::run_ls },
     NativeApplet { name: "lsclocks", run: lsclocks::run },
     NativeApplet { name: "lsirq", run: lsirq::run },
@@ -322,11 +337,13 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "nohup", run: nohup::run },
     NativeApplet { name: "nologin", run: nologin::run },
     NativeApplet { name: "nproc", run: nproc::run },
+    NativeApplet { name: "nsenter", run: nsenter::run },
     NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "od", run: od::run },
     NativeApplet { name: "parisc", run: setarch::run },
     NativeApplet { name: "parisc32", run: setarch::run },
     NativeApplet { name: "parisc64", run: setarch::run },
+    NativeApplet { name: "partx", run: partx::run },
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pinky", run: pinky::run },
@@ -360,6 +377,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "seq", run: seq::run },
     NativeApplet { name: "setarch", run: setarch::run },
     NativeApplet { name: "setpgid", run: setpgid::run },
+    NativeApplet { name: "setpriv", run: setpriv::run },
     NativeApplet { name: "setsid", run: setsid::run },
     NativeApplet { name: "setterm", run: setterm::run },
     NativeApplet { name: "sha1sum", run: cksum::run_sha1sum },
@@ -420,9 +438,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "whereis", run: whereis::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
+    NativeApplet { name: "wipefs", run: wipefs::run },
     NativeApplet { name: "write", run: write::run },
     NativeApplet { name: "x86_64", run: setarch::run },
     NativeApplet { name: "yes", run: yes::run },
+    NativeApplet { name: "zramctl", run: zramctl::run },
 ];
 
 pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
@@ -464,7 +484,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 218);
+        assert_eq!(NATIVE_APPLETS.len(), 228);
     }
 
     #[test]
@@ -830,5 +850,39 @@ mod tests {
             sys.stdout,
             b"mkswap from util-linux 2.42.4 (features: extends-check, nocow, fallocate, blkid-check, uuid)\n"
         );
+
+        for name in [
+            b"column".as_slice(),
+            b"eject".as_slice(),
+            b"logger".as_slice(),
+            b"losetup".as_slice(),
+            b"nsenter".as_slice(),
+            b"partx".as_slice(),
+            b"setpriv".as_slice(),
+            b"wipefs".as_slice(),
+            b"zramctl".as_slice(),
+        ] {
+            let mut sys = MockSys::default();
+            assert_eq!(dispatch(name, name, &[b"--version"], &mut sys), Some(0));
+            assert!(sys.stdout.ends_with(b" from util-linux 2.42.4\n"));
+        }
+        let mut sys = MockSys::default();
+        assert_eq!(dispatch(b"blkid", b"blkid", &[b"--version"], &mut sys), Some(0));
+        assert_eq!(
+            sys.stdout,
+            b"blkid from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n"
+        );
+        let mut sys = MockSys::default();
+        sys.stdin = b"one two\nthree four\n".to_vec();
+        assert_eq!(dispatch(b"column", b"column", &[], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"one two\t\tthree four\n");
+        let mut sys = MockSys::default();
+        sys.stdin = b"one two\nthree four\n".to_vec();
+        assert_eq!(dispatch(b"column", b"column", &[b"-t"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"one    two\nthree  four\n");
+        let mut sys = MockSys::default();
+        sys.stdin = b"one two three four five\n".to_vec();
+        assert_eq!(dispatch(b"column", b"column", &[b"-c", b"12"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"one two three four five\n");
     }
 }

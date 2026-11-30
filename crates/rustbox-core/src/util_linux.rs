@@ -1367,6 +1367,36 @@ pub const fn minix_map_blocks(count: u32) -> u32 {
     count.wrapping_add(8191) >> 13
 }
 
+#[inline]
+pub const fn syslog_make_pri(facility: u32, level: u32) -> u32 {
+    ((facility & 0x03ff) << 3) | (level & 7)
+}
+
+#[inline]
+pub const fn syslog_pri_facility(pri: u32) -> u32 {
+    pri >> 3
+}
+
+#[inline]
+pub const fn syslog_pri_level(pri: u32) -> u32 {
+    pri & 7
+}
+
+#[inline]
+pub const fn column_next_tab_stop(col: u32) -> u32 {
+    col.wrapping_add(8) & 0xffff_fff8
+}
+
+#[inline]
+pub const fn cap_word_index(cap: u32) -> u32 {
+    cap >> 5
+}
+
+#[inline]
+pub const fn cap_bit_mask(cap: u32) -> u32 {
+    1u32 << (cap & 31)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

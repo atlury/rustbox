@@ -1276,4 +1276,57 @@ impl Sys for MockSys {
     fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
         Ok(0)
     }
+
+    fn unix_socket_connect(&mut self, _socket_path: &[u8], _sock_mode: u8) -> Result<i32, i32> {
+        Err(2)
+    }
+
+    fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn fchdir_fd(&mut self, _fd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn fork_exec_wait_ns(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_exact: Option<&[(&[u8], &[u8])]>,
+    ) -> Result<i32, (u8, i32)> {
+        Ok(0)
+    }
+
+    fn prctl_op(&mut self, _option: i32, _arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
+        Ok(0)
+    }
+
+    fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
+        Ok(0)
+    }
+
+    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        Ok((self.uid, self.euid, self.euid))
+    }
+
+    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        Ok((self.gid, self.egid, self.egid))
+    }
+
+    fn setresuid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn setresgid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn capget_v3(&self, _pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
+        Ok([(0, 0, 0), (0, 0, 0)])
+    }
+
+    fn capset_v3(&mut self, _data: [(u32, u32, u32); 2]) -> Result<(), i32> {
+        Ok(())
+    }
 }

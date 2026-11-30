@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 197 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 228 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -90,6 +90,7 @@ ul_small07_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.2
 ul_small08_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-08-stable/target/release/libutil_linux_small_08_normalized_reachable.a"
 ul_small09_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a"
 ul_small10_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a"
+ul_small11_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a"
 dispatch_obj_path = str(build / "src/.rustbox-dispatch.o")
 liblastlog2_path = "/rustbox-util-linux/canonical-clang-compdb/.libs/liblastlog2.a"
 libsqlite3_path = "/lib/x86_64-linux-gnu/libsqlite3.so"
@@ -220,6 +221,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_ul_small08 = 0
     dropped_ul_small09 = 0
     dropped_ul_small10 = 0
+    dropped_ul_small11 = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
     dropped_libsqlite3 = 0
@@ -371,6 +373,9 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == ul_small10_path:
             dropped_ul_small10 += 1
             continue
+        elif item == ul_small11_path:
+            dropped_ul_small11 += 1
+            continue
         elif item == liblastlog2_path:
             dropped_liblastlog2 += 1
             inputs.append(str(no_ll2_o))
@@ -432,6 +437,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_ul_small08 != 1
         or dropped_ul_small09 != 1
         or dropped_ul_small10 != 1
+        or dropped_ul_small11 != 1
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
         or dropped_libsqlite3 != 1
@@ -450,7 +456,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 dropped_wc_cpu_obj, dropped_numfmt_obj,
                 dropped_od_float_obj, dropped_printf_ld_obj, dropped_seq_ld_obj, dropped_sort_ld_obj,
                 dropped_ul_small01, dropped_ul_small02, dropped_ul_small03, dropped_ul_small04,
-                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, replaced_dispatch, dropped_liblastlog2,
+                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, replaced_dispatch, dropped_liblastlog2,
                 dropped_libsqlite3, seen_small01,
             )
         )
@@ -503,7 +509,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "s390x", "setarch", "sparc", "sparc32", "sparc32bash", "sparc64",
         "uname26", "x86_64",
     }
-    native_util_linux_112 = [
+    native_util_linux_122 = [
         "line", "setpgid", "exch", "ctrlaltdel", "setsid",
         "choom", "fadvise", "colrm", "mcookie", "rev",
         "pivot_root", "delpart", "addpart", "findfs", "nologin",
@@ -527,13 +533,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "enosys", "ipcs", "last", "lastb", "lsclocks",
         "lslocks", "lsmem", "mkfs.minix", "mkswap", "setterm",
         "uuidd",
+        "blkid", "column", "eject", "logger", "losetup",
+        "nsenter", "partx", "setpriv", "wipefs", "zramctl",
     ]
     for applet in native_coreutils_106:
         sym_name = "lbracket" if applet == "[" else applet
         expected_sym = f"single_binary_main_{sym_name}"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
-    for applet in native_util_linux_112:
+    for applet in native_util_linux_122:
         if applet in setarch_aliases:
             sym_name = "setarch"
         elif applet == "util-linux-kill":
@@ -580,6 +588,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "util_linux_small_08_normalized_reachable",
         "util_linux_small_09_normalized_reachable",
         "util_linux_small_10_normalized_reachable",
+        "util_linux_small_11_normalized_reachable",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -630,7 +639,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         ("clang", "/rustbox-util-linux/canonical-clang-compdb"),
         ("gcc", "/rustbox-util-linux/canonical-gcc-compdb"),
     ):
-        for ulb in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10"):
+        for ulb in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"):
             cmd = [
                 "python3", f"/work/tests/util-linux-small-{ulb}-differential.py",
                 "--canonical-directory", udir,
@@ -672,8 +681,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         raise AssertionError("excluded lastlog2 unexpectedly dispatched")
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_112),
-        "c2rust_raw_pointers_eliminated": 81838,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_122),
+        "c2rust_raw_pointers_eliminated": 88704,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -725,6 +734,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libutil_linux_small_08_normalized_reachable.a",
             "libutil_linux_small_09_normalized_reachable.a",
             "libutil_linux_small_10_normalized_reachable.a",
+            "libutil_linux_small_11_normalized_reachable.a",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -796,11 +806,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "util_linux_09_gcc": json.loads((receipt_dir / "diff-ul-09-gcc.json").read_text()),
         "util_linux_10_clang": json.loads((receipt_dir / "diff-ul-10-clang.json").read_text()),
         "util_linux_10_gcc": json.loads((receipt_dir / "diff-ul-10-gcc.json").read_text()),
+        "util_linux_11_clang": json.loads((receipt_dir / "diff-ul-11-clang.json").read_text()),
+        "util_linux_11_gcc": json.loads((receipt_dir / "diff-ul-11-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-218-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-228-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

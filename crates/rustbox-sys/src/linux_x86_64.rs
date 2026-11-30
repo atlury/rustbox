@@ -4972,4 +4972,229 @@ impl Sys for LinuxX86_64Sys {
         })?;
         Ok(ret as i32)
     }
+
+    fn unix_socket_connect(&mut self, socket_path: &[u8], sock_mode: u8) -> Result<i32, i32> {
+        const SYS_SOCKET: usize = 41;
+        const SYS_CONNECT: usize = 42;
+        const AF_UNIX: usize = 1;
+        const SOCK_STREAM: usize = 1;
+        const SOCK_DGRAM: usize = 2;
+        const EPROTOTYPE: i32 = 91;
+        if socket_path.len() >= 108 || socket_path.contains(&0) {
+            return Err(36);
+        }
+        let mut addr = [0u8; 110];
+        addr[0..2].copy_from_slice(&1u16.to_ne_bytes());
+        addr[2..2 + socket_path.len()].copy_from_slice(socket_path);
+        let addr_len = 2 + socket_path.len() + 1;
+        let try_connect = |stype: usize| -> Result<i32, i32> {
+            let s = cvt(unsafe { syscall3(SYS_SOCKET, AF_UNIX, stype, 0) })? as i32;
+            match cvt(unsafe { syscall3(SYS_CONNECT, s as isize as usize, addr.as_ptr() as usize, addr_len) }) {
+                Ok(_) => Ok(s),
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    Err(e)
+                }
+            }
+        };
+        match sock_mode {
+            1 => try_connect(SOCK_DGRAM),
+            2 => try_connect(SOCK_STREAM),
+            _ => match try_connect(SOCK_DGRAM) {
+                Ok(fd) => Ok(fd),
+                Err(EPROTOTYPE) => try_connect(SOCK_STREAM),
+                Err(e) => Err(e),
+            },
+        }
+    }
+
+    fn setns_fd(&mut self, fd: i32, nstype: i32) -> Result<(), i32> {
+        const SYS_SETNS: usize = 308;
+        cvt(unsafe { syscall2(SYS_SETNS, fd as isize as usize, nstype as isize as usize) })?;
+        Ok(())
+    }
+
+    fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32> {
+        const SYS_FCHDIR: usize = 81;
+        cvt(unsafe { syscall1(SYS_FCHDIR, fd as isize as usize) })?;
+        Ok(())
+    }
+
+    fn fork_exec_wait_ns(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+    ) -> Result<i32, (u8, i32)> {
+        const SIGCHLD: usize = 17;
+        set_signal_disposition(SIGCHLD, 0);
+        let pid = cvt(unsafe { syscall0(SYS_FORK) }).map_err(|e| (0u8, e))? as i32;
+        if pid == 0 {
+            let err = match env_exact {
+                Some(vars) => self.execvp_env_full(file, argv, vars, &[], &[], &[]),
+                None => self.execvp(file, argv),
+            };
+            let code = if err == 2 { 127 } else { 126 };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            loop {}
+        }
+        let mut status: i32 = 0;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    pid as isize as usize,
+                    (&mut status as *mut i32) as usize,
+                    2, // WUNTRACED
+                    0,
+                )
+            }) {
+                Ok(r) if r as i32 == pid && (status & 0xff) == 0x7f => {
+                    let me = unsafe { syscall0(SYS_GETPID) } as usize;
+                    let _ = unsafe { syscall2(SYS_KILL, me, 19) }; // SIGSTOP
+                    let _ = unsafe { syscall2(SYS_KILL, pid as isize as usize, 18) }; // SIGCONT
+                }
+                Ok(_) => {
+                    if (status & 0x7f) == 0 {
+                        return Ok((status >> 8) & 0xff);
+                    }
+                    let sig = status & 0x7f;
+                    let me = unsafe { syscall0(SYS_GETPID) } as usize;
+                    let _ = unsafe { syscall2(SYS_KILL, me, sig as usize) };
+                    return Err((1u8, 128 + sig));
+                }
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err((1u8, e)),
+            }
+        }
+    }
+
+    fn prctl_op(&mut self, option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> Result<i32, i32> {
+        let ret = cvt(unsafe {
+            syscall5(
+                SYS_PRCTL,
+                option as isize as usize,
+                arg2 as usize,
+                arg3 as usize,
+                arg4 as usize,
+                arg5 as usize,
+            )
+        })?;
+        Ok(ret as i32)
+    }
+
+    fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
+        const PR_GET_PDEATHSIG: usize = 2;
+        let mut sig: i32 = 0;
+        cvt(unsafe {
+            syscall5(SYS_PRCTL, PR_GET_PDEATHSIG, (&mut sig as *mut i32) as usize, 0, 0, 0)
+        })?;
+        Ok(sig)
+    }
+
+    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        const SYS_GETRESUID: usize = 118;
+        let (mut r, mut e, mut s) = (0u32, 0u32, 0u32);
+        cvt(unsafe {
+            syscall3(
+                SYS_GETRESUID,
+                (&mut r as *mut u32) as usize,
+                (&mut e as *mut u32) as usize,
+                (&mut s as *mut u32) as usize,
+            )
+        })?;
+        Ok((r, e, s))
+    }
+
+    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
+        const SYS_GETRESGID: usize = 120;
+        let (mut r, mut e, mut s) = (0u32, 0u32, 0u32);
+        cvt(unsafe {
+            syscall3(
+                SYS_GETRESGID,
+                (&mut r as *mut u32) as usize,
+                (&mut e as *mut u32) as usize,
+                (&mut s as *mut u32) as usize,
+            )
+        })?;
+        Ok((r, e, s))
+    }
+
+    fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
+        const SYS_SETRESUID: usize = 117;
+        cvt(unsafe { syscall3(SYS_SETRESUID, r as usize, e as usize, s as usize) })?;
+        Ok(())
+    }
+
+    fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
+        const SYS_SETRESGID: usize = 119;
+        cvt(unsafe { syscall3(SYS_SETRESGID, r as usize, e as usize, s as usize) })?;
+        Ok(())
+    }
+
+    fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
+        const SYS_CAPGET: usize = 125;
+        #[repr(C)]
+        struct CapHeader {
+            version: u32,
+            pid: i32,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CapData {
+            effective: u32,
+            permitted: u32,
+            inheritable: u32,
+        }
+        let mut hdr = CapHeader {
+            version: 0x2008_0522,
+            pid,
+        };
+        let mut data = [
+            CapData { effective: 0, permitted: 0, inheritable: 0 },
+            CapData { effective: 0, permitted: 0, inheritable: 0 },
+        ];
+        cvt(unsafe {
+            syscall2(
+                SYS_CAPGET,
+                (&mut hdr as *mut CapHeader) as usize,
+                data.as_mut_ptr() as usize,
+            )
+        })?;
+        Ok([
+            (data[0].effective, data[0].permitted, data[0].inheritable),
+            (data[1].effective, data[1].permitted, data[1].inheritable),
+        ])
+    }
+
+    fn capset_v3(&mut self, caps: [(u32, u32, u32); 2]) -> Result<(), i32> {
+        const SYS_CAPSET: usize = 126;
+        #[repr(C)]
+        struct CapHeader {
+            version: u32,
+            pid: i32,
+        }
+        #[repr(C)]
+        struct CapData {
+            effective: u32,
+            permitted: u32,
+            inheritable: u32,
+        }
+        let mut hdr = CapHeader {
+            version: 0x2008_0522,
+            pid: 0,
+        };
+        let data = [
+            CapData { effective: caps[0].0, permitted: caps[0].1, inheritable: caps[0].2 },
+            CapData { effective: caps[1].0, permitted: caps[1].1, inheritable: caps[1].2 },
+        ];
+        cvt(unsafe {
+            syscall2(
+                SYS_CAPSET,
+                (&mut hdr as *mut CapHeader) as usize,
+                data.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
 }
