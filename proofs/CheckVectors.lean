@@ -34,6 +34,7 @@ open RustboxCore.UtilLinuxSwapUnshare
 open RustboxCore.UtilLinuxFdiskLsfd
 open RustboxCore.PosixAclKmod
 open RustboxCore.TextDiffPatch
+open RustboxCore.ProcpsShadow
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -370,3 +371,11 @@ def main : IO Unit := do
     IO.println s!"asciifold:{b.toNat}:{(asciiFoldLower b).toNat}"
   for (f, s, l) in ([(1#32, 2#32, 1#32), (1#32, 2#32, 2#32), (1#32, 2#32, 3#32), (3#32, 0#32, 3#32), (3#32, 0#32, 6#32)] : List (BitVec 32 × BitVec 32 × BitVec 32)) do
     IO.println s!"sedstep:{f.toNat}:{s.toNat}:{l.toNat}:{sedStepMatch f s l}"
+  for sec in ([0#64, 86399#64, 86400#64, 1796083200#64] : List (BitVec 64)) do
+    IO.println s!"epochdays:{sec.toNat}:{(unixSecToEpochDays sec).toNat}"
+  for (cur, minb) in ([(0#64, 100000#64), (165536#64, 100000#64), (50000#64, 100000#64)] : List (BitVec 64 × BitVec 64)) do
+    IO.println s!"subidstart:{cur.toNat}:{minb.toNat}:{(subidNextStart cur minb).toNat}"
+  for (fa, af) in ([(false, false), (true, false), (true, true)] : List (Bool × Bool)) do
+    IO.println s!"pmapexit:{fa}:{af}:{(pmapExitCode fa af).toNat}"
+  for (id, ln) in ([(49#8, 22#16), (49#8, 21#16), (53#8, 43#16), (54#8, 86#16), (54#8, 10#16)] : List (BitVec 8 × BitVec 16)) do
+    IO.println s!"crypthashlen:{id.toNat}:{ln.toNat}:{cryptHashBodyValidLen id ln}"
