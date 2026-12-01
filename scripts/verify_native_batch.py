@@ -318,6 +318,15 @@ for lbl in ("clang", "gcc"):
 jobs.append(["python3", "/work/tests/curl-config-frontend.py", "--canonical", "/work/work/analysis/curl-8.23.0/oracle/curl-config-clang", "--native", str(curl_cfg_h), "--output", f"/work/{rel_out}/diff-curl-config.json"])
 jobs.append(["python3", "/work/tests/gawkbug-oracle-differential.py", "--canonical", "/rustbox-gawk/normalized-clang/gawkbug", "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-gawkbug.json"])
 
+for lbl, idir in (("clang", "/rustbox-inetutils/oracle-clang"), ("gcc", "/rustbox-inetutils/oracle-gcc")):
+    jobs.append(["python3", "/work/tests/inetutils-multicall-differential.py", "--canonical-root", idir, "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-inetutils-{{lbl}}.json"])
+
+for lbl, pdir in (("clang", "/rustbox-iproute2/programs-clang-18"), ("gcc", "/rustbox-iproute2/programs-gcc")):
+    jobs.append((
+        ["python3", "/work/tests/iproute2-multicall-differential.py", "--canonical-root", pdir, "--canonical-routel", f"{{pdir}}/routel", "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-iproute2-{{lbl}}.json"],
+        {{"PATH": f"{{pdir}}:" + os.environ.get("PATH", "")}},
+    ))
+
 for lbl, p_prog, p_lib, s_prog in (
     ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
     ("gcc", "/rustbox-procps/programs-gcc", "/rustbox-procps/oracle-gcc/library/.libs", "/rustbox-shadow/programs-gcc"),
@@ -325,8 +334,12 @@ for lbl, p_prog, p_lib, s_prog in (
     jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-procps-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-shadow-{{lbl}}.json"])
 
-def run_job(cmd):
-    subprocess.run(cmd, check=True)
+def run_job(item):
+    if isinstance(item, tuple):
+        cmd, extra_env = item
+        subprocess.run(cmd, check=True, env=dict(os.environ, **extra_env))
+    else:
+        subprocess.run(item, check=True)
 
 with ThreadPoolExecutor(max_workers=6) as pool:
     for fut in [pool.submit(run_job, cmd) for cmd in jobs]:
@@ -605,6 +618,53 @@ for case in (
     {{"applet": "gawkbug", "arguments": ["--version"], "status": 0}},
     {{"applet": "rmt", "arguments": [], "status": 0}},
     {{"applet": "tar", "arguments": ["--version"], "status": 0}},
+    {{"applet": "dnsdomainname", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ftp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ftpd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ifconfig", "arguments": ["--version"], "status": 0}},
+    {{"applet": "inetd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "inetutils-hostname", "arguments": ["--version"], "status": 0}},
+    {{"applet": "inetutils-logger", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ping", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ping6", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rcp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rexec", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rexecd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rlogin", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rlogind", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rsh", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rshd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "syslogd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "talk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "talkd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "telnet", "arguments": ["--version"], "status": 0}},
+    {{"applet": "telnetd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "tftp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "tftpd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "traceroute", "arguments": ["--version"], "status": 0}},
+    {{"applet": "uucpd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "whois", "arguments": ["--version"], "status": 0}},
+    {{"applet": "arpd", "arguments": ["-V"], "status": 1}},
+    {{"applet": "bridge", "arguments": ["-V"], "status": 0}},
+    {{"applet": "ctstat", "arguments": ["-h"], "status": 0}},
+    {{"applet": "dcb", "arguments": ["-V"], "status": 0}},
+    {{"applet": "devlink", "arguments": ["-V"], "status": 0}},
+    {{"applet": "dpll", "arguments": ["-V"], "status": 0}},
+    {{"applet": "genl", "arguments": ["-V"], "status": 0}},
+    {{"applet": "ifstat", "arguments": ["-V"], "status": 0}},
+    {{"applet": "ip", "arguments": ["-V"], "status": 0}},
+    {{"applet": "lnstat", "arguments": ["-h"], "status": 0}},
+    {{"applet": "netshaper", "arguments": ["-V"], "status": 0}},
+    {{"applet": "nstat", "arguments": ["-V"], "status": 0}},
+    {{"applet": "rdma", "arguments": ["-V"], "status": 0}},
+    {{"applet": "rtacct", "arguments": ["-V"], "status": 0}},
+    {{"applet": "rtmon", "arguments": ["-V"], "status": 0}},
+    {{"applet": "rtstat", "arguments": ["-h"], "status": 0}},
+    {{"applet": "ss", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tc", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tipc", "arguments": ["-V"], "status": 1}},
+    {{"applet": "vdpa", "arguments": ["-V"], "status": 0}},
+    {{"applet": "routel", "arguments": ["-h"], "status": 64}},
 ):
     vg_cases.append(("ul", case))
 
@@ -789,10 +849,14 @@ PY
         "gawk_clang": json.loads((out_dir / "diff-gawk-clang.json").read_text()),
         "gawk_gcc": json.loads((out_dir / "diff-gawk-gcc.json").read_text()),
         "gawkbug": json.loads((out_dir / "diff-gawkbug.json").read_text()),
+        "inetutils_clang": json.loads((out_dir / "diff-inetutils-clang.json").read_text()),
+        "inetutils_gcc": json.loads((out_dir / "diff-inetutils-gcc.json").read_text()),
+        "iproute2_clang": json.loads((out_dir / "diff-iproute2-clang.json").read_text()),
+        "iproute2_gcc": json.loads((out_dir / "diff-iproute2-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-366.json"
+    receipt_path = ROOT / "evidence" / "native-wave-413.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

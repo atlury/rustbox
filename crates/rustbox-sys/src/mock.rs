@@ -1437,4 +1437,8 @@ impl Sys for MockSys {
             .map(|_| ())
             .ok_or(61)
     }
+
+    fn netlink_dump_routes(&self, _family: u8) -> Result<Vec<crate::NetlinkRoute>, i32> {
+        Ok(Vec::new())
+    }
 }

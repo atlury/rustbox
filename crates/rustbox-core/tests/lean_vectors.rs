@@ -613,6 +613,24 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let (off, take) = rustbox_core::archive_net_awk::awk_substr_span(p, r, sl);
         expected.push(format!("awksubstr:{p}:{r}:{sl}:{off}:{take}"));
     }
+    for (fac, sev) in [(0usize, 0usize), (1, 5), (23, 7), (99, 12)] {
+        let pri = rustbox_core::inet_iproute::inet_syslog_pri(fac, sev);
+        expected.push(format!("inetsyslog:{fac}:{sev}:{pri}"));
+    }
+    for (is_v6, pfx) in [
+        (false, 0usize),
+        (false, 24),
+        (false, 64),
+        (true, 64),
+        (true, 200),
+    ] {
+        let clamped = rustbox_core::inet_iproute::clamp_prefix_len(is_v6, pfx);
+        expected.push(format!("netpfx:{is_v6}:{pfx}:{clamped}"));
+    }
+    for (len, col_width) in [(0usize, 15usize), (7, 15), (15, 15), (20, 15), (32, 32)] {
+        let pad = rustbox_core::inet_iproute::routel_field_pad(len, col_width);
+        expected.push(format!("routelpad:{len}:{col_width}:{pad}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

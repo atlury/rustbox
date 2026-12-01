@@ -95,11 +95,13 @@ pub mod hostid;
 pub mod hostname;
 pub mod hwclock;
 pub mod id;
+pub mod inetutils;
 pub mod install;
 pub mod ionice;
 pub mod ipcmk;
 pub mod ipcrm;
 pub mod ipcs;
+pub mod iproute2;
 pub mod irqtop;
 pub mod isosize;
 pub mod join;
@@ -248,6 +250,7 @@ pub mod waitpid;
 pub mod wall;
 pub mod wave27_catalog;
 pub mod wave28_catalog;
+pub mod wave29_catalog;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -272,6 +275,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "addpart", run: addpart::run },
     NativeApplet { name: "agetty", run: agetty::run },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
+    NativeApplet { name: "arpd", run: iproute2::run_arpd },
     NativeApplet { name: "attr", run: attr_tools::run_attr },
     NativeApplet { name: "awk", run: gawk::run_gawk_applet },
     NativeApplet { name: "b2sum", run: b2sum::run },
@@ -287,6 +291,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "blkzone", run: blkzone::run },
     NativeApplet { name: "blockdev", run: blockdev::run },
     NativeApplet { name: "bomtool", run: pkgconf::run_bomtool },
+    NativeApplet { name: "bridge", run: iproute2::run_bridge },
     NativeApplet { name: "cal", run: cal::run },
     NativeApplet { name: "captoinfo", run: ncurses::run_tic_applet },
     NativeApplet { name: "cat", run: cat::run },
@@ -318,14 +323,17 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
+    NativeApplet { name: "ctstat", run: iproute2::run_ctstat },
     NativeApplet { name: "curl", run: curl::run_applet },
     NativeApplet { name: "curl-config", run: curl::run_curl_config_applet },
     NativeApplet { name: "cut", run: cut::run },
     NativeApplet { name: "date", run: date::run },
     NativeApplet { name: "dc", run: bc_dc::run_dc_applet },
+    NativeApplet { name: "dcb", run: iproute2::run_dcb },
     NativeApplet { name: "dd", run: dd::run },
     NativeApplet { name: "delpart", run: delpart::run },
     NativeApplet { name: "depmod", run: kmod::run },
+    NativeApplet { name: "devlink", run: iproute2::run_devlink },
     NativeApplet { name: "df", run: df::run },
     NativeApplet { name: "diff", run: diffutils::run_diff },
     NativeApplet { name: "diff3", run: diffutils::run_diff3 },
@@ -333,6 +341,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dircolors", run: dircolors::run },
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "dmesg", run: dmesg::run },
+    NativeApplet { name: "dnsdomainname", run: inetutils::run_dnsdomainname_cmd },
+    NativeApplet { name: "dpll", run: iproute2::run_dpll },
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
     NativeApplet { name: "egrep", run: grep::run_egrep },
@@ -363,8 +373,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fsck.minix", run: fsck_minix::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
     NativeApplet { name: "fstrim", run: fstrim::run },
+    NativeApplet { name: "ftp", run: inetutils::run_ftp },
+    NativeApplet { name: "ftpd", run: inetutils::run_ftpd },
     NativeApplet { name: "gawk", run: gawk::run_gawk_applet },
     NativeApplet { name: "gawkbug", run: gawk::run_gawkbug_applet },
+    NativeApplet { name: "genl", run: iproute2::run_genl },
     NativeApplet { name: "getfacl", run: acl_tools::run_getfacl },
     NativeApplet { name: "getfattr", run: attr_tools::run_getfattr },
     NativeApplet { name: "getino", run: getino::run },
@@ -389,11 +402,17 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "i386", run: setarch::run },
     NativeApplet { name: "ia64", run: setarch::run },
     NativeApplet { name: "id", run: id::run },
+    NativeApplet { name: "ifconfig", run: inetutils::run_ifconfig },
+    NativeApplet { name: "ifstat", run: iproute2::run_ifstat },
+    NativeApplet { name: "inetd", run: inetutils::run_inetd },
+    NativeApplet { name: "inetutils-hostname", run: inetutils::run_inetutils_hostname },
+    NativeApplet { name: "inetutils-logger", run: inetutils::run_inetutils_logger },
     NativeApplet { name: "infocmp", run: ncurses::run_infocmp_applet },
     NativeApplet { name: "infotocap", run: ncurses::run_tic_applet },
     NativeApplet { name: "insmod", run: kmod::run },
     NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "ionice", run: ionice::run },
+    NativeApplet { name: "ip", run: iproute2::run_ip },
     NativeApplet { name: "ipcmk", run: ipcmk::run },
     NativeApplet { name: "ipcrm", run: ipcrm::run },
     NativeApplet { name: "ipcs", run: ipcs::run },
@@ -413,6 +432,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "linux32", run: setarch::run },
     NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
+    NativeApplet { name: "lnstat", run: iproute2::run_lnstat },
     NativeApplet { name: "locate", run: findutils::run_locate_applet },
     NativeApplet { name: "logger", run: logger::run },
     NativeApplet { name: "login", run: login::run },
@@ -455,6 +475,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mv", run: mv::run },
     NativeApplet { name: "namei", run: namei::run },
     NativeApplet { name: "ncursesw6-config", run: ncurses::run_config_applet },
+    NativeApplet { name: "netshaper", run: iproute2::run_netshaper },
     NativeApplet { name: "newgidmap", run: shadow::run },
     NativeApplet { name: "newgrp", run: newgrp::run },
     NativeApplet { name: "newuidmap", run: shadow::run },
@@ -465,6 +486,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "nologin", run: nologin::run },
     NativeApplet { name: "nproc", run: nproc::run },
     NativeApplet { name: "nsenter", run: nsenter::run },
+    NativeApplet { name: "nstat", run: iproute2::run_nstat },
     NativeApplet { name: "numfmt", run: numfmt::run },
     NativeApplet { name: "od", run: od::run },
     NativeApplet { name: "parisc", run: setarch::run },
@@ -480,6 +502,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pgrep", run: procps::run },
     NativeApplet { name: "pidof", run: procps::run },
     NativeApplet { name: "pidwait", run: procps::run },
+    NativeApplet { name: "ping", run: inetutils::run_ping },
+    NativeApplet { name: "ping6", run: inetutils::run_ping6 },
     NativeApplet { name: "pinky", run: pinky::run },
     NativeApplet { name: "pipesz", run: pipesz::run },
     NativeApplet { name: "pivot_root", run: pivot_root::run },
@@ -504,6 +528,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pwdx", run: procps::run },
     NativeApplet { name: "pwunconv", run: shadow::run },
     NativeApplet { name: "raw", run: raw::run },
+    NativeApplet { name: "rcp", run: inetutils::run_rcp },
+    NativeApplet { name: "rdma", run: iproute2::run_rdma },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "readprofile", run: readprofile::run },
     NativeApplet { name: "realpath", run: realpath::run },
@@ -512,12 +538,22 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "reset", run: ncurses::run_tset_applet },
     NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
+    NativeApplet { name: "rexec", run: inetutils::run_rexec },
+    NativeApplet { name: "rexecd", run: inetutils::run_rexecd },
     NativeApplet { name: "rfkill", run: rfkill::run },
+    NativeApplet { name: "rlogin", run: inetutils::run_rlogin },
+    NativeApplet { name: "rlogind", run: inetutils::run_rlogind },
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "rmmod", run: kmod::run },
     NativeApplet { name: "rmt", run: tar::run_rmt_applet },
+    NativeApplet { name: "routel", run: iproute2::run_routel },
+    NativeApplet { name: "rsh", run: inetutils::run_rsh },
+    NativeApplet { name: "rshd", run: inetutils::run_rshd },
+    NativeApplet { name: "rtacct", run: iproute2::run_rtacct },
     NativeApplet { name: "rtcwake", run: rtcwake::run },
+    NativeApplet { name: "rtmon", run: iproute2::run_rtmon },
+    NativeApplet { name: "rtstat", run: iproute2::run_rtstat },
     NativeApplet { name: "runuser", run: runuser::run },
     NativeApplet { name: "s390", run: setarch::run },
     NativeApplet { name: "s390x", run: setarch::run },
@@ -562,6 +598,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "sparc64", run: setarch::run },
     NativeApplet { name: "spdxtool", run: pkgconf::run_spdxtool },
     NativeApplet { name: "split", run: split::run },
+    NativeApplet { name: "ss", run: iproute2::run_ss },
     NativeApplet { name: "stat", run: stat::run },
     NativeApplet { name: "stdbuf", run: stdbuf::run },
     NativeApplet { name: "stty", run: stty::run },
@@ -574,21 +611,31 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "switch_root", run: switch_root::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "sysctl", run: procps::run },
+    NativeApplet { name: "syslogd", run: inetutils::run_syslogd },
     NativeApplet { name: "tabs", run: ncurses::run_tabs_applet },
     NativeApplet { name: "tac", run: tac::run },
     NativeApplet { name: "tail", run: tail::run },
+    NativeApplet { name: "talk", run: inetutils::run_talk },
+    NativeApplet { name: "talkd", run: inetutils::run_talkd },
     NativeApplet { name: "tar", run: tar::run_tar_applet },
     NativeApplet { name: "taskset", run: taskset::run },
+    NativeApplet { name: "tc", run: iproute2::run_tc },
     NativeApplet { name: "tee", run: tee::run },
+    NativeApplet { name: "telnet", run: inetutils::run_telnet },
+    NativeApplet { name: "telnetd", run: inetutils::run_telnetd },
     NativeApplet { name: "test", run: test_applet::run },
+    NativeApplet { name: "tftp", run: inetutils::run_tftp },
+    NativeApplet { name: "tftpd", run: inetutils::run_tftpd },
     NativeApplet { name: "tic", run: ncurses::run_tic_applet },
     NativeApplet { name: "timeout", run: timeout::run },
+    NativeApplet { name: "tipc", run: iproute2::run_tipc },
     NativeApplet { name: "tload", run: procps::run },
     NativeApplet { name: "toe", run: ncurses::run_toe_applet },
     NativeApplet { name: "top", run: procps::run },
     NativeApplet { name: "touch", run: touch::run },
     NativeApplet { name: "tput", run: ncurses::run_tput_applet },
     NativeApplet { name: "tr", run: tr::run },
+    NativeApplet { name: "traceroute", run: inetutils::run_traceroute },
     NativeApplet { name: "true", run: true_false::run_true },
     NativeApplet { name: "truncate", run: truncate::run },
     NativeApplet { name: "tset", run: ncurses::run_tset_applet },
@@ -612,10 +659,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "users", run: users::run },
     NativeApplet { name: "util-linux-kill", run: ul_kill::run },
     NativeApplet { name: "utmpdump", run: utmpdump::run },
+    NativeApplet { name: "uucpd", run: inetutils::run_uucpd },
     NativeApplet { name: "uuidd", run: uuidd::run },
     NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "uuidparse", run: uuidparse::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
+    NativeApplet { name: "vdpa", run: iproute2::run_vdpa },
     NativeApplet { name: "vigr", run: vipw::run },
     NativeApplet { name: "vipw", run: vipw::run },
     NativeApplet { name: "vmstat", run: procps::run },
@@ -628,6 +677,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "whereis", run: whereis::run },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
+    NativeApplet { name: "whois", run: inetutils::run_whois },
     NativeApplet { name: "wipefs", run: wipefs::run },
     NativeApplet { name: "write", run: write::run },
     NativeApplet { name: "x86_64", run: setarch::run },
@@ -658,6 +708,14 @@ pub fn dispatch(
         && rustbox_core::diag::short_program_name(program_name) == b"util-linux-kill"
     {
         b"kill".as_slice()
+    } else if resolved == b"inetutils-hostname"
+        && rustbox_core::diag::short_program_name(program_name) == b"inetutils-hostname"
+    {
+        b"hostname".as_slice()
+    } else if resolved == b"inetutils-logger"
+        && rustbox_core::diag::short_program_name(program_name) == b"inetutils-logger"
+    {
+        b"logger".as_slice()
     } else {
         program_name
     };
@@ -675,7 +733,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 366);
+        assert_eq!(NATIVE_APPLETS.len(), 413);
     }
 
     #[test]

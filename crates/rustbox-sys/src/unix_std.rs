@@ -1329,4 +1329,8 @@ impl Sys for UnixStdSys {
     ) -> Result<(), i32> {
         Err(38)
     }
+
+    fn netlink_dump_routes(&self, _family: u8) -> Result<Vec<crate::NetlinkRoute>, i32> {
+        Ok(Vec::new())
+    }
 }

@@ -5,8 +5,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
-    FileKind, FileStat, FloppyParam, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, Sys,
-    TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, FloppyParam, NetlinkRoute, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep,
+    Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 const SYS_READ: usize = 0;
@@ -5588,5 +5588,223 @@ impl Sys for LinuxX86_64Sys {
             SYS_LREMOVEXATTR
         };
         cvt(unsafe { syscall2(nr, c_path.as_ptr() as usize, c_name.as_ptr() as usize) }).map(|_| ())
+    }
+
+    fn netlink_dump_routes(&self, family: u8) -> Result<Vec<NetlinkRoute>, i32> {
+        const SYS_SOCKET: usize = 41;
+        const SYS_SENDTO: usize = 44;
+        const SYS_RECVFROM: usize = 45;
+        const SYS_BIND: usize = 49;
+        const AF_NETLINK: usize = 16;
+        const SOCK_RAW_CLOEXEC: usize = 3 | 0x80000;
+        const NETLINK_ROUTE: usize = 0;
+        const NLM_F_REQUEST: u16 = 0x0001;
+        const NLM_F_MULTI: u16 = 0x0002;
+        const NLM_F_DUMP: u16 = 0x0300;
+        const NLMSG_NOOP: u16 = 1;
+        const NLMSG_ERROR: u16 = 2;
+        const NLMSG_DONE: u16 = 3;
+        const RTM_NEWLINK: u16 = 16;
+        const RTM_GETLINK: u16 = 18;
+        const RTM_NEWROUTE: u16 = 24;
+        const RTM_GETROUTE: u16 = 26;
+        const IFLA_IFNAME: u16 = 3;
+        const RTA_DST: u16 = 1;
+        const RTA_OIF: u16 = 4;
+        const RTA_GATEWAY: u16 = 5;
+        const RTA_PRIORITY: u16 = 6;
+        const RTA_PREFSRC: u16 = 7;
+        const RTA_TABLE: u16 = 15;
+
+        fn nl_dump_messages(fd: usize, msg_type: u16, seq: u32, payload: &[u8]) -> Result<Vec<(u16, Vec<u8>)>, i32> {
+            let total_len = (16 + payload.len()) as u32;
+            let mut req = Vec::with_capacity(total_len as usize);
+            req.extend_from_slice(&total_len.to_ne_bytes());
+            req.extend_from_slice(&msg_type.to_ne_bytes());
+            req.extend_from_slice(&(NLM_F_REQUEST | NLM_F_DUMP).to_ne_bytes());
+            req.extend_from_slice(&seq.to_ne_bytes());
+            req.extend_from_slice(&0u32.to_ne_bytes());
+            req.extend_from_slice(payload);
+
+            let mut addr = [0u8; 12];
+            addr[0..2].copy_from_slice(&(AF_NETLINK as u16).to_ne_bytes());
+            cvt(unsafe {
+                syscall6(
+                    SYS_SENDTO,
+                    fd,
+                    req.as_ptr() as usize,
+                    req.len(),
+                    0,
+                    addr.as_ptr() as usize,
+                    addr.len(),
+                )
+            })?;
+
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 32768];
+            'outer: loop {
+                let n = cvt(unsafe {
+                    syscall6(
+                        SYS_RECVFROM,
+                        fd,
+                        buf.as_mut_ptr() as usize,
+                        buf.len(),
+                        0,
+                        0,
+                        0,
+                    )
+                })?;
+                if n == 0 {
+                    break;
+                }
+                let mut offset = 0usize;
+                let mut seen_multi = false;
+                while offset + 16 <= n {
+                    let msg_len = u32::from_ne_bytes([
+                        buf[offset],
+                        buf[offset + 1],
+                        buf[offset + 2],
+                        buf[offset + 3],
+                    ]) as usize;
+                    let nl_type = u16::from_ne_bytes([buf[offset + 4], buf[offset + 5]]);
+                    let nl_flags = u16::from_ne_bytes([buf[offset + 6], buf[offset + 7]]);
+                    if (nl_flags & NLM_F_MULTI) != 0 {
+                        seen_multi = true;
+                    }
+                    if msg_len < 16 || offset + msg_len > n {
+                        break;
+                    }
+                    let body = &buf[offset + 16..offset + msg_len];
+                    if nl_type == NLMSG_DONE {
+                        break 'outer;
+                    }
+                    if nl_type == NLMSG_ERROR {
+                        if body.len() >= 4 {
+                            let err = i32::from_ne_bytes([body[0], body[1], body[2], body[3]]);
+                            if err < 0 {
+                                return Err(-err);
+                            }
+                        }
+                        break 'outer;
+                    }
+                    if nl_type != NLMSG_NOOP {
+                        out.push((nl_type, body.to_vec()));
+                    }
+                    let aligned = (msg_len + 3) & !3;
+                    if aligned == 0 {
+                        break;
+                    }
+                    offset += aligned;
+                }
+                if !seen_multi {
+                    break;
+                }
+            }
+            Ok(out)
+        }
+
+        fn parse_attrs(mut slice: &[u8]) -> Vec<(u16, &[u8])> {
+            let mut attrs = Vec::new();
+            while slice.len() >= 4 {
+                let len = u16::from_ne_bytes([slice[0], slice[1]]) as usize;
+                let kind = u16::from_ne_bytes([slice[2], slice[3]]) & 0x3fff;
+                if len < 4 || len > slice.len() {
+                    break;
+                }
+                attrs.push((kind, &slice[4..len]));
+                let aligned = (len + 3) & !3;
+                if aligned >= slice.len() {
+                    break;
+                }
+                slice = &slice[aligned..];
+            }
+            attrs
+        }
+
+        let fd = cvt(unsafe { syscall3(SYS_SOCKET, AF_NETLINK, SOCK_RAW_CLOEXEC, NETLINK_ROUTE) })?;
+        let res = (|| -> Result<Vec<NetlinkRoute>, i32> {
+            let mut bind_addr = [0u8; 12];
+            bind_addr[0..2].copy_from_slice(&(AF_NETLINK as u16).to_ne_bytes());
+            cvt(unsafe { syscall3(SYS_BIND, fd, bind_addr.as_ptr() as usize, bind_addr.len()) })?;
+
+            let link_req = [0u8; 16];
+            let link_msgs = nl_dump_messages(fd, RTM_GETLINK, 1, &link_req)?;
+            let mut ifnames: Vec<(u32, Vec<u8>)> = Vec::new();
+            for (nl_type, body) in link_msgs {
+                if nl_type == RTM_NEWLINK && body.len() >= 16 {
+                    let ifi_index = u32::from_ne_bytes([body[4], body[5], body[6], body[7]]);
+                    for (kind, val) in parse_attrs(&body[16..]) {
+                        if kind == IFLA_IFNAME {
+                            let name = val.split(|&b| b == 0).next().unwrap_or(val);
+                            ifnames.push((ifi_index, name.to_vec()));
+                        }
+                    }
+                }
+            }
+
+            let mut route_req = [0u8; 12];
+            route_req[0] = family;
+            let route_msgs = nl_dump_messages(fd, RTM_GETROUTE, 2, &route_req)?;
+            let mut routes = Vec::new();
+            for (nl_type, body) in route_msgs {
+                if nl_type != RTM_NEWROUTE || body.len() < 12 {
+                    continue;
+                }
+                let rtm_family = body[0];
+                if family != 0 && rtm_family != family {
+                    continue;
+                }
+                let dst_len = body[1];
+                let mut table = body[4] as u32;
+                let protocol = body[5];
+                let scope = body[6];
+                let rtm_type = body[7];
+                let flags = u32::from_ne_bytes([body[8], body[9], body[10], body[11]]);
+                let mut dst = Vec::new();
+                let mut gateway = Vec::new();
+                let mut prefsrc = Vec::new();
+                let mut dev = Vec::new();
+                let mut metric = None;
+
+                for (kind, val) in parse_attrs(&body[12..]) {
+                    match kind {
+                        RTA_DST => dst = val.to_vec(),
+                        RTA_GATEWAY => gateway = val.to_vec(),
+                        RTA_PREFSRC => prefsrc = val.to_vec(),
+                        RTA_PRIORITY if val.len() >= 4 => {
+                            metric = Some(u32::from_ne_bytes([val[0], val[1], val[2], val[3]]));
+                        }
+                        RTA_TABLE if val.len() >= 4 => {
+                            table = u32::from_ne_bytes([val[0], val[1], val[2], val[3]]);
+                        }
+                        RTA_OIF if val.len() >= 4 => {
+                            let idx = u32::from_ne_bytes([val[0], val[1], val[2], val[3]]);
+                            if let Some((_, name)) = ifnames.iter().find(|(i, _)| *i == idx) {
+                                dev = name.clone();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                routes.push(NetlinkRoute {
+                    family: rtm_family,
+                    dst_len,
+                    table,
+                    protocol,
+                    scope,
+                    rtm_type,
+                    flags,
+                    dst,
+                    gateway,
+                    prefsrc,
+                    dev,
+                    metric,
+                });
+            }
+            Ok(routes)
+        })();
+        unsafe { syscall1(SYS_CLOSE, fd) };
+        res
     }
 }

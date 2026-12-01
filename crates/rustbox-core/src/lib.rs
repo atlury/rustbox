@@ -23,6 +23,7 @@ pub mod factor;
 pub mod fnmatch_glob;
 pub mod getopt;
 pub mod hostid;
+pub mod inet_iproute;
 pub mod locale;
 pub mod mcel;
 pub mod mode;

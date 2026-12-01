@@ -131,6 +131,24 @@ tar_vasn_path = str(build / "src/.rustbox-tar/vasnprintf.o")
 gawk_audit_path = str(build / "src/.rustbox-gawk/libgawk_5_4_0_core.a")
 gawk_pma_path = "/work/build/gawk-5.4.0-hybrid/c-residue/pma.o"
 gawkbug_obj_path = str(build / "src/.rustbox-gawkbug.o")
+inet_progs = [
+    "dnsdomainname", "ftp", "ftpd", "hostname", "ifconfig", "inetd", "logger",
+    "ping", "ping6", "rcp", "rexec", "rexecd", "rlogin", "rlogind", "rsh", "rshd",
+    "syslogd", "talk", "talkd", "telnet", "telnetd", "tftp", "tftpd",
+    "traceroute", "uucpd", "whois",
+]
+inet_archive_paths = {
+    str(build / f"src/.rustbox-inetutils/{p}/lib{p}_audit.a") for p in inet_progs
+}
+inet_telnet_pargs_path = str(build / "src/.rustbox-inetutils/telnet/libgnu_a-printf-args.o")
+ipr_progs = [
+    "arpd", "bridge", "dcb", "devlink", "dpll", "genl", "ifstat", "ip", "lnstat",
+    "netshaper", "nstat", "rdma", "rtacct", "rtmon", "ss", "tc", "tipc", "vdpa",
+]
+ipr_archive_paths = {
+    str(build / f"src/.rustbox-iproute2/{p}/lib{p}_audit.a") for p in ipr_progs
+}
+ipr_routel_path = str(build / "src/.rustbox-iproute2-routel.o")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -297,6 +315,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_gawk_audit = 0
     dropped_gawk_pma = 0
     dropped_gawkbug = 0
+    dropped_inet = set()
+    dropped_inet_telnet_pargs = 0
+    dropped_ipr = set()
+    dropped_ipr_routel = 0
     seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
@@ -558,6 +580,18 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == gawkbug_obj_path:
             dropped_gawkbug += 1
             continue
+        elif item in inet_archive_paths:
+            dropped_inet.add(item)
+            continue
+        elif item == inet_telnet_pargs_path:
+            dropped_inet_telnet_pargs += 1
+            continue
+        elif item in ipr_archive_paths:
+            dropped_ipr.add(item)
+            continue
+        elif item == ipr_routel_path:
+            dropped_ipr_routel += 1
+            continue
         elif item == procps_path:
             seen_procps += 1
             inputs.append(str(rt_procps))
@@ -659,6 +693,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_gawk_audit != 1
         or dropped_gawk_pma != 1
         or dropped_gawkbug != 1
+        or len(dropped_inet) != len(inet_progs)
+        or dropped_inet_telnet_pargs != 1
+        or len(dropped_ipr) != len(ipr_progs)
+        or dropped_ipr_routel != 1
         or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
@@ -798,6 +836,18 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "m4", "bc", "dc", "find", "locate", "updatedb", "xargs",
         "clear", "infocmp", "ncursesw6_config", "tabs", "tic", "toe", "tput", "tset",
         "curl", "curl_config", "tar", "rmt", "gawk", "gawkbug",
+        "inetutils_dnsdomainname", "inetutils_ftp", "inetutils_ftpd", "inetutils_hostname",
+        "inetutils_ifconfig", "inetutils_inetd", "inetutils_logger", "inetutils_ping",
+        "inetutils_ping6", "inetutils_rcp", "inetutils_rexec", "inetutils_rexecd",
+        "inetutils_rlogin", "inetutils_rlogind", "inetutils_rsh", "inetutils_rshd",
+        "inetutils_syslogd", "inetutils_talk", "inetutils_talkd", "inetutils_telnet",
+        "inetutils_telnetd", "inetutils_tftp", "inetutils_tftpd", "inetutils_traceroute",
+        "inetutils_uucpd", "inetutils_whois",
+        "iproute2_arpd", "iproute2_bridge", "iproute2_dcb", "iproute2_devlink",
+        "iproute2_dpll", "iproute2_genl", "iproute2_ifstat", "iproute2_ip",
+        "iproute2_lnstat", "iproute2_netshaper", "iproute2_nstat", "iproute2_rdma",
+        "iproute2_rtacct", "iproute2_rtmon", "iproute2_ss", "iproute2_tc",
+        "iproute2_tipc", "iproute2_vdpa", "iproute2_routel",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -858,6 +908,14 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "curl_8_23_0_normalized_audit",
         "tar_1_35_normalized_audit",
         "gawk_5_4_0_core",
+        "dnsdomainname_audit",
+        "hostname_audit",
+        "telnet_audit",
+        "ping_audit",
+        "ip_audit",
+        "tc_audit",
+        "ss_audit",
+        "bridge_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -1023,6 +1081,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     diff_jobs.append(["python3", "/work/tests/curl-config-frontend.py", "--canonical", "/work/work/analysis/curl-8.23.0/oracle/curl-config-clang", "--native", str(curl_cfg_h), "--output", str(receipt_dir / "diff-curl-config.json")])
     diff_jobs.append(["python3", "/work/tests/gawkbug-oracle-differential.py", "--canonical", "/rustbox-gawk/normalized-clang/gawkbug", "--rustbox", str(stripped), "--output", str(receipt_dir / "diff-gawkbug.json")])
 
+    for lbl, idir in (("clang", "/rustbox-inetutils/oracle-clang"), ("gcc", "/rustbox-inetutils/oracle-gcc")):
+        diff_jobs.append(["python3", "/work/tests/inetutils-multicall-differential.py", "--canonical-root", idir, "--rustbox", str(stripped), "--output", str(receipt_dir / f"diff-inetutils-{lbl}.json")])
+
+    for lbl, pdir in (("clang", "/rustbox-iproute2/programs-clang-18"), ("gcc", "/rustbox-iproute2/programs-gcc")):
+        diff_jobs.append((
+            ["python3", "/work/tests/iproute2-multicall-differential.py", "--canonical-root", pdir, "--canonical-routel", f"{pdir}/routel", "--rustbox", str(stripped), "--output", str(receipt_dir / f"diff-iproute2-{lbl}.json")],
+            {"PATH": f"{pdir}:" + os.environ.get("PATH", "")},
+        ))
+
     for lbl, p_prog, p_lib, s_prog in (
         ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
         ("gcc", "/rustbox-procps/programs-gcc", "/rustbox-procps/oracle-gcc/library/.libs", "/rustbox-shadow/programs-gcc"),
@@ -1030,8 +1097,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         diff_jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-procps-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-shadow-{lbl}.json")])
 
-    def _run_diff(cmd):
-        subprocess.run(cmd, check=True)
+    def _run_diff(item):
+        if isinstance(item, tuple):
+            cmd, extra_env = item
+            subprocess.run(cmd, check=True, env=dict(os.environ, **extra_env))
+        else:
+            subprocess.run(item, check=True)
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         for fut in [pool.submit(_run_diff, cmd) for cmd in diff_jobs]:
@@ -1084,8 +1155,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 106,
-        "c2rust_raw_pointers_eliminated": 506450,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 153,
+        "c2rust_raw_pointers_eliminated": 817769,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -1175,6 +1246,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libgawk_5_4_0_core.a",
             "pma.o",
             ".rustbox-gawkbug.o",
+            *[f"lib{p}_audit.a" for p in inet_progs],
+            "libgnu_a-printf-args.o",
+            *[f"lib{p}_audit.a" for p in ipr_progs],
+            ".rustbox-iproute2-routel.o",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -1294,11 +1369,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "gawk_clang": json.loads((receipt_dir / "diff-gawk-clang.json").read_text()),
         "gawk_gcc": json.loads((receipt_dir / "diff-gawk-gcc.json").read_text()),
         "gawkbug": json.loads((receipt_dir / "diff-gawkbug.json").read_text()),
+        "inetutils_clang": json.loads((receipt_dir / "diff-inetutils-clang.json").read_text()),
+        "inetutils_gcc": json.loads((receipt_dir / "diff-inetutils-gcc.json").read_text()),
+        "iproute2_clang": json.loads((receipt_dir / "diff-iproute2-clang.json").read_text()),
+        "iproute2_gcc": json.loads((receipt_dir / "diff-iproute2-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-366-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-413-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

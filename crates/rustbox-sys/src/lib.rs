@@ -17,6 +17,22 @@ pub struct UtsName {
     pub machine: Vec<u8>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetlinkRoute {
+    pub family: u8,
+    pub dst_len: u8,
+    pub table: u32,
+    pub protocol: u8,
+    pub scope: u8,
+    pub rtm_type: u8,
+    pub flags: u32,
+    pub dst: Vec<u8>,
+    pub gateway: Vec<u8>,
+    pub prefsrc: Vec<u8>,
+    pub dev: Vec<u8>,
+    pub metric: Option<u32>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Symlink,
@@ -578,6 +594,8 @@ pub trait Sys {
         name: &[u8],
         follow_symlinks: bool,
     ) -> Result<(), i32>;
+
+    fn netlink_dump_routes(&self, family: u8) -> Result<Vec<NetlinkRoute>, i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
