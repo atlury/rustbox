@@ -35,6 +35,7 @@ open RustboxCore.UtilLinuxFdiskLsfd
 open RustboxCore.PosixAclKmod
 open RustboxCore.TextDiffPatch
 open RustboxCore.ProcpsShadow
+open RustboxCore.DevTextTools
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -379,3 +380,15 @@ def main : IO Unit := do
     IO.println s!"pmapexit:{fa}:{af}:{(pmapExitCode fa af).toNat}"
   for (id, ln) in ([(49#8, 22#16), (49#8, 21#16), (53#8, 43#16), (54#8, 86#16), (54#8, 10#16)] : List (BitVec 8 × BitVec 16)) do
     IO.println s!"crypthashlen:{id.toNat}:{ln.toNat}:{cryptHashBodyValidLen id ln}"
+  for d in ([(0 : BitVec 16), 10#16, 127#16, 128#16, BitVec.ofInt 16 (-5), BitVec.ofInt 16 (-127), BitVec.ofInt 16 (-128), BitVec.ofInt 16 (-200)] : List (BitVec 16)) do
+    let single := locate02IsSingleByte d
+    let hi := locate02EscapeHi d
+    let lo := locate02EscapeLo d
+    let rt := locate02EscapeUnpack hi lo
+    IO.println s!"locate02:{d.toNat}:{single}:{hi.toNat}:{lo.toNat}:{rt.toNat}"
+  for (nb, bc) in ([(10#32, 2#32), (11#32, 2#32), (35#32, 1#32), (35#32, 2#32)] : List (BitVec 32 × BitVec 32)) do
+    IO.println s!"terminfopad:{nb.toNat}:{bc.toNat}:{(terminfoPadBytes nb bc).toNat}"
+  for mn in ([0#32, 80#32, 32767#32, 32768#32, 100000#32] : List (BitVec 32)) do
+    IO.println s!"terminfomagic:{mn.toNat}:{(terminfoMagic mn).toNat}"
+  for (a, b, s) in ([(0, 0, 0), (5, 5, 20), (15, 15, 20), (30, 10, 20)] : List (Nat × Nat × Nat)) do
+    IO.println s!"bcmulscale:{a}:{b}:{s}:{bcMulScale a b s}"
