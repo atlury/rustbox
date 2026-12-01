@@ -80,6 +80,8 @@ pub fn run_less(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     | b"--SILENT"
                     | b"--dumb"
                     | b"--force"
+                    | b"--show-preproc-error"
+                    | b"--show-preproc-errors"
             ) || a.starts_with(b"--pattern=");
             if !valid_long {
                 let mut msg = Vec::new();
@@ -131,6 +133,14 @@ pub fn run_less(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             i += 1;
+            continue;
+        }
+        if !end_of_opts && a.starts_with(b"+") {
+            if a == b"+" && i + 1 < args.len() {
+                i += 2;
+            } else {
+                i += 1;
+            }
             continue;
         }
         files.push(a);

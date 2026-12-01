@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Verified framing and offset arithmetic shared by compression streams (`lz4`, `gzip`, `zstd`, `xz`).
+
+pub fn lz4_pack_token(lit_len: usize, match_base: usize) -> u8 {
+    let ln = lit_len.min(15) as u8;
+    let mn = match_base.min(15) as u8;
+    (ln << 4) | mn
+}
+
+pub fn lz4_varint_bytes(rem: usize) -> usize {
+    if rem < 15 {
+        0
+    } else {
+        (rem - 15) / 255 + 1
+    }
+}
+
+pub fn gzip_isize(total: u64) -> u32 {
+    (total & 0xffff_ffff) as u32
+}
+
+pub fn zstd_window_size(desc: u8) -> u64 {
+    let exp = (desc >> 3) as u32;
+    let mant = (desc & 7) as u64;
+    let win_base = 1u64 << (10 + exp);
+    win_base + mant * (win_base / 8)
+}
+
+pub fn xz_pad_len(n: usize) -> usize {
+    (4 - (n % 4)) % 4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_compression_stream_bounds() {
+        assert_eq!(lz4_pack_token(0, 0), 0);
+        assert_eq!(lz4_pack_token(14, 14), 238);
+        assert_eq!(lz4_pack_token(300, 19), 255);
+        assert_eq!(lz4_varint_bytes(14), 0);
+        assert_eq!(lz4_varint_bytes(15), 1);
+        assert_eq!(lz4_varint_bytes(300), 2);
+        assert_eq!(gzip_isize(0x1_0000_0005), 5);
+        assert_eq!(zstd_window_size(0), 1024);
+        assert_eq!(zstd_window_size(67), 360_448);
+        assert_eq!(zstd_window_size(255), 4_123_168_604_160);
+        assert_eq!(xz_pad_len(0), 0);
+        assert_eq!(xz_pad_len(1), 3);
+        assert_eq!(xz_pad_len(13), 3);
+    }
+}

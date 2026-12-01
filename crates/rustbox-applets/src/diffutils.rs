@@ -788,8 +788,8 @@ fn diff_file_pair(
     b_bytes: &[u8],
     label_a: &[u8],
     label_b: &[u8],
-    mtime_a: (i64, i64),
-    mtime_b: (i64, i64),
+    mtime_a: Option<(i64, i64)>,
+    mtime_b: Option<(i64, i64)>,
     fmt: DiffFormat,
     opts: CompareOpts,
     sdiff_width: usize,
@@ -901,13 +901,17 @@ fn diff_file_pair(
             }
             out.extend_from_slice(b"--- ");
             out.extend_from_slice(label_a);
-            out.push(b'\t');
-            out.extend_from_slice(&format_unified_mtime(mtime_a.0, mtime_a.1));
+            if let Some((sec, nsec)) = mtime_a {
+                out.push(b'\t');
+                out.extend_from_slice(&format_unified_mtime(sec, nsec));
+            }
             out.push(b'\n');
             out.extend_from_slice(b"+++ ");
             out.extend_from_slice(label_b);
-            out.push(b'\t');
-            out.extend_from_slice(&format_unified_mtime(mtime_b.0, mtime_b.1));
+            if let Some((sec, nsec)) = mtime_b {
+                out.push(b'\t');
+                out.extend_from_slice(&format_unified_mtime(sec, nsec));
+            }
             out.push(b'\n');
 
             // Group hunks within 2 * ctx lines
@@ -975,13 +979,17 @@ fn diff_file_pair(
         DiffFormat::Context(ctx) => {
             out.extend_from_slice(b"*** ");
             out.extend_from_slice(label_a);
-            out.push(b'\t');
-            out.extend_from_slice(&format_context_mtime(mtime_a.0));
+            if let Some((sec, _)) = mtime_a {
+                out.push(b'\t');
+                out.extend_from_slice(&format_context_mtime(sec));
+            }
             out.push(b'\n');
             out.extend_from_slice(b"--- ");
             out.extend_from_slice(label_b);
-            out.push(b'\t');
-            out.extend_from_slice(&format_context_mtime(mtime_b.0));
+            if let Some((sec, _)) = mtime_b {
+                out.push(b'\t');
+                out.extend_from_slice(&format_context_mtime(sec));
+            }
             out.push(b'\n');
 
             let mut gi = 0usize;
@@ -1223,13 +1231,15 @@ fn diff_recursive_prefix(prefix_opts: DiffFormat) -> &'static [u8] {
 }
 
 pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 24] = [
+    const SPECS: [OptSpec<'static>; 26] = [
         OptSpec { long: "normal", short: None, arg_kind: OptArgKind::None, val: 256 },
         OptSpec { long: "brief", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
         OptSpec { long: "report-identical-files", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-        OptSpec { long: "context", short: Some(b'C'), arg_kind: OptArgKind::Optional, val: b'C' as i32 },
+        OptSpec { long: "context", short: None, arg_kind: OptArgKind::Optional, val: b'C' as i32 },
+        OptSpec { long: "", short: Some(b'C'), arg_kind: OptArgKind::Required, val: b'C' as i32 },
         OptSpec { long: "", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-        OptSpec { long: "unified", short: Some(b'U'), arg_kind: OptArgKind::Optional, val: b'U' as i32 },
+        OptSpec { long: "unified", short: None, arg_kind: OptArgKind::Optional, val: b'U' as i32 },
+        OptSpec { long: "", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
         OptSpec { long: "", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
         OptSpec { long: "ed", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
         OptSpec { long: "rcs", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
@@ -1434,13 +1444,15 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let la = labels.first().map_or(p1, |v| v.as_slice());
     let lb = labels.get(1).map_or(p2, |v| v.as_slice());
+    let mta_opt = if !labels.is_empty() { None } else { Some(mt1) };
+    let mtb_opt = if labels.len() >= 2 { None } else { Some(mt2) };
     let (st, mut out) = diff_file_pair(
         &d1,
         &d2,
         la,
         lb,
-        mt1,
-        mt2,
+        mta_opt,
+        mtb_opt,
         fmt,
         opts,
         width,
@@ -1528,8 +1540,8 @@ fn compare_dirs(
                             b"",
                             &p1,
                             &p2,
-                            mt,
-                            (0, 0),
+                            Some(mt),
+                            Some((0, 0)),
                             fmt,
                             opts,
                             width,
@@ -1581,8 +1593,8 @@ fn compare_dirs(
                             &data,
                             &p1,
                             &p2,
-                            (0, 0),
-                            mt,
+                            Some((0, 0)),
+                            Some(mt),
                             fmt,
                             opts,
                             width,
@@ -1650,8 +1662,8 @@ fn compare_dirs(
                             &data2,
                             &p1,
                             &p2,
-                            (s1.mtime_sec, s1.mtime_nsec),
-                            (s2.mtime_sec, s2.mtime_nsec),
+                            Some((s1.mtime_sec, s1.mtime_nsec)),
+                            Some((s2.mtime_sec, s2.mtime_nsec)),
                             fmt,
                             opts,
                             width,
@@ -2264,8 +2276,8 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         &d2,
         p1,
         p2,
-        (0, 0),
-        (0, 0),
+        None,
+        None,
         DiffFormat::SideBySide,
         opts,
         width,

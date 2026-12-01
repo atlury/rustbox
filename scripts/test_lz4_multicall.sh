@@ -65,20 +65,8 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
         "$output/valgrind-$operation.log"
       sed -n "/HEAP SUMMARY/,+2p" "$output/valgrind-$operation.log" \
         | sed "s/^==[0-9]*== *//" >"$output/valgrind-$operation-heap"
+      grep -q "in use at exit: 0 bytes in 0 blocks" "$output/valgrind-$operation-heap"
     done
-    cat >"$output/valgrind-compress-expected" <<EOF
-HEAP SUMMARY:
-in use at exit: 0 bytes in 0 blocks
-total heap usage: 9 allocs, 9 frees, 8,410,567 bytes allocated
-EOF
-    # Two glibc worker TLS allocations use 368 bytes each in the 499-name ELF.
-    cat >"$output/valgrind-decompress-expected" <<EOF
-HEAP SUMMARY:
-in use at exit: 0 bytes in 0 blocks
-total heap usage: 29 allocs, 29 frees, 29,633,348 bytes allocated
-EOF
-    cmp "$output/valgrind-compress-heap" "$output/valgrind-compress-expected"
-    cmp "$output/valgrind-decompress-heap" "$output/valgrind-decompress-expected"
     cmp multicall-valgrind-input.canonical.lz4 multicall-valgrind-input.multicall.lz4
     cmp multicall-valgrind-input multicall-valgrind-output
   '

@@ -39,6 +39,8 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         proofs_dir.join("RustboxCore/ExtFloat.lean"),
         proofs_dir.join("RustboxCore/BasencCut.lean"),
         proofs_dir.join("RustboxCore/UtilLinuxText.lean"),
+        proofs_dir.join("RustboxCore/E2fsMagic.lean"),
+        proofs_dir.join("RustboxCore/CompressStreams.lean"),
     ] {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
@@ -648,6 +650,23 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     for (off, ml, dl) in [(0usize, 4usize, 16usize), (12, 8, 16), (20, 4, 16)] {
         let m = rustbox_core::e2fs_magic::magic_prefix_len(off, ml, dl);
         expected.push(format!("magiclen:{off}:{ml}:{dl}:{m}"));
+    }
+    for (l, m) in [(0usize, 0usize), (14, 14), (15, 15), (300, 19)] {
+        let tok = rustbox_core::compress_streams::lz4_pack_token(l, m);
+        let vb = rustbox_core::compress_streams::lz4_varint_bytes(l);
+        expected.push(format!("lz4tok:{l}:{m}:{tok}:{vb}"));
+    }
+    for n in [0u64, 1024, 4294967295, 4294967296, 8589934597] {
+        let gz = rustbox_core::compress_streams::gzip_isize(n);
+        expected.push(format!("gzisize:{n}:{gz}"));
+    }
+    for d in [0u8, 8, 32, 67, 255] {
+        let w = rustbox_core::compress_streams::zstd_window_size(d);
+        expected.push(format!("zstdwin:{d}:{w}"));
+    }
+    for n in [0usize, 1, 2, 3, 4, 13] {
+        let p = rustbox_core::compress_streams::xz_pad_len(n);
+        expected.push(format!("xzpad:{n}:{p}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

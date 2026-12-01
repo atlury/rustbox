@@ -122,9 +122,9 @@ def main() -> int:
     container_script = f"""
 set -eu
 cargo test --workspace --offline
-cargo build --release --offline --target-dir /tmp/rustbox-native-target
-mkdir -p /tmp/rustbox-native-bin
-cp -f /tmp/rustbox-native-target/release/rustbox /tmp/rustbox-native-bin/rustbox
+cargo build --release --offline --target-dir /work/target/native-release
+mkdir -p /tmp/rustbox-native-bin /work/{rel_out} /work/evidence
+cp -f /work/target/native-release/release/rustbox /tmp/rustbox-native-bin/rustbox
 ln -sf /tmp/rustbox-native-bin/rustbox /tmp/rustbox-native-bin/rustbox-util-linux-small-09
 ls -l /tmp/rustbox-native-bin/rustbox
 readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
@@ -307,6 +307,55 @@ for app in ("e2scrub", "e2scrub_all", "compile_et", "mk_cmds"):
     dst.unlink(missing_ok=True)
     dst.symlink_to(hybrid)
 
+# Wave 31: lz4 1.11.1, gzip 1.14, zstd 1.5.7, xz 5.8.4
+import shutil
+lz4_h = w24_dir / "lz4-hybrid"
+lz4_h.mkdir(exist_ok=True)
+for app in ("lz4", "lz4c", "lz4cat", "unlz4"):
+    dst = lz4_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
+gzip_h = w24_dir / "gzip-hybrid"
+gzip_h.mkdir(exist_ok=True)
+for app in ("gzip", "gunzip", "zcat", "uncompress", "zcmp", "zdiff", "zforce", "zgrep", "zegrep", "zfgrep", "zless", "zmore", "znew", "gzexe", "less"):
+    dst = gzip_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
+zstd_can = w24_dir / "zstd-canonical"
+shutil.rmtree(zstd_can, ignore_errors=True)
+zstd_can.mkdir(parents=True, exist_ok=True)
+(zstd_can / "zstd").symlink_to("/rustbox-zstd/normalized-gcc/programs/zstd")
+for app in ("zstdmt", "unzstd", "zstdcat"):
+    (zstd_can / app).symlink_to("zstd")
+shutil.copy2("/rustbox-zstd/normalized-gcc/programs/zstdgrep", zstd_can / "zstdgrep")
+shutil.copy2("/rustbox-zstd/normalized-gcc/programs/zstdless", zstd_can / "zstdless")
+(zstd_can / "less").symlink_to("/rustbox-less/normalized-gcc/less")
+(zstd_can / "grep").symlink_to(hybrid)
+zstd_h = w24_dir / "zstd-hybrid"
+zstd_h.mkdir(exist_ok=True)
+for app in ("zstd", "zstdmt", "unzstd", "zstdcat", "zstdgrep", "zstdless"):
+    dst = zstd_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
+xz_can = w24_dir / "xz-canonical"
+shutil.rmtree(xz_can, ignore_errors=True)
+shutil.copytree("/work/work/analysis/xz-5.8.4/normalized/clang-root/usr/bin", xz_can, symlinks=True)
+(xz_can / "less").unlink(missing_ok=True)
+(xz_can / "less").symlink_to("/work/work/analysis/less-710/normalized/clang/less")
+xz_h = w24_dir / "xz-hybrid"
+xz_h.mkdir(exist_ok=True)
+for app in (
+    "xz", "unxz", "xzcat", "lzma", "unlzma", "lzcat", "xzdec", "lzmadec", "lzmainfo",
+    "xzdiff", "xzcmp", "xzegrep", "xzfgrep", "xzgrep", "xzless", "xzmore",
+    "lzdiff", "lzcmp", "lzgrep", "lzegrep", "lzfgrep", "lzmore", "lzless", "less",
+):
+    dst = xz_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
@@ -350,6 +399,13 @@ for lbl, f_bin in (("clang", "/rustbox-file/normalized-clang/src/file"), ("gcc",
 for lbl, e2_root in (("clang", "/rustbox-e2fsprogs/stage-clang-18"), ("gcc", "/rustbox-e2fsprogs/stage-gcc")):
     jobs.append(["python3", "-B", "/work/tests/e2fsprogs-multicall-differential.py", "--canonical-root", e2_root, "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-e2fsprogs-{{lbl}}.json"])
 jobs.append(["python3", "-B", "/work/tests/e2fsprogs-script-frontends.py", "--canonical-root", "/rustbox-e2fsprogs/stage-gcc", "--native", str(e2_h), "--source", "/work/work/upstream/e2fsprogs-1.47.4", "--output", f"/work/{rel_out}/diff-e2fsprogs-frontends.json"])
+jobs.append(["python3", "/work/tests/lz4-oracle-differential.py", "--gcc-directory", "/work/work/analysis/lz4-1.11.1/normalized/gcc", "--clang-directory", str(lz4_h), "--output", f"/work/{rel_out}/diff-lz4.json"])
+jobs.append(["python3", "/work/tests/gzip-oracle-differential.py", "--gcc-directory", "/rustbox-gzip/normalized-install-gcc/usr/bin", "--clang-directory", str(gzip_h), "--applets", "gzip", "gunzip", "zcat", "uncompress", "zcmp", "zdiff", "zforce", "zgrep", "zegrep", "zfgrep", "zless", "zmore", "znew", "gzexe", "--canonical-less", "/work/work/analysis/less-710/normalized/gcc/less", "--output", f"/work/{rel_out}/diff-gzip.json"])
+jobs.append((
+    ["python3", "/work/tests/zstd-oracle-differential.py", "--gcc-directory", str(zstd_can), "--clang-directory", str(zstd_h), "--output", f"/work/{rel_out}/diff-zstd.json"],
+    {{"PATH": f"{{zstd_can}}:" + os.environ.get("PATH", "")}},
+))
+jobs.append(["python3", "/work/tests/xz-oracle-differential.py", "--gcc-directory", str(xz_can), "--clang-directory", str(xz_h), "--output", f"/work/{rel_out}/diff-xz.json"])
 
 def run_job(item):
     if isinstance(item, tuple):
@@ -715,6 +771,12 @@ for case in (
     {{"applet": "mklost+found", "arguments": ["--help"], "status": 1}},
     {{"applet": "resize2fs", "arguments": ["--help"], "status": 1}},
     {{"applet": "tune2fs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "lz4", "arguments": ["--version"], "status": 0}},
+    {{"applet": "gzip", "arguments": ["--version"], "status": 0}},
+    {{"applet": "zstd", "arguments": ["--version"], "status": 0}},
+    {{"applet": "xz", "arguments": ["--version"], "status": 0}},
+    {{"applet": "xzdec", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lzmainfo", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -908,10 +970,14 @@ PY
         "e2fsprogs_clang": json.loads((out_dir / "diff-e2fsprogs-clang.json").read_text()),
         "e2fsprogs_gcc": json.loads((out_dir / "diff-e2fsprogs-gcc.json").read_text()),
         "e2fsprogs_frontends": json.loads((out_dir / "diff-e2fsprogs-frontends.json").read_text()),
+        "lz4": json.loads((out_dir / "diff-lz4.json").read_text()),
+        "gzip": json.loads((out_dir / "diff-gzip.json").read_text()),
+        "zstd": json.loads((out_dir / "diff-zstd.json").read_text()),
+        "xz": json.loads((out_dir / "diff-xz.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-446.json"
+    receipt_path = ROOT / "evidence" / "native-wave-493.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

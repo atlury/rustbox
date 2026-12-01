@@ -25,11 +25,11 @@ for stale in ("rustbox", "rustbox.stripped"):
 # 1. Build rustbox-multicall-abi staticlib using matching panic=unwind / lto=false sysroot profile.
 subprocess.run(
     ["cargo", "build", "--profile", "multicall-abi", "--offline",
-     "-p", "rustbox-multicall-abi", "--target-dir", "/tmp/rustbox-abi-target"],
+     "-p", "rustbox-multicall-abi", "--target-dir", "/work/target/abi-target"],
     cwd="/work",
     check=True,
 )
-abi_src = Path("/tmp/rustbox-abi-target/multicall-abi/librustbox_multicall_abi.a")
+abi_src = Path("/work/target/abi-target/multicall-abi/librustbox_multicall_abi.a")
 if not abi_src.is_file():
     raise RuntimeError(f"missing {abi_src}")
 
@@ -165,6 +165,16 @@ e2fs_shared_paths = {
 }
 e2fs_frontends_path = str(build / "src/.rustbox-e2fsprogs-frontends.o")
 e2fs_templates_path = str(build / "src/.rustbox-e2fsprogs-templates.o")
+lz4_audit_path = str(build / "src/.rustbox-lz4/liblz4_1_11_1_normalized_audit.a")
+gzip_audit_path = str(build / "src/.rustbox-gzip/libgzip_1_14_reachable_audit.a")
+gzip_gnulib_path = str(build / "src/.rustbox-gzip/libgzip.a")
+gzip_aliases_path = str(build / "src/.rustbox-gzip-aliases.o")
+xz_audit_path = str(build / "src/.rustbox-xz/libxz_5_8_4_normalized_audit.a")
+xz_aliases_path = str(build / "src/.rustbox-xz-aliases.o")
+zstd_audit_path = str(build / "src/.rustbox-zstd/libzstd_1_5_7_normalized_audit.a")
+zstd_aliases_path = str(build / "src/.rustbox-zstd-aliases.o")
+liblzma_path = "/lib/x86_64-linux-gnu/liblzma.so"
+libzstd_path = "/lib/x86_64-linux-gnu/libzstd.so"
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -340,6 +350,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_e2fs_shared = set()
     dropped_e2fs_frontends = 0
     dropped_e2fs_templates = 0
+    dropped_lz4 = 0
+    dropped_gzip_audit = 0
+    dropped_gzip_gnulib = 0
+    dropped_gzip_aliases = 0
+    dropped_xz_audit = 0
+    dropped_xz_aliases = 0
+    dropped_zstd_audit = 0
+    dropped_zstd_aliases = 0
+    dropped_liblzma = 0
+    dropped_libzstd = 0
     seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
@@ -628,6 +648,36 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == e2fs_templates_path:
             dropped_e2fs_templates += 1
             continue
+        elif item == lz4_audit_path:
+            dropped_lz4 += 1
+            continue
+        elif item == gzip_audit_path:
+            dropped_gzip_audit += 1
+            continue
+        elif item == gzip_gnulib_path:
+            dropped_gzip_gnulib += 1
+            continue
+        elif item == gzip_aliases_path:
+            dropped_gzip_aliases += 1
+            continue
+        elif item == xz_audit_path:
+            dropped_xz_audit += 1
+            continue
+        elif item == xz_aliases_path:
+            dropped_xz_aliases += 1
+            continue
+        elif item == zstd_audit_path:
+            dropped_zstd_audit += 1
+            continue
+        elif item == zstd_aliases_path:
+            dropped_zstd_aliases += 1
+            continue
+        elif item == liblzma_path:
+            dropped_liblzma += 1
+            continue
+        elif item == libzstd_path:
+            dropped_libzstd += 1
+            continue
         elif item == procps_path:
             seen_procps += 1
             inputs.append(str(rt_procps))
@@ -738,6 +788,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or len(dropped_e2fs_shared) != len(e2fs_shared_paths)
         or dropped_e2fs_frontends != 1
         or dropped_e2fs_templates != 1
+        or dropped_lz4 != 1
+        or dropped_gzip_audit != 1
+        or dropped_gzip_gnulib != 1
+        or dropped_gzip_aliases != 1
+        or dropped_xz_audit != 1
+        or dropped_xz_aliases != 1
+        or dropped_zstd_audit != 1
+        or dropped_zstd_aliases != 1
+        or dropped_liblzma != 1
+        or dropped_libzstd != 1
         or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
@@ -896,6 +956,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "e2fsprogs_fsck", "e2fsprogs_fuse2fs", "e2fsprogs_logsave", "e2fsprogs_lsattr",
         "e2fsprogs_mke2fs", "e2fsprogs_mklost_found", "e2fsprogs_resize2fs", "e2fsprogs_tune2fs",
         "e2fsprogs_compile_et", "e2fsprogs_e2scrub", "e2fsprogs_e2scrub_all", "e2fsprogs_mk_cmds",
+        "lz4",
+        "gzip", "gunzip", "zcat", "zcmp", "zdiff", "zforce",
+        "zgrep", "zegrep", "zfgrep", "zless", "zmore", "znew", "gzexe",
+        "xz", "xzdec", "lzmadec", "lzmainfo", "xzdiff", "xzgrep", "xzless", "xzmore",
+        "zstd", "zstdgrep", "zstdless",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -974,6 +1039,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "ll2_import_lastlog",
         "ll2_write_entry",
         "sqlite3_",
+        "lz4_1_11_1_normalized_audit",
+        "gzip_1_14_reachable_audit",
+        "xz_5_8_4_normalized_audit",
+        "zstd_1_5_7_normalized_audit",
     ):
         if forbidden in syms:
             raise RuntimeError(f"forbidden c2rust symbol residue found: {forbidden}")
@@ -982,8 +1051,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dyn_tags = subprocess.run(
         ["readelf", "-d", str(stripped)], check=True, text=True, stdout=subprocess.PIPE
     ).stdout
-    if "libsqlite3" in dyn_tags:
-        raise RuntimeError(f"unexpected libsqlite3 DT_NEEDED residue: {dyn_tags}")
+    for bad_lib in ("libsqlite3", "liblzma", "libzstd"):
+        if bad_lib in dyn_tags:
+            raise RuntimeError(f"unexpected {bad_lib} DT_NEEDED residue: {dyn_tags}")
+    cand_dir = Path("/work/work/tmp/candidate-elf")
+    cand_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(unstripped, cand_dir / "rustbox")
+    os.chmod(cand_dir / "rustbox", 0o755)
 
     # 7-8. Run Coreutils + util-linux-small-01 differential tests (Clang + GCC) across 6 workers!
     diff_jobs = []
@@ -1120,6 +1194,43 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     for app in ("e2scrub", "e2scrub_all", "compile_et", "mk_cmds"):
         (e2_h / app).symlink_to(stripped)
 
+    lz4_h = w24_dir / "lz4-hybrid"
+    lz4_h.mkdir()
+    for app in ("lz4", "lz4c", "lz4cat", "unlz4"):
+        (lz4_h / app).symlink_to(stripped)
+
+    gzip_h = w24_dir / "gzip-hybrid"
+    gzip_h.mkdir()
+    for app in ("gzip", "gunzip", "zcat", "uncompress", "zcmp", "zdiff", "zforce", "zgrep", "zegrep", "zfgrep", "zless", "zmore", "znew", "gzexe", "less"):
+        (gzip_h / app).symlink_to(stripped)
+
+    zstd_can = w24_dir / "zstd-canonical"
+    zstd_can.mkdir()
+    (zstd_can / "zstd").symlink_to("/rustbox-zstd/normalized-gcc/programs/zstd")
+    for app in ("zstdmt", "unzstd", "zstdcat"):
+        (zstd_can / app).symlink_to("zstd")
+    shutil.copy2("/rustbox-zstd/normalized-gcc/programs/zstdgrep", zstd_can / "zstdgrep")
+    shutil.copy2("/rustbox-zstd/normalized-gcc/programs/zstdless", zstd_can / "zstdless")
+    (zstd_can / "less").symlink_to("/rustbox-less/normalized-gcc/less")
+    (zstd_can / "grep").symlink_to(stripped)
+    zstd_h = w24_dir / "zstd-hybrid"
+    zstd_h.mkdir()
+    for app in ("zstd", "zstdmt", "unzstd", "zstdcat", "zstdgrep", "zstdless"):
+        (zstd_h / app).symlink_to(stripped)
+
+    xz_can = w24_dir / "xz-canonical"
+    shutil.copytree("/work/work/analysis/xz-5.8.4/normalized/clang-root/usr/bin", xz_can, symlinks=True)
+    (xz_can / "less").unlink(missing_ok=True)
+    (xz_can / "less").symlink_to("/work/work/analysis/less-710/normalized/clang/less")
+    xz_h = w24_dir / "xz-hybrid"
+    xz_h.mkdir()
+    for app in (
+        "xz", "unxz", "xzcat", "lzma", "unlzma", "lzcat", "xzdec", "lzmadec", "lzmainfo",
+        "xzdiff", "xzcmp", "xzegrep", "xzfgrep", "xzgrep", "xzless", "xzmore",
+        "lzdiff", "lzcmp", "lzgrep", "lzegrep", "lzfgrep", "lzmore", "lzless", "less",
+    ):
+        (xz_h / app).symlink_to(stripped)
+
     for lbl in ("clang", "gcc"):
         diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
@@ -1163,6 +1274,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     for lbl, e2_root in (("clang", "/rustbox-e2fsprogs/stage-clang-18"), ("gcc", "/rustbox-e2fsprogs/stage-gcc")):
         diff_jobs.append(["python3", "-B", "/work/tests/e2fsprogs-multicall-differential.py", "--canonical-root", e2_root, "--rustbox", str(stripped), "--output", str(receipt_dir / f"diff-e2fsprogs-{lbl}.json")])
     diff_jobs.append(["python3", "-B", "/work/tests/e2fsprogs-script-frontends.py", "--canonical-root", "/rustbox-e2fsprogs/stage-gcc", "--native", str(e2_h), "--source", "/work/work/upstream/e2fsprogs-1.47.4", "--output", str(receipt_dir / "diff-e2fsprogs-frontends.json")])
+    diff_jobs.append(["python3", "/work/tests/lz4-oracle-differential.py", "--gcc-directory", "/work/work/analysis/lz4-1.11.1/normalized/gcc", "--clang-directory", str(lz4_h), "--output", str(receipt_dir / "diff-lz4.json")])
+    diff_jobs.append(["python3", "/work/tests/gzip-oracle-differential.py", "--gcc-directory", "/rustbox-gzip/normalized-install-gcc/usr/bin", "--clang-directory", str(gzip_h), "--applets", "gzip", "gunzip", "zcat", "uncompress", "zcmp", "zdiff", "zforce", "zgrep", "zegrep", "zfgrep", "zless", "zmore", "znew", "gzexe", "--canonical-less", "/work/work/analysis/less-710/normalized/gcc/less", "--output", str(receipt_dir / "diff-gzip.json")])
+    diff_jobs.append((
+        ["python3", "/work/tests/zstd-oracle-differential.py", "--gcc-directory", str(zstd_can), "--clang-directory", str(zstd_h), "--output", str(receipt_dir / "diff-zstd.json")],
+        {"PATH": f"{zstd_can}:" + os.environ.get("PATH", "")},
+    ))
+    diff_jobs.append(["python3", "/work/tests/xz-oracle-differential.py", "--gcc-directory", str(xz_can), "--clang-directory", str(xz_h), "--output", str(receipt_dir / "diff-xz.json")])
 
     def _run_diff(item):
         if isinstance(item, tuple):
@@ -1222,8 +1340,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 186,
-        "c2rust_raw_pointers_eliminated": 1226401,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 233,
+        "c2rust_raw_pointers_eliminated": 1285084,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -1325,8 +1443,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             ".rustbox-e2fsprogs-frontends.o",
             ".rustbox-e2fsprogs-templates.o",
             "liblastlog2.a",
+            "liblz4_1_11_1_normalized_audit.a",
+            "libgzip_1_14_reachable_audit.a",
+            ".rustbox-gzip/libgzip.a",
+            ".rustbox-gzip-aliases.o",
+            "libxz_5_8_4_normalized_audit.a",
+            ".rustbox-xz-aliases.o",
+            "libzstd_1_5_7_normalized_audit.a",
+            ".rustbox-zstd-aliases.o",
         ],
-        "dropped_shared_libraries": ["libsqlite3.so.0"],
+        "dropped_shared_libraries": ["libsqlite3.so.0", "liblzma.so", "libzstd.so"],
         "true_false_clang": json.loads((receipt_dir / "diff-tf-clang.json").read_text()),
         "true_false_gcc": json.loads((receipt_dir / "diff-tf-gcc.json").read_text()),
         "batch_01_clang": json.loads((receipt_dir / "diff-01-clang.json").read_text()),
@@ -1452,11 +1578,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "e2fsprogs_clang": json.loads((receipt_dir / "diff-e2fsprogs-clang.json").read_text()),
         "e2fsprogs_gcc": json.loads((receipt_dir / "diff-e2fsprogs-gcc.json").read_text()),
         "e2fsprogs_frontends": json.loads((receipt_dir / "diff-e2fsprogs-frontends.json").read_text()),
+        "lz4": json.loads((receipt_dir / "diff-lz4.json").read_text()),
+        "gzip": json.loads((receipt_dir / "diff-gzip.json").read_text()),
+        "zstd": json.loads((receipt_dir / "diff-zstd.json").read_text()),
+        "xz": json.loads((receipt_dir / "diff-xz.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-446-native.json").write_text(report_json)
+    Path("/work/evidence").mkdir(parents=True, exist_ok=True)
+    Path("/work/evidence/hybrid-multicall-493-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

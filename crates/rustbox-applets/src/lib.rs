@@ -90,6 +90,7 @@ pub mod gawk;
 pub mod getino;
 pub mod grep;
 pub mod groups;
+pub mod gzip_cmd;
 pub mod hardlink;
 pub mod head;
 pub mod hexdump;
@@ -130,6 +131,7 @@ pub mod lslocks;
 pub mod lslogins;
 pub mod lsmem;
 pub mod lsns;
+pub mod lz4_cmd;
 pub mod m4;
 pub mod mcookie;
 pub mod mesg;
@@ -254,6 +256,7 @@ pub mod wave27_catalog;
 pub mod wave28_catalog;
 pub mod wave29_catalog;
 pub mod wave30_catalog;
+pub mod wave31_catalog;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -261,8 +264,10 @@ pub mod who;
 pub mod whoami;
 pub mod wipefs;
 pub mod write;
+pub mod xz_cmd;
 pub mod yes;
 pub mod zramctl;
+pub mod zstd_cmd;
 
 use rustbox_sys::Sys;
 
@@ -418,6 +423,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "grpck", run: shadow::run },
     NativeApplet { name: "grpconv", run: shadow::run },
     NativeApplet { name: "grpunconv", run: shadow::run },
+    NativeApplet { name: "gunzip", run: gzip_cmd::run_gunzip },
+    NativeApplet { name: "gzexe", run: gzip_cmd::run_gzexe },
+    NativeApplet { name: "gzip", run: gzip_cmd::run_gzip },
     NativeApplet { name: "hardlink", run: hardlink::run },
     NativeApplet { name: "head", run: head::run },
     NativeApplet { name: "hexdump", run: hexdump::run },
@@ -479,6 +487,20 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "lsmem", run: lsmem::run },
     NativeApplet { name: "lsmod", run: kmod::run },
     NativeApplet { name: "lsns", run: lsns::run },
+    NativeApplet { name: "lz4", run: lz4_cmd::run_lz4_bin },
+    NativeApplet { name: "lz4c", run: lz4_cmd::run_lz4c },
+    NativeApplet { name: "lz4cat", run: lz4_cmd::run_lz4cat },
+    NativeApplet { name: "lzcat", run: xz_cmd::run_lzcat },
+    NativeApplet { name: "lzcmp", run: xz_cmd::run_lzcmp },
+    NativeApplet { name: "lzdiff", run: xz_cmd::run_lzdiff },
+    NativeApplet { name: "lzegrep", run: xz_cmd::run_lzegrep },
+    NativeApplet { name: "lzfgrep", run: xz_cmd::run_lzfgrep },
+    NativeApplet { name: "lzgrep", run: xz_cmd::run_lzgrep },
+    NativeApplet { name: "lzless", run: xz_cmd::run_lzless },
+    NativeApplet { name: "lzma", run: xz_cmd::run_lzma },
+    NativeApplet { name: "lzmadec", run: xz_cmd::run_lzmadec },
+    NativeApplet { name: "lzmainfo", run: xz_cmd::run_lzmainfo },
+    NativeApplet { name: "lzmore", run: xz_cmd::run_lzmore },
     NativeApplet { name: "m4", run: m4::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
@@ -683,10 +705,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "umount", run: umount::run },
     NativeApplet { name: "uname", run: uname_arch::run_uname },
     NativeApplet { name: "uname26", run: setarch::run },
+    NativeApplet { name: "uncompress", run: gzip_cmd::run_uncompress },
     NativeApplet { name: "unexpand", run: unexpand::run },
     NativeApplet { name: "uniq", run: uniq::run },
     NativeApplet { name: "unlink", run: unlink::run },
+    NativeApplet { name: "unlz4", run: lz4_cmd::run_unlz4 },
+    NativeApplet { name: "unlzma", run: xz_cmd::run_unlzma },
     NativeApplet { name: "unshare", run: unshare::run },
+    NativeApplet { name: "unxz", run: xz_cmd::run_unxz },
+    NativeApplet { name: "unzstd", run: zstd_cmd::run_unzstd },
     NativeApplet { name: "updatedb", run: findutils::run_updatedb_applet },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "useradd", run: shadow::run },
@@ -718,8 +745,33 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "write", run: write::run },
     NativeApplet { name: "x86_64", run: setarch::run },
     NativeApplet { name: "xargs", run: findutils::run_xargs_applet },
+    NativeApplet { name: "xz", run: xz_cmd::run_xz },
+    NativeApplet { name: "xzcat", run: xz_cmd::run_xzcat },
+    NativeApplet { name: "xzcmp", run: xz_cmd::run_xzcmp },
+    NativeApplet { name: "xzdec", run: xz_cmd::run_xzdec },
+    NativeApplet { name: "xzdiff", run: xz_cmd::run_xzdiff },
+    NativeApplet { name: "xzegrep", run: xz_cmd::run_xzegrep },
+    NativeApplet { name: "xzfgrep", run: xz_cmd::run_xzfgrep },
+    NativeApplet { name: "xzgrep", run: xz_cmd::run_xzgrep },
+    NativeApplet { name: "xzless", run: xz_cmd::run_xzless },
+    NativeApplet { name: "xzmore", run: xz_cmd::run_xzmore },
     NativeApplet { name: "yes", run: yes::run },
+    NativeApplet { name: "zcat", run: gzip_cmd::run_zcat },
+    NativeApplet { name: "zcmp", run: gzip_cmd::run_zcmp },
+    NativeApplet { name: "zdiff", run: gzip_cmd::run_zdiff },
+    NativeApplet { name: "zegrep", run: gzip_cmd::run_zegrep },
+    NativeApplet { name: "zfgrep", run: gzip_cmd::run_zfgrep },
+    NativeApplet { name: "zforce", run: gzip_cmd::run_zforce },
+    NativeApplet { name: "zgrep", run: gzip_cmd::run_zgrep },
+    NativeApplet { name: "zless", run: gzip_cmd::run_zless },
+    NativeApplet { name: "zmore", run: gzip_cmd::run_zmore },
+    NativeApplet { name: "znew", run: gzip_cmd::run_znew },
     NativeApplet { name: "zramctl", run: zramctl::run },
+    NativeApplet { name: "zstd", run: zstd_cmd::run_zstd },
+    NativeApplet { name: "zstdcat", run: zstd_cmd::run_zstdcat },
+    NativeApplet { name: "zstdgrep", run: zstd_cmd::run_zstdgrep },
+    NativeApplet { name: "zstdless", run: zstd_cmd::run_zstdless },
+    NativeApplet { name: "zstdmt", run: zstd_cmd::run_zstdmt },
 ];
 
 pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
@@ -773,7 +825,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 446);
+        assert_eq!(NATIVE_APPLETS.len(), 493);
     }
 
     #[test]

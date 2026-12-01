@@ -54,6 +54,37 @@ macro_rules! export_coreutils_main {
     };
 }
 
+unsafe fn run_c_applet_by_argv0(
+    default_applet: &[u8],
+    aliases: &[&[u8]],
+    argc: c_int,
+    argv: *const *const c_char,
+) -> c_int {
+    unsafe {
+        run_c_with(argc, argv, |program_name, raw_args, sys| {
+            let base = program_name
+                .rsplit(|&b| b == b'/')
+                .next()
+                .unwrap_or(program_name);
+            let chosen = if aliases.iter().any(|&a| a == base) {
+                base
+            } else {
+                default_applet
+            };
+            rustbox_applets::dispatch(chosen, program_name, raw_args, sys).unwrap_or(1)
+        })
+    }
+}
+
+macro_rules! export_argv0_main {
+    ($sym:ident, $default:literal, [$($alias:literal),+ $(,)?]) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $sym(argc: c_int, argv: *const *const c_char) -> c_int {
+            unsafe { run_c_applet_by_argv0($default, &[$($alias),+], argc, argv) }
+        }
+    };
+}
+
 // true-false + coreutils-small-01 (12 applets)
 export_coreutils_main!(single_binary_main_true, b"true");
 export_coreutils_main!(single_binary_main_false, b"false");
@@ -516,3 +547,52 @@ export_coreutils_main!(rustbox_e2fsprogs_compile_et_main, b"compile_et");
 export_coreutils_main!(rustbox_e2fsprogs_e2scrub_main, b"e2scrub");
 export_coreutils_main!(rustbox_e2fsprogs_e2scrub_all_main, b"e2scrub_all");
 export_coreutils_main!(rustbox_e2fsprogs_mk_cmds_main, b"mk_cmds");
+// Wave 31: lz4 (4), gzip (14), zstd (6), xz (23) -> 493 native applets
+export_argv0_main!(rustbox_lz4_main, b"lz4", [b"lz4", b"lz4c", b"lz4cat", b"unlz4"]);
+export_coreutils_main!(rustbox_gzip_main, b"gzip");
+export_argv0_main!(rustbox_gunzip_main, b"gunzip", [b"gunzip", b"uncompress"]);
+export_coreutils_main!(rustbox_zcat_main, b"zcat");
+export_coreutils_main!(rustbox_zcmp_main, b"zcmp");
+export_coreutils_main!(rustbox_zdiff_main, b"zdiff");
+export_coreutils_main!(rustbox_zforce_main, b"zforce");
+export_coreutils_main!(rustbox_zgrep_main, b"zgrep");
+export_coreutils_main!(rustbox_zegrep_main, b"zegrep");
+export_coreutils_main!(rustbox_zfgrep_main, b"zfgrep");
+export_coreutils_main!(rustbox_zless_main, b"zless");
+export_coreutils_main!(rustbox_zmore_main, b"zmore");
+export_coreutils_main!(rustbox_znew_main, b"znew");
+export_coreutils_main!(rustbox_gzexe_main, b"gzexe");
+export_argv0_main!(
+    rustbox_xz_main,
+    b"xz",
+    [b"xz", b"unxz", b"xzcat", b"lzma", b"unlzma", b"lzcat"]
+);
+export_coreutils_main!(rustbox_xzdec_main, b"xzdec");
+export_coreutils_main!(rustbox_lzmadec_main, b"lzmadec");
+export_coreutils_main!(rustbox_lzmainfo_main, b"lzmainfo");
+export_argv0_main!(
+    rustbox_xzdiff_main,
+    b"xzdiff",
+    [b"xzdiff", b"xzcmp", b"lzdiff", b"lzcmp"]
+);
+export_argv0_main!(
+    rustbox_xzgrep_main,
+    b"xzgrep",
+    [
+        b"xzgrep",
+        b"xzegrep",
+        b"xzfgrep",
+        b"lzgrep",
+        b"lzegrep",
+        b"lzfgrep"
+    ]
+);
+export_argv0_main!(rustbox_xzless_main, b"xzless", [b"xzless", b"lzless"]);
+export_argv0_main!(rustbox_xzmore_main, b"xzmore", [b"xzmore", b"lzmore"]);
+export_argv0_main!(
+    rustbox_zstd_main,
+    b"zstd",
+    [b"zstd", b"zstdmt", b"unzstd", b"zstdcat"]
+);
+export_coreutils_main!(rustbox_zstdgrep_main, b"zstdgrep");
+export_coreutils_main!(rustbox_zstdless_main, b"zstdless");

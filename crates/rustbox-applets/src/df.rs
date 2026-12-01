@@ -634,19 +634,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             };
             let maj = linux_major(st.dev);
             let min = linux_minor(st.dev);
+            let abs = canonicalize_path(op, CanMode::Existing, false, sys).ok();
+            let target_matches_abs = |m: &&MountEntry| -> bool {
+                let Some(ref a) = abs else {
+                    return false;
+                };
+                m.target == b"/"
+                    || a == &m.target
+                    || (a.starts_with(&m.target) && a.get(m.target.len()) == Some(&b'/'))
+            };
             let matched = mounts
                 .iter()
-                .rfind(|m| m.dev_maj_min == Some((maj, min)))
+                .filter(|m| m.dev_maj_min == Some((maj, min)) && target_matches_abs(m))
+                .max_by_key(|m| m.target.len())
+                .or_else(|| mounts.iter().rfind(|m| m.dev_maj_min == Some((maj, min))))
                 .or_else(|| {
-                    let abs = canonicalize_path(op, CanMode::Existing, false, sys).ok()?;
                     mounts
                         .iter()
-                        .filter(|m| {
-                            m.target == b"/"
-                                || abs == m.target
-                                || (abs.starts_with(&m.target)
-                                    && abs.get(m.target.len()) == Some(&b'/'))
-                        })
+                        .filter(target_matches_abs)
                         .max_by_key(|m| m.target.len())
                 });
             if let Some(m) = matched {

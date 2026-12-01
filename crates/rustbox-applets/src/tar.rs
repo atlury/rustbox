@@ -306,27 +306,16 @@ fn format_cannot_open(path: &[u8]) -> Vec<u8> {
     path.to_vec()
 }
 
-fn maybe_decompress(sys: &mut dyn Sys, raw: Vec<u8>) -> Result<Vec<u8>, i32> {
-    let cmd: Option<&[u8]> = if raw.starts_with(b"\x1f\x8b") {
-        Some(b"exec gzip -dc > \"$FILE\"")
+fn maybe_decompress(_sys: &mut dyn Sys, raw: Vec<u8>) -> Result<Vec<u8>, i32> {
+    if raw.starts_with(b"\x1f\x8b") {
+        crate::gzip_cmd::gzip_decompress_bytes(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"\xfd7zXZ\0") {
-        Some(b"exec xz -dc > \"$FILE\"")
+        crate::xz_cmd::xz_decompress_bytes(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"\x28\xb5\x2f\xfd") {
-        Some(b"exec zstd -dc > \"$FILE\"")
+        crate::zstd_cmd::zstd_decompress_bytes(&raw).map_err(|_| 2)
     } else {
-        None
-    };
-    let Some(filter) = cmd else {
-        return Ok(raw);
-    };
-    let tmp = format!("/tmp/.rustbox-tar-dec-{}", sys.getpid()).into_bytes();
-    let res = sys.run_filter_pipe(filter, &tmp, &raw);
-    let out = match res {
-        Ok(0) => sys.read_file(&tmp).map_err(|_| 2),
-        _ => Err(2),
-    };
-    let _ = sys.unlink(&tmp);
-    out
+        Ok(raw)
+    }
 }
 
 fn read_archive_entries(data: &[u8]) -> Vec<(Vec<u8>, u32, u32, u32, u64, i64, u8, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>)> {
@@ -569,19 +558,29 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                 }
                 kind => {
-                    let comp = match kind {
-                        CompressKind::Gzip => "gzip",
-                        CompressKind::Xz => "xz",
-                        CompressKind::Zstd => "zstd",
+                    let compressed = match kind {
+                        CompressKind::Gzip => crate::gzip_cmd::gzip_compress_bytes(&archive_bytes, 6),
+                        CompressKind::Xz => match crate::xz_cmd::xz_compress_bytes(&archive_bytes, 6) {
+                            Ok(b) => b,
+                            Err(_) => return 2,
+                        },
+                        CompressKind::Zstd => match crate::zstd_cmd::zstd_compress_bytes(&archive_bytes, 3) {
+                            Ok(b) => b,
+                            Err(_) => return 2,
+                        },
                         CompressKind::None => unreachable!(),
                     };
                     if to_stdout {
-                        if !matches!(sys.run_filter_pipe(comp.as_bytes(), b"", &archive_bytes), Ok(0)) {
+                        if sys.write_stdout(&compressed).is_err() {
                             return 2;
                         }
                     } else if let Some(out_file) = opts.archive {
-                        let cmd = format!("exec {comp} > \"$FILE\"");
-                        if !matches!(sys.run_filter_pipe(cmd.as_bytes(), out_file, &archive_bytes), Ok(0)) {
+                        let Ok(fd) = sys.open_truncate_target(out_file, false) else {
+                            return 2;
+                        };
+                        let ok = sys.write_fd(fd, &compressed).is_ok();
+                        let _ = sys.close_fd(fd);
+                        if !ok {
                             return 2;
                         }
                     }
