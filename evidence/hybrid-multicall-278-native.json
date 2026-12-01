@@ -1,0 +1,5851 @@
+{
+  "acl_clang": {
+    "cases": 30,
+    "passed": 30,
+    "records": [
+      {
+        "applet": "getfacl",
+        "name": "getfacl-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 994,
+          "stdout_sha256": "2d74cb48d0ab067fa4e718a256497c13e4ebf918b404b451925e4a549c0447a7",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "getfacl-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 14,
+          "stdout_sha256": "2059857057db05687e416a6f4780a010cadb6dd9ffd18b9a93eb9144c8e99d33",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "setfacl-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 1237,
+          "stdout_sha256": "f54b6abc93fca70f11d9ba852f7126e78fd568aede752a84275c607a29afcac8",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "setfacl-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 14,
+          "stdout_sha256": "acd1d8dd26da79e4c413afa0259ac8c4c9e27b3c454742195179b8f253e80daf",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-base",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "11ae64964e1bd728346bdd059adba60767d2c63eb382858f475b58da1313dde2",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-omit-header",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 33,
+          "stdout_sha256": "82423033d591a8c3228661facec8c2cb4e95625a13269e802dcd08ac98e7d9cb",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-numeric",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 68,
+          "stdout_sha256": "cb4f0c907b56d1323885cf35b6dfe2c05e973882022c7b98ced1336cd9cd1d85",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-tabular",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 92,
+          "stdout_sha256": "e56401faa2491b92282edb80d229461fbf1a14d99093c4a5add842cd30019093",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-effective",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "7a2da2681a84b940ba9d51663faaaedf0459bf12e36447cb0a10c1c40c71a1c4",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-no-effective",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 99,
+          "stdout_sha256": "87e35d201d7ce6977a3cc3ea077e582811860887975382791c0b9b579332e020",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "976683eafe250ace5268aa16df4a987fd85e6fd9a33c397ed4bd9aa144c978ee"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-skip-base",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 308,
+          "stdout_sha256": "67bf325ab81e1238d6a943d17c59a9ecf1b675b1564dd39ef29139a36797a07c",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": []
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 44,
+          "stderr_sha256": "f0f0c636fc274092b3994fe59276dc25da7ae77e3e8c2b7390e7326724208ece",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-stdin-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "7a2da2681a84b940ba9d51663faaaedf0459bf12e36447cb0a10c1c40c71a1c4",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-modify",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 436,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "7bb1aca7bb1162667fadae4043eebe3ab6410b9e8a717579e3700e819ca2384f"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-numeric-perms",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 428,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "51308e547b1a5492f345a7e9c4adb2e735400bf718d865f1fe06b6a42df13d7b"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  36,
+                  "0631e609ba9cc2f51734825bcaa5581e8dd6774df69f8e87cfa2b2e4cdf349b8"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove-all",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-no-mask",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "976683eafe250ace5268aa16df4a987fd85e6fd9a33c397ed4bd9aa144c978ee"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-test",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 48,
+          "stdout_sha256": "991567d4647d5520b899c7bb533a11a9330b133ba3b903ff777c12a873785cc9",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "f61c85b160336e9792990ffc439689a0e86519a8520a5eb24b056ff6ced07052"
+                ]
+              ]
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "bbc03c8ac94552ad3afc6be2d3b0bcdd91a4a0eb4411b30eb790e5eceb7be80f"
+                ]
+              ]
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "f61c85b160336e9792990ffc439689a0e86519a8520a5eb24b056ff6ced07052"
+                ]
+              ]
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "bbc03c8ac94552ad3afc6be2d3b0bcdd91a4a0eb4411b30eb790e5eceb7be80f"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 44,
+          "stderr_sha256": "dfb7250b37243827401ce5e7d1dfb8403ff4c22421d5b872e0de1795e53f52e5",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-set",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 47,
+          "stdout_sha256": "6289e74a686253cc62b024a3f3be885e959bac223cae813e40c560431309dcb9",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-both",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 416,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ],
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-invalid",
+        "result": {
+          "status": 1,
+          "stderr_length": 37,
+          "stderr_sha256": "da86d985bd65f5130dc6723e47eaaba606856a4cf28c2e187e8dad2987e38d53",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      }
+    ],
+    "schema": 1
+  },
+  "acl_gcc": {
+    "cases": 30,
+    "passed": 30,
+    "records": [
+      {
+        "applet": "getfacl",
+        "name": "getfacl-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 994,
+          "stdout_sha256": "2d74cb48d0ab067fa4e718a256497c13e4ebf918b404b451925e4a549c0447a7",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "getfacl-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 14,
+          "stdout_sha256": "2059857057db05687e416a6f4780a010cadb6dd9ffd18b9a93eb9144c8e99d33",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "setfacl-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 1237,
+          "stdout_sha256": "f54b6abc93fca70f11d9ba852f7126e78fd568aede752a84275c607a29afcac8",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "setfacl-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 14,
+          "stdout_sha256": "acd1d8dd26da79e4c413afa0259ac8c4c9e27b3c454742195179b8f253e80daf",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-base",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "11ae64964e1bd728346bdd059adba60767d2c63eb382858f475b58da1313dde2",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-omit-header",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 33,
+          "stdout_sha256": "82423033d591a8c3228661facec8c2cb4e95625a13269e802dcd08ac98e7d9cb",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-numeric",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 68,
+          "stdout_sha256": "cb4f0c907b56d1323885cf35b6dfe2c05e973882022c7b98ced1336cd9cd1d85",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-tabular",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 92,
+          "stdout_sha256": "e56401faa2491b92282edb80d229461fbf1a14d99093c4a5add842cd30019093",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-effective",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "7a2da2681a84b940ba9d51663faaaedf0459bf12e36447cb0a10c1c40c71a1c4",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-no-effective",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 99,
+          "stdout_sha256": "87e35d201d7ce6977a3cc3ea077e582811860887975382791c0b9b579332e020",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "976683eafe250ace5268aa16df4a987fd85e6fd9a33c397ed4bd9aa144c978ee"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-skip-base",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 308,
+          "stdout_sha256": "67bf325ab81e1238d6a943d17c59a9ecf1b675b1564dd39ef29139a36797a07c",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": []
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 44,
+          "stderr_sha256": "f0f0c636fc274092b3994fe59276dc25da7ae77e3e8c2b7390e7326724208ece",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfacl",
+        "name": "get-stdin-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 74,
+          "stdout_sha256": "7a2da2681a84b940ba9d51663faaaedf0459bf12e36447cb0a10c1c40c71a1c4",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-modify",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 436,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "7bb1aca7bb1162667fadae4043eebe3ab6410b9e8a717579e3700e819ca2384f"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-numeric-perms",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 428,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "51308e547b1a5492f345a7e9c4adb2e735400bf718d865f1fe06b6a42df13d7b"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  36,
+                  "0631e609ba9cc2f51734825bcaa5581e8dd6774df69f8e87cfa2b2e4cdf349b8"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove-all",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-no-mask",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "976683eafe250ace5268aa16df4a987fd85e6fd9a33c397ed4bd9aa144c978ee"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-test",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 48,
+          "stdout_sha256": "991567d4647d5520b899c7bb533a11a9330b133ba3b903ff777c12a873785cc9",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-remove-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "f61c85b160336e9792990ffc439689a0e86519a8520a5eb24b056ff6ced07052"
+                ]
+              ]
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "bbc03c8ac94552ad3afc6be2d3b0bcdd91a4a0eb4411b30eb790e5eceb7be80f"
+                ]
+              ]
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "f61c85b160336e9792990ffc439689a0e86519a8520a5eb24b056ff6ced07052"
+                ]
+              ]
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "mode": 420,
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "bbc03c8ac94552ad3afc6be2d3b0bcdd91a4a0eb4411b30eb790e5eceb7be80f"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfacl",
+        "name": "set-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 44,
+          "stderr_sha256": "dfb7250b37243827401ce5e7d1dfb8403ff4c22421d5b872e0de1795e53f52e5",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-set",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 47,
+          "stdout_sha256": "6289e74a686253cc62b024a3f3be885e959bac223cae813e40c560431309dcb9",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 416,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-default",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 493,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-both",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "mode": 416,
+              "path": "dir",
+              "sha256": null,
+              "xattrs": [
+                [
+                  "system.posix_acl_access",
+                  44,
+                  "a7b02e3eeb7a91d9fc028c7780cd5fdc81bb08ab0c5bdab4ade8047c0b166dc0"
+                ],
+                [
+                  "system.posix_acl_default",
+                  36,
+                  "fce239caeb6939fd7a5fe19a068c9813211f8aea7c37cf2b7ea9aee9e96b4dc2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "chacl",
+        "name": "chacl-invalid",
+        "result": {
+          "status": 1,
+          "stderr_length": 37,
+          "stderr_sha256": "da86d985bd65f5130dc6723e47eaaba606856a4cf28c2e187e8dad2987e38d53",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 8,
+              "kind": "file",
+              "mode": 420,
+              "path": "file",
+              "sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+              "xattrs": []
+            }
+          ]
+        }
+      }
+    ],
+    "schema": 1
+  },
+  "attr_clang": {
+    "cases": 22,
+    "passed": 22,
+    "records": [
+      {
+        "applet": "attr",
+        "name": "attr-help",
+        "result": {
+          "status": 1,
+          "stderr_length": 397,
+          "stderr_sha256": "52918436cea40c08546c44a34aeaa38486f3fe061f8eaacee2e289d6b35335b1",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-version",
+        "result": {
+          "status": 1,
+          "stderr_length": 397,
+          "stderr_sha256": "52918436cea40c08546c44a34aeaa38486f3fe061f8eaacee2e289d6b35335b1",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "getfattr-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 892,
+          "stdout_sha256": "578554eb83fe2d609beb354bf394900f4b87370ab12323bc8584a61d2e83cd89",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "getfattr-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 15,
+          "stdout_sha256": "0212bb77e05bf18db6bbedb0b6ef1a77e72d36e95ebcdefda8c0c7aef9dc394a",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "setfattr-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 696,
+          "stdout_sha256": "42df2c2c9e2fad78d445b83af31d30c1439a83eb83278ff8bcdd0163701d85c8",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "setfattr-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 15,
+          "stdout_sha256": "6ddb89260af8922621f120aa6ebe60ae225f82247eab4bb6874104a2954166eb",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-text",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 7,
+              "kind": "file",
+              "path": "file",
+              "sha256": "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-hex",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-base64",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 45,
+          "stderr_sha256": "88015832c883cd4518d8f32a63b8e2472adce82f7c18b470caee3280e3d460ef",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-name",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 32,
+          "stdout_sha256": "9990dfc97a22969dfa16026705996c8dccad9a4a75c88fdc4a0bb42faad826d5",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-dump",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 47,
+          "stdout_sha256": "f89c4865df16b85e6ccd8c232041cd7157ad197014488f8707928a2d3b79f988",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.alpha",
+                  3,
+                  "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+                ],
+                [
+                  "user.beta",
+                  3,
+                  "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-only-values",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 5,
+          "stdout_sha256": "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-hex",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 34,
+          "stdout_sha256": "ad249e41d17155ec6f9248e2fa97f4db277757b065acae723b4e731e545d1722",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-base64",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 32,
+          "stdout_sha256": "8cfc7e1515c29e68582731ad5b54a3aeb13680d6459c3e83280867bdf95ed2a9",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 62,
+          "stdout_sha256": "90ceb1e9c3d86e664f1ab7a6309a6a766d5a71530bb6b1757119b70bea8b5365",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "path": "tree",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": [
+                [
+                  "user.one",
+                  1,
+                  "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+                ]
+              ]
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": [
+                [
+                  "user.two",
+                  1,
+                  "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 46,
+          "stderr_sha256": "e49e705ea3691cb72ea9f0d5ed5ce9124a764815d2c83d70ab75530c37e1a7be",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-set",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 58,
+          "stdout_sha256": "49f214075d6f875b10babe559d42966fa1db6157c422c3d300f718c382a6b3e3",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.rustbox",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-get",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 55,
+          "stdout_sha256": "9562b8852ebe402acefecf83ce9b3538dbefb272e4df093b49e53bdd12aceabd",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.rustbox",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 91,
+          "stdout_sha256": "fdc2aae7aeb51950b4d299ea2e26f9e7e05da1ae6a7cf760cc591d6f0fbdc066",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.alpha",
+                  3,
+                  "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+                ],
+                [
+                  "user.beta",
+                  3,
+                  "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": []
+            }
+          ]
+        }
+      }
+    ],
+    "schema": 1
+  },
+  "attr_gcc": {
+    "cases": 22,
+    "passed": 22,
+    "records": [
+      {
+        "applet": "attr",
+        "name": "attr-help",
+        "result": {
+          "status": 1,
+          "stderr_length": 397,
+          "stderr_sha256": "52918436cea40c08546c44a34aeaa38486f3fe061f8eaacee2e289d6b35335b1",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-version",
+        "result": {
+          "status": 1,
+          "stderr_length": 397,
+          "stderr_sha256": "52918436cea40c08546c44a34aeaa38486f3fe061f8eaacee2e289d6b35335b1",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "getfattr-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 892,
+          "stdout_sha256": "578554eb83fe2d609beb354bf394900f4b87370ab12323bc8584a61d2e83cd89",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "getfattr-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 15,
+          "stdout_sha256": "0212bb77e05bf18db6bbedb0b6ef1a77e72d36e95ebcdefda8c0c7aef9dc394a",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "setfattr-help",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 696,
+          "stdout_sha256": "42df2c2c9e2fad78d445b83af31d30c1439a83eb83278ff8bcdd0163701d85c8",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "setfattr-version",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 15,
+          "stdout_sha256": "6ddb89260af8922621f120aa6ebe60ae225f82247eab4bb6874104a2954166eb",
+          "tree": []
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-text",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 7,
+              "kind": "file",
+              "path": "file",
+              "sha256": "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-hex",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-base64",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": []
+            }
+          ]
+        }
+      },
+      {
+        "applet": "setfattr",
+        "name": "set-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 45,
+          "stderr_sha256": "88015832c883cd4518d8f32a63b8e2472adce82f7c18b470caee3280e3d460ef",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-name",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 32,
+          "stdout_sha256": "9990dfc97a22969dfa16026705996c8dccad9a4a75c88fdc4a0bb42faad826d5",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-dump",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 47,
+          "stdout_sha256": "f89c4865df16b85e6ccd8c232041cd7157ad197014488f8707928a2d3b79f988",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.alpha",
+                  3,
+                  "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+                ],
+                [
+                  "user.beta",
+                  3,
+                  "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-only-values",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 5,
+          "stdout_sha256": "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.name",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-hex",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 34,
+          "stdout_sha256": "ad249e41d17155ec6f9248e2fa97f4db277757b065acae723b4e731e545d1722",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-base64",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 32,
+          "stdout_sha256": "8cfc7e1515c29e68582731ad5b54a3aeb13680d6459c3e83280867bdf95ed2a9",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.bytes",
+                  3,
+                  "2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-recursive",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 62,
+          "stdout_sha256": "90ceb1e9c3d86e664f1ab7a6309a6a766d5a71530bb6b1757119b70bea8b5365",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "path": "tree",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "path": "tree/a",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "xattrs": [
+                [
+                  "user.one",
+                  1,
+                  "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+                ]
+              ]
+            },
+            {
+              "bytes": 0,
+              "kind": "directory",
+              "path": "tree/sub",
+              "sha256": null,
+              "xattrs": []
+            },
+            {
+              "bytes": 1,
+              "kind": "file",
+              "path": "tree/sub/b",
+              "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+              "xattrs": [
+                [
+                  "user.two",
+                  1,
+                  "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "getfattr",
+        "name": "get-missing",
+        "result": {
+          "status": 1,
+          "stderr_length": 46,
+          "stderr_sha256": "e49e705ea3691cb72ea9f0d5ed5ce9124a764815d2c83d70ab75530c37e1a7be",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": []
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-set",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 58,
+          "stdout_sha256": "49f214075d6f875b10babe559d42966fa1db6157c422c3d300f718c382a6b3e3",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.rustbox",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-get",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 55,
+          "stdout_sha256": "9562b8852ebe402acefecf83ce9b3538dbefb272e4df093b49e53bdd12aceabd",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.rustbox",
+                  5,
+                  "cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-list",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 91,
+          "stdout_sha256": "fdc2aae7aeb51950b4d299ea2e26f9e7e05da1ae6a7cf760cc591d6f0fbdc066",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": [
+                [
+                  "user.alpha",
+                  3,
+                  "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+                ],
+                [
+                  "user.beta",
+                  3,
+                  "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3"
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "applet": "attr",
+        "name": "attr-remove",
+        "result": {
+          "status": 0,
+          "stderr_length": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_length": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tree": [
+            {
+              "bytes": 0,
+              "kind": "file",
+              "path": "file",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "xattrs": []
+            }
+          ]
+        }
+      }
+    ],
+    "schema": 1
+  },
+  "baseline_stripped_bytes": 24975248,
+  "batch_01_clang": {
+    "applets": [
+      "basename",
+      "dirname",
+      "hostid",
+      "logname",
+      "printenv",
+      "tty",
+      "whoami",
+      "link",
+      "unlink",
+      "yes"
+    ],
+    "cases": 990,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 990,
+    "schema": 1
+  },
+  "batch_01_gcc": {
+    "applets": [
+      "basename",
+      "dirname",
+      "hostid",
+      "logname",
+      "printenv",
+      "tty",
+      "whoami",
+      "link",
+      "unlink",
+      "yes"
+    ],
+    "cases": 990,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 990,
+    "schema": 1
+  },
+  "batch_02_clang": {
+    "applets": [
+      "arch",
+      "echo",
+      "hostname",
+      "nice",
+      "nproc",
+      "sleep",
+      "readlink",
+      "sync",
+      "uptime",
+      "users"
+    ],
+    "cases": 710,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 710,
+    "schema": 1
+  },
+  "batch_02_gcc": {
+    "applets": [
+      "arch",
+      "echo",
+      "hostname",
+      "nice",
+      "nproc",
+      "sleep",
+      "readlink",
+      "sync",
+      "uptime",
+      "users"
+    ],
+    "cases": 710,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 710,
+    "schema": 1
+  },
+  "batch_03_clang": {
+    "applets": [
+      "chgrp",
+      "dir",
+      "md5sum",
+      "sha1sum",
+      "sha224sum",
+      "sha256sum",
+      "sha384sum",
+      "sha512sum",
+      "nohup",
+      "vdir"
+    ],
+    "cases": 1150,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1150,
+    "schema": 1
+  },
+  "batch_03_gcc": {
+    "applets": [
+      "chgrp",
+      "dir",
+      "md5sum",
+      "sha1sum",
+      "sha224sum",
+      "sha256sum",
+      "sha384sum",
+      "sha512sum",
+      "nohup",
+      "vdir"
+    ],
+    "cases": 1150,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1150,
+    "schema": 1
+  },
+  "batch_04_clang": {
+    "applets": [
+      "base64",
+      "comm",
+      "groups",
+      "mktemp",
+      "pathchk",
+      "pwd",
+      "stdbuf",
+      "truncate",
+      "tsort"
+    ],
+    "cases": 750,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 750,
+    "schema": 1,
+    "stdbuf_relocation": {
+      "child_buffering_cases_per_binary": 6,
+      "helper_bytes": 20200,
+      "helper_sha256": "3447b697a7f633b5243ef939db38b5c989bb95859dfd9445c62a9fe3bcbe494c",
+      "missing_helper_status": {
+        "argv0": 125,
+        "explicit": 125
+      }
+    }
+  },
+  "batch_04_gcc": {
+    "applets": [
+      "base64",
+      "comm",
+      "groups",
+      "mktemp",
+      "pathchk",
+      "pwd",
+      "stdbuf",
+      "truncate",
+      "tsort"
+    ],
+    "cases": 750,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 750,
+    "schema": 1,
+    "stdbuf_relocation": {
+      "child_buffering_cases_per_binary": 6,
+      "helper_bytes": 21072,
+      "helper_sha256": "ecef99626f2f409fda5fd3d72661c01ab3d8eefc73fd848c8ffc04c649ee4604",
+      "missing_helper_status": {
+        "argv0": 125,
+        "explicit": 125
+      }
+    }
+  },
+  "batch_05_clang": {
+    "applets": [
+      "base32",
+      "chroot",
+      "fold",
+      "kill",
+      "paste",
+      "rmdir",
+      "sum",
+      "tee",
+      "touch",
+      "uname"
+    ],
+    "cases": 1030,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1030,
+    "schema": 1
+  },
+  "batch_05_gcc": {
+    "applets": [
+      "base32",
+      "chroot",
+      "fold",
+      "kill",
+      "paste",
+      "rmdir",
+      "sum",
+      "tee",
+      "touch",
+      "uname"
+    ],
+    "cases": 1030,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1030,
+    "schema": 1
+  },
+  "batch_06_clang": {
+    "applets": [
+      "cat",
+      "dircolors",
+      "fmt",
+      "nl",
+      "pinky",
+      "realpath",
+      "shuf",
+      "tac",
+      "timeout",
+      "uniq"
+    ],
+    "cases": 1370,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1370,
+    "schema": 1
+  },
+  "batch_06_gcc": {
+    "applets": [
+      "cat",
+      "dircolors",
+      "fmt",
+      "nl",
+      "pinky",
+      "realpath",
+      "shuf",
+      "tac",
+      "timeout",
+      "uniq"
+    ],
+    "cases": 1370,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1370,
+    "schema": 1
+  },
+  "batch_07_clang": {
+    "applets": [
+      "csplit",
+      "expand",
+      "expr",
+      "head",
+      "join",
+      "ln",
+      "rm",
+      "shred",
+      "test",
+      "who"
+    ],
+    "cases": 1110,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1110,
+    "schema": 1
+  },
+  "batch_07_gcc": {
+    "applets": [
+      "csplit",
+      "expand",
+      "expr",
+      "head",
+      "join",
+      "ln",
+      "rm",
+      "shred",
+      "test",
+      "who"
+    ],
+    "cases": 1110,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1110,
+    "schema": 1
+  },
+  "batch_08_clang": {
+    "applets": [
+      "basenc",
+      "chown",
+      "cut",
+      "date",
+      "env",
+      "pr",
+      "ptx",
+      "stty",
+      "tr",
+      "unexpand"
+    ],
+    "cases": 1100,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1100,
+    "schema": 1
+  },
+  "batch_08_gcc": {
+    "applets": [
+      "basenc",
+      "chown",
+      "cut",
+      "date",
+      "env",
+      "pr",
+      "ptx",
+      "stty",
+      "tr",
+      "unexpand"
+    ],
+    "cases": 1100,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 1100,
+    "schema": 1
+  },
+  "batch_09_clang": {
+    "applets": [
+      "[",
+      "b2sum",
+      "chmod",
+      "dd",
+      "df",
+      "du",
+      "split",
+      "tail"
+    ],
+    "cases": 900,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 900,
+    "schema": 1
+  },
+  "batch_09_gcc": {
+    "applets": [
+      "[",
+      "b2sum",
+      "chmod",
+      "dd",
+      "df",
+      "du",
+      "split",
+      "tail"
+    ],
+    "cases": 900,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 900,
+    "schema": 1
+  },
+  "batch_10_clang": {
+    "applets": [
+      "cksum"
+    ],
+    "cases": 700,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 700,
+    "schema": 1
+  },
+  "batch_10_gcc": {
+    "applets": [
+      "cksum"
+    ],
+    "cases": 700,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 700,
+    "schema": 1
+  },
+  "batch_11_clang": {
+    "applets": [
+      "id",
+      "ls",
+      "mkdir",
+      "stat"
+    ],
+    "cases": 530,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 530,
+    "schema": 1
+  },
+  "batch_11_gcc": {
+    "applets": [
+      "id",
+      "ls",
+      "mkdir",
+      "stat"
+    ],
+    "cases": 530,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 530,
+    "schema": 1
+  },
+  "batch_12_clang": {
+    "applets": [
+      "mkfifo"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_12_gcc": {
+    "applets": [
+      "mkfifo"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_13_clang": {
+    "applets": [
+      "mknod"
+    ],
+    "cases": 180,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 180,
+    "schema": 1
+  },
+  "batch_13_gcc": {
+    "applets": [
+      "mknod"
+    ],
+    "cases": 180,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 180,
+    "schema": 1
+  },
+  "batch_14_clang": {
+    "applets": [
+      "cp"
+    ],
+    "cases": 280,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 280,
+    "schema": 1
+  },
+  "batch_14_gcc": {
+    "applets": [
+      "cp"
+    ],
+    "cases": 280,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 280,
+    "schema": 1
+  },
+  "batch_15_clang": {
+    "applets": [
+      "install"
+    ],
+    "cases": 270,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 270,
+    "schema": 1
+  },
+  "batch_15_gcc": {
+    "applets": [
+      "install"
+    ],
+    "cases": 270,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 270,
+    "schema": 1
+  },
+  "batch_16_clang": {
+    "applets": [
+      "mv"
+    ],
+    "cases": 290,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 290,
+    "schema": 1
+  },
+  "batch_16_gcc": {
+    "applets": [
+      "mv"
+    ],
+    "cases": 290,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 290,
+    "schema": 1
+  },
+  "batch_17_clang": {
+    "applets": [
+      "wc"
+    ],
+    "cases": 360,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 360,
+    "schema": 1
+  },
+  "batch_17_gcc": {
+    "applets": [
+      "wc"
+    ],
+    "cases": 360,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 360,
+    "schema": 1
+  },
+  "batch_18_clang": {
+    "applets": [
+      "factor"
+    ],
+    "cases": 260,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 260,
+    "schema": 1
+  },
+  "batch_18_gcc": {
+    "applets": [
+      "factor"
+    ],
+    "cases": 260,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 260,
+    "schema": 1
+  },
+  "batch_19_clang": {
+    "applets": [
+      "od"
+    ],
+    "cases": 220,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 220,
+    "schema": 1
+  },
+  "batch_19_gcc": {
+    "applets": [
+      "od"
+    ],
+    "cases": 220,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 220,
+    "schema": 1
+  },
+  "batch_20_clang": {
+    "applets": [
+      "printf"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_20_gcc": {
+    "applets": [
+      "printf"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_21_clang": {
+    "applets": [
+      "seq"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_21_gcc": {
+    "applets": [
+      "seq"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_22_clang": {
+    "applets": [
+      "numfmt"
+    ],
+    "cases": 170,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 170,
+    "schema": 1
+  },
+  "batch_22_gcc": {
+    "applets": [
+      "numfmt"
+    ],
+    "cases": 170,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 170,
+    "schema": 1
+  },
+  "batch_23_clang": {
+    "applets": [
+      "sort"
+    ],
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  },
+  "batch_23_gcc": {
+    "applets": [
+      "sort"
+    ],
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  },
+  "bytes_saved": 1275440,
+  "c2rust_raw_pointers_eliminated": 150550,
+  "cross_package_smoke": [
+    "rev",
+    "sed",
+    "grep",
+    "m4",
+    "ip",
+    "mke2fs",
+    "gzip",
+    "xz",
+    "tar",
+    "lastlog",
+    "lslogins"
+  ],
+  "dropped_archives": [
+    "libtrue_false_reachable.a",
+    "libcoreutils_small_02_normalized_reachable.a",
+    "libcoreutils_small_03_reachable.a",
+    "libcoreutils_small_04_normalized_reachable.a",
+    "libcoreutils_small_05_normalized_reachable.a",
+    ".rustbox-namespaced-06-libcoreutils_small_06_normalized_reachable.a",
+    ".rustbox-namespaced-07-libcoreutils_small_07_normalized_reachable.a",
+    ".rustbox-namespaced-08-libcoreutils_small_08_normalized_reachable.a",
+    ".rustbox-namespaced-09-libcoreutils_small_09_normalized_reachable.a",
+    ".rustbox-namespaced-10-libcoreutils_small_10_normalized_reachable.a",
+    ".rustbox-namespaced-11-libcoreutils_small_11_normalized_reachable.a",
+    "libcoreutils_small_12_reachable.a",
+    "libcoreutils_small_13_reachable.a",
+    ".rustbox-namespaced-14-libcoreutils_small_14_normalized_reachable.a",
+    ".rustbox-namespaced-15-libcoreutils_small_15_normalized_reachable.a",
+    ".rustbox-namespaced-16-libcoreutils_small_16_normalized_reachable.a",
+    "libcoreutils_small_17_normalized_reachable.a",
+    "libcoreutils_small_18_normalized_reachable.a",
+    ".rustbox-namespaced-19-libcoreutils_small_19_normalized_reachable.a",
+    "libcoreutils_small_20_normalized_reachable.a",
+    "libcoreutils_small_21_normalized_reachable.a",
+    "libcoreutils_small_22_normalized_reachable.a",
+    "libcoreutils_small_23_normalized_reachable.a",
+    "libsinglebin_test.a",
+    "libsinglebin_cksum.a",
+    ".rustbox-all-bridge-libsinglebin_cksum.a",
+    "libsinglebin_ls.a",
+    "libsinglebin_chown.a",
+    "libwc_avx512.a",
+    "libwc_avx2.a",
+    ".rustbox-coreutils-small-17-wc-cpu.o",
+    ".rustbox-coreutils-small-22-numfmt-number.o",
+    ".rustbox-coreutils-small-19-od-float.o",
+    ".rustbox-coreutils-small-20-printf-long-double.o",
+    ".rustbox-coreutils-small-21-seq-long-double.o",
+    ".rustbox-coreutils-small-23-sort-long-double.o",
+    "libutil_linux_small_01_normalized_reachable.a",
+    "libutil_linux_small_02_normalized_reachable.a",
+    "libutil_linux_small_03_normalized_reachable.a",
+    "libutil_linux_small_04_normalized_reachable.a",
+    "libutil_linux_small_05_normalized_reachable.a",
+    "libutil_linux_small_06_normalized_reachable.a",
+    "libutil_linux_small_07_normalized_reachable.a",
+    "libutil_linux_small_08_normalized_reachable.a",
+    "libutil_linux_small_09_normalized_reachable.a",
+    "libutil_linux_small_10_normalized_reachable.a",
+    "libutil_linux_small_11_normalized_reachable.a",
+    ".rustbox-namespaced-35-libutil_linux_small_12_normalized_reachable.a",
+    ".rustbox-namespaced-36-libutil_linux_small_13_normalized_reachable.a",
+    ".rustbox-namespaced-37-libutil_linux_small_14_normalized_reachable.a",
+    "libattr_2_6_0_normalized_audit.a",
+    "libacl_2_4_0_normalized_audit.a",
+    "libpkgconf_3_0_11_normalized_audit.a",
+    "libkmod_34_3_normalized_audit.a",
+    "liblastlog2.a"
+  ],
+  "dropped_c2rust_objects_small_01": 3,
+  "dropped_shared_libraries": [
+    "libsqlite3.so.0"
+  ],
+  "hybrid_stripped_bytes": 23699808,
+  "kmod_clang": {
+    "applets": 7,
+    "cases": 25,
+    "passed": 25,
+    "records": [
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 650,
+          "stdout_sha256": "8ab956b08b471ae8ca6759ba46d53beff1666bc8020cbd3d15d05b7a36083948"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 650,
+          "stdout_sha256": "8ab956b08b471ae8ca6759ba46d53beff1666bc8020cbd3d15d05b7a36083948"
+        },
+        "passed": true
+      },
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 49,
+          "stderr_sha256": "b9be7bda7f8356036361cd6c96fba319b9f9c06878d370f3a6737ef4f41c40dd",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 49,
+          "stderr_sha256": "b9be7bda7f8356036361cd6c96fba319b9f9c06878d370f3a6737ef4f41c40dd",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1110,
+          "stdout_sha256": "1df8abdba66afff9e4c6f990a2a21834414615a3ef31636c7f2ed10ec6b8e16a"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1110,
+          "stdout_sha256": "1df8abdba66afff9e4c6f990a2a21834414615a3ef31636c7f2ed10ec6b8e16a"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "184f640cea044467cf282aa779f36c7de74e11cafaae2dfc6f6c56afc3570027",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "184f640cea044467cf282aa779f36c7de74e11cafaae2dfc6f6c56afc3570027",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 334,
+          "stdout_sha256": "fc2085bc1eee9cb80aa2dd30f4e361b98a118d5a10a3ec5ff1957338673dad9a"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 334,
+          "stdout_sha256": "fc2085bc1eee9cb80aa2dd30f4e361b98a118d5a10a3ec5ff1957338673dad9a"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "e5b27738676f2aed45417610b540263eeb418a94a95ee2d3c66e7b622184995e",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "e5b27738676f2aed45417610b540263eeb418a94a95ee2d3c66e7b622184995e",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 187,
+          "stdout_sha256": "09639938dc255c8437f64ce4d146414276f4e71ab74f8a93dd85011caa7beb5f"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 187,
+          "stdout_sha256": "09639938dc255c8437f64ce4d146414276f4e71ab74f8a93dd85011caa7beb5f"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "fcd36f8c4a8e1ad306b01ff6bf872bac520bb5a772d755b13f3a6396bedc1403",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "fcd36f8c4a8e1ad306b01ff6bf872bac520bb5a772d755b13f3a6396bedc1403",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 731,
+          "stdout_sha256": "919b7b2fa63885dd5178961c0d14c6c68076395cf9fb81e60074b93fbc40ad75"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 731,
+          "stdout_sha256": "919b7b2fa63885dd5178961c0d14c6c68076395cf9fb81e60074b93fbc40ad75"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 52,
+          "stderr_sha256": "6233509f57f58a82dba051c248c2252375de5d4ecd66c94f4c74a40079c45f96",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 52,
+          "stderr_sha256": "6233509f57f58a82dba051c248c2252375de5d4ecd66c94f4c74a40079c45f96",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2450,
+          "stdout_sha256": "97fc42815296636334355136ba675e0f8e10cf8cac16b86e2052154a0c47d86d"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2450,
+          "stdout_sha256": "97fc42815296636334355136ba675e0f8e10cf8cac16b86e2052154a0c47d86d"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 53,
+          "stderr_sha256": "360e45a8f55d06312ff5aa255d03900f7de50bb706b68ab6b5bb79d3e0d310ee",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 53,
+          "stderr_sha256": "360e45a8f55d06312ff5aa255d03900f7de50bb706b68ab6b5bb79d3e0d310ee",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 308,
+          "stdout_sha256": "3bcaaa9fbc7b819291bd11aba0c42ba78e1ee12fd49ad0fe66462542cf62e62c"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 308,
+          "stdout_sha256": "3bcaaa9fbc7b819291bd11aba0c42ba78e1ee12fd49ad0fe66462542cf62e62c"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "4bb2d4f42bb605168ff06034413c1558ffe3c1dae8cf6401fd314c575841fd07",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "4bb2d4f42bb605168ff06034413c1558ffe3c1dae8cf6401fd314c575841fd07",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4166,
+          "stdout_normalization": "mask kernel-maintained Used-by reference count only",
+          "stdout_sha256": "098d15b08cd8e6ec046d8d5557d264aa6b90b585b8e8277dd727a71095646c4b"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4166,
+          "stdout_normalization": "mask kernel-maintained Used-by reference count only",
+          "stdout_sha256": "098d15b08cd8e6ec046d8d5557d264aa6b90b585b8e8277dd727a71095646c4b"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "/rustbox-kmod/oracle-clang/testsuite/rootfs/test-modinfo/mod-simple.ko"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 338,
+          "stdout_sha256": "d1e57bef876aa0a19a8d81fc36542595b1a69a6cf4a76178286dff57992600e4"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 338,
+          "stdout_sha256": "d1e57bef876aa0a19a8d81fc36542595b1a69a6cf4a76178286dff57992600e4"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--field=license",
+          "/rustbox-kmod/oracle-clang/testsuite/rootfs/test-modinfo/mod-simple.ko"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4,
+          "stdout_sha256": "d9e69b4ed9bd0fbd2310b72e9819b49ec5e25fb89da46778e7429167081bd48e"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4,
+          "stdout_sha256": "d9e69b4ed9bd0fbd2310b72e9819b49ec5e25fb89da46778e7429167081bd48e"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--dirname",
+          "/rustbox-kmod/oracle-clang/testsuite/rootfs/test-modprobe/show-depends",
+          "--set-version",
+          "4.4.4",
+          "--show-depends",
+          "mod-simple"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 118,
+          "stdout_sha256": "550b4a205c43f349ed514ec40c8fd366df74aef7799a723dd1e447e564b25786"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 118,
+          "stdout_sha256": "550b4a205c43f349ed514ec40c8fd366df74aef7799a723dd1e447e564b25786"
+        },
+        "passed": true
+      }
+    ],
+    "schema": 1
+  },
+  "kmod_gcc": {
+    "applets": 7,
+    "cases": 25,
+    "passed": 25,
+    "records": [
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 650,
+          "stdout_sha256": "8ab956b08b471ae8ca6759ba46d53beff1666bc8020cbd3d15d05b7a36083948"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 650,
+          "stdout_sha256": "8ab956b08b471ae8ca6759ba46d53beff1666bc8020cbd3d15d05b7a36083948"
+        },
+        "passed": true
+      },
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "kmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 49,
+          "stderr_sha256": "b9be7bda7f8356036361cd6c96fba319b9f9c06878d370f3a6737ef4f41c40dd",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 49,
+          "stderr_sha256": "b9be7bda7f8356036361cd6c96fba319b9f9c06878d370f3a6737ef4f41c40dd",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1110,
+          "stdout_sha256": "1df8abdba66afff9e4c6f990a2a21834414615a3ef31636c7f2ed10ec6b8e16a"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1110,
+          "stdout_sha256": "1df8abdba66afff9e4c6f990a2a21834414615a3ef31636c7f2ed10ec6b8e16a"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "depmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "184f640cea044467cf282aa779f36c7de74e11cafaae2dfc6f6c56afc3570027",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "184f640cea044467cf282aa779f36c7de74e11cafaae2dfc6f6c56afc3570027",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 334,
+          "stdout_sha256": "fc2085bc1eee9cb80aa2dd30f4e361b98a118d5a10a3ec5ff1957338673dad9a"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 334,
+          "stdout_sha256": "fc2085bc1eee9cb80aa2dd30f4e361b98a118d5a10a3ec5ff1957338673dad9a"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "insmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "e5b27738676f2aed45417610b540263eeb418a94a95ee2d3c66e7b622184995e",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 51,
+          "stderr_sha256": "e5b27738676f2aed45417610b540263eeb418a94a95ee2d3c66e7b622184995e",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 187,
+          "stdout_sha256": "09639938dc255c8437f64ce4d146414276f4e71ab74f8a93dd85011caa7beb5f"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 187,
+          "stdout_sha256": "09639938dc255c8437f64ce4d146414276f4e71ab74f8a93dd85011caa7beb5f"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "fcd36f8c4a8e1ad306b01ff6bf872bac520bb5a772d755b13f3a6396bedc1403",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "fcd36f8c4a8e1ad306b01ff6bf872bac520bb5a772d755b13f3a6396bedc1403",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 731,
+          "stdout_sha256": "919b7b2fa63885dd5178961c0d14c6c68076395cf9fb81e60074b93fbc40ad75"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 731,
+          "stdout_sha256": "919b7b2fa63885dd5178961c0d14c6c68076395cf9fb81e60074b93fbc40ad75"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 52,
+          "stderr_sha256": "6233509f57f58a82dba051c248c2252375de5d4ecd66c94f4c74a40079c45f96",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 52,
+          "stderr_sha256": "6233509f57f58a82dba051c248c2252375de5d4ecd66c94f4c74a40079c45f96",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2450,
+          "stdout_sha256": "97fc42815296636334355136ba675e0f8e10cf8cac16b86e2052154a0c47d86d"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2450,
+          "stdout_sha256": "97fc42815296636334355136ba675e0f8e10cf8cac16b86e2052154a0c47d86d"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 53,
+          "stderr_sha256": "360e45a8f55d06312ff5aa255d03900f7de50bb706b68ab6b5bb79d3e0d310ee",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 53,
+          "stderr_sha256": "360e45a8f55d06312ff5aa255d03900f7de50bb706b68ab6b5bb79d3e0d310ee",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--help"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 308,
+          "stdout_sha256": "3bcaaa9fbc7b819291bd11aba0c42ba78e1ee12fd49ad0fe66462542cf62e62c"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 308,
+          "stdout_sha256": "3bcaaa9fbc7b819291bd11aba0c42ba78e1ee12fd49ad0fe66462542cf62e62c"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--version"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 43,
+          "stdout_sha256": "d77078ab03581a639216e043e7636ff745537c4942a3f5e391d723f0157d7713"
+        },
+        "passed": true
+      },
+      {
+        "applet": "rmmod",
+        "arguments": [
+          "--definitely-invalid"
+        ],
+        "clang": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "4bb2d4f42bb605168ff06034413c1558ffe3c1dae8cf6401fd314c575841fd07",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "gcc": {
+          "status": 1,
+          "stderr_bytes": 50,
+          "stderr_sha256": "4bb2d4f42bb605168ff06034413c1558ffe3c1dae8cf6401fd314c575841fd07",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "passed": true
+      },
+      {
+        "applet": "lsmod",
+        "arguments": [],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4166,
+          "stdout_normalization": "mask kernel-maintained Used-by reference count only",
+          "stdout_sha256": "098d15b08cd8e6ec046d8d5557d264aa6b90b585b8e8277dd727a71095646c4b"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4166,
+          "stdout_normalization": "mask kernel-maintained Used-by reference count only",
+          "stdout_sha256": "098d15b08cd8e6ec046d8d5557d264aa6b90b585b8e8277dd727a71095646c4b"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "/rustbox-kmod/oracle-gcc/testsuite/rootfs/test-modinfo/mod-simple.ko"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 336,
+          "stdout_sha256": "05d424e1608489088770bcde32d6c2fbd3e96ced0d95c4e5b0c5c09d66fcf4a6"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 336,
+          "stdout_sha256": "05d424e1608489088770bcde32d6c2fbd3e96ced0d95c4e5b0c5c09d66fcf4a6"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modinfo",
+        "arguments": [
+          "--field=license",
+          "/rustbox-kmod/oracle-gcc/testsuite/rootfs/test-modinfo/mod-simple.ko"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4,
+          "stdout_sha256": "d9e69b4ed9bd0fbd2310b72e9819b49ec5e25fb89da46778e7429167081bd48e"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 4,
+          "stdout_sha256": "d9e69b4ed9bd0fbd2310b72e9819b49ec5e25fb89da46778e7429167081bd48e"
+        },
+        "passed": true
+      },
+      {
+        "applet": "modprobe",
+        "arguments": [
+          "--dirname",
+          "/rustbox-kmod/oracle-gcc/testsuite/rootfs/test-modprobe/show-depends",
+          "--set-version",
+          "4.4.4",
+          "--show-depends",
+          "mod-simple"
+        ],
+        "clang": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 116,
+          "stdout_sha256": "00d94456073da9fa0506634f5e7548d040be96c650f7d48cc279737e2a5e4930"
+        },
+        "gcc": {
+          "status": 0,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 116,
+          "stdout_sha256": "00d94456073da9fa0506634f5e7548d040be96c650f7d48cc279737e2a5e4930"
+        },
+        "passed": true
+      }
+    ],
+    "schema": 1
+  },
+  "native_applets_in_multicall": 278,
+  "pkgconf_clang": {
+    "canonical_hybrid_exact": true,
+    "cases": 55,
+    "comparisons": 55,
+    "passed": 55,
+    "records": [
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "exact": true,
+        "hybrid_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "index": 0,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "exact": true,
+        "hybrid_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "index": 1,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "exact": true,
+        "hybrid_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "index": 2,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--modversion",
+          "foo"
+        ],
+        "canonical_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "exact": true,
+        "hybrid_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "index": 3,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--cflags",
+          "foo"
+        ],
+        "canonical_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "exact": true,
+        "hybrid_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "index": 4,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--cflags-only-I",
+          "foo"
+        ],
+        "canonical_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "exact": true,
+        "hybrid_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "index": 5,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "exact": true,
+        "hybrid_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "index": 6,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--libs-only-l",
+          "foo"
+        ],
+        "canonical_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "exact": true,
+        "hybrid_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "index": 7,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--static",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "exact": true,
+        "hybrid_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "index": 8,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "exact": true,
+        "hybrid_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "index": 9,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--variable=custom",
+          "foo"
+        ],
+        "canonical_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "exact": true,
+        "hybrid_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "index": 10,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-variables",
+          "foo"
+        ],
+        "canonical_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "exact": true,
+        "hybrid_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "index": 11,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-requires",
+          "foo"
+        ],
+        "canonical_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "exact": true,
+        "hybrid_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "index": 12,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-requires-private",
+          "foo"
+        ],
+        "canonical_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "exact": true,
+        "hybrid_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "index": 13,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--list-all"
+        ],
+        "canonical_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "exact": true,
+        "hybrid_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "index": 14,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 15,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "missing"
+        ],
+        "canonical_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "exact": true,
+        "hybrid_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "index": 16,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--atleast-version=1.4",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 17,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exact-version=1.4.2",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 18,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--max-version=1.5",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 19,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--define-variable=prefix=/tmp/override",
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "exact": true,
+        "hybrid_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "index": 20,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--env=CHECK",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 21,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--fragment-tree",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "exact": true,
+        "hybrid_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "index": 22,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "exact": true,
+        "hybrid_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "index": 23,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "exact": true,
+        "hybrid_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "index": 24,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "exact": true,
+        "hybrid_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "index": 25,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--modversion",
+          "foo"
+        ],
+        "canonical_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "exact": true,
+        "hybrid_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "index": 26,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--cflags",
+          "foo"
+        ],
+        "canonical_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "exact": true,
+        "hybrid_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "index": 27,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--cflags-only-I",
+          "foo"
+        ],
+        "canonical_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "exact": true,
+        "hybrid_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "index": 28,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "exact": true,
+        "hybrid_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "index": 29,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--libs-only-l",
+          "foo"
+        ],
+        "canonical_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "exact": true,
+        "hybrid_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "index": 30,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--static",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "exact": true,
+        "hybrid_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "index": 31,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "exact": true,
+        "hybrid_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "index": 32,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--variable=custom",
+          "foo"
+        ],
+        "canonical_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "exact": true,
+        "hybrid_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "index": 33,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-variables",
+          "foo"
+        ],
+        "canonical_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "exact": true,
+        "hybrid_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "index": 34,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-requires",
+          "foo"
+        ],
+        "canonical_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "exact": true,
+        "hybrid_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "index": 35,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-requires-private",
+          "foo"
+        ],
+        "canonical_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "exact": true,
+        "hybrid_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "index": 36,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--list-all"
+        ],
+        "canonical_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "exact": true,
+        "hybrid_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "index": 37,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 38,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "missing"
+        ],
+        "canonical_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "exact": true,
+        "hybrid_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "index": 39,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--atleast-version=1.4",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 40,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exact-version=1.4.2",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 41,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--max-version=1.5",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 42,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--define-variable=prefix=/tmp/override",
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "exact": true,
+        "hybrid_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "index": 43,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--env=CHECK",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 44,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--fragment-tree",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "exact": true,
+        "hybrid_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "index": 45,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "89fa400ba48c7cf1bcd6db07db81d3e17f2daa3445ec6295390663057e74d6a3",
+        "exact": true,
+        "hybrid_sha256": "89fa400ba48c7cf1bcd6db07db81d3e17f2daa3445ec6295390663057e74d6a3",
+        "index": 46,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "6e92ef3a19688ae506fc2fae469b50101d66d2f4e72cabecc0d33a620f3cea3f",
+        "exact": true,
+        "hybrid_sha256": "6e92ef3a19688ae506fc2fae469b50101d66d2f4e72cabecc0d33a620f3cea3f",
+        "index": 47,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "c9267a0c399e5735f9a2a35ef636e6c9b1c49fd3150e51deb21de1e5c37f155a",
+        "exact": true,
+        "hybrid_sha256": "c9267a0c399e5735f9a2a35ef636e6c9b1c49fd3150e51deb21de1e5c37f155a",
+        "index": 48,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "b9999bc9e8427b19d85e9fe2fb1392414271735e2d745715e840f13f244b8f34",
+        "exact": true,
+        "hybrid_sha256": "b9999bc9e8427b19d85e9fe2fb1392414271735e2d745715e840f13f244b8f34",
+        "index": 49,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "248c57703679718bb5df2741cf2b503198d0c1f38f45b7ab7242241aecf7be28",
+        "exact": true,
+        "hybrid_sha256": "248c57703679718bb5df2741cf2b503198d0c1f38f45b7ab7242241aecf7be28",
+        "index": 50,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "25e2c7c9a9a3359ffe7dcdd7a486eba78de5bb91e5d67da685c046346e4a4c18",
+        "exact": true,
+        "hybrid_sha256": "25e2c7c9a9a3359ffe7dcdd7a486eba78de5bb91e5d67da685c046346e4a4c18",
+        "index": 51,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "6aa74437b1c7ea44c3a498e6307bb2fc449dc124b1f6cc8255f0718ca23dc0e4",
+        "exact": true,
+        "hybrid_sha256": "6aa74437b1c7ea44c3a498e6307bb2fc449dc124b1f6cc8255f0718ca23dc0e4",
+        "index": 52,
+        "tool": "spdxtool"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "aab947c73a788a67b5416fb117acfddaa0b829fab860e87cb48504e998a31911",
+        "exact": true,
+        "hybrid_sha256": "aab947c73a788a67b5416fb117acfddaa0b829fab860e87cb48504e998a31911",
+        "index": 53,
+        "tool": "spdxtool"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "f495467ef6ec8bb9d44c5d93953a84a3d1d35035f722e760e177c847d452a115",
+        "exact": true,
+        "hybrid_sha256": "f495467ef6ec8bb9d44c5d93953a84a3d1d35035f722e760e177c847d452a115",
+        "index": 54,
+        "tool": "spdxtool"
+      }
+    ],
+    "schema": 1
+  },
+  "pkgconf_gcc": {
+    "canonical_hybrid_exact": true,
+    "cases": 55,
+    "comparisons": 55,
+    "passed": 55,
+    "records": [
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "exact": true,
+        "hybrid_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "index": 0,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "exact": true,
+        "hybrid_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "index": 1,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "exact": true,
+        "hybrid_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "index": 2,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--modversion",
+          "foo"
+        ],
+        "canonical_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "exact": true,
+        "hybrid_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "index": 3,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--cflags",
+          "foo"
+        ],
+        "canonical_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "exact": true,
+        "hybrid_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "index": 4,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--cflags-only-I",
+          "foo"
+        ],
+        "canonical_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "exact": true,
+        "hybrid_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "index": 5,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "exact": true,
+        "hybrid_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "index": 6,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--libs-only-l",
+          "foo"
+        ],
+        "canonical_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "exact": true,
+        "hybrid_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "index": 7,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--static",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "exact": true,
+        "hybrid_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "index": 8,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "exact": true,
+        "hybrid_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "index": 9,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--variable=custom",
+          "foo"
+        ],
+        "canonical_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "exact": true,
+        "hybrid_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "index": 10,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-variables",
+          "foo"
+        ],
+        "canonical_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "exact": true,
+        "hybrid_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "index": 11,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-requires",
+          "foo"
+        ],
+        "canonical_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "exact": true,
+        "hybrid_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "index": 12,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--print-requires-private",
+          "foo"
+        ],
+        "canonical_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "exact": true,
+        "hybrid_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "index": 13,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--list-all"
+        ],
+        "canonical_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "exact": true,
+        "hybrid_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "index": 14,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 15,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "missing"
+        ],
+        "canonical_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "exact": true,
+        "hybrid_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "index": 16,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--atleast-version=1.4",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 17,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--exact-version=1.4.2",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 18,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--max-version=1.5",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 19,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--define-variable=prefix=/tmp/override",
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "exact": true,
+        "hybrid_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "index": 20,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--env=CHECK",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 21,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--fragment-tree",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "exact": true,
+        "hybrid_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "index": 22,
+        "tool": "pkgconf"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "exact": true,
+        "hybrid_sha256": "f56c06f77bab069b551c05bbc393a52b788d04ee9b8b187d1d272813be5a0d61",
+        "index": 23,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "exact": true,
+        "hybrid_sha256": "01e4b6a2694f127c5a66469c05c697a8a3427c05279c4ad6653153de51e8254b",
+        "index": 24,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "exact": true,
+        "hybrid_sha256": "49f3ef7415bf354f629a73b179b5b73244c332e77dd39466af0f4a41d133c3d0",
+        "index": 25,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--modversion",
+          "foo"
+        ],
+        "canonical_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "exact": true,
+        "hybrid_sha256": "647c368ef24346c0e32970dff7d057db491dd8a449994a0728446b49fbecb598",
+        "index": 26,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--cflags",
+          "foo"
+        ],
+        "canonical_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "exact": true,
+        "hybrid_sha256": "60acd28caeb241e08325cdd1d92f09e2ce6195d0d4649858b36457d940ca04d9",
+        "index": 27,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--cflags-only-I",
+          "foo"
+        ],
+        "canonical_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "exact": true,
+        "hybrid_sha256": "f4f570b1bdf8082c21af157ae352fcaa87c3c73abd409ddde706a5034ac747fc",
+        "index": 28,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "exact": true,
+        "hybrid_sha256": "e21ad208592510bae2dbd16d51c685f865114b4c5eda908f21f1863bf0d7c3f3",
+        "index": 29,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--libs-only-l",
+          "foo"
+        ],
+        "canonical_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "exact": true,
+        "hybrid_sha256": "3c399fb7aa32f0eff7b7c7b22de8073b6e47ec60bfb2ade7649f8e2a4f34ca5c",
+        "index": 30,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--static",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "exact": true,
+        "hybrid_sha256": "6868ecdc00e6031f1f9ae68ab621a2655ba2dbf704170b1f383ba6e8e29aa32a",
+        "index": 31,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "exact": true,
+        "hybrid_sha256": "7fe84d5990f62519a5ab3e861ec04584cfea881c529520d6e37f846bfce66db1",
+        "index": 32,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--variable=custom",
+          "foo"
+        ],
+        "canonical_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "exact": true,
+        "hybrid_sha256": "2b90c2562d56d669213eb11c8f6a39b4a84f4f356a88a5626e8fc0f0f123baa8",
+        "index": 33,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-variables",
+          "foo"
+        ],
+        "canonical_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "exact": true,
+        "hybrid_sha256": "6521142f44315abfe0abdd931545a8e0351046072e91578743ce192b8b05e5a8",
+        "index": 34,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-requires",
+          "foo"
+        ],
+        "canonical_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "exact": true,
+        "hybrid_sha256": "8e0946ec326f359214e4617e44b94dbf299f956bf4694722f5e656b2ed2fe31d",
+        "index": 35,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--print-requires-private",
+          "foo"
+        ],
+        "canonical_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "exact": true,
+        "hybrid_sha256": "fe5d27b0ec34594fa00c7aee9f99e564ed887e4efd67e6c0cbced81735b23096",
+        "index": 36,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--list-all"
+        ],
+        "canonical_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "exact": true,
+        "hybrid_sha256": "5f3c6af79fdb79153ec628636de92a6bae71f2e84cf618f631d03352926c5316",
+        "index": 37,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 38,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exists",
+          "missing"
+        ],
+        "canonical_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "exact": true,
+        "hybrid_sha256": "957b88b12730e646e0f33d3618b77dfa579e8231e3c59c7104be7165611c8027",
+        "index": 39,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--atleast-version=1.4",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 40,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--exact-version=1.4.2",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 41,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--max-version=1.5",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 42,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--define-variable=prefix=/tmp/override",
+          "--variable=prefix",
+          "foo"
+        ],
+        "canonical_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "exact": true,
+        "hybrid_sha256": "0c162c33a694e216f3eb0d95c8a199028368c086148645659a59167b81af5653",
+        "index": 43,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--env=CHECK",
+          "foo"
+        ],
+        "canonical_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "exact": true,
+        "hybrid_sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+        "index": 44,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--fragment-tree",
+          "--libs",
+          "foo"
+        ],
+        "canonical_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "exact": true,
+        "hybrid_sha256": "266153eaf676551e03a2a2527a46bafc54db4ba29ed2f365285d3f36cafba71e",
+        "index": 45,
+        "tool": "pkg-config"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "89fa400ba48c7cf1bcd6db07db81d3e17f2daa3445ec6295390663057e74d6a3",
+        "exact": true,
+        "hybrid_sha256": "89fa400ba48c7cf1bcd6db07db81d3e17f2daa3445ec6295390663057e74d6a3",
+        "index": 46,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "6e92ef3a19688ae506fc2fae469b50101d66d2f4e72cabecc0d33a620f3cea3f",
+        "exact": true,
+        "hybrid_sha256": "6e92ef3a19688ae506fc2fae469b50101d66d2f4e72cabecc0d33a620f3cea3f",
+        "index": 47,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "c9267a0c399e5735f9a2a35ef636e6c9b1c49fd3150e51deb21de1e5c37f155a",
+        "exact": true,
+        "hybrid_sha256": "c9267a0c399e5735f9a2a35ef636e6c9b1c49fd3150e51deb21de1e5c37f155a",
+        "index": 48,
+        "tool": "bomtool"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "b9999bc9e8427b19d85e9fe2fb1392414271735e2d745715e840f13f244b8f34",
+        "exact": true,
+        "hybrid_sha256": "b9999bc9e8427b19d85e9fe2fb1392414271735e2d745715e840f13f244b8f34",
+        "index": 49,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "248c57703679718bb5df2741cf2b503198d0c1f38f45b7ab7242241aecf7be28",
+        "exact": true,
+        "hybrid_sha256": "248c57703679718bb5df2741cf2b503198d0c1f38f45b7ab7242241aecf7be28",
+        "index": 50,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "25e2c7c9a9a3359ffe7dcdd7a486eba78de5bb91e5d67da685c046346e4a4c18",
+        "exact": true,
+        "hybrid_sha256": "25e2c7c9a9a3359ffe7dcdd7a486eba78de5bb91e5d67da685c046346e4a4c18",
+        "index": 51,
+        "tool": "pccritic"
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "canonical_sha256": "6aa74437b1c7ea44c3a498e6307bb2fc449dc124b1f6cc8255f0718ca23dc0e4",
+        "exact": true,
+        "hybrid_sha256": "6aa74437b1c7ea44c3a498e6307bb2fc449dc124b1f6cc8255f0718ca23dc0e4",
+        "index": 52,
+        "tool": "spdxtool"
+      },
+      {
+        "arguments": [
+          "--version"
+        ],
+        "canonical_sha256": "aab947c73a788a67b5416fb117acfddaa0b829fab860e87cb48504e998a31911",
+        "exact": true,
+        "hybrid_sha256": "aab947c73a788a67b5416fb117acfddaa0b829fab860e87cb48504e998a31911",
+        "index": 53,
+        "tool": "spdxtool"
+      },
+      {
+        "arguments": [
+          "--about"
+        ],
+        "canonical_sha256": "f495467ef6ec8bb9d44c5d93953a84a3d1d35035f722e760e177c847d452a115",
+        "exact": true,
+        "hybrid_sha256": "f495467ef6ec8bb9d44c5d93953a84a3d1d35035f722e760e177c847d452a115",
+        "index": 54,
+        "tool": "spdxtool"
+      }
+    ],
+    "schema": 1
+  },
+  "true_false_clang": {
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  },
+  "true_false_gcc": {
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  },
+  "util_linux_01_clang": {
+    "cases": 57,
+    "failures": [],
+    "passed": 57,
+    "schema": 1
+  },
+  "util_linux_01_gcc": {
+    "cases": 57,
+    "failures": [],
+    "passed": 57,
+    "schema": 1
+  },
+  "util_linux_02_clang": {
+    "cases": 50,
+    "failures": [],
+    "passed": 50,
+    "schema": 1
+  },
+  "util_linux_02_gcc": {
+    "cases": 50,
+    "failures": [],
+    "passed": 50,
+    "schema": 1
+  },
+  "util_linux_03_clang": {
+    "cases": 51,
+    "failures": [],
+    "passed": 51,
+    "schema": 1
+  },
+  "util_linux_03_gcc": {
+    "cases": 51,
+    "failures": [],
+    "passed": 51,
+    "schema": 1
+  },
+  "util_linux_04_clang": {
+    "cases": 57,
+    "failures": [],
+    "passed": 57,
+    "schema": 1
+  },
+  "util_linux_04_gcc": {
+    "cases": 57,
+    "failures": [],
+    "passed": 57,
+    "schema": 1
+  },
+  "util_linux_05_clang": {
+    "cases": 48,
+    "failures": [],
+    "passed": 48,
+    "schema": 1
+  },
+  "util_linux_05_gcc": {
+    "cases": 48,
+    "failures": [],
+    "passed": 48,
+    "schema": 1
+  },
+  "util_linux_06_clang": {
+    "cases": 58,
+    "failures": [],
+    "passed": 58,
+    "schema": 1
+  },
+  "util_linux_06_gcc": {
+    "cases": 58,
+    "failures": [],
+    "passed": 58,
+    "schema": 1
+  },
+  "util_linux_07_clang": {
+    "cases": 59,
+    "failures": [],
+    "passed": 59,
+    "schema": 1
+  },
+  "util_linux_07_gcc": {
+    "cases": 59,
+    "failures": [],
+    "passed": 59,
+    "schema": 1
+  },
+  "util_linux_08_clang": {
+    "cases": 54,
+    "failures": [],
+    "passed": 54,
+    "schema": 1
+  },
+  "util_linux_08_gcc": {
+    "cases": 54,
+    "failures": [],
+    "passed": 54,
+    "schema": 1
+  },
+  "util_linux_09_clang": {
+    "cases": 59,
+    "failures": [],
+    "passed": 59,
+    "schema": 1
+  },
+  "util_linux_09_gcc": {
+    "cases": 59,
+    "failures": [],
+    "passed": 59,
+    "schema": 1
+  },
+  "util_linux_10_clang": {
+    "cases": 65,
+    "failures": [],
+    "passed": 65,
+    "schema": 1
+  },
+  "util_linux_10_gcc": {
+    "cases": 65,
+    "failures": [],
+    "passed": 65,
+    "schema": 1
+  },
+  "util_linux_11_clang": {
+    "cases": 54,
+    "failures": [],
+    "passed": 54,
+    "schema": 1
+  },
+  "util_linux_11_gcc": {
+    "cases": 54,
+    "failures": [],
+    "passed": 54,
+    "schema": 1
+  },
+  "util_linux_12_clang": {
+    "cases": 56,
+    "failures": [],
+    "passed": 56,
+    "schema": 1
+  },
+  "util_linux_12_gcc": {
+    "cases": 56,
+    "failures": [],
+    "passed": 56,
+    "schema": 1
+  },
+  "util_linux_13_clang": {
+    "cases": 60,
+    "failures": [],
+    "passed": 60,
+    "schema": 1
+  },
+  "util_linux_13_gcc": {
+    "cases": 60,
+    "failures": [],
+    "passed": 60,
+    "schema": 1
+  },
+  "util_linux_14_clang": {
+    "cases": 39,
+    "failures": [],
+    "passed": 39,
+    "schema": 1
+  },
+  "util_linux_14_gcc": {
+    "cases": 39,
+    "failures": [],
+    "passed": 39,
+    "schema": 1
+  }
+}

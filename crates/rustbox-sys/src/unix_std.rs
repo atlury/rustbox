@@ -1301,4 +1301,32 @@ impl Sys for UnixStdSys {
     ) -> Result<(i32, bool), (&'static [u8], i32)> {
         Err((b"failed to create pseudo-terminal", 38))
     }
+
+    fn xattr_list(&self, _path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
+        Err(38)
+    }
+
+    fn xattr_get(&self, _path: &[u8], _name: &[u8], _follow_symlinks: bool) -> Result<Vec<u8>, i32> {
+        Err(38)
+    }
+
+    fn xattr_set(
+        &mut self,
+        _path: &[u8],
+        _name: &[u8],
+        _value: &[u8],
+        _flags: i32,
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn xattr_remove(
+        &mut self,
+        _path: &[u8],
+        _name: &[u8],
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
 }

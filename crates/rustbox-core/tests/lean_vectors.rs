@@ -526,10 +526,121 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let pb = rustbox_core::util_linux::mbr_part_bootable(r);
         expected.push(format!("mbrboot:{s}:{b}:{r}:{pb}"));
     }
+    for (t, p, idv) in [
+        (1u16, 6u16, 0xffff_ffffu32),
+        (2, 7, 12345),
+        (8, 5, 1000),
+    ] {
+        let w = rustbox_core::acl_xattr::acl_pack_entry(t, p, idv);
+        let ut = rustbox_core::acl_xattr::acl_unpack_tag(w);
+        let up = rustbox_core::acl_xattr::acl_unpack_perm(w);
+        let ui = rustbox_core::acl_xattr::acl_unpack_id(w);
+        expected.push(format!("aclpack:{t}:{p}:{idv}:{w}:{ut}:{up}:{ui}"));
+    }
+    for (p, m) in [(7u8, 4u8), (6, 5), (2, 6)] {
+        let eff = rustbox_core::acl_xattr::acl_effective_perm(p, m);
+        let merged = rustbox_core::acl_xattr::acl_merge_mask(p, m);
+        expected.push(format!("acleff:{p}:{m}:{eff}:{merged}"));
+    }
+    for b in [45u8, 95, 97, 48] {
+        let nb = rustbox_core::acl_xattr::kmod_norm_byte(b);
+        expected.push(format!("kmodnorm:{b}:{nb}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()
         .collect();
     assert_eq!(lean_lines, expected);
+}
+
+#[test]
+fn acl_text_roundtrip() {
+    use rustbox_core::acl_xattr::{
+        ACL_GROUP_OBJ, ACL_MASK, ACL_OTHER, ACL_TEXT_NUMERIC_IDS, ACL_TEXT_SOME_EFFECTIVE,
+        ACL_UNDEFINED_ID, ACL_USER, ACL_USER_OBJ, PosixAclEntry, format_acl_any_text,
+        parse_acl_from_text,
+    };
+
+    let passwd = b"root:x:0:0:root:/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\n";
+    let group = b"root:x:0:\nstaff:x:50:alice\n";
+
+    // Empty ACL stays empty even with trailing newline suffix (`__acl_to_any_text` parity)
+    let empty_entries = parse_acl_from_text(b"", passwd, group).unwrap();
+    assert!(empty_entries.is_empty());
+    assert!(
+        format_acl_any_text(
+            &empty_entries,
+            None,
+            b'\n',
+            Some(b"\n"),
+            ACL_TEXT_SOME_EFFECTIVE,
+            passwd,
+            group,
+        )
+        .is_empty()
+    );
+
+    // perms2acl roundtrip
+    let mode_acl = parse_acl_from_text(b"user::rwx,group::r-x,other::---", passwd, group).unwrap();
+    assert_eq!(
+        mode_acl,
+        vec![
+            PosixAclEntry { tag: ACL_USER_OBJ, perm: 7, id: ACL_UNDEFINED_ID },
+            PosixAclEntry { tag: ACL_GROUP_OBJ, perm: 5, id: ACL_UNDEFINED_ID },
+            PosixAclEntry { tag: ACL_OTHER, perm: 0, id: ACL_UNDEFINED_ID },
+        ]
+    );
+    assert_eq!(
+        format_acl_any_text(
+            &mode_acl,
+            None,
+            b'\n',
+            Some(b"\n"),
+            ACL_TEXT_SOME_EFFECTIVE,
+            passwd,
+            group,
+        ),
+        b"user::rwx\ngroup::r-x\nother::---\n"
+    );
+
+    // Named entries + #effective + numeric vs named formatting
+    let named = parse_acl_from_text(
+        b"# comment\nuser::rw-\nuser:alice:rwx\t# effective comment\ngroup::r--\nmask::r-x\nother::---\n",
+        passwd,
+        group,
+    )
+    .unwrap();
+    assert_eq!(
+        named[1],
+        PosixAclEntry { tag: ACL_USER, perm: 7, id: 1000 }
+    );
+    assert_eq!(
+        named[3],
+        PosixAclEntry { tag: ACL_MASK, perm: 5, id: ACL_UNDEFINED_ID }
+    );
+    assert_eq!(
+        format_acl_any_text(
+            &named,
+            None,
+            b'\n',
+            None,
+            ACL_TEXT_SOME_EFFECTIVE,
+            passwd,
+            group,
+        ),
+        b"user::rw-\nuser:alice:rwx\t#effective:r-x\ngroup::r--\nmask::r-x\nother::---"
+    );
+    assert_eq!(
+        format_acl_any_text(
+            &named,
+            None,
+            b'\n',
+            None,
+            ACL_TEXT_SOME_EFFECTIVE | ACL_TEXT_NUMERIC_IDS,
+            passwd,
+            group,
+        ),
+        b"user::rw-\nuser:1000:rwx\t#effective:r-x\ngroup::r--\nmask::r-x\nother::---"
+    );
 }

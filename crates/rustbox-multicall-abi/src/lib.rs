@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+mod acl_abi;
+
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -349,3 +351,15 @@ export_coreutils_main!(rustbox_sfdisk_main, b"sfdisk");
 export_coreutils_main!(rustbox_su_main, b"su");
 export_coreutils_main!(rustbox_sulogin_main, b"sulogin");
 export_coreutils_main!(rustbox_vigr_main, b"vigr");
+// attr 2.6.0, acl 2.4.0, pkgconf 3.0.11, kmod 34.3 (18 applets via 11 entrypoints)
+export_coreutils_main!(rustbox_attr_main, b"attr");
+export_coreutils_main!(rustbox_getfattr_main, b"getfattr");
+export_coreutils_main!(rustbox_setfattr_main, b"setfattr");
+export_coreutils_main!(rustbox_chacl_main, b"chacl");
+export_coreutils_main!(rustbox_getfacl_main, b"getfacl");
+export_coreutils_main!(rustbox_setfacl_main, b"setfacl");
+export_coreutils_main!(rustbox_pkgconf_main, b"pkgconf");
+export_coreutils_main!(rustbox_bomtool_main, b"bomtool");
+export_coreutils_main!(rustbox_pccritic_main, b"pccritic");
+export_coreutils_main!(rustbox_spdxtool_main, b"spdxtool");
+export_coreutils_main!(rustbox_kmod_main, b"kmod");

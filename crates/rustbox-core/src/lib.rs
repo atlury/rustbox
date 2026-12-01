@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+pub mod acl_xattr;
 pub mod argmatch;
 pub mod base32;
 pub mod base64;

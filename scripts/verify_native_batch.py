@@ -153,6 +153,57 @@ for label, udir in (("clang", "/rustbox-util-linux/canonical-clang-compdb"), ("g
         cmd.extend(["--canonical-directory", udir, "--hybrid", target_bin, "--output", f"/work/{rel_out}/diff-ul-{{ulb}}-{{label}}.json"])
         jobs.append(cmd)
 
+
+# Wave 24: attr 2.6.0, acl 2.4.0, pkgconf 3.0.11, kmod 34.3
+w24_dir = Path("/tmp/rustbox-wave24-farm")
+w24_dir.mkdir(parents=True, exist_ok=True)
+for app in ("attr", "getfattr", "setfattr"):
+    for lbl, src_dir in (("oracle-clang", "/rustbox-attr/canonical-clang"), ("oracle-gcc", "/rustbox-attr/canonical-gcc")):
+        dst = w24_dir / f"{{app}}-{{lbl}}"
+        dst.unlink(missing_ok=True)
+        dst.symlink_to(f"{{src_dir}}/{{app}}")
+    hdst = w24_dir / f"{{app}}-hybrid"
+    hdst.unlink(missing_ok=True)
+    hdst.symlink_to(hybrid)
+for app in ("chacl", "getfacl", "setfacl"):
+    for lbl, src_dir in (("oracle-clang", "/rustbox-acl/canonical-clang"), ("oracle-gcc", "/rustbox-acl/canonical-gcc")):
+        dst = w24_dir / f"{{app}}-{{lbl}}"
+        dst.unlink(missing_ok=True)
+        dst.symlink_to(f"{{src_dir}}/{{app}}")
+    hdst = w24_dir / f"{{app}}-hybrid"
+    hdst.unlink(missing_ok=True)
+    hdst.symlink_to(hybrid)
+
+pkg_h = w24_dir / "pkgconf-hybrid"
+pkg_h.mkdir(exist_ok=True)
+for app in ("pkgconf", "pkg-config", "bomtool", "pccritic", "spdxtool"):
+    dst = pkg_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+for lbl, src_dir in (("clang", "/rustbox-pkgconf/canonical-clang-static"), ("gcc", "/rustbox-pkgconf/canonical-gcc-static")):
+    cdir = w24_dir / f"pkgconf-{{lbl}}"
+    cdir.mkdir(exist_ok=True)
+    for app in ("pkgconf", "bomtool", "pccritic", "spdxtool"):
+        dst = cdir / app
+        dst.unlink(missing_ok=True)
+        dst.symlink_to(f"{{src_dir}}/{{app}}")
+    pc_dst = cdir / "pkg-config"
+    pc_dst.unlink(missing_ok=True)
+    pc_dst.symlink_to(f"{{src_dir}}/pkgconf")
+
+kmod_h = w24_dir / "kmod-hybrid"
+kmod_h.mkdir(exist_ok=True)
+for app in ("kmod", "depmod", "insmod", "lsmod", "modinfo", "modprobe", "rmmod"):
+    dst = kmod_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
+for lbl in ("clang", "gcc"):
+    jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/pkgconf-differential.py", "--canonical-dir", str(w24_dir / f"pkgconf-{{lbl}}"), "--hybrid-dir", str(pkg_h), "--output", f"/work/{rel_out}/diff-pkgconf-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/kmod-oracle-differential.py", "--gcc-root", f"/rustbox-kmod/oracle-{{lbl}}", "--clang-root", str(kmod_h), "--output", f"/work/{rel_out}/diff-kmod-{{lbl}}.json"])
+
 def run_job(cmd):
     subprocess.run(cmd, check=True)
 
@@ -327,6 +378,24 @@ for case in (
     {{"applet": "su", "arguments": ["--version"], "status": 0}},
     {{"applet": "sulogin", "arguments": ["--version"], "status": 0}},
     {{"applet": "vigr", "arguments": ["--version"], "status": 0}},
+    {{"applet": "attr", "arguments": ["-s", "k", "-V", "v", "file"], "status": 0, "setup": "file"}},
+    {{"applet": "getfattr", "arguments": ["--version"], "status": 0}},
+    {{"applet": "setfattr", "arguments": ["--version"], "status": 0}},
+    {{"applet": "chacl", "arguments": ["-l", "file"], "status": 0, "setup": "file"}},
+    {{"applet": "getfacl", "arguments": ["--version"], "status": 0}},
+    {{"applet": "setfacl", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pkgconf", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pkg-config", "arguments": ["--version"], "status": 0}},
+    {{"applet": "bomtool", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pccritic", "arguments": ["--version"], "status": 0}},
+    {{"applet": "spdxtool", "arguments": ["--version"], "status": 0}},
+    {{"applet": "kmod", "arguments": ["--version"], "status": 0}},
+    {{"applet": "depmod", "arguments": ["--version"], "status": 0}},
+    {{"applet": "insmod", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lsmod", "arguments": [], "status": 0}},
+    {{"applet": "modinfo", "arguments": ["--version"], "status": 0}},
+    {{"applet": "modprobe", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rmmod", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -460,10 +529,18 @@ PY
         "util_linux_13_gcc": json.loads((out_dir / "diff-ul-13-gcc.json").read_text()),
         "util_linux_14_clang": json.loads((out_dir / "diff-ul-14-clang.json").read_text()),
         "util_linux_14_gcc": json.loads((out_dir / "diff-ul-14-gcc.json").read_text()),
+        "attr_clang": json.loads((out_dir / "diff-attr-clang.json").read_text()),
+        "attr_gcc": json.loads((out_dir / "diff-attr-gcc.json").read_text()),
+        "acl_clang": json.loads((out_dir / "diff-acl-clang.json").read_text()),
+        "acl_gcc": json.loads((out_dir / "diff-acl-gcc.json").read_text()),
+        "pkgconf_clang": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((out_dir / "diff-pkgconf-clang.json").read_text())),
+        "pkgconf_gcc": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((out_dir / "diff-pkgconf-gcc.json").read_text())),
+        "kmod_clang": json.loads((out_dir / "diff-kmod-clang.json").read_text()),
+        "kmod_gcc": json.loads((out_dir / "diff-kmod-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-260.json"
+    receipt_path = ROOT / "evidence" / "native-wave-278.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

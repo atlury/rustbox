@@ -12,4 +12,5 @@ crate-type = ["staticlib"]
 
 [dependencies]
 rustbox-applets = { path = "../rustbox-applets" }
+rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }

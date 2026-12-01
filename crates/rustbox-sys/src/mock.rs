@@ -17,6 +17,7 @@ pub struct MockSys {
     pub stdin_is_tty: bool,
     pub tty_name_result: Option<Result<Vec<u8>, i32>>,
     pub files: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub xattrs: BTreeMap<(Vec<u8>, Vec<u8>), Vec<u8>>,
     pub symlinks: BTreeMap<Vec<u8>, Vec<u8>>,
     pub dirs: Vec<Vec<u8>>,
     pub links: Vec<(Vec<u8>, Vec<u8>)>,
@@ -1364,5 +1365,76 @@ impl Sys for MockSys {
         _flush: bool,
     ) -> Result<(i32, bool), (&'static [u8], i32)> {
         Err((b"failed to create pseudo-terminal", 38))
+    }
+
+    fn xattr_list(&self, path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
+        if !self.files.contains_key(path)
+            && !self.stats.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+        {
+            return Err(2);
+        }
+        Ok(self
+            .xattrs
+            .keys()
+            .filter(|(p, _)| p.as_slice() == path)
+            .map(|(_, k)| k.clone())
+            .collect())
+    }
+
+    fn xattr_get(&self, path: &[u8], name: &[u8], _follow_symlinks: bool) -> Result<Vec<u8>, i32> {
+        if !self.files.contains_key(path)
+            && !self.stats.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+        {
+            return Err(2);
+        }
+        self.xattrs
+            .get(&(path.to_vec(), name.to_vec()))
+            .cloned()
+            .ok_or(61)
+    }
+
+    fn xattr_set(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        value: &[u8],
+        flags: i32,
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        if !self.files.contains_key(path)
+            && !self.stats.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+        {
+            return Err(2);
+        }
+        let key = (path.to_vec(), name.to_vec());
+        if (flags & 1) != 0 && self.xattrs.contains_key(&key) {
+            return Err(17);
+        }
+        if (flags & 2) != 0 && !self.xattrs.contains_key(&key) {
+            return Err(61);
+        }
+        self.xattrs.insert(key, value.to_vec());
+        Ok(())
+    }
+
+    fn xattr_remove(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        if !self.files.contains_key(path)
+            && !self.stats.contains_key(path)
+            && !self.dirs.iter().any(|d| d.as_slice() == path)
+        {
+            return Err(2);
+        }
+        self.xattrs
+            .remove(&(path.to_vec(), name.to_vec()))
+            .map(|_| ())
+            .ok_or(61)
     }
 }

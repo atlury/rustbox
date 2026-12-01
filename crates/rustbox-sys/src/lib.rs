@@ -562,6 +562,22 @@ pub trait Sys {
         max_bytes: Option<u64>,
         flush: bool,
     ) -> Result<(i32, bool), (&'static [u8], i32)>;
+    fn xattr_list(&self, path: &[u8], follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32>;
+    fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32>;
+    fn xattr_set(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        value: &[u8],
+        flags: i32,
+        follow_symlinks: bool,
+    ) -> Result<(), i32>;
+    fn xattr_remove(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        follow_symlinks: bool,
+    ) -> Result<(), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

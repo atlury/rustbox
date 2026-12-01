@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 260 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 278 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -94,6 +94,10 @@ ul_small11_path = "/work/work/analysis/util-linux-2.42.4/translations/c2rust-0.2
 ul_small12_path = str(build / "src/.rustbox-namespaced-35-libutil_linux_small_12_normalized_reachable.a")
 ul_small13_path = str(build / "src/.rustbox-namespaced-36-libutil_linux_small_13_normalized_reachable.a")
 ul_small14_path = str(build / "src/.rustbox-namespaced-37-libutil_linux_small_14_normalized_reachable.a")
+attr_path = str(build / "src/.rustbox-attr/libattr_2_6_0_normalized_audit.a")
+acl_path = str(build / "src/.rustbox-acl/libacl_2_4_0_normalized_audit.a")
+pkgconf_path = "/work/work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a"
+kmod_path = str(build / "src/.rustbox-kmod/libkmod_34_3_normalized_audit.a")
 dispatch_obj_path = str(build / "src/.rustbox-dispatch.o")
 liblastlog2_path = "/rustbox-util-linux/canonical-clang-compdb/.libs/liblastlog2.a"
 libsqlite3_path = "/lib/x86_64-linux-gnu/libsqlite3.so"
@@ -228,6 +232,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_ul_small12 = 0
     dropped_ul_small13 = 0
     dropped_ul_small14 = 0
+    dropped_attr = 0
+    dropped_acl = 0
+    dropped_pkgconf = 0
+    dropped_kmod = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
     dropped_libsqlite3 = 0
@@ -391,6 +399,18 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == ul_small14_path:
             dropped_ul_small14 += 1
             continue
+        elif item == attr_path:
+            dropped_attr += 1
+            continue
+        elif item == acl_path:
+            dropped_acl += 1
+            continue
+        elif item == pkgconf_path:
+            dropped_pkgconf += 1
+            continue
+        elif item == kmod_path:
+            dropped_kmod += 1
+            continue
         elif item == liblastlog2_path:
             dropped_liblastlog2 += 1
             inputs.append(str(no_ll2_o))
@@ -456,6 +476,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_ul_small12 != 1
         or dropped_ul_small13 != 1
         or dropped_ul_small14 != 1
+        or dropped_attr != 1
+        or dropped_acl != 1
+        or dropped_pkgconf != 1
+        or dropped_kmod != 1
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
         or dropped_libsqlite3 != 1
@@ -474,7 +498,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 dropped_wc_cpu_obj, dropped_numfmt_obj,
                 dropped_od_float_obj, dropped_printf_ld_obj, dropped_seq_ld_obj, dropped_sort_ld_obj,
                 dropped_ul_small01, dropped_ul_small02, dropped_ul_small03, dropped_ul_small04,
-                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, replaced_dispatch, dropped_liblastlog2,
+                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, dropped_attr, dropped_acl, dropped_pkgconf, dropped_kmod, replaced_dispatch, dropped_liblastlog2,
                 dropped_libsqlite3, seen_small01,
             )
         )
@@ -577,6 +601,9 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         expected_sym = f"rustbox_{sym_name}_main"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
+    for ep in ("attr", "getfattr", "setfattr", "chacl", "getfacl", "setfacl", "pkgconf", "bomtool", "pccritic", "spdxtool", "kmod"):
+        if f"rustbox_{ep}_main" not in syms:
+            raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
     for forbidden in (
         "true_false_reachable",
         "coreutils_small_01_reachable",
@@ -616,6 +643,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "util_linux_small_12_normalized_reachable",
         "util_linux_small_13_normalized_reachable",
         "util_linux_small_14_normalized_reachable",
+        "attr_2_6_0_normalized_audit",
+        "acl_2_4_0_normalized_audit",
+        "pkgconf_3_0_11_normalized_audit",
+        "kmod_34_3_normalized_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -677,6 +708,36 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 cmd[2:2] = ["--exclude", "lastlog2"]
             diff_jobs.append(cmd)
 
+    w24_dir = td_path / "wave24-farm"
+    w24_dir.mkdir()
+    for app in ("attr", "getfattr", "setfattr"):
+        for lbl, src_dir in (("oracle-clang", "/rustbox-attr/canonical-clang"), ("oracle-gcc", "/rustbox-attr/canonical-gcc")):
+            (w24_dir / f"{app}-{lbl}").symlink_to(f"{src_dir}/{app}")
+        (w24_dir / f"{app}-hybrid").symlink_to(stripped)
+    for app in ("chacl", "getfacl", "setfacl"):
+        for lbl, src_dir in (("oracle-clang", "/rustbox-acl/canonical-clang"), ("oracle-gcc", "/rustbox-acl/canonical-gcc")):
+            (w24_dir / f"{app}-{lbl}").symlink_to(f"{src_dir}/{app}")
+        (w24_dir / f"{app}-hybrid").symlink_to(stripped)
+    pkg_h = w24_dir / "pkgconf-hybrid"
+    pkg_h.mkdir()
+    for app in ("pkgconf", "pkg-config", "bomtool", "pccritic", "spdxtool"):
+        (pkg_h / app).symlink_to(stripped)
+    for lbl, src_dir in (("clang", "/rustbox-pkgconf/canonical-clang-static"), ("gcc", "/rustbox-pkgconf/canonical-gcc-static")):
+        cdir = w24_dir / f"pkgconf-{lbl}"
+        cdir.mkdir()
+        for app in ("pkgconf", "bomtool", "pccritic", "spdxtool"):
+            (cdir / app).symlink_to(f"{src_dir}/{app}")
+        (cdir / "pkg-config").symlink_to(f"{src_dir}/pkgconf")
+    kmod_h = w24_dir / "kmod-hybrid"
+    kmod_h.mkdir()
+    for app in ("kmod", "depmod", "insmod", "lsmod", "modinfo", "modprobe", "rmmod"):
+        (kmod_h / app).symlink_to(stripped)
+    for lbl in ("clang", "gcc"):
+        diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/pkgconf-differential.py", "--canonical-dir", str(w24_dir / f"pkgconf-{lbl}"), "--hybrid-dir", str(pkg_h), "--output", str(receipt_dir / f"diff-pkgconf-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/kmod-oracle-differential.py", "--gcc-root", f"/rustbox-kmod/oracle-{lbl}", "--clang-root", str(kmod_h), "--output", str(receipt_dir / f"diff-kmod-{lbl}.json")])
+
     def _run_diff(cmd):
         subprocess.run(cmd, check=True)
 
@@ -720,8 +781,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         raise AssertionError("excluded lastlog2 unexpectedly dispatched")
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154),
-        "c2rust_raw_pointers_eliminated": 116795,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 18,
+        "c2rust_raw_pointers_eliminated": 150550,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -777,6 +838,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             ".rustbox-namespaced-35-libutil_linux_small_12_normalized_reachable.a",
             ".rustbox-namespaced-36-libutil_linux_small_13_normalized_reachable.a",
             ".rustbox-namespaced-37-libutil_linux_small_14_normalized_reachable.a",
+            "libattr_2_6_0_normalized_audit.a",
+            "libacl_2_4_0_normalized_audit.a",
+            "libpkgconf_3_0_11_normalized_audit.a",
+            "libkmod_34_3_normalized_audit.a",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -856,11 +921,19 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "util_linux_13_gcc": json.loads((receipt_dir / "diff-ul-13-gcc.json").read_text()),
         "util_linux_14_clang": json.loads((receipt_dir / "diff-ul-14-clang.json").read_text()),
         "util_linux_14_gcc": json.loads((receipt_dir / "diff-ul-14-gcc.json").read_text()),
+        "attr_clang": json.loads((receipt_dir / "diff-attr-clang.json").read_text()),
+        "attr_gcc": json.loads((receipt_dir / "diff-attr-gcc.json").read_text()),
+        "acl_clang": json.loads((receipt_dir / "diff-acl-clang.json").read_text()),
+        "acl_gcc": json.loads((receipt_dir / "diff-acl-gcc.json").read_text()),
+        "pkgconf_clang": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((receipt_dir / "diff-pkgconf-clang.json").read_text())),
+        "pkgconf_gcc": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((receipt_dir / "diff-pkgconf-gcc.json").read_text())),
+        "kmod_clang": json.loads((receipt_dir / "diff-kmod-clang.json").read_text()),
+        "kmod_gcc": json.loads((receipt_dir / "diff-kmod-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-260-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-278-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

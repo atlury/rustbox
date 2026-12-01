@@ -67,6 +67,15 @@ const SYS_SWAPON: usize = 167;
 const SYS_SWAPOFF: usize = 168;
 const SYS_REBOOT: usize = 169;
 const SYS_SETHOSTNAME: usize = 170;
+const SYS_SETXATTR: usize = 188;
+const SYS_LSETXATTR: usize = 189;
+const SYS_GETXATTR: usize = 191;
+const SYS_LGETXATTR: usize = 192;
+const SYS_LISTXATTR: usize = 194;
+const SYS_LLISTXATTR: usize = 195;
+const SYS_REMOVEXATTR: usize = 197;
+const SYS_LREMOVEXATTR: usize = 198;
+const ERANGE_ERR: i32 = 34;
 const SYS_SCHED_SETAFFINITY: usize = 203;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_FADVISE64: usize = 221;
@@ -5459,5 +5468,125 @@ impl Sys for LinuxX86_64Sys {
             128 + (wstatus & 0x7f)
         };
         Ok((code, limit_exceeded))
+    }
+
+    fn xattr_list(&self, path: &[u8], follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
+        let c_path = to_c_path(path)?;
+        let nr = if follow_symlinks {
+            SYS_LISTXATTR
+        } else {
+            SYS_LLISTXATTR
+        };
+        let mut cap = cvt(unsafe { syscall3(nr, c_path.as_ptr() as usize, 0, 0) })?;
+        if cap == 0 {
+            return Ok(Vec::new());
+        }
+        for _ in 0..8 {
+            let mut buf = vec![0u8; cap];
+            match cvt(unsafe {
+                syscall3(nr, c_path.as_ptr() as usize, buf.as_mut_ptr() as usize, buf.len())
+            }) {
+                Ok(n) => {
+                    buf.truncate(n);
+                    let names = buf
+                        .split(|&b| b == 0)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.to_vec())
+                        .collect();
+                    return Ok(names);
+                }
+                Err(e) if e == ERANGE_ERR => {
+                    cap = cvt(unsafe { syscall3(nr, c_path.as_ptr() as usize, 0, 0) })?
+                        .max(cap.saturating_mul(2).max(256));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ERANGE_ERR)
+    }
+
+    fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32> {
+        let c_path = to_c_path(path)?;
+        let c_name = to_c_path(name)?;
+        let nr = if follow_symlinks {
+            SYS_GETXATTR
+        } else {
+            SYS_LGETXATTR
+        };
+        let mut cap = cvt(unsafe {
+            syscall4(nr, c_path.as_ptr() as usize, c_name.as_ptr() as usize, 0, 0)
+        })?;
+        if cap == 0 {
+            return Ok(Vec::new());
+        }
+        for _ in 0..8 {
+            let mut buf = vec![0u8; cap];
+            match cvt(unsafe {
+                syscall4(
+                    nr,
+                    c_path.as_ptr() as usize,
+                    c_name.as_ptr() as usize,
+                    buf.as_mut_ptr() as usize,
+                    buf.len(),
+                )
+            }) {
+                Ok(n) => {
+                    buf.truncate(n);
+                    return Ok(buf);
+                }
+                Err(e) if e == ERANGE_ERR => {
+                    cap = cvt(unsafe {
+                        syscall4(nr, c_path.as_ptr() as usize, c_name.as_ptr() as usize, 0, 0)
+                    })?
+                    .max(cap.saturating_mul(2).max(256));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ERANGE_ERR)
+    }
+
+    fn xattr_set(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        value: &[u8],
+        flags: i32,
+        follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        let c_name = to_c_path(name)?;
+        let nr = if follow_symlinks {
+            SYS_SETXATTR
+        } else {
+            SYS_LSETXATTR
+        };
+        cvt(unsafe {
+            syscall5(
+                nr,
+                c_path.as_ptr() as usize,
+                c_name.as_ptr() as usize,
+                value.as_ptr() as usize,
+                value.len(),
+                flags as isize as usize,
+            )
+        })
+        .map(|_| ())
+    }
+
+    fn xattr_remove(
+        &mut self,
+        path: &[u8],
+        name: &[u8],
+        follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        let c_path = to_c_path(path)?;
+        let c_name = to_c_path(name)?;
+        let nr = if follow_symlinks {
+            SYS_REMOVEXATTR
+        } else {
+            SYS_LREMOVEXATTR
+        };
+        cvt(unsafe { syscall2(nr, c_path.as_ptr() as usize, c_name.as_ptr() as usize) }).map(|_| ())
     }
 }
