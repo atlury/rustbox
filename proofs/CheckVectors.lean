@@ -39,6 +39,7 @@ open RustboxCore.DevTextTools
 open RustboxCore.ArchiveNetAwk
 open RustboxCore.InetIproute
 open RustboxCore.E2fsMagic
+open RustboxCore.CompressStreams
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -414,3 +415,11 @@ def main : IO Unit := do
     IO.println s!"e2fsgrp:{bc}:{fdb}:{bpg}:{ext2GroupCount bc fdb bpg}"
   for (off, ml, dl) in ([(0, 4, 16), (12, 8, 16), (20, 4, 16)] : List (Nat × Nat × Nat)) do
     IO.println s!"magiclen:{off}:{ml}:{dl}:{magicPrefixLen off ml dl}"
+  for (l, m) in ([(0, 0), (14, 14), (15, 15), (300, 19)] : List (Nat × Nat)) do
+    IO.println s!"lz4tok:{l}:{m}:{lz4PackToken l m}:{lz4VarintBytes l}"
+  for n in ([0, 1024, 4294967295, 4294967296, 8589934597] : List Nat) do
+    IO.println s!"gzisize:{n}:{gzipIsize n}"
+  for d in ([0, 8, 32, 67, 255] : List Nat) do
+    IO.println s!"zstdwin:{d}:{zstdWindowSize d}"
+  for n in ([0, 1, 2, 3, 4, 13] : List Nat) do
+    IO.println s!"xzpad:{n}:{xzPadLen n}"
