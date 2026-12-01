@@ -31,7 +31,7 @@ macro_rules! native_applet {
     };
 }
 
-// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 154 util-linux + 3 attr + 3 acl + 5 pkgconf + 7 kmod).
+// Sorted registry of verified pointer-free native safe-Rust applets (106 GNU Coreutils + 154 util-linux + 18 attr/acl/pkgconf/kmod + 11 sed/grep/diffutils/patch/less).
 pub static APPLETS: &[Applet] = &[
     native_applet!("["),
     native_applet!("addpart"),
@@ -65,6 +65,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("chrt"),
     native_applet!("chsh"),
     native_applet!("cksum"),
+    native_applet!("cmp"),
     native_applet!("col"),
     native_applet!("colcrt"),
     native_applet!("colrm"),
@@ -81,12 +82,15 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("delpart"),
     native_applet!("depmod"),
     native_applet!("df"),
+    native_applet!("diff"),
+    native_applet!("diff3"),
     native_applet!("dir"),
     native_applet!("dircolors"),
     native_applet!("dirname"),
     native_applet!("dmesg"),
     native_applet!("du"),
     native_applet!("echo"),
+    native_applet!("egrep"),
     native_applet!("eject"),
     native_applet!("enosys"),
     native_applet!("env"),
@@ -99,6 +103,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("false"),
     native_applet!("fdformat"),
     native_applet!("fdisk"),
+    native_applet!("fgrep"),
     native_applet!("fincore"),
     native_applet!("findfs"),
     native_applet!("findmnt"),
@@ -114,6 +119,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("getfattr"),
     native_applet!("getino"),
     native_applet!("getopt"),
+    native_applet!("grep"),
     native_applet!("groups"),
     native_applet!("hardlink"),
     native_applet!("head"),
@@ -138,6 +144,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("last"),
     native_applet!("lastb"),
     native_applet!("ldattach"),
+    native_applet!("less"),
+    native_applet!("lessecho"),
     native_applet!("line"),
     native_applet!("link"),
     native_applet!("linux32"),
@@ -196,6 +204,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("parisc64"),
     native_applet!("partx"),
     native_applet!("paste"),
+    native_applet!("patch"),
     native_applet!("pathchk"),
     native_applet!("pccritic"),
     native_applet!("pg"),
@@ -232,6 +241,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("script"),
     native_applet!("scriptlive"),
     native_applet!("scriptreplay"),
+    native_applet!("sdiff"),
+    native_applet!("sed"),
     native_applet!("seq"),
     native_applet!("setarch"),
     native_applet!("setfacl"),
@@ -412,7 +423,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 278);
+        assert_eq!(APPLETS.len(), 289);
         for name in [
             b"arch".as_slice(),
             b"base32",

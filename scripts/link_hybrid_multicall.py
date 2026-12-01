@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 278 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 289 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -102,6 +102,12 @@ dispatch_obj_path = str(build / "src/.rustbox-dispatch.o")
 liblastlog2_path = "/rustbox-util-linux/canonical-clang-compdb/.libs/liblastlog2.a"
 libsqlite3_path = "/lib/x86_64-linux-gnu/libsqlite3.so"
 sed_vol_path = str(build / "src/.rustbox-sed/libsed_4_10_normalized_audit.a")
+patch_path = str(build / "src/.rustbox-patch/libpatch_2_8_normalized_audit.a")
+diffutils_path = str(build / "src/.rustbox-diffutils/libdiffutils_3_12_normalized_audit.a")
+diffutils_err_path = str(build / "src/.rustbox-diffutils-error.o")
+grep_path = str(build / "src/.rustbox-grep/libgrep_3_12_normalized_audit.a")
+grep_err_path = str(build / "src/.rustbox-grep-error.o")
+less_path = str(build / "src/.rustbox-less/libless_710_normalized_audit.a")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -133,18 +139,6 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     if not drop_s01:
         raise RuntimeError("expected coreutils_small_01_reachable objects to remove")
     subprocess.run(["ar", "d", str(rt_small01), *drop_s01], check=True)
-
-    # 4b. Deterministically materialize clean namespaced libsed from sed-4.10-stable + symbols.map
-    # in td_path without touching /rustbox-coreutils (avoids the 4-byte VM volume page corruption at 0xd5000).
-    clean_sed = td_path / "libsed_4_10_normalized_audit.a"
-    shutil.copy2(
-        "/work/work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
-        clean_sed,
-    )
-    subprocess.run(
-        ["objcopy", "--redefine-syms", str(build / "src/.rustbox-sed/symbols.map"), str(clean_sed)],
-        check=True,
-    )
 
     # 4c. Materialize clean rustbox-dispatch.o without excluded lastlog2 (no SQLite dependency).
     dispatch_lines = [
@@ -236,6 +230,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_acl = 0
     dropped_pkgconf = 0
     dropped_kmod = 0
+    dropped_sed = 0
+    dropped_patch = 0
+    dropped_diffutils = 0
+    dropped_diffutils_err = 0
+    dropped_grep = 0
+    dropped_grep_err = 0
+    dropped_less = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
     dropped_libsqlite3 = 0
@@ -248,7 +249,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             replaced_dispatch += 1
             inputs.append(str(clean_dispatch_o))
         elif item == sed_vol_path:
-            inputs.append(str(clean_sed))
+            dropped_sed += 1
+            continue
         elif item == true_false_path:
             dropped_true_false += 1
             continue
@@ -411,6 +413,24 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == kmod_path:
             dropped_kmod += 1
             continue
+        elif item == patch_path:
+            dropped_patch += 1
+            continue
+        elif item == diffutils_path:
+            dropped_diffutils += 1
+            continue
+        elif item == diffutils_err_path:
+            dropped_diffutils_err += 1
+            continue
+        elif item == grep_path:
+            dropped_grep += 1
+            continue
+        elif item == grep_err_path:
+            dropped_grep_err += 1
+            continue
+        elif item == less_path:
+            dropped_less += 1
+            continue
         elif item == liblastlog2_path:
             dropped_liblastlog2 += 1
             inputs.append(str(no_ll2_o))
@@ -480,6 +500,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_acl != 1
         or dropped_pkgconf != 1
         or dropped_kmod != 1
+        or dropped_sed != 1
+        or dropped_patch != 1
+        or dropped_diffutils != 1
+        or dropped_diffutils_err != 1
+        or dropped_grep != 1
+        or dropped_grep_err != 1
+        or dropped_less != 1
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
         or dropped_libsqlite3 != 1
@@ -498,7 +525,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 dropped_wc_cpu_obj, dropped_numfmt_obj,
                 dropped_od_float_obj, dropped_printf_ld_obj, dropped_seq_ld_obj, dropped_sort_ld_obj,
                 dropped_ul_small01, dropped_ul_small02, dropped_ul_small03, dropped_ul_small04,
-                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, dropped_attr, dropped_acl, dropped_pkgconf, dropped_kmod, replaced_dispatch, dropped_liblastlog2,
+                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, dropped_attr, dropped_acl, dropped_pkgconf, dropped_kmod, dropped_sed, dropped_patch, dropped_diffutils, dropped_diffutils_err, dropped_grep, dropped_grep_err, dropped_less, replaced_dispatch, dropped_liblastlog2,
                 dropped_libsqlite3, seen_small01,
             )
         )
@@ -601,7 +628,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         expected_sym = f"rustbox_{sym_name}_main"
         if expected_sym not in syms:
             raise RuntimeError(f"missing {expected_sym} in hybrid multicall")
-    for ep in ("attr", "getfattr", "setfattr", "chacl", "getfacl", "setfacl", "pkgconf", "bomtool", "pccritic", "spdxtool", "kmod"):
+    for ep in (
+        "attr", "getfattr", "setfattr", "chacl", "getfacl", "setfacl",
+        "pkgconf", "bomtool", "pccritic", "spdxtool", "kmod",
+        "sed", "grep", "cmp", "diff", "diff3", "sdiff", "patch", "less", "lessecho",
+    ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
     for forbidden in (
@@ -647,6 +678,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "acl_2_4_0_normalized_audit",
         "pkgconf_3_0_11_normalized_audit",
         "kmod_34_3_normalized_audit",
+        "patch_2_8_normalized_audit",
+        "sed_4_10_normalized_audit",
+        "diffutils_3_12_normalized_audit",
+        "grep_3_12_normalized_audit",
+        "less_710_normalized_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -732,11 +768,21 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     kmod_h.mkdir()
     for app in ("kmod", "depmod", "insmod", "lsmod", "modinfo", "modprobe", "rmmod"):
         (kmod_h / app).symlink_to(stripped)
+    less_h = w24_dir / "less-hybrid"
+    less_h.mkdir()
+    for app in ("less", "lessecho"):
+        (less_h / app).symlink_to(stripped)
     for lbl in ("clang", "gcc"):
         diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/pkgconf-differential.py", "--canonical-dir", str(w24_dir / f"pkgconf-{lbl}"), "--hybrid-dir", str(pkg_h), "--output", str(receipt_dir / f"diff-pkgconf-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/kmod-oracle-differential.py", "--gcc-root", f"/rustbox-kmod/oracle-{lbl}", "--clang-root", str(kmod_h), "--output", str(receipt_dir / f"diff-kmod-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/sed-oracle-differential.py", "--gcc", f"/rustbox-sed/oracle-{lbl}/sed/sed", "--clang", str(stripped), "--output", str(receipt_dir / f"diff-sed-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/grep-oracle-differential.py", "--gcc", f"/rustbox-grep/oracle-{lbl}/src/grep", "--clang", str(stripped), "--output", str(receipt_dir / f"diff-grep-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/grep-alias-differential.py", "--canonical-directory", f"/rustbox-grep/oracle-{lbl}/src", "--rustbox", str(stripped), "--output", str(receipt_dir / f"diff-grep-alias-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/diffutils-oracle-differential.py", "--gcc-cmp", f"/rustbox-diffutils/oracle-{lbl}/src/cmp", "--gcc-diff", f"/rustbox-diffutils/oracle-{lbl}/src/diff", "--gcc-diff3", f"/rustbox-diffutils/oracle-{lbl}/src/diff3", "--gcc-sdiff", f"/rustbox-diffutils/oracle-{lbl}/src/sdiff", "--clang-cmp", str(stripped), "--clang-diff", str(stripped), "--clang-diff3", str(stripped), "--clang-sdiff", str(stripped), "--output", str(receipt_dir / f"diff-diffutils-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{lbl}/src/patch", "--clang", str(stripped), "--output", str(receipt_dir / f"diff-patch-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{lbl}", "--clang-directory", str(less_h), "--output", str(receipt_dir / f"diff-less-{lbl}.json")])
 
     def _run_diff(cmd):
         subprocess.run(cmd, check=True)
@@ -780,9 +826,20 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     if subprocess.run([str(stripped), "lastlog2"], capture_output=True, timeout=5).returncode != 127:
         raise AssertionError("excluded lastlog2 unexpectedly dispatched")
 
+    def _norm(d):
+        if "cases" in d:
+            return d
+        n = d["comparisons"]
+        ok = bool(
+            d.get("gcc_clang_exact")
+            or d.get("canonical_multicall_exact")
+            or d.get("canonical_hybrid_exact")
+        )
+        return {**d, "cases": n, "passed": n if ok else 0}
+
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 18,
-        "c2rust_raw_pointers_eliminated": 150550,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 29,
+        "c2rust_raw_pointers_eliminated": 202231,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -842,6 +899,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libacl_2_4_0_normalized_audit.a",
             "libpkgconf_3_0_11_normalized_audit.a",
             "libkmod_34_3_normalized_audit.a",
+            "libpatch_2_8_normalized_audit.a",
+            "libsed_4_10_normalized_audit.a",
+            "libdiffutils_3_12_normalized_audit.a",
+            ".rustbox-diffutils-error.o",
+            "libgrep_3_12_normalized_audit.a",
+            ".rustbox-grep-error.o",
+            "libless_710_normalized_audit.a",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -925,15 +989,27 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "attr_gcc": json.loads((receipt_dir / "diff-attr-gcc.json").read_text()),
         "acl_clang": json.loads((receipt_dir / "diff-acl-clang.json").read_text()),
         "acl_gcc": json.loads((receipt_dir / "diff-acl-gcc.json").read_text()),
-        "pkgconf_clang": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((receipt_dir / "diff-pkgconf-clang.json").read_text())),
-        "pkgconf_gcc": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((receipt_dir / "diff-pkgconf-gcc.json").read_text())),
+        "pkgconf_clang": _norm(json.loads((receipt_dir / "diff-pkgconf-clang.json").read_text())),
+        "pkgconf_gcc": _norm(json.loads((receipt_dir / "diff-pkgconf-gcc.json").read_text())),
         "kmod_clang": json.loads((receipt_dir / "diff-kmod-clang.json").read_text()),
         "kmod_gcc": json.loads((receipt_dir / "diff-kmod-gcc.json").read_text()),
+        "sed_clang": _norm(json.loads((receipt_dir / "diff-sed-clang.json").read_text())),
+        "sed_gcc": _norm(json.loads((receipt_dir / "diff-sed-gcc.json").read_text())),
+        "grep_clang": _norm(json.loads((receipt_dir / "diff-grep-clang.json").read_text())),
+        "grep_gcc": _norm(json.loads((receipt_dir / "diff-grep-gcc.json").read_text())),
+        "grep_alias_clang": _norm(json.loads((receipt_dir / "diff-grep-alias-clang.json").read_text())),
+        "grep_alias_gcc": _norm(json.loads((receipt_dir / "diff-grep-alias-gcc.json").read_text())),
+        "diffutils_clang": _norm(json.loads((receipt_dir / "diff-diffutils-clang.json").read_text())),
+        "diffutils_gcc": _norm(json.loads((receipt_dir / "diff-diffutils-gcc.json").read_text())),
+        "patch_clang": _norm(json.loads((receipt_dir / "diff-patch-clang.json").read_text())),
+        "patch_gcc": _norm(json.loads((receipt_dir / "diff-patch-gcc.json").read_text())),
+        "less_clang": json.loads((receipt_dir / "diff-less-clang.json").read_text()),
+        "less_gcc": json.loads((receipt_dir / "diff-less-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-278-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-289-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

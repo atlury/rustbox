@@ -20,12 +20,22 @@ pub enum RegexSyntax {
     PosixExtended,
     /// `REG_EXTENDED | REG_NEWLINE` POSIX extended regular expressions (`.` does not match `\n`).
     PosixExtendedNewline,
+    /// PCRE-compatible subset (lookarounds, non-capturing groups, `\d`/`\D`, lazy quantifiers).
+    Perl,
 }
 
 impl RegexSyntax {
     #[inline]
     fn is_extended(self) -> bool {
-        matches!(self, Self::PosixExtended | Self::PosixExtendedNewline)
+        matches!(
+            self,
+            Self::PosixExtended | Self::PosixExtendedNewline | Self::Perl
+        )
+    }
+
+    #[inline]
+    fn is_perl(self) -> bool {
+        matches!(self, Self::Perl)
     }
 
     #[inline]
@@ -42,6 +52,7 @@ impl RegexSyntax {
 #[derive(Clone, Debug)]
 enum CharMatcher {
     Literal(u8),
+    LiteralIcase(u8),
     Any { dot_newline: bool },
     Class { negated: bool, bitmap: [u64; 4] },
 }
@@ -50,6 +61,7 @@ impl CharMatcher {
     fn matches(&self, b: u8) -> bool {
         match *self {
             CharMatcher::Literal(c) => b == c,
+            CharMatcher::LiteralIcase(c) => b.to_ascii_lowercase() == c,
             CharMatcher::Any { dot_newline } => dot_newline || b != b'\n',
             CharMatcher::Class { negated, bitmap } => {
                 let bit = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
@@ -71,11 +83,20 @@ enum Node {
         id: usize,
         branches: Vec<Vec<Node>>,
     },
+    Lookahead {
+        positive: bool,
+        branches: Vec<Vec<Node>>,
+    },
+    Lookbehind {
+        positive: bool,
+        branches: Vec<Vec<Node>>,
+    },
     Backref(usize),
     Repeat {
         atom: Box<Node>,
         min: usize,
         max: Option<usize>,
+        lazy: bool,
     },
 }
 
@@ -83,6 +104,7 @@ enum Node {
 pub struct CompiledRegex {
     branches: Vec<Vec<Node>>,
     num_groups: usize,
+    ignore_case: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +119,14 @@ fn is_word_byte(b: u8) -> bool {
 
 fn set_bitmap(bitmap: &mut [u64; 4], b: u8) {
     bitmap[(b >> 6) as usize] |= 1u64 << (b & 63);
+}
+
+fn class_bitmap_digit(negated: bool) -> CharMatcher {
+    let mut bitmap = [0u64; 4];
+    for b in b'0'..=b'9' {
+        set_bitmap(&mut bitmap, b);
+    }
+    CharMatcher::Class { negated, bitmap }
 }
 
 fn class_bitmap_word(negated: bool) -> CharMatcher {
@@ -119,7 +149,11 @@ fn class_bitmap_space(negated: bool) -> CharMatcher {
     CharMatcher::Class { negated, bitmap }
 }
 
-fn parse_bracket(pat: &[u8], start: usize) -> Result<(CharMatcher, usize), &'static [u8]> {
+fn parse_bracket(
+    pat: &[u8],
+    start: usize,
+    ignore_case: bool,
+) -> Result<(CharMatcher, usize), &'static [u8]> {
     let n = pat.len();
     let mut i = start;
     if i >= n {
@@ -134,6 +168,17 @@ fn parse_bracket(pat: &[u8], start: usize) -> Result<(CharMatcher, usize), &'sta
     let mut bitmap = [0u64; 4];
     while i < n {
         if pat[i] == b']' && i > content_start {
+            if ignore_case {
+                for b in b'a'..=b'z' {
+                    let lo = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
+                    let up_b = b.to_ascii_uppercase();
+                    let up = ((bitmap[(up_b >> 6) as usize] >> (up_b & 63)) & 1) != 0;
+                    if lo || up {
+                        set_bitmap(&mut bitmap, b);
+                        set_bitmap(&mut bitmap, up_b);
+                    }
+                }
+            }
             return Ok((CharMatcher::Class { negated, bitmap }, i + 1));
         }
         if pat[i] == b'[' && i + 1 < n && pat[i + 1] == b':' {
@@ -206,6 +251,7 @@ struct Parser<'a> {
     pat: &'a [u8],
     pos: usize,
     syntax: RegexSyntax,
+    ignore_case: bool,
     next_group: usize,
     closed_groups: usize,
 }
@@ -251,6 +297,7 @@ impl<'a> Parser<'a> {
         let dot_newline = self.syntax.dot_newline();
         let is_gnu_default = self.syntax.is_gnu_default();
         let is_ere = self.syntax.is_extended();
+        let is_perl = self.syntax.is_perl();
 
         while self.pos < self.pat.len() {
             if is_ere {
@@ -278,7 +325,7 @@ impl<'a> Parser<'a> {
             }
 
             let atom = if self.pat[self.pos] == b'[' {
-                let (m, next_pos) = parse_bracket(self.pat, self.pos + 1)?;
+                let (m, next_pos) = parse_bracket(self.pat, self.pos + 1, self.ignore_case)?;
                 self.pos = next_pos;
                 Node::Match(m)
             } else if self.pat[self.pos] == b'.' {
@@ -297,17 +344,62 @@ impl<'a> Parser<'a> {
                 continue;
             } else if is_ere && self.pat[self.pos] == b'(' {
                 self.pos += 1;
-                self.next_group += 1;
-                let gid = self.next_group;
-                let inner = self.parse_branches(true)?;
-                if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
-                    return Err(b"Unmatched ( or \\(");
-                }
-                self.pos += 1;
-                self.closed_groups = self.closed_groups.max(gid);
-                Node::Group {
-                    id: gid,
-                    branches: inner,
+                if is_perl && self.pat[self.pos..].starts_with(b"?:") {
+                    self.pos += 2;
+                    let inner = self.parse_branches(true)?;
+                    if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
+                        return Err(b"Unmatched ( or \\(");
+                    }
+                    self.pos += 1;
+                    Node::Group {
+                        id: 0,
+                        branches: inner,
+                    }
+                } else if is_perl
+                    && (self.pat[self.pos..].starts_with(b"?=")
+                        || self.pat[self.pos..].starts_with(b"?!"))
+                {
+                    let positive = self.pat[self.pos + 1] == b'=';
+                    self.pos += 2;
+                    let inner = self.parse_branches(true)?;
+                    if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
+                        return Err(b"Unmatched ( or \\(");
+                    }
+                    self.pos += 1;
+                    nodes.push(Node::Lookahead {
+                        positive,
+                        branches: inner,
+                    });
+                    continue;
+                } else if is_perl
+                    && (self.pat[self.pos..].starts_with(b"?<=")
+                        || self.pat[self.pos..].starts_with(b"?<!"))
+                {
+                    let positive = self.pat[self.pos + 2] == b'=';
+                    self.pos += 3;
+                    let inner = self.parse_branches(true)?;
+                    if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
+                        return Err(b"Unmatched ( or \\(");
+                    }
+                    self.pos += 1;
+                    nodes.push(Node::Lookbehind {
+                        positive,
+                        branches: inner,
+                    });
+                    continue;
+                } else {
+                    self.next_group += 1;
+                    let gid = self.next_group;
+                    let inner = self.parse_branches(true)?;
+                    if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
+                        return Err(b"Unmatched ( or \\(");
+                    }
+                    self.pos += 1;
+                    self.closed_groups = self.closed_groups.max(gid);
+                    Node::Group {
+                        id: gid,
+                        branches: inner,
+                    }
                 }
             } else if self.pat[self.pos] == b'\\' {
                 if self.pos + 1 >= self.pat.len() {
@@ -317,10 +409,15 @@ impl<'a> Parser<'a> {
                 self.pos += 2;
                 if is_ere {
                     match esc {
+                        b'd' => Node::Match(class_bitmap_digit(false)),
+                        b'D' => Node::Match(class_bitmap_digit(true)),
                         b'w' => Node::Match(class_bitmap_word(false)),
                         b'W' => Node::Match(class_bitmap_word(true)),
                         b's' => Node::Match(class_bitmap_space(false)),
                         b'S' => Node::Match(class_bitmap_space(true)),
+                        b'n' => Node::Match(CharMatcher::Literal(b'\n')),
+                        b'r' => Node::Match(CharMatcher::Literal(b'\r')),
+                        b't' => Node::Match(CharMatcher::Literal(b'\t')),
                         b'b' => {
                             nodes.push(Node::WordBoundary {
                                 want_boundary: true,
@@ -340,6 +437,9 @@ impl<'a> Parser<'a> {
                         b'>' => {
                             nodes.push(Node::WordEnd);
                             continue;
+                        }
+                        other if self.ignore_case => {
+                            Node::Match(CharMatcher::LiteralIcase(other.to_ascii_lowercase()))
                         }
                         other => Node::Match(CharMatcher::Literal(other)),
                     }
@@ -373,6 +473,8 @@ impl<'a> Parser<'a> {
                         b'W' => Node::Match(class_bitmap_word(true)),
                         b's' => Node::Match(class_bitmap_space(false)),
                         b'S' => Node::Match(class_bitmap_space(true)),
+                        b'n' => Node::Match(CharMatcher::Literal(b'\n')),
+                        b't' => Node::Match(CharMatcher::Literal(b'\t')),
                         b'b' => {
                             nodes.push(Node::WordBoundary {
                                 want_boundary: true,
@@ -393,43 +495,64 @@ impl<'a> Parser<'a> {
                             nodes.push(Node::WordEnd);
                             continue;
                         }
+                        other if self.ignore_case => {
+                            Node::Match(CharMatcher::LiteralIcase(other.to_ascii_lowercase()))
+                        }
                         other => Node::Match(CharMatcher::Literal(other)),
                     }
                 }
             } else {
                 let ch = self.pat[self.pos];
                 self.pos += 1;
-                Node::Match(CharMatcher::Literal(ch))
+                if self.ignore_case {
+                    Node::Match(CharMatcher::LiteralIcase(ch.to_ascii_lowercase()))
+                } else {
+                    Node::Match(CharMatcher::Literal(ch))
+                }
             };
 
             let mut node = atom;
             loop {
+                let take_lazy = |s: &mut Self| -> bool {
+                    if is_perl && s.pos < s.pat.len() && s.pat[s.pos] == b'?' {
+                        s.pos += 1;
+                        true
+                    } else {
+                        false
+                    }
+                };
                 if self.pos < self.pat.len() && self.pat[self.pos] == b'*' {
                     self.pos += 1;
+                    let lazy = take_lazy(self);
                     node = Node::Repeat {
                         atom: Box::new(node),
                         min: 0,
                         max: None,
+                        lazy,
                     };
                 } else if (is_gnu_default || is_ere)
                     && self.pos < self.pat.len()
                     && self.pat[self.pos] == b'+'
                 {
                     self.pos += 1;
+                    let lazy = take_lazy(self);
                     node = Node::Repeat {
                         atom: Box::new(node),
                         min: 1,
                         max: None,
+                        lazy,
                     };
                 } else if (is_gnu_default || is_ere)
                     && self.pos < self.pat.len()
                     && self.pat[self.pos] == b'?'
                 {
                     self.pos += 1;
+                    let lazy = take_lazy(self);
                     node = Node::Repeat {
                         atom: Box::new(node),
                         min: 0,
                         max: Some(1),
+                        lazy,
                     };
                 } else if !is_gnu_default
                     && !is_ere
@@ -443,6 +566,7 @@ impl<'a> Parser<'a> {
                         atom: Box::new(node),
                         min: if op == b'+' { 1 } else { 0 },
                         max: if op == b'+' { None } else { Some(1) },
+                        lazy: false,
                     };
                 } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'{' {
                     if let Some((min_opt, p1)) = parse_uint_until(self.pat, self.pos + 1) {
@@ -463,10 +587,12 @@ impl<'a> Parser<'a> {
                                     }
                                 }
                                 self.pos = cur + 1;
+                                let lazy = take_lazy(self);
                                 node = Node::Repeat {
                                     atom: Box::new(node),
                                     min: min_val,
                                     max: max_opt,
+                                    lazy,
                                 };
                                 continue;
                             }
@@ -503,6 +629,7 @@ impl<'a> Parser<'a> {
                         atom: Box::new(node),
                         min: min_val,
                         max: max_opt,
+                        lazy: false,
                     };
                 } else {
                     break;
@@ -515,10 +642,19 @@ impl<'a> Parser<'a> {
 }
 
 pub fn compile_regex(pattern: &[u8], syntax: RegexSyntax) -> Result<CompiledRegex, &'static [u8]> {
+    compile_regex_icase(pattern, syntax, false)
+}
+
+pub fn compile_regex_icase(
+    pattern: &[u8],
+    syntax: RegexSyntax,
+    ignore_case: bool,
+) -> Result<CompiledRegex, &'static [u8]> {
     let mut parser = Parser {
         pat: pattern,
         pos: 0,
         syntax,
+        ignore_case,
         next_group: 0,
         closed_groups: 0,
     };
@@ -529,6 +665,7 @@ pub fn compile_regex(pattern: &[u8], syntax: RegexSyntax) -> Result<CompiledRege
     Ok(CompiledRegex {
         branches,
         num_groups: parser.next_group,
+        ignore_case,
     })
 }
 
@@ -543,12 +680,13 @@ fn match_seq_states(
     hay: &[u8],
     init: MatchState,
     newline_anchor: bool,
+    ignore_case: bool,
 ) -> Vec<MatchState> {
     let mut states = vec![init];
     for node in nodes {
         let mut next = Vec::new();
         for st in states {
-            match_node_states(node, hay, st, newline_anchor, &mut next);
+            match_node_states(node, hay, st, newline_anchor, ignore_case, &mut next);
         }
         if next.is_empty() {
             return next;
@@ -563,6 +701,7 @@ fn match_node_states(
     hay: &[u8],
     st: MatchState,
     newline_anchor: bool,
+    ignore_case: bool,
     out: &mut Vec<MatchState>,
 ) {
     let pos = st.pos;
@@ -608,7 +747,7 @@ fn match_node_states(
         Node::Group { id, branches } => {
             let gid = *id;
             for br in branches {
-                for mut ns in match_seq_states(br, hay, st.clone(), newline_anchor) {
+                for mut ns in match_seq_states(br, hay, st.clone(), newline_anchor, ignore_case) {
                     if gid >= 1 && gid <= ns.caps.len() {
                         ns.caps[gid - 1] = Some((pos, ns.pos));
                     }
@@ -616,11 +755,49 @@ fn match_node_states(
                 }
             }
         }
+        Node::Lookahead { positive, branches } => {
+            let matched = match_branches(branches, hay, pos, newline_anchor, st.caps.len(), ignore_case).is_some();
+            if matched == *positive {
+                push_unique_state(out, st);
+            }
+        }
+        Node::Lookbehind { positive, branches } => {
+            let mut matched = false;
+            let mut start = pos;
+            loop {
+                let init = MatchState {
+                    pos: start,
+                    caps: vec![None; st.caps.len()],
+                };
+                for br in branches {
+                    if match_seq_states(br, hay, init.clone(), newline_anchor, ignore_case)
+                        .iter()
+                        .any(|res| res.pos == pos)
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                if matched || start == 0 {
+                    break;
+                }
+                start -= 1;
+            }
+            if matched == *positive {
+                push_unique_state(out, st);
+            }
+        }
         Node::Backref(gid) => {
             if *gid >= 1 && *gid <= st.caps.len() {
                 if let Some((s, e)) = st.caps[*gid - 1] {
                     let sub = &hay[s..e];
-                    if hay[pos..].starts_with(sub) {
+                    let ok = if ignore_case {
+                        hay.len() - pos >= sub.len()
+                            && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
+                    } else {
+                        hay[pos..].starts_with(sub)
+                    };
+                    if ok {
                         let mut ns = st;
                         ns.pos = pos + sub.len();
                         push_unique_state(out, ns);
@@ -628,7 +805,7 @@ fn match_node_states(
                 }
             }
         }
-        Node::Repeat { atom, min, max } => {
+        Node::Repeat { atom, min, max, lazy } => {
             let mut layers: Vec<Vec<MatchState>> = Vec::new();
             let mut cur = vec![st];
             let mut step = 0usize;
@@ -643,7 +820,7 @@ fn match_node_states(
                 }
                 let mut next = Vec::new();
                 for cst in &cur {
-                    match_node_states(atom, hay, cst.clone(), newline_anchor, &mut next);
+                    match_node_states(atom, hay, cst.clone(), newline_anchor, ignore_case, &mut next);
                 }
                 if next.is_empty() || next == cur {
                     break;
@@ -654,10 +831,18 @@ fn match_node_states(
                 }
                 cur = next;
             }
-            // Emit greedy-first so longest repetitions win ties.
-            for layer in layers.into_iter().rev() {
-                for ns in layer {
-                    push_unique_state(out, ns);
+            if *lazy {
+                for layer in layers {
+                    for ns in layer {
+                        push_unique_state(out, ns);
+                    }
+                }
+            } else {
+                // Emit greedy-first so longest repetitions win ties.
+                for layer in layers.into_iter().rev() {
+                    for ns in layer {
+                        push_unique_state(out, ns);
+                    }
                 }
             }
         }
@@ -670,6 +855,7 @@ fn match_branches(
     pos: usize,
     newline_anchor: bool,
     num_groups: usize,
+    ignore_case: bool,
 ) -> Option<MatchState> {
     let init = MatchState {
         pos,
@@ -677,7 +863,7 @@ fn match_branches(
     };
     let mut best: Option<MatchState> = None;
     for branch in branches {
-        for st in match_seq_states(branch, hay, init.clone(), newline_anchor) {
+        for st in match_seq_states(branch, hay, init.clone(), newline_anchor, ignore_case) {
             let take = match &best {
                 None => true,
                 Some(b) => st.pos > b.pos,
@@ -696,19 +882,36 @@ impl CompiledRegex {
     }
 
     pub fn has_match(&self, hay: &[u8]) -> bool {
-        let mut start = 0usize;
+        self.find_next_captures(hay, 0, true).is_some()
+    }
+
+    /// Find the earliest match starting at or after `start_from`, returning `(start, end, captures)`.
+    pub fn find_next_captures(
+        &self,
+        hay: &[u8],
+        start_from: usize,
+        newline_anchor: bool,
+    ) -> Option<(usize, usize, Vec<Option<(usize, usize)>>)> {
+        let mut start = start_from;
         while start <= hay.len() {
-            if match_branches(&self.branches, hay, start, true, self.num_groups).is_some() {
-                return true;
+            if let Some(st) = match_branches(
+                &self.branches,
+                hay,
+                start,
+                newline_anchor,
+                self.num_groups,
+                self.ignore_case,
+            ) {
+                return Some((start, st.pos, st.caps));
             }
             start += 1;
         }
-        false
+        None
     }
 
     /// Match anchored at index 0 with `newline_anchor = false` (matching GNU `expr` `re_match`).
     pub fn match_anchored_expr(&self, hay: &[u8]) -> Option<(usize, Option<(usize, usize)>)> {
-        let st = match_branches(&self.branches, hay, 0, false, self.num_groups)?;
+        let st = match_branches(&self.branches, hay, 0, false, self.num_groups, self.ignore_case)?;
         let g1 = st.caps.first().copied().flatten();
         Some((st.pos, g1))
     }
@@ -721,7 +924,14 @@ impl CompiledRegex {
         let sub = &hay[..limit];
         let mut start = limit - 1;
         loop {
-            if let Some(st) = match_branches(&self.branches, sub, start, true, self.num_groups) {
+            if let Some(st) = match_branches(
+                &self.branches,
+                sub,
+                start,
+                true,
+                self.num_groups,
+                self.ignore_case,
+            ) {
                 return Some((start, st.pos));
             }
             if start == 0 {

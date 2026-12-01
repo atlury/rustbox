@@ -363,3 +363,13 @@ export_coreutils_main!(rustbox_bomtool_main, b"bomtool");
 export_coreutils_main!(rustbox_pccritic_main, b"pccritic");
 export_coreutils_main!(rustbox_spdxtool_main, b"spdxtool");
 export_coreutils_main!(rustbox_kmod_main, b"kmod");
+// sed 4.10, grep 3.12, diffutils 3.12, patch 2.8, less 710 (11 applets via 9 entrypoints)
+export_coreutils_main!(rustbox_sed_main, b"sed");
+export_coreutils_main!(rustbox_grep_main, b"grep");
+export_coreutils_main!(rustbox_cmp_main, b"cmp");
+export_coreutils_main!(rustbox_diff_main, b"diff");
+export_coreutils_main!(rustbox_diff3_main, b"diff3");
+export_coreutils_main!(rustbox_sdiff_main, b"sdiff");
+export_coreutils_main!(rustbox_patch_main, b"patch");
+export_coreutils_main!(rustbox_less_main, b"less");
+export_coreutils_main!(rustbox_lessecho_main, b"lessecho");

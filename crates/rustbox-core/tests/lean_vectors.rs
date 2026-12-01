@@ -546,6 +546,25 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let nb = rustbox_core::acl_xattr::kmod_norm_byte(b);
         expected.push(format!("kmodnorm:{b}:{nb}"));
     }
+    for b in [0u8, 65, 127, 255] {
+        let hi = rustbox_core::text_diff::cmp_octal_hi(b);
+        let mid = rustbox_core::text_diff::cmp_octal_mid(b);
+        let lo = rustbox_core::text_diff::cmp_octal_lo(b);
+        let p = rustbox_core::text_diff::cmp_octal_pack(hi, mid, lo);
+        expected.push(format!("cmpoct:{b}:{hi}:{mid}:{lo}:{p}"));
+    }
+    for (a, b) in [(0u8, 0u8), (0, 1), (1, 2), (2, 1)] {
+        let m = rustbox_core::text_diff::diff_merge_status(a, b);
+        expected.push(format!("diffstatus:{a}:{b}:{m}"));
+    }
+    for b in [64u8, 65, 90, 97, 122] {
+        let f = rustbox_core::text_diff::ascii_fold_lower(b);
+        expected.push(format!("asciifold:{b}:{f}"));
+    }
+    for (f, s, l) in [(1u32, 2u32, 1u32), (1, 2, 2), (1, 2, 3), (3, 0, 3), (3, 0, 6)] {
+        let m = rustbox_core::text_diff::sed_step_match(f, s, l);
+        expected.push(format!("sedstep:{f}:{s}:{l}:{m}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

@@ -198,11 +198,24 @@ for app in ("kmod", "depmod", "insmod", "lsmod", "modinfo", "modprobe", "rmmod")
     dst.unlink(missing_ok=True)
     dst.symlink_to(hybrid)
 
+less_h = w24_dir / "less-hybrid"
+less_h.mkdir(exist_ok=True)
+for app in ("less", "lessecho"):
+    dst = less_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/pkgconf-differential.py", "--canonical-dir", str(w24_dir / f"pkgconf-{{lbl}}"), "--hybrid-dir", str(pkg_h), "--output", f"/work/{rel_out}/diff-pkgconf-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/kmod-oracle-differential.py", "--gcc-root", f"/rustbox-kmod/oracle-{{lbl}}", "--clang-root", str(kmod_h), "--output", f"/work/{rel_out}/diff-kmod-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/sed-oracle-differential.py", "--gcc", f"/rustbox-sed/oracle-{{lbl}}/sed/sed", "--clang", hybrid, "--output", f"/work/{rel_out}/diff-sed-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/grep-oracle-differential.py", "--gcc", f"/rustbox-grep/oracle-{{lbl}}/src/grep", "--clang", hybrid, "--output", f"/work/{rel_out}/diff-grep-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/grep-alias-differential.py", "--canonical-directory", f"/rustbox-grep/oracle-{{lbl}}/src", "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-grep-alias-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/diffutils-oracle-differential.py", "--gcc-cmp", f"/rustbox-diffutils/oracle-{{lbl}}/src/cmp", "--gcc-diff", f"/rustbox-diffutils/oracle-{{lbl}}/src/diff", "--gcc-diff3", f"/rustbox-diffutils/oracle-{{lbl}}/src/diff3", "--gcc-sdiff", f"/rustbox-diffutils/oracle-{{lbl}}/src/sdiff", "--clang-cmp", hybrid, "--clang-diff", hybrid, "--clang-diff3", hybrid, "--clang-sdiff", hybrid, "--output", f"/work/{rel_out}/diff-diffutils-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{{lbl}}/src/patch", "--clang", hybrid, "--output", f"/work/{rel_out}/diff-patch-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{{lbl}}", "--clang-directory", str(less_h), "--output", f"/work/{rel_out}/diff-less-{{lbl}}.json"])
 
 def run_job(cmd):
     subprocess.run(cmd, check=True)
@@ -396,6 +409,17 @@ for case in (
     {{"applet": "modinfo", "arguments": ["--version"], "status": 0}},
     {{"applet": "modprobe", "arguments": ["--version"], "status": 0}},
     {{"applet": "rmmod", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sed", "arguments": ["--version"], "status": 0}},
+    {{"applet": "grep", "arguments": ["--version"], "status": 0}},
+    {{"applet": "egrep", "arguments": ["--version"], "status": 0}},
+    {{"applet": "fgrep", "arguments": ["--version"], "status": 0}},
+    {{"applet": "cmp", "arguments": ["--version"], "status": 0}},
+    {{"applet": "diff", "arguments": ["--version"], "status": 0}},
+    {{"applet": "diff3", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sdiff", "arguments": ["--version"], "status": 0}},
+    {{"applet": "patch", "arguments": ["--version"], "status": 0}},
+    {{"applet": "less", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lessecho", "arguments": ["-a", "alpha"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -450,6 +474,17 @@ print("Valgrind:", json.dumps({{"cases": passed, "passed": passed}}))
 PY
 """
     run_in_container(container_script)
+
+    def _norm(d):
+        if "cases" in d:
+            return d
+        n = d["comparisons"]
+        ok = bool(
+            d.get("gcc_clang_exact")
+            or d.get("canonical_multicall_exact")
+            or d.get("canonical_hybrid_exact")
+        )
+        return {**d, "cases": n, "passed": n if ok else 0}
 
     summary = {
         "audit": audit,
@@ -533,14 +568,26 @@ PY
         "attr_gcc": json.loads((out_dir / "diff-attr-gcc.json").read_text()),
         "acl_clang": json.loads((out_dir / "diff-acl-clang.json").read_text()),
         "acl_gcc": json.loads((out_dir / "diff-acl-gcc.json").read_text()),
-        "pkgconf_clang": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((out_dir / "diff-pkgconf-clang.json").read_text())),
-        "pkgconf_gcc": (lambda d: {**d, "cases": d["comparisons"], "passed": d["comparisons"] if d["canonical_hybrid_exact"] else 0})(json.loads((out_dir / "diff-pkgconf-gcc.json").read_text())),
+        "pkgconf_clang": _norm(json.loads((out_dir / "diff-pkgconf-clang.json").read_text())),
+        "pkgconf_gcc": _norm(json.loads((out_dir / "diff-pkgconf-gcc.json").read_text())),
         "kmod_clang": json.loads((out_dir / "diff-kmod-clang.json").read_text()),
         "kmod_gcc": json.loads((out_dir / "diff-kmod-gcc.json").read_text()),
+        "sed_clang": _norm(json.loads((out_dir / "diff-sed-clang.json").read_text())),
+        "sed_gcc": _norm(json.loads((out_dir / "diff-sed-gcc.json").read_text())),
+        "grep_clang": _norm(json.loads((out_dir / "diff-grep-clang.json").read_text())),
+        "grep_gcc": _norm(json.loads((out_dir / "diff-grep-gcc.json").read_text())),
+        "grep_alias_clang": _norm(json.loads((out_dir / "diff-grep-alias-clang.json").read_text())),
+        "grep_alias_gcc": _norm(json.loads((out_dir / "diff-grep-alias-gcc.json").read_text())),
+        "diffutils_clang": _norm(json.loads((out_dir / "diff-diffutils-clang.json").read_text())),
+        "diffutils_gcc": _norm(json.loads((out_dir / "diff-diffutils-gcc.json").read_text())),
+        "patch_clang": _norm(json.loads((out_dir / "diff-patch-clang.json").read_text())),
+        "patch_gcc": _norm(json.loads((out_dir / "diff-patch-gcc.json").read_text())),
+        "less_clang": json.loads((out_dir / "diff-less-clang.json").read_text()),
+        "less_gcc": json.loads((out_dir / "diff-less-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-278.json"
+    receipt_path = ROOT / "evidence" / "native-wave-289.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

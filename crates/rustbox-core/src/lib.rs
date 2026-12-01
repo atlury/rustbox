@@ -36,6 +36,7 @@ pub mod signal;
 pub mod size;
 pub mod sleep;
 pub mod sum;
+pub mod text_diff;
 pub mod tsort;
 pub mod util_linux;
 pub mod utmp;

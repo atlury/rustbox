@@ -52,6 +52,7 @@ pub mod date;
 pub mod dd;
 pub mod delpart;
 pub mod df;
+pub mod diffutils;
 pub mod dircolors;
 mod dircolors_db;
 pub mod dirname;
@@ -81,6 +82,7 @@ pub mod fsck_minix;
 pub mod fsfreeze;
 pub mod fstrim;
 pub mod getino;
+pub mod grep;
 pub mod groups;
 pub mod hardlink;
 pub mod head;
@@ -101,6 +103,7 @@ pub mod kill;
 pub mod kmod;
 pub mod last;
 pub mod ldattach;
+pub mod less;
 pub mod link;
 pub mod ln;
 pub mod logger;
@@ -146,6 +149,7 @@ pub mod numfmt;
 pub mod od;
 pub mod partx;
 pub mod paste;
+pub mod patch;
 pub mod pathchk;
 pub mod pg;
 pub mod pinky;
@@ -173,6 +177,7 @@ pub mod rmdir;
 pub mod script;
 pub mod scriptlive;
 pub mod scriptreplay;
+pub mod sed;
 pub mod seq;
 pub mod setarch;
 pub mod setpgid;
@@ -282,6 +287,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "chrt", run: chrt::run },
     NativeApplet { name: "chsh", run: chsh::run },
     NativeApplet { name: "cksum", run: cksum::run },
+    NativeApplet { name: "cmp", run: diffutils::run_cmp },
     NativeApplet { name: "col", run: col::run },
     NativeApplet { name: "colcrt", run: colcrt::run },
     NativeApplet { name: "colrm", run: colrm::run },
@@ -298,12 +304,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "delpart", run: delpart::run },
     NativeApplet { name: "depmod", run: kmod::run },
     NativeApplet { name: "df", run: df::run },
+    NativeApplet { name: "diff", run: diffutils::run_diff },
+    NativeApplet { name: "diff3", run: diffutils::run_diff3 },
     NativeApplet { name: "dir", run: ls::run_dir },
     NativeApplet { name: "dircolors", run: dircolors::run },
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "dmesg", run: dmesg::run },
     NativeApplet { name: "du", run: du::run },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "egrep", run: grep::run_egrep },
     NativeApplet { name: "eject", run: eject::run },
     NativeApplet { name: "enosys", run: enosys::run },
     NativeApplet { name: "env", run: env::run },
@@ -316,6 +325,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "false", run: true_false::run_false },
     NativeApplet { name: "fdformat", run: fdformat::run },
     NativeApplet { name: "fdisk", run: fdisk::run },
+    NativeApplet { name: "fgrep", run: grep::run_fgrep },
     NativeApplet { name: "fincore", run: fincore::run },
     NativeApplet { name: "findfs", run: findfs::run },
     NativeApplet { name: "findmnt", run: findmnt::run },
@@ -331,6 +341,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "getfattr", run: attr_tools::run_getfattr },
     NativeApplet { name: "getino", run: getino::run },
     NativeApplet { name: "getopt", run: ul_getopt::run },
+    NativeApplet { name: "grep", run: grep::run_grep },
     NativeApplet { name: "groups", run: groups::run },
     NativeApplet { name: "hardlink", run: hardlink::run },
     NativeApplet { name: "head", run: head::run },
@@ -355,6 +366,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "last", run: last::run },
     NativeApplet { name: "lastb", run: last::run },
     NativeApplet { name: "ldattach", run: ldattach::run },
+    NativeApplet { name: "less", run: less::run_less },
+    NativeApplet { name: "lessecho", run: less::run_lessecho },
     NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "linux32", run: setarch::run },
@@ -413,6 +426,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "parisc64", run: setarch::run },
     NativeApplet { name: "partx", run: partx::run },
     NativeApplet { name: "paste", run: paste::run },
+    NativeApplet { name: "patch", run: patch::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
     NativeApplet { name: "pccritic", run: pkgconf::run_pccritic },
     NativeApplet { name: "pg", run: pg::run },
@@ -449,6 +463,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "script", run: script::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
     NativeApplet { name: "scriptreplay", run: scriptreplay::run },
+    NativeApplet { name: "sdiff", run: diffutils::run_sdiff },
+    NativeApplet { name: "sed", run: sed::run },
     NativeApplet { name: "seq", run: seq::run },
     NativeApplet { name: "setarch", run: setarch::run },
     NativeApplet { name: "setfacl", run: acl_tools::run_setfacl },
@@ -569,7 +585,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 278);
+        assert_eq!(NATIVE_APPLETS.len(), 289);
     }
 
     #[test]
