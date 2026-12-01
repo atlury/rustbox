@@ -38,6 +38,7 @@ open RustboxCore.ProcpsShadow
 open RustboxCore.DevTextTools
 open RustboxCore.ArchiveNetAwk
 open RustboxCore.InetIproute
+open RustboxCore.E2fsMagic
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -407,3 +408,9 @@ def main : IO Unit := do
     IO.println s!"netpfx:{v6}:{p}:{clampPrefixLen v6 p}"
   for (ln, w) in ([(0, 15), (7, 15), (15, 15), (20, 15), (32, 32)] : List (Nat × Nat)) do
     IO.println s!"routelpad:{ln}:{w}:{routelFieldPad ln w}"
+  for lb in ([0, 1, 2, 6, 12] : List Nat) do
+    IO.println s!"e2fsblk:{lb}:{ext2BlockSize lb}"
+  for (bc, fdb, bpg) in ([(0, 0, 8192), (100, 1, 8192), (8193, 1, 8192), (16386, 1, 8192), (32768, 0, 8192)] : List (Nat × Nat × Nat)) do
+    IO.println s!"e2fsgrp:{bc}:{fdb}:{bpg}:{ext2GroupCount bc fdb bpg}"
+  for (off, ml, dl) in ([(0, 4, 16), (12, 8, 16), (20, 4, 16)] : List (Nat × Nat × Nat)) do
+    IO.println s!"magiclen:{off}:{ml}:{dl}:{magicPrefixLen off ml dl}"

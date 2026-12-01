@@ -36,3 +36,4 @@ import RustboxCore.ProcpsShadow
 import RustboxCore.DevTextTools
 import RustboxCore.ArchiveNetAwk
 import RustboxCore.InetIproute
+import RustboxCore.E2fsMagic
