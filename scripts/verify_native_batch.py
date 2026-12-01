@@ -263,6 +263,39 @@ for lbl, sdir in (("clang", "/rustbox-ncurses/source-clang"), ("gcc", "/rustbox-
     nc_cti.unlink(missing_ok=True)
     nc_cti.symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
 
+# Wave 28: curl 8.23.0, tar 1.35, gawk 5.4.0
+curl_h = w24_dir / "curl"
+curl_h.unlink(missing_ok=True)
+curl_h.symlink_to(hybrid)
+curl_cfg_h = w24_dir / "curl-config"
+curl_cfg_h.unlink(missing_ok=True)
+curl_cfg_h.symlink_to(hybrid)
+
+tar_h = w24_dir / "tar-hybrid"
+(tar_h / "usr/bin").mkdir(parents=True, exist_ok=True)
+(tar_h / "usr/libexec").mkdir(parents=True, exist_ok=True)
+for sub, app in (("usr/bin", "tar"), ("usr/libexec", "rmt")):
+    dst = tar_h / sub / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+for lbl, sdir in (("clang", "/rustbox-tar/source-clang"), ("gcc", "/rustbox-tar/source-gcc")):
+    tc = w24_dir / f"tar-{{lbl}}"
+    (tc / "usr/bin").mkdir(parents=True, exist_ok=True)
+    (tc / "usr/libexec").mkdir(parents=True, exist_ok=True)
+    t_dst = tc / "usr/bin/tar"
+    t_dst.unlink(missing_ok=True)
+    t_dst.symlink_to(f"{{sdir}}/src/tar")
+    r_dst = tc / "usr/libexec/rmt"
+    r_dst.unlink(missing_ok=True)
+    r_dst.symlink_to(f"{{sdir}}/rmt/rmt")
+
+gawk_h = w24_dir / "gawk-hybrid"
+gawk_h.mkdir(exist_ok=True)
+for app in ("gawk", "gawkbug"):
+    dst = gawk_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
@@ -278,6 +311,12 @@ for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/bc-oracle-differential.py", "--gcc-bc", f"/rustbox-bc/oracle-{{lbl}}/bc/bc", "--clang-bc", str(bc_h), "--gcc-dc", f"/rustbox-bc/oracle-{{lbl}}/dc/dc", "--clang-dc", str(dc_h), "--output", f"/work/{rel_out}/diff-bc-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/findutils-oracle-differential.py", "--gcc-build", f"/rustbox-findutils/oracle-{{lbl}}", "--clang-build", str(fu_h), "--output", f"/work/{rel_out}/diff-findutils-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/ncurses-oracle-differential.py", "--gcc-root", str(w24_dir / f"ncurses-{{lbl}}"), "--clang-root", str(nc_h), "--output", f"/work/{rel_out}/diff-ncurses-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/curl-oracle-differential.py", "--gcc", f"/rustbox-curl/oracle-{{lbl}}/src/curl", "--clang", str(curl_h), "--output", f"/work/{rel_out}/diff-curl-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/tar-oracle-differential.py", "--gcc-root", str(w24_dir / f"tar-{{lbl}}"), "--clang-root", str(tar_h), "--output", f"/work/{rel_out}/diff-tar-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/gawk-oracle-differential.py", "--gcc-build", f"/rustbox-gawk/oracle-{{lbl}}", "--clang-build", str(gawk_h), "--output", f"/work/{rel_out}/diff-gawk-{{lbl}}.json"])
+
+jobs.append(["python3", "/work/tests/curl-config-frontend.py", "--canonical", "/work/work/analysis/curl-8.23.0/oracle/curl-config-clang", "--native", str(curl_cfg_h), "--output", f"/work/{rel_out}/diff-curl-config.json"])
+jobs.append(["python3", "/work/tests/gawkbug-oracle-differential.py", "--canonical", "/rustbox-gawk/normalized-clang/gawkbug", "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-gawkbug.json"])
 
 for lbl, p_prog, p_lib, s_prog in (
     ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
@@ -559,6 +598,13 @@ for case in (
     {{"applet": "toe", "arguments": ["-V"], "status": 0}},
     {{"applet": "tput", "arguments": ["-V"], "status": 0}},
     {{"applet": "tset", "arguments": ["-V"], "status": 0}},
+    {{"applet": "awk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "curl", "arguments": ["--version"], "status": 0}},
+    {{"applet": "curl-config", "arguments": ["--version"], "status": 0}},
+    {{"applet": "gawk", "arguments": ["--version"], "status": 0}},
+    {{"applet": "gawkbug", "arguments": ["--version"], "status": 0}},
+    {{"applet": "rmt", "arguments": [], "status": 0}},
+    {{"applet": "tar", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -735,10 +781,18 @@ PY
         "findutils_gcc": json.loads((out_dir / "diff-findutils-gcc.json").read_text()),
         "ncurses_clang": json.loads((out_dir / "diff-ncurses-clang.json").read_text()),
         "ncurses_gcc": json.loads((out_dir / "diff-ncurses-gcc.json").read_text()),
+        "curl_clang": json.loads((out_dir / "diff-curl-clang.json").read_text()),
+        "curl_gcc": json.loads((out_dir / "diff-curl-gcc.json").read_text()),
+        "curl_config": json.loads((out_dir / "diff-curl-config.json").read_text()),
+        "tar_clang": json.loads((out_dir / "diff-tar-clang.json").read_text()),
+        "tar_gcc": json.loads((out_dir / "diff-tar-gcc.json").read_text()),
+        "gawk_clang": json.loads((out_dir / "diff-gawk-clang.json").read_text()),
+        "gawk_gcc": json.loads((out_dir / "diff-gawk-gcc.json").read_text()),
+        "gawkbug": json.loads((out_dir / "diff-gawkbug.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-359.json"
+    receipt_path = ROOT / "evidence" / "native-wave-366.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

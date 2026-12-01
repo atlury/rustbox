@@ -38,6 +38,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("agetty"),
     native_applet!("arch"),
     native_applet!("attr"),
+    native_applet!("awk"),
     native_applet!("b2sum"),
     native_applet!("base32"),
     native_applet!("base64"),
@@ -82,6 +83,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("cp"),
     native_applet!("csplit"),
     native_applet!("ctrlaltdel"),
+    native_applet!("curl"),
+    native_applet!("curl-config"),
     native_applet!("cut"),
     native_applet!("date"),
     native_applet!("dc"),
@@ -125,6 +128,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("fsck.minix"),
     native_applet!("fsfreeze"),
     native_applet!("fstrim"),
+    native_applet!("gawk"),
+    native_applet!("gawkbug"),
     native_applet!("getfacl"),
     native_applet!("getfattr"),
     native_applet!("getino"),
@@ -276,6 +281,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("rm"),
     native_applet!("rmdir"),
     native_applet!("rmmod"),
+    native_applet!("rmt"),
     native_applet!("rtcwake"),
     native_applet!("runuser"),
     native_applet!("s390"),
@@ -336,6 +342,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("tabs"),
     native_applet!("tac"),
     native_applet!("tail"),
+    native_applet!("tar"),
     native_applet!("taskset"),
     native_applet!("tee"),
     native_applet!("test"),
@@ -493,7 +500,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 359);
+        assert_eq!(APPLETS.len(), 366);
         for name in [
             b"arch".as_slice(),
             b"base32",

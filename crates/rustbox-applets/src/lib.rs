@@ -48,6 +48,7 @@ pub mod coresched;
 pub mod cp;
 pub mod csplit;
 pub mod ctrlaltdel;
+pub mod curl;
 pub mod cut;
 pub mod date;
 pub mod dd;
@@ -83,6 +84,7 @@ pub mod fsck_cramfs;
 pub mod fsck_minix;
 pub mod fsfreeze;
 pub mod fstrim;
+pub mod gawk;
 pub mod getino;
 pub mod grep;
 pub mod groups;
@@ -211,6 +213,7 @@ pub mod switch_root;
 pub mod sync;
 pub mod tac;
 pub mod tail;
+pub mod tar;
 pub mod taskset;
 pub mod tee;
 pub mod test_applet;
@@ -244,6 +247,7 @@ pub mod vipw;
 pub mod waitpid;
 pub mod wall;
 pub mod wave27_catalog;
+pub mod wave28_catalog;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -269,6 +273,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "agetty", run: agetty::run },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
     NativeApplet { name: "attr", run: attr_tools::run_attr },
+    NativeApplet { name: "awk", run: gawk::run_gawk_applet },
     NativeApplet { name: "b2sum", run: b2sum::run },
     NativeApplet { name: "base32", run: base32::run },
     NativeApplet { name: "base64", run: base64::run },
@@ -313,6 +318,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cp", run: cp::run },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
+    NativeApplet { name: "curl", run: curl::run_applet },
+    NativeApplet { name: "curl-config", run: curl::run_curl_config_applet },
     NativeApplet { name: "cut", run: cut::run },
     NativeApplet { name: "date", run: date::run },
     NativeApplet { name: "dc", run: bc_dc::run_dc_applet },
@@ -356,6 +363,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fsck.minix", run: fsck_minix::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
     NativeApplet { name: "fstrim", run: fstrim::run },
+    NativeApplet { name: "gawk", run: gawk::run_gawk_applet },
+    NativeApplet { name: "gawkbug", run: gawk::run_gawkbug_applet },
     NativeApplet { name: "getfacl", run: acl_tools::run_getfacl },
     NativeApplet { name: "getfattr", run: attr_tools::run_getfattr },
     NativeApplet { name: "getino", run: getino::run },
@@ -507,6 +516,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rm", run: rm::run },
     NativeApplet { name: "rmdir", run: rmdir::run },
     NativeApplet { name: "rmmod", run: kmod::run },
+    NativeApplet { name: "rmt", run: tar::run_rmt_applet },
     NativeApplet { name: "rtcwake", run: rtcwake::run },
     NativeApplet { name: "runuser", run: runuser::run },
     NativeApplet { name: "s390", run: setarch::run },
@@ -567,6 +577,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tabs", run: ncurses::run_tabs_applet },
     NativeApplet { name: "tac", run: tac::run },
     NativeApplet { name: "tail", run: tail::run },
+    NativeApplet { name: "tar", run: tar::run_tar_applet },
     NativeApplet { name: "taskset", run: taskset::run },
     NativeApplet { name: "tee", run: tee::run },
     NativeApplet { name: "test", run: test_applet::run },
@@ -664,7 +675,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 359);
+        assert_eq!(NATIVE_APPLETS.len(), 366);
     }
 
     #[test]

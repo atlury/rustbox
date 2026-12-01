@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 359 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 366 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -120,6 +120,17 @@ findutils_vasn_path = str(build / "src/.rustbox-findutils/vasnprintf.o")
 findutils_updatedb_path = str(build / "src/.rustbox-findutils-updatedb.o")
 ncurses_path = str(build / "src/.rustbox-ncurses/libncurses_6_6_normalized_audit.a")
 ncurses_cfg_path = str(build / "src/.rustbox-ncursesw6-config.o")
+curl_audit_path = str(build / "src/.rustbox-curl/libcurl_8_23_0_normalized_audit.a")
+curl_mprintf_path = str(build / "src/.rustbox-curl/mprintf.o")
+curl_config_obj_path = str(build / "src/.rustbox-curl-config.o")
+tar_audit_path = str(build / "src/.rustbox-tar/libtar_1_35_normalized_audit.a")
+tar_human_path = str(build / "src/.rustbox-tar/human.o")
+tar_pargs_path = str(build / "src/.rustbox-tar/printf-args.o")
+tar_pparse_path = str(build / "src/.rustbox-tar/printf-parse.o")
+tar_vasn_path = str(build / "src/.rustbox-tar/vasnprintf.o")
+gawk_audit_path = str(build / "src/.rustbox-gawk/libgawk_5_4_0_core.a")
+gawk_pma_path = "/work/build/gawk-5.4.0-hybrid/c-residue/pma.o"
+gawkbug_obj_path = str(build / "src/.rustbox-gawkbug.o")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -275,6 +286,17 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_findutils_updatedb = 0
     dropped_ncurses = 0
     dropped_ncurses_cfg = 0
+    dropped_curl_audit = 0
+    dropped_curl_mprintf = 0
+    dropped_curl_config = 0
+    dropped_tar_audit = 0
+    dropped_tar_human = 0
+    dropped_tar_pargs = 0
+    dropped_tar_pparse = 0
+    dropped_tar_vasn = 0
+    dropped_gawk_audit = 0
+    dropped_gawk_pma = 0
+    dropped_gawkbug = 0
     seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
@@ -503,6 +525,39 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == ncurses_cfg_path:
             dropped_ncurses_cfg += 1
             continue
+        elif item == curl_audit_path:
+            dropped_curl_audit += 1
+            continue
+        elif item == curl_mprintf_path:
+            dropped_curl_mprintf += 1
+            continue
+        elif item == curl_config_obj_path:
+            dropped_curl_config += 1
+            continue
+        elif item == tar_audit_path:
+            dropped_tar_audit += 1
+            continue
+        elif item == tar_human_path:
+            dropped_tar_human += 1
+            continue
+        elif item == tar_pargs_path:
+            dropped_tar_pargs += 1
+            continue
+        elif item == tar_pparse_path:
+            dropped_tar_pparse += 1
+            continue
+        elif item == tar_vasn_path:
+            dropped_tar_vasn += 1
+            continue
+        elif item == gawk_audit_path:
+            dropped_gawk_audit += 1
+            continue
+        elif item == gawk_pma_path:
+            dropped_gawk_pma += 1
+            continue
+        elif item == gawkbug_obj_path:
+            dropped_gawkbug += 1
+            continue
         elif item == procps_path:
             seen_procps += 1
             inputs.append(str(rt_procps))
@@ -593,6 +648,17 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_findutils_updatedb != 1
         or dropped_ncurses != 1
         or dropped_ncurses_cfg != 1
+        or dropped_curl_audit != 1
+        or dropped_curl_mprintf != 1
+        or dropped_curl_config != 1
+        or dropped_tar_audit != 1
+        or dropped_tar_human != 1
+        or dropped_tar_pargs != 1
+        or dropped_tar_pparse != 1
+        or dropped_tar_vasn != 1
+        or dropped_gawk_audit != 1
+        or dropped_gawk_pma != 1
+        or dropped_gawkbug != 1
         or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
@@ -731,6 +797,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "shadow_su", "shadow_useradd", "shadow_userdel", "shadow_usermod", "shadow_vipw",
         "m4", "bc", "dc", "find", "locate", "updatedb", "xargs",
         "clear", "infocmp", "ncursesw6_config", "tabs", "tic", "toe", "tput", "tset",
+        "curl", "curl_config", "tar", "rmt", "gawk", "gawkbug",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -788,6 +855,9 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "bc_1_08_2_normalized_audit",
         "findutils_4_10_0",
         "ncurses_6_6_normalized_audit",
+        "curl_8_23_0_normalized_audit",
+        "tar_1_35_normalized_audit",
+        "gawk_5_4_0_core",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -911,6 +981,26 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         (nc_c / "usr/lib").symlink_to(f"{sdir}/lib")
         (nc_c / "usr/share/terminfo").symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
 
+    curl_h = w24_dir / "curl"
+    curl_h.symlink_to(stripped)
+    curl_cfg_h = w24_dir / "curl-config"
+    curl_cfg_h.symlink_to(stripped)
+    tar_h = w24_dir / "tar-hybrid"
+    (tar_h / "usr/bin").mkdir(parents=True)
+    (tar_h / "usr/libexec").mkdir(parents=True)
+    (tar_h / "usr/bin/tar").symlink_to(stripped)
+    (tar_h / "usr/libexec/rmt").symlink_to(stripped)
+    for lbl, sdir in (("clang", "/rustbox-tar/source-clang"), ("gcc", "/rustbox-tar/source-gcc")):
+        tc = w24_dir / f"tar-{lbl}"
+        (tc / "usr/bin").mkdir(parents=True)
+        (tc / "usr/libexec").mkdir(parents=True)
+        (tc / "usr/bin/tar").symlink_to(f"{sdir}/src/tar")
+        (tc / "usr/libexec/rmt").symlink_to(f"{sdir}/rmt/rmt")
+    gawk_h = w24_dir / "gawk-hybrid"
+    gawk_h.mkdir()
+    (gawk_h / "gawk").symlink_to(stripped)
+    (gawk_h / "gawkbug").symlink_to(stripped)
+
     for lbl in ("clang", "gcc"):
         diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
@@ -926,6 +1016,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         diff_jobs.append(["python3", "/work/tests/bc-oracle-differential.py", "--gcc-bc", f"/rustbox-bc/oracle-{lbl}/bc/bc", "--clang-bc", str(bc_h), "--gcc-dc", f"/rustbox-bc/oracle-{lbl}/dc/dc", "--clang-dc", str(dc_h), "--output", str(receipt_dir / f"diff-bc-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/findutils-oracle-differential.py", "--gcc-build", f"/rustbox-findutils/oracle-{lbl}", "--clang-build", str(fu_h), "--output", str(receipt_dir / f"diff-findutils-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/ncurses-oracle-differential.py", "--gcc-root", str(w24_dir / f"ncurses-{lbl}"), "--clang-root", str(nc_h), "--output", str(receipt_dir / f"diff-ncurses-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/curl-oracle-differential.py", "--gcc", f"/rustbox-curl/oracle-{lbl}/src/curl", "--clang", str(curl_h), "--output", str(receipt_dir / f"diff-curl-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/tar-oracle-differential.py", "--gcc-root", str(w24_dir / f"tar-{lbl}"), "--clang-root", str(tar_h), "--output", str(receipt_dir / f"diff-tar-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/gawk-oracle-differential.py", "--gcc-build", f"/rustbox-gawk/oracle-{lbl}", "--clang-build", str(gawk_h), "--output", str(receipt_dir / f"diff-gawk-{lbl}.json")])
+
+    diff_jobs.append(["python3", "/work/tests/curl-config-frontend.py", "--canonical", "/work/work/analysis/curl-8.23.0/oracle/curl-config-clang", "--native", str(curl_cfg_h), "--output", str(receipt_dir / "diff-curl-config.json")])
+    diff_jobs.append(["python3", "/work/tests/gawkbug-oracle-differential.py", "--canonical", "/rustbox-gawk/normalized-clang/gawkbug", "--rustbox", str(stripped), "--output", str(receipt_dir / "diff-gawkbug.json")])
 
     for lbl, p_prog, p_lib, s_prog in (
         ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
@@ -988,8 +1084,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 99,
-        "c2rust_raw_pointers_eliminated": 343584,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 106,
+        "c2rust_raw_pointers_eliminated": 506450,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -1068,6 +1164,17 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             ".rustbox-findutils-updatedb.o",
             "libncurses_6_6_normalized_audit.a",
             ".rustbox-ncursesw6-config.o",
+            "libcurl_8_23_0_normalized_audit.a",
+            "mprintf.o",
+            ".rustbox-curl-config.o",
+            "libtar_1_35_normalized_audit.a",
+            "human.o",
+            ".rustbox-tar/printf-args.o",
+            ".rustbox-tar/printf-parse.o",
+            ".rustbox-tar/vasnprintf.o",
+            "libgawk_5_4_0_core.a",
+            "pma.o",
+            ".rustbox-gawkbug.o",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -1179,11 +1286,19 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "findutils_gcc": json.loads((receipt_dir / "diff-findutils-gcc.json").read_text()),
         "ncurses_clang": json.loads((receipt_dir / "diff-ncurses-clang.json").read_text()),
         "ncurses_gcc": json.loads((receipt_dir / "diff-ncurses-gcc.json").read_text()),
+        "curl_clang": json.loads((receipt_dir / "diff-curl-clang.json").read_text()),
+        "curl_gcc": json.loads((receipt_dir / "diff-curl-gcc.json").read_text()),
+        "curl_config": json.loads((receipt_dir / "diff-curl-config.json").read_text()),
+        "tar_clang": json.loads((receipt_dir / "diff-tar-clang.json").read_text()),
+        "tar_gcc": json.loads((receipt_dir / "diff-tar-gcc.json").read_text()),
+        "gawk_clang": json.loads((receipt_dir / "diff-gawk-clang.json").read_text()),
+        "gawk_gcc": json.loads((receipt_dir / "diff-gawk-gcc.json").read_text()),
+        "gawkbug": json.loads((receipt_dir / "diff-gawkbug.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-359-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-366-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

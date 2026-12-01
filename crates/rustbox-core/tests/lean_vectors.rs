@@ -601,6 +601,18 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let ms = rustbox_core::dev_text_tools::bc_mul_scale(a, b, s);
         expected.push(format!("bcmulscale:{a}:{b}:{s}:{ms}"));
     }
+    for n in [0usize, 1, 511, 512, 513, 6144] {
+        let p = rustbox_core::archive_net_awk::ustar_pad_blocks(n);
+        expected.push(format!("ustarpad:{n}:{p}"));
+    }
+    for (s, e, l) in [(0u64, 10u64, 34u64), (5, 18, 34), (20, 100, 34), (5, 10, 0), (40, 50, 34)] {
+        let end = rustbox_core::archive_net_awk::http_range_end(s, e, l);
+        expected.push(format!("httprange:{s}:{e}:{l}:{end}"));
+    }
+    for (p, r, sl) in [(0usize, 3usize, 5usize), (1, 3, 5), (2, 10, 5), (6, 2, 5)] {
+        let (off, take) = rustbox_core::archive_net_awk::awk_substr_span(p, r, sl);
+        expected.push(format!("awksubstr:{p}:{r}:{sl}:{off}:{take}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
