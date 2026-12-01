@@ -36,6 +36,7 @@ open RustboxCore.PosixAclKmod
 open RustboxCore.TextDiffPatch
 open RustboxCore.ProcpsShadow
 open RustboxCore.DevTextTools
+open RustboxCore.ArchiveNetAwk
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -392,3 +393,10 @@ def main : IO Unit := do
     IO.println s!"terminfomagic:{mn.toNat}:{(terminfoMagic mn).toNat}"
   for (a, b, s) in ([(0, 0, 0), (5, 5, 20), (15, 15, 20), (30, 10, 20)] : List (Nat × Nat × Nat)) do
     IO.println s!"bcmulscale:{a}:{b}:{s}:{bcMulScale a b s}"
+  for n in ([0, 1, 511, 512, 513, 6144] : List Nat) do
+    IO.println s!"ustarpad:{n}:{ustarPadBlocks n}"
+  for (s, e, l) in ([(0, 10, 34), (5, 18, 34), (20, 100, 34), (5, 10, 0), (40, 50, 34)] : List (Nat × Nat × Nat)) do
+    IO.println s!"httprange:{s}:{e}:{l}:{httpRangeEnd s e l}"
+  for (p, r, sl) in ([(0, 3, 5), (1, 3, 5), (2, 10, 5), (6, 2, 5)] : List (Nat × Nat × Nat)) do
+    let (off, take) := awkSubstrSpan p r sl
+    IO.println s!"awksubstr:{p}:{r}:{sl}:{off}:{take}"
