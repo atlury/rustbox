@@ -38,3 +38,4 @@ import RustboxCore.ArchiveNetAwk
 import RustboxCore.InetIproute
 import RustboxCore.E2fsMagic
 import RustboxCore.CompressStreams
+import RustboxCore.LexerParserGen

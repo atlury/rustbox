@@ -40,6 +40,7 @@ open RustboxCore.ArchiveNetAwk
 open RustboxCore.InetIproute
 open RustboxCore.E2fsMagic
 open RustboxCore.CompressStreams
+open RustboxCore.LexerParserGen
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -423,3 +424,16 @@ def main : IO Unit := do
     IO.println s!"zstdwin:{d}:{zstdWindowSize d}"
   for n in ([0, 1, 2, 3, 4, 13] : List Nat) do
     IO.println s!"xzpad:{n}:{xzPadLen n}"
+  for (raw, nc) in ([(0, 0), (0, 12), (5, 12), (300, 12), (256, 300)] : List (Nat × Nat)) do
+    IO.println s!"flexec:{raw}:{nc}:{flexEquivClassId raw nc}"
+  for n in ([0, 1, 7, 8, 9, 31, 64] : List Nat) do
+    IO.println s!"flexpad8:{n}:{flexTblPad8 n}"
+  for (b, ec, tl) in ([(0, 1, 10), (9, 0, 10), (9, 1, 10), (10, 2, 12)] : List (Nat × Nat × Nat)) do
+    let s := match flexNxtSlot b ec tl with | none => "none" | some v => toString v
+    IO.println s!"flexnxt:{b}:{ec}:{tl}:{s}"
+  for (d, sym, tl) in ([(-5, 3, 16), (-5, 5, 16), (10, 5, 16), (10, 6, 16)] : List (Int × Nat × Nat)) do
+    let s := match bisonPackSlot d sym tl with | none => "none" | some v => toString v
+    IO.println s!"bisonpack:{d}:{sym}:{tl}:{s}"
+  for (hd, cnt, tot) in ([(0, 0, 10), (3, 4, 10), (6, 4, 10), (7, 4, 10)] : List (Nat × Nat × Nat)) do
+    let s := match bisonConflictRange hd cnt tot with | none => "none" | some (lo, hi) => s!"{lo}-{hi}"
+    IO.println s!"bisonconfl:{hd}:{cnt}:{tot}:{s}"
