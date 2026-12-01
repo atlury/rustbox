@@ -149,6 +149,22 @@ ipr_archive_paths = {
     str(build / f"src/.rustbox-iproute2/{p}/lib{p}_audit.a") for p in ipr_progs
 }
 ipr_routel_path = str(build / "src/.rustbox-iproute2-routel.o")
+file_audit_path = str(build / "src/.rustbox-file/libfile_5_48_normalized_audit.a")
+e2fs_progs = [
+    "badblocks", "chattr", "debugfs", "dumpe2fs", "e2freefrag", "e2fsck",
+    "e2image", "e2initrd_helper", "e2undo", "e4crypt", "e4defrag", "filefrag",
+    "fsck", "fuse2fs", "logsave", "lsattr", "mke2fs", "mklost_found",
+    "resize2fs", "tune2fs",
+]
+e2fs_archive_paths = {
+    str(build / f"src/.rustbox-e2fsprogs/{p}/lib{p}_audit.a") for p in e2fs_progs
+}
+e2fs_shared_paths = {
+    f"/work/work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-e2fsprogs-shared/{obj}"
+    for obj in ("crc16.o", "crc32.o", "bitcount.o")
+}
+e2fs_frontends_path = str(build / "src/.rustbox-e2fsprogs-frontends.o")
+e2fs_templates_path = str(build / "src/.rustbox-e2fsprogs-templates.o")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -319,6 +335,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_inet_telnet_pargs = 0
     dropped_ipr = set()
     dropped_ipr_routel = 0
+    dropped_file = 0
+    dropped_e2fs = set()
+    dropped_e2fs_shared = set()
+    dropped_e2fs_frontends = 0
+    dropped_e2fs_templates = 0
     seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
@@ -592,6 +613,21 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == ipr_routel_path:
             dropped_ipr_routel += 1
             continue
+        elif item == file_audit_path:
+            dropped_file += 1
+            continue
+        elif item in e2fs_archive_paths:
+            dropped_e2fs.add(item)
+            continue
+        elif item in e2fs_shared_paths:
+            dropped_e2fs_shared.add(item)
+            continue
+        elif item == e2fs_frontends_path:
+            dropped_e2fs_frontends += 1
+            continue
+        elif item == e2fs_templates_path:
+            dropped_e2fs_templates += 1
+            continue
         elif item == procps_path:
             seen_procps += 1
             inputs.append(str(rt_procps))
@@ -697,6 +733,11 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_inet_telnet_pargs != 1
         or len(dropped_ipr) != len(ipr_progs)
         or dropped_ipr_routel != 1
+        or dropped_file != 1
+        or len(dropped_e2fs) != len(e2fs_progs)
+        or len(dropped_e2fs_shared) != len(e2fs_shared_paths)
+        or dropped_e2fs_frontends != 1
+        or dropped_e2fs_templates != 1
         or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
@@ -848,6 +889,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "iproute2_lnstat", "iproute2_netshaper", "iproute2_nstat", "iproute2_rdma",
         "iproute2_rtacct", "iproute2_rtmon", "iproute2_ss", "iproute2_tc",
         "iproute2_tipc", "iproute2_vdpa", "iproute2_routel",
+        "file",
+        "e2fsprogs_badblocks", "e2fsprogs_chattr", "e2fsprogs_debugfs", "e2fsprogs_dumpe2fs",
+        "e2fsprogs_e2freefrag", "e2fsprogs_e2fsck", "e2fsprogs_e2image", "e2fsprogs_e2initrd_helper",
+        "e2fsprogs_e2undo", "e2fsprogs_e4crypt", "e2fsprogs_e4defrag", "e2fsprogs_filefrag",
+        "e2fsprogs_fsck", "e2fsprogs_fuse2fs", "e2fsprogs_logsave", "e2fsprogs_lsattr",
+        "e2fsprogs_mke2fs", "e2fsprogs_mklost_found", "e2fsprogs_resize2fs", "e2fsprogs_tune2fs",
+        "e2fsprogs_compile_et", "e2fsprogs_e2scrub", "e2fsprogs_e2scrub_all", "e2fsprogs_mk_cmds",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -916,6 +964,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "tc_audit",
         "ss_audit",
         "bridge_audit",
+        "file_5_48_normalized_audit",
+        "e2fsck_audit",
+        "mke2fs_audit",
+        "debugfs_audit",
+        "tune2fs_audit",
+        "resize2fs_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -1059,6 +1113,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     (gawk_h / "gawk").symlink_to(stripped)
     (gawk_h / "gawkbug").symlink_to(stripped)
 
+    file_h = w24_dir / "file"
+    file_h.symlink_to(stripped)
+    e2_h = w24_dir / "e2fs-dispatch"
+    e2_h.mkdir()
+    for app in ("e2scrub", "e2scrub_all", "compile_et", "mk_cmds"):
+        (e2_h / app).symlink_to(stripped)
+
     for lbl in ("clang", "gcc"):
         diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
@@ -1096,6 +1157,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     ):
         diff_jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-procps-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-shadow-{lbl}.json")])
+
+    for lbl, f_bin in (("clang", "/rustbox-file/normalized-clang/src/file"), ("gcc", "/rustbox-file/canonical-gcc/src/file")):
+        diff_jobs.append(["python3", "/work/tests/file-oracle-differential.py", "--gcc", f_bin, "--clang", str(file_h), "--magic", "/rustbox-file/canonical-gcc/magic/magic", "--upstream-tests", "/rustbox-file/normalized-source/tests", "--output", str(receipt_dir / f"diff-file-{lbl}.json")])
+    for lbl, e2_root in (("clang", "/rustbox-e2fsprogs/stage-clang-18"), ("gcc", "/rustbox-e2fsprogs/stage-gcc")):
+        diff_jobs.append(["python3", "-B", "/work/tests/e2fsprogs-multicall-differential.py", "--canonical-root", e2_root, "--rustbox", str(stripped), "--output", str(receipt_dir / f"diff-e2fsprogs-{lbl}.json")])
+    diff_jobs.append(["python3", "-B", "/work/tests/e2fsprogs-script-frontends.py", "--canonical-root", "/rustbox-e2fsprogs/stage-gcc", "--native", str(e2_h), "--source", "/work/work/upstream/e2fsprogs-1.47.4", "--output", str(receipt_dir / "diff-e2fsprogs-frontends.json")])
 
     def _run_diff(item):
         if isinstance(item, tuple):
@@ -1155,8 +1222,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 153,
-        "c2rust_raw_pointers_eliminated": 817769,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 186,
+        "c2rust_raw_pointers_eliminated": 1226401,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -1250,6 +1317,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libgnu_a-printf-args.o",
             *[f"lib{p}_audit.a" for p in ipr_progs],
             ".rustbox-iproute2-routel.o",
+            "libfile_5_48_normalized_audit.a",
+            *[f"lib{p}_audit.a" for p in e2fs_progs],
+            "crc16.o",
+            "crc32.o",
+            "bitcount.o",
+            ".rustbox-e2fsprogs-frontends.o",
+            ".rustbox-e2fsprogs-templates.o",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -1373,11 +1447,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "inetutils_gcc": json.loads((receipt_dir / "diff-inetutils-gcc.json").read_text()),
         "iproute2_clang": json.loads((receipt_dir / "diff-iproute2-clang.json").read_text()),
         "iproute2_gcc": json.loads((receipt_dir / "diff-iproute2-gcc.json").read_text()),
+        "file_clang": _norm(json.loads((receipt_dir / "diff-file-clang.json").read_text())),
+        "file_gcc": _norm(json.loads((receipt_dir / "diff-file-gcc.json").read_text())),
+        "e2fsprogs_clang": json.loads((receipt_dir / "diff-e2fsprogs-clang.json").read_text()),
+        "e2fsprogs_gcc": json.loads((receipt_dir / "diff-e2fsprogs-gcc.json").read_text()),
+        "e2fsprogs_frontends": json.loads((receipt_dir / "diff-e2fsprogs-frontends.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-413-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-446-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

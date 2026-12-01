@@ -296,6 +296,17 @@ for app in ("gawk", "gawkbug"):
     dst.unlink(missing_ok=True)
     dst.symlink_to(hybrid)
 
+# Wave 30: file 5.48, e2fsprogs 1.47.4
+file_h = w24_dir / "file"
+file_h.unlink(missing_ok=True)
+file_h.symlink_to(hybrid)
+e2_h = w24_dir / "e2fs-dispatch"
+e2_h.mkdir(exist_ok=True)
+for app in ("e2scrub", "e2scrub_all", "compile_et", "mk_cmds"):
+    dst = e2_h / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
@@ -333,6 +344,12 @@ for lbl, p_prog, p_lib, s_prog in (
 ):
     jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-procps-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-shadow-{{lbl}}.json"])
+
+for lbl, f_bin in (("clang", "/rustbox-file/normalized-clang/src/file"), ("gcc", "/rustbox-file/canonical-gcc/src/file")):
+    jobs.append(["python3", "/work/tests/file-oracle-differential.py", "--gcc", f_bin, "--clang", str(file_h), "--magic", "/rustbox-file/canonical-gcc/magic/magic", "--upstream-tests", "/rustbox-file/normalized-source/tests", "--output", f"/work/{rel_out}/diff-file-{{lbl}}.json"])
+for lbl, e2_root in (("clang", "/rustbox-e2fsprogs/stage-clang-18"), ("gcc", "/rustbox-e2fsprogs/stage-gcc")):
+    jobs.append(["python3", "-B", "/work/tests/e2fsprogs-multicall-differential.py", "--canonical-root", e2_root, "--rustbox", hybrid, "--output", f"/work/{rel_out}/diff-e2fsprogs-{{lbl}}.json"])
+jobs.append(["python3", "-B", "/work/tests/e2fsprogs-script-frontends.py", "--canonical-root", "/rustbox-e2fsprogs/stage-gcc", "--native", str(e2_h), "--source", "/work/work/upstream/e2fsprogs-1.47.4", "--output", f"/work/{rel_out}/diff-e2fsprogs-frontends.json"])
 
 def run_job(item):
     if isinstance(item, tuple):
@@ -665,6 +682,39 @@ for case in (
     {{"applet": "tipc", "arguments": ["-V"], "status": 1}},
     {{"applet": "vdpa", "arguments": ["-V"], "status": 0}},
     {{"applet": "routel", "arguments": ["-h"], "status": 64}},
+    {{"applet": "file", "arguments": ["--version"], "status": 0}},
+    {{"applet": "badblocks", "arguments": ["--help"], "status": 1}},
+    {{"applet": "chattr", "arguments": ["--help"], "status": 1}},
+    {{"applet": "compile_et", "arguments": ["--help"], "status": 1}},
+    {{"applet": "debugfs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "dumpe2fs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2freefrag", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2fsck", "arguments": ["--help"], "status": 16}},
+    {{"applet": "e2image", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2initrd_helper", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2label", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2mmpstatus", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2scrub", "arguments": ["--help"], "status": 2}},
+    {{"applet": "e2scrub_all", "arguments": ["--help"], "status": 2}},
+    {{"applet": "e2undo", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e4crypt", "arguments": ["--help"], "status": 0}},
+    {{"applet": "e4defrag", "arguments": ["--help"], "status": 1}},
+    {{"applet": "filefrag", "arguments": ["--help"], "status": 1}},
+    {{"applet": "e2fsprogs-fsck", "arguments": ["--help"], "status": 0}},
+    {{"applet": "fsck.ext2", "arguments": ["--help"], "status": 16}},
+    {{"applet": "fsck.ext3", "arguments": ["--help"], "status": 16}},
+    {{"applet": "fsck.ext4", "arguments": ["--help"], "status": 16}},
+    {{"applet": "fuse2fs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "logsave", "arguments": ["--help"], "status": 1}},
+    {{"applet": "lsattr", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mk_cmds", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mke2fs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mkfs.ext2", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mkfs.ext3", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mkfs.ext4", "arguments": ["--help"], "status": 1}},
+    {{"applet": "mklost+found", "arguments": ["--help"], "status": 1}},
+    {{"applet": "resize2fs", "arguments": ["--help"], "status": 1}},
+    {{"applet": "tune2fs", "arguments": ["--help"], "status": 1}},
 ):
     vg_cases.append(("ul", case))
 
@@ -853,10 +903,15 @@ PY
         "inetutils_gcc": json.loads((out_dir / "diff-inetutils-gcc.json").read_text()),
         "iproute2_clang": json.loads((out_dir / "diff-iproute2-clang.json").read_text()),
         "iproute2_gcc": json.loads((out_dir / "diff-iproute2-gcc.json").read_text()),
+        "file_clang": _norm(json.loads((out_dir / "diff-file-clang.json").read_text())),
+        "file_gcc": _norm(json.loads((out_dir / "diff-file-gcc.json").read_text())),
+        "e2fsprogs_clang": json.loads((out_dir / "diff-e2fsprogs-clang.json").read_text()),
+        "e2fsprogs_gcc": json.loads((out_dir / "diff-e2fsprogs-gcc.json").read_text()),
+        "e2fsprogs_frontends": json.loads((out_dir / "diff-e2fsprogs-frontends.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-413.json"
+    receipt_path = ROOT / "evidence" / "native-wave-446.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

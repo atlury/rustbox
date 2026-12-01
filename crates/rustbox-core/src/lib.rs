@@ -14,6 +14,7 @@ pub mod blkid_probe;
 pub mod dev_text_tools;
 pub mod diag;
 pub mod digest;
+pub mod e2fs_magic;
 pub mod echo;
 pub mod eucjp_jis0208;
 pub mod expand_tabs;

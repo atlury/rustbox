@@ -596,6 +596,15 @@ pub trait Sys {
     ) -> Result<(), i32>;
 
     fn netlink_dump_routes(&self, family: u8) -> Result<Vec<NetlinkRoute>, i32>;
+
+    fn fork_exec_capture(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+        capture_stdout: bool,
+        suppress_stderr: bool,
+    ) -> Result<(i32, Vec<u8>), i32>;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

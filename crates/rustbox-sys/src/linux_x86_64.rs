@@ -5807,4 +5807,92 @@ impl Sys for LinuxX86_64Sys {
         unsafe { syscall1(SYS_CLOSE, fd) };
         res
     }
+
+    fn fork_exec_capture(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+        capture_stdout: bool,
+        suppress_stderr: bool,
+    ) -> Result<(i32, Vec<u8>), i32> {
+        let mut pfd = [-1i32; 2];
+        if capture_stdout {
+            cvt(unsafe { syscall2(SYS_PIPE2, pfd.as_mut_ptr() as usize, 0) })?;
+        }
+        let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(p) => p,
+            Err(e) => {
+                if capture_stdout {
+                    unsafe {
+                        syscall1(SYS_CLOSE, pfd[0] as usize);
+                        syscall1(SYS_CLOSE, pfd[1] as usize);
+                    }
+                }
+                return Err(e);
+            }
+        };
+        if pid == 0 {
+            if capture_stdout {
+                unsafe {
+                    syscall1(SYS_CLOSE, pfd[0] as usize);
+                    if pfd[1] != 1 {
+                        syscall2(SYS_DUP2, pfd[1] as usize, 1);
+                        syscall1(SYS_CLOSE, pfd[1] as usize);
+                    }
+                }
+            }
+            if suppress_stderr {
+                if let Ok(nfd) = cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        b"/dev/null\0".as_ptr() as usize,
+                        2,
+                        0,
+                    )
+                }) {
+                    if nfd != 2 {
+                        unsafe {
+                            syscall2(SYS_DUP2, nfd, 2);
+                            syscall1(SYS_CLOSE, nfd);
+                        }
+                    }
+                }
+            }
+            let rc = self.execvp_with_env(file, argv, env_overrides);
+            unsafe { syscall1(SYS_EXIT_GROUP, rc as usize) };
+            unreachable!();
+        }
+        let mut out = Vec::new();
+        if capture_stdout {
+            unsafe { syscall1(SYS_CLOSE, pfd[1] as usize) };
+            let mut buf = [0u8; 4096];
+            loop {
+                match cvt(unsafe {
+                    syscall3(SYS_READ, pfd[0] as usize, buf.as_mut_ptr() as usize, buf.len())
+                }) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                    Err(4) => continue,
+                    Err(_) => break,
+                }
+            }
+            unsafe { syscall1(SYS_CLOSE, pfd[0] as usize) };
+        }
+        let mut status: i32 = 0;
+        loop {
+            match cvt(unsafe { syscall4(SYS_WAIT4, pid, (&mut status as *mut i32) as usize, 0, 0) }) {
+                Ok(_) => break,
+                Err(4) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let code = if (status & 0x7f) == 0 {
+            (status >> 8) & 0xff
+        } else {
+            128 + (status & 0x7f)
+        };
+        Ok((code, out))
+    }
 }

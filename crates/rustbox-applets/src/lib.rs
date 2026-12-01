@@ -60,6 +60,7 @@ mod dircolors_db;
 pub mod dirname;
 pub mod dmesg;
 pub mod du;
+pub mod e2fsprogs;
 pub mod echo;
 pub mod eject;
 pub mod enosys;
@@ -72,6 +73,7 @@ pub mod fadvise;
 pub mod fallocate;
 pub mod fdformat;
 pub mod fdisk;
+pub mod file_cmd;
 pub mod fincore;
 pub mod findfs;
 pub mod findmnt;
@@ -251,6 +253,7 @@ pub mod wall;
 pub mod wave27_catalog;
 pub mod wave28_catalog;
 pub mod wave29_catalog;
+pub mod wave30_catalog;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -279,6 +282,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "attr", run: attr_tools::run_attr },
     NativeApplet { name: "awk", run: gawk::run_gawk_applet },
     NativeApplet { name: "b2sum", run: b2sum::run },
+    NativeApplet { name: "badblocks", run: e2fsprogs::run_badblocks },
     NativeApplet { name: "base32", run: base32::run },
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
@@ -298,6 +302,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "cfdisk", run: cfdisk::run },
     NativeApplet { name: "chacl", run: acl_tools::run_chacl },
     NativeApplet { name: "chage", run: shadow::run },
+    NativeApplet { name: "chattr", run: e2fsprogs::run_chattr },
     NativeApplet { name: "chcpu", run: chcpu::run },
     NativeApplet { name: "chfn", run: chfn::run },
     NativeApplet { name: "chgpasswd", run: shadow::run },
@@ -318,6 +323,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "colrm", run: colrm::run },
     NativeApplet { name: "column", run: column::run },
     NativeApplet { name: "comm", run: comm::run },
+    NativeApplet { name: "compile_et", run: e2fsprogs::run_compile_et },
     NativeApplet { name: "copyfilerange", run: copyfilerange::run },
     NativeApplet { name: "coresched", run: coresched::run },
     NativeApplet { name: "cp", run: cp::run },
@@ -331,6 +337,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dc", run: bc_dc::run_dc_applet },
     NativeApplet { name: "dcb", run: iproute2::run_dcb },
     NativeApplet { name: "dd", run: dd::run },
+    NativeApplet { name: "debugfs", run: e2fsprogs::run_debugfs },
     NativeApplet { name: "delpart", run: delpart::run },
     NativeApplet { name: "depmod", run: kmod::run },
     NativeApplet { name: "devlink", run: iproute2::run_devlink },
@@ -344,6 +351,19 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dnsdomainname", run: inetutils::run_dnsdomainname_cmd },
     NativeApplet { name: "dpll", run: iproute2::run_dpll },
     NativeApplet { name: "du", run: du::run },
+    NativeApplet { name: "dumpe2fs", run: e2fsprogs::run_dumpe2fs },
+    NativeApplet { name: "e2freefrag", run: e2fsprogs::run_e2freefrag },
+    NativeApplet { name: "e2fsck", run: e2fsprogs::run_e2fsck },
+    NativeApplet { name: "e2fsprogs-fsck", run: e2fsprogs::run_fsck },
+    NativeApplet { name: "e2image", run: e2fsprogs::run_e2image },
+    NativeApplet { name: "e2initrd_helper", run: e2fsprogs::run_e2initrd_helper },
+    NativeApplet { name: "e2label", run: e2fsprogs::run_e2label },
+    NativeApplet { name: "e2mmpstatus", run: e2fsprogs::run_e2mmpstatus },
+    NativeApplet { name: "e2scrub", run: e2fsprogs::run_e2scrub },
+    NativeApplet { name: "e2scrub_all", run: e2fsprogs::run_e2scrub_all },
+    NativeApplet { name: "e2undo", run: e2fsprogs::run_e2undo },
+    NativeApplet { name: "e4crypt", run: e2fsprogs::run_e4crypt },
+    NativeApplet { name: "e4defrag", run: e2fsprogs::run_e4defrag },
     NativeApplet { name: "echo", run: echo::run },
     NativeApplet { name: "egrep", run: grep::run_egrep },
     NativeApplet { name: "eject", run: eject::run },
@@ -360,6 +380,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fdformat", run: fdformat::run },
     NativeApplet { name: "fdisk", run: fdisk::run },
     NativeApplet { name: "fgrep", run: grep::run_fgrep },
+    NativeApplet { name: "file", run: file_cmd::run_file },
+    NativeApplet { name: "filefrag", run: e2fsprogs::run_filefrag },
     NativeApplet { name: "fincore", run: fincore::run },
     NativeApplet { name: "find", run: findutils::run_find_applet },
     NativeApplet { name: "findfs", run: findfs::run },
@@ -370,11 +392,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "free", run: procps::run },
     NativeApplet { name: "fsck", run: fsck::run },
     NativeApplet { name: "fsck.cramfs", run: fsck_cramfs::run },
+    NativeApplet { name: "fsck.ext2", run: e2fsprogs::run_fsck_ext2 },
+    NativeApplet { name: "fsck.ext3", run: e2fsprogs::run_fsck_ext3 },
+    NativeApplet { name: "fsck.ext4", run: e2fsprogs::run_fsck_ext4 },
     NativeApplet { name: "fsck.minix", run: fsck_minix::run },
     NativeApplet { name: "fsfreeze", run: fsfreeze::run },
     NativeApplet { name: "fstrim", run: fstrim::run },
     NativeApplet { name: "ftp", run: inetutils::run_ftp },
     NativeApplet { name: "ftpd", run: inetutils::run_ftpd },
+    NativeApplet { name: "fuse2fs", run: e2fsprogs::run_fuse2fs },
     NativeApplet { name: "gawk", run: gawk::run_gawk_applet },
     NativeApplet { name: "gawkbug", run: gawk::run_gawkbug_applet },
     NativeApplet { name: "genl", run: iproute2::run_genl },
@@ -437,9 +463,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "logger", run: logger::run },
     NativeApplet { name: "login", run: login::run },
     NativeApplet { name: "logname", run: logname::run },
+    NativeApplet { name: "logsave", run: e2fsprogs::run_logsave },
     NativeApplet { name: "look", run: look::run },
     NativeApplet { name: "losetup", run: losetup::run },
     NativeApplet { name: "ls", run: ls::run_ls },
+    NativeApplet { name: "lsattr", run: e2fsprogs::run_lsattr },
     NativeApplet { name: "lsblk", run: lsblk::run },
     NativeApplet { name: "lsclocks", run: lsclocks::run },
     NativeApplet { name: "lscpu", run: lscpu::run },
@@ -458,12 +486,18 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mips", run: setarch::run },
     NativeApplet { name: "mips32", run: setarch::run },
     NativeApplet { name: "mips64", run: setarch::run },
+    NativeApplet { name: "mk_cmds", run: e2fsprogs::run_mk_cmds },
     NativeApplet { name: "mkdir", run: mkdir::run },
+    NativeApplet { name: "mke2fs", run: e2fsprogs::run_mke2fs },
     NativeApplet { name: "mkfifo", run: mkfifo::run },
     NativeApplet { name: "mkfs", run: mkfs::run },
     NativeApplet { name: "mkfs.bfs", run: mkfs_bfs::run },
     NativeApplet { name: "mkfs.cramfs", run: mkfs_cramfs::run },
+    NativeApplet { name: "mkfs.ext2", run: e2fsprogs::run_mkfs_ext2 },
+    NativeApplet { name: "mkfs.ext3", run: e2fsprogs::run_mkfs_ext3 },
+    NativeApplet { name: "mkfs.ext4", run: e2fsprogs::run_mkfs_ext4 },
     NativeApplet { name: "mkfs.minix", run: mkfs_minix::run },
+    NativeApplet { name: "mklost+found", run: e2fsprogs::run_mklost_found },
     NativeApplet { name: "mknod", run: mknod::run },
     NativeApplet { name: "mkswap", run: mkswap::run },
     NativeApplet { name: "mktemp", run: mktemp::run },
@@ -536,6 +570,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rename", run: ul_rename::run },
     NativeApplet { name: "renice", run: renice::run },
     NativeApplet { name: "reset", run: ncurses::run_tset_applet },
+    NativeApplet { name: "resize2fs", run: e2fsprogs::run_resize2fs },
     NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
     NativeApplet { name: "rexec", run: inetutils::run_rexec },
@@ -641,6 +676,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tset", run: ncurses::run_tset_applet },
     NativeApplet { name: "tsort", run: tsort::run },
     NativeApplet { name: "tty", run: tty::run },
+    NativeApplet { name: "tune2fs", run: e2fsprogs::run_tune2fs },
     NativeApplet { name: "tunelp", run: tunelp::run },
     NativeApplet { name: "uclampset", run: uclampset::run },
     NativeApplet { name: "ul", run: ul_applet::run },
@@ -716,6 +752,10 @@ pub fn dispatch(
         && rustbox_core::diag::short_program_name(program_name) == b"inetutils-logger"
     {
         b"logger".as_slice()
+    } else if resolved == b"e2fsprogs-fsck"
+        && rustbox_core::diag::short_program_name(program_name) == b"e2fsprogs-fsck"
+    {
+        b"fsck".as_slice()
     } else {
         program_name
     };
@@ -733,7 +773,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 413);
+        assert_eq!(NATIVE_APPLETS.len(), 446);
     }
 
     #[test]

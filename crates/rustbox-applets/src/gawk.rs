@@ -1428,11 +1428,17 @@ fn format_printf(args: &[Val], ofmt: &[u8]) -> Vec<u8> {
             continue;
         }
         let mut zero_pad = false;
+        let mut left_align = false;
         while i < fmt.len() && matches!(fmt[i], b'-' | b'+' | b' ' | b'#' | b'0') {
-            if fmt[i] == b'0' {
+            if fmt[i] == b'-' {
+                left_align = true;
+            } else if fmt[i] == b'0' {
                 zero_pad = true;
             }
             i += 1;
+        }
+        if left_align {
+            zero_pad = false;
         }
         let mut width = 0usize;
         while i < fmt.len() && fmt[i].is_ascii_digit() {
@@ -1455,32 +1461,34 @@ fn format_printf(args: &[Val], ofmt: &[u8]) -> Vec<u8> {
         }
         let val = args.get(ai).cloned().unwrap_or_else(Val::uninit);
         ai += 1;
+        let push_aligned = |dst: &mut Vec<u8>, bytes: &[u8], pad_ch: u8| {
+            if left_align {
+                dst.extend_from_slice(bytes);
+                for _ in bytes.len()..width {
+                    dst.push(b' ');
+                }
+            } else {
+                for _ in bytes.len()..width {
+                    dst.push(pad_ch);
+                }
+                dst.extend_from_slice(bytes);
+            }
+        };
         match spec {
             b's' => {
                 let s = val.as_str(ofmt);
                 let take = prec.map(|p| p.min(s.len())).unwrap_or(s.len());
-                for _ in take..width {
-                    out.push(b' ');
-                }
-                out.extend_from_slice(&s[..take]);
+                push_aligned(&mut out, &s[..take], b' ');
             }
             b'd' | b'i' => {
                 let n = val.as_num() as i64;
                 let s = format!("{n}");
-                let pad_ch = if zero_pad { b'0' } else { b' ' };
-                for _ in s.len()..width {
-                    out.push(pad_ch);
-                }
-                out.extend_from_slice(s.as_bytes());
+                push_aligned(&mut out, s.as_bytes(), if zero_pad { b'0' } else { b' ' });
             }
             b'x' | b'X' => {
                 let n = val.as_num() as u64;
                 let s = if spec == b'x' { format!("{n:x}") } else { format!("{n:X}") };
-                let pad_ch = if zero_pad { b'0' } else { b' ' };
-                for _ in s.len()..width {
-                    out.push(pad_ch);
-                }
-                out.extend_from_slice(s.as_bytes());
+                push_aligned(&mut out, s.as_bytes(), if zero_pad { b'0' } else { b' ' });
             }
             b'c' => {
                 if val.has_num && !val.has_str {
@@ -1509,10 +1517,7 @@ fn format_printf(args: &[Val], ofmt: &[u8]) -> Vec<u8> {
                     let fstr = format!("{fp:0width$}", width = p);
                     s.extend_from_slice(fstr.as_bytes());
                 }
-                for _ in s.len()..width {
-                    out.push(if zero_pad { b'0' } else { b' ' });
-                }
-                out.extend_from_slice(&s);
+                push_aligned(&mut out, &s, if zero_pad { b'0' } else { b' ' });
             }
             _ => out.extend_from_slice(&val.as_str(ofmt)),
         }
@@ -2165,10 +2170,14 @@ impl<'a> Vm<'a> {
             Redir::None => self.stdout_buf.extend_from_slice(data),
             Redir::Trunc(e) => {
                 let fname = self.eval(e).as_str(&self.ofmt);
-                self.files_out.insert(fname, data.to_vec());
+                self.files_out.entry(fname).or_default().extend_from_slice(data);
             }
             Redir::Append(e) => {
                 let fname = self.eval(e).as_str(&self.ofmt);
+                if !self.files_out.contains_key(&fname) {
+                    let existing = self.sys.read_file(&fname).unwrap_or_default();
+                    self.files_out.insert(fname.clone(), existing);
+                }
                 self.files_out.entry(fname).or_default().extend_from_slice(data);
             }
         }
@@ -2660,23 +2669,38 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
+    fn split_assign(op: &[u8]) -> Option<(&[u8], &[u8])> {
+        let eq = op.iter().position(|&b| b == b'=')?;
+        let name = &op[..eq];
+        if name.is_empty()
+            || !(name[0].is_ascii_alphabetic() || name[0] == b'_')
+            || !name.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return None;
+        }
+        Some((name, &op[eq + 1..]))
+    }
+
     let has_main = program.rules.iter().any(|r| !r.is_begin && !r.is_end);
-    if has_main && exit_code.is_none() {
-        let streams: Vec<(Vec<u8>, Vec<u8>)> = if input_files.is_empty() {
-            vec![(b"-".to_vec(), read_stdin_bytes(vm.sys))]
-        } else {
-            let mut list = Vec::new();
-            for f in input_files {
-                if f == b"-" {
-                    list.push((f, read_stdin_bytes(vm.sys)));
-                } else if let Ok(d) = vm.sys.read_file(&f) {
-                    list.push((f, d));
-                }
+    let mut saw_file_operand = false;
+    if exit_code.is_none() {
+        'operand_loop: for op in &input_files {
+            if let Some((k, v)) = split_assign(op) {
+                vm.set_var(k, Val::field_str(v.to_vec()));
+                continue;
             }
-            list
-        };
-        'file_loop: for (fname, data) in streams {
-            vm.filename = fname;
+            saw_file_operand = true;
+            if !has_main {
+                continue;
+            }
+            let data = if op == b"-" {
+                read_stdin_bytes(vm.sys)
+            } else if let Ok(d) = vm.sys.read_file(op) {
+                d
+            } else {
+                continue;
+            };
+            vm.filename = op.clone();
             vm.fnr = 0;
             let mut pos = 0usize;
             while pos < data.len() {
@@ -2694,10 +2718,41 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     if matched {
                         match vm.exec(&r.body) {
                             Flow::Next => break,
-                            Flow::Nextfile => continue 'file_loop,
+                            Flow::Nextfile => continue 'operand_loop,
                             Flow::Exit(c) => {
                                 exit_code = Some(c);
-                                break 'file_loop;
+                                break 'operand_loop;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        if has_main && !saw_file_operand && exit_code.is_none() {
+            let data = read_stdin_bytes(vm.sys);
+            vm.filename = b"-".to_vec();
+            vm.fnr = 0;
+            let mut pos = 0usize;
+            'stdin_loop: while pos < data.len() {
+                let end = data[pos..].iter().position(|&b| b == b'\n').map(|p| pos + p).unwrap_or(data.len());
+                let rec = &data[pos..end];
+                pos = if end < data.len() { end + 1 } else { data.len() };
+                vm.nr += 1;
+                vm.fnr += 1;
+                vm.set_record(rec);
+                for r in program.rules.iter().filter(|r| !r.is_begin && !r.is_end) {
+                    let matched = match &r.pattern {
+                        None => true,
+                        Some(p) => vm.eval(p).is_true(),
+                    };
+                    if matched {
+                        match vm.exec(&r.body) {
+                            Flow::Next => break,
+                            Flow::Nextfile => break 'stdin_loop,
+                            Flow::Exit(c) => {
+                                exit_code = Some(c);
+                                break 'stdin_loop;
                             }
                             _ => {}
                         }

@@ -627,9 +627,27 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let clamped = rustbox_core::inet_iproute::clamp_prefix_len(is_v6, pfx);
         expected.push(format!("netpfx:{is_v6}:{pfx}:{clamped}"));
     }
-    for (len, col_width) in [(0usize, 15usize), (7, 15), (15, 15), (20, 15), (32, 32)] {
-        let pad = rustbox_core::inet_iproute::routel_field_pad(len, col_width);
-        expected.push(format!("routelpad:{len}:{col_width}:{pad}"));
+    for (ln, col_width) in [(0usize, 15usize), (7, 15), (15, 15), (20, 15), (32, 32)] {
+        let pad = rustbox_core::inet_iproute::routel_field_pad(ln, col_width);
+        expected.push(format!("routelpad:{ln}:{col_width}:{pad}"));
+    }
+    for lb in [0usize, 1, 2, 6, 12] {
+        let blk = rustbox_core::e2fs_magic::ext2_block_size(lb);
+        expected.push(format!("e2fsblk:{lb}:{blk}"));
+    }
+    for (bc, fdb, bpg) in [
+        (0usize, 0usize, 8192usize),
+        (100, 1, 8192),
+        (8193, 1, 8192),
+        (16386, 1, 8192),
+        (32768, 0, 8192),
+    ] {
+        let gc = rustbox_core::e2fs_magic::ext2_group_count(bc, fdb, bpg);
+        expected.push(format!("e2fsgrp:{bc}:{fdb}:{bpg}:{gc}"));
+    }
+    for (off, ml, dl) in [(0usize, 4usize, 16usize), (12, 8, 16), (20, 4, 16)] {
+        let m = rustbox_core::e2fs_magic::magic_prefix_len(off, ml, dl);
+        expected.push(format!("magiclen:{off}:{ml}:{dl}:{m}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

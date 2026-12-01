@@ -1441,4 +1441,15 @@ impl Sys for MockSys {
     fn netlink_dump_routes(&self, _family: u8) -> Result<Vec<crate::NetlinkRoute>, i32> {
         Ok(Vec::new())
     }
+
+    fn fork_exec_capture(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_overrides: &[(&[u8], &[u8])],
+        _capture_stdout: bool,
+        _suppress_stderr: bool,
+    ) -> Result<(i32, Vec<u8>), i32> {
+        Err(38)
+    }
 }
