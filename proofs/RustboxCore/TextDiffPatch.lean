@@ -1,0 +1,95 @@
+import Std.Tactic.BVDecide
+
+namespace RustboxCore.TextDiffPatch
+
+/-- Extract top 2 octal digits (`0..3`) for `cmp -l` byte display. -/
+def cmpOctalHi (b : BitVec 8) : BitVec 8 :=
+  (b >>> 6) &&& 7#8
+
+/-- Extract middle octal digit (`0..7`) for `cmp -l` byte display. -/
+def cmpOctalMid (b : BitVec 8) : BitVec 8 :=
+  (b >>> 3) &&& 7#8
+
+/-- Extract lowest octal digit (`0..7`) for `cmp -l` byte display. -/
+def cmpOctalLo (b : BitVec 8) : BitVec 8 :=
+  b &&& 7#8
+
+/-- Reconstruct an 8-bit byte from its three base-8 digits. -/
+def cmpOctalPack (hi mid lo : BitVec 8) : BitVec 8 :=
+  ((hi &&& 3#8) <<< 6) ||| ((mid &&& 7#8) <<< 3) ||| (lo &&& 7#8)
+
+/-- Combine GNU diffutils comparison status codes (`0 = same`, `1 = differ`, `2 = trouble`). -/
+def diffMergeStatus (a b : BitVec 8) : BitVec 8 :=
+  if b ≤ a then a else b
+
+/-- Fold ASCII uppercase `'A'..'Z'` to lowercase `'a'..'z'` (`65..90` -> `+32`). -/
+def asciiFoldLower (b : BitVec 8) : BitVec 8 :=
+  if 65#8 ≤ b && b ≤ 90#8 then b + 32#8 else b
+
+/-- Evaluate GNU sed `first~step` step-address predicate on 32-bit line numbers. -/
+def sedStepMatch (first step line : BitVec 32) : Bool :=
+  if line < first then false
+  else if step == 0#32 then line == first
+  else (line - first) % step == 0#32
+
+theorem cmpOctal_roundtrip (b : BitVec 8) :
+    cmpOctalPack (cmpOctalHi b) (cmpOctalMid b) (cmpOctalLo b) = b := by
+  unfold cmpOctalPack cmpOctalHi cmpOctalMid cmpOctalLo
+  bv_decide
+
+theorem cmpOctalHi_bound (b : BitVec 8) :
+    cmpOctalHi b ≤ 3#8 := by
+  unfold cmpOctalHi
+  bv_decide
+
+theorem cmpOctalMid_bound (b : BitVec 8) :
+    cmpOctalMid b ≤ 7#8 := by
+  unfold cmpOctalMid
+  bv_decide
+
+theorem cmpOctalLo_bound (b : BitVec 8) :
+    cmpOctalLo b ≤ 7#8 := by
+  unfold cmpOctalLo
+  bv_decide
+
+theorem diffMergeStatus_comm (a b : BitVec 8) :
+    diffMergeStatus a b = diffMergeStatus b a := by
+  unfold diffMergeStatus
+  bv_decide
+
+theorem diffMergeStatus_assoc (a b c : BitVec 8) :
+    diffMergeStatus (diffMergeStatus a b) c = diffMergeStatus a (diffMergeStatus b c) := by
+  unfold diffMergeStatus
+  bv_decide
+
+theorem diffMergeStatus_idem (a : BitVec 8) :
+    diffMergeStatus a a = a := by
+  unfold diffMergeStatus
+  bv_decide
+
+theorem diffMergeStatus_trouble_dom (a : BitVec 8) (ha : a ≤ 2#8) :
+    diffMergeStatus a 2#8 = 2#8 := by
+  unfold diffMergeStatus
+  bv_decide
+
+theorem asciiFoldLower_idem (b : BitVec 8) :
+    asciiFoldLower (asciiFoldLower b) = asciiFoldLower b := by
+  unfold asciiFoldLower
+  bv_decide
+
+theorem asciiFoldLower_non_upper (b : BitVec 8) :
+    ¬ (65#8 ≤ asciiFoldLower b && asciiFoldLower b ≤ 90#8) := by
+  unfold asciiFoldLower
+  bv_decide
+
+theorem sedStepMatch_at_first (first step : BitVec 32) :
+    sedStepMatch first step first = true := by
+  unfold sedStepMatch
+  bv_decide
+
+theorem sedStepMatch_step_one (first line : BitVec 32) :
+    sedStepMatch first 1#32 line = decide (first ≤ line) := by
+  unfold sedStepMatch
+  bv_decide
+
+end RustboxCore.TextDiffPatch

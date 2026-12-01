@@ -33,6 +33,7 @@ open RustboxCore.UtilLinuxCalMount
 open RustboxCore.UtilLinuxSwapUnshare
 open RustboxCore.UtilLinuxFdiskLsfd
 open RustboxCore.PosixAclKmod
+open RustboxCore.TextDiffPatch
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -358,3 +359,14 @@ def main : IO Unit := do
     IO.println s!"acleff:{p.toNat}:{m.toNat}:{(aclEffectivePerm p m).toNat}:{(aclMergeMask p m).toNat}"
   for b in ([45#8, 95#8, 97#8, 48#8] : List (BitVec 8)) do
     IO.println s!"kmodnorm:{b.toNat}:{(kmodNormByte b).toNat}"
+  for b in ([0#8, 65#8, 127#8, 255#8] : List (BitVec 8)) do
+    let hi := cmpOctalHi b
+    let mid := cmpOctalMid b
+    let lo := cmpOctalLo b
+    IO.println s!"cmpoct:{b.toNat}:{hi.toNat}:{mid.toNat}:{lo.toNat}:{(cmpOctalPack hi mid lo).toNat}"
+  for (a, b) in ([(0#8, 0#8), (0#8, 1#8), (1#8, 2#8), (2#8, 1#8)] : List (BitVec 8 × BitVec 8)) do
+    IO.println s!"diffstatus:{a.toNat}:{b.toNat}:{(diffMergeStatus a b).toNat}"
+  for b in ([64#8, 65#8, 90#8, 97#8, 122#8] : List (BitVec 8)) do
+    IO.println s!"asciifold:{b.toNat}:{(asciiFoldLower b).toNat}"
+  for (f, s, l) in ([(1#32, 2#32, 1#32), (1#32, 2#32, 2#32), (1#32, 2#32, 3#32), (3#32, 0#32, 3#32), (3#32, 0#32, 6#32)] : List (BitVec 32 × BitVec 32 × BitVec 32)) do
+    IO.println s!"sedstep:{f.toNat}:{s.toNat}:{l.toNat}:{sedStepMatch f s l}"
