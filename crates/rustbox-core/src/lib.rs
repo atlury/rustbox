@@ -10,6 +10,7 @@ pub mod base32;
 pub mod base64;
 pub mod basenc_codec;
 pub mod blkid_probe;
+pub mod dev_text_tools;
 pub mod diag;
 pub mod digest;
 pub mod echo;

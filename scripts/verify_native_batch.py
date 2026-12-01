@@ -205,6 +205,64 @@ for app in ("less", "lessecho"):
     dst.unlink(missing_ok=True)
     dst.symlink_to(hybrid)
 
+# Wave 27: m4 1.4.21, bc 1.08.2, findutils 4.10.0, ncurses 6.6
+m4_h = w24_dir / "m4"
+m4_h.unlink(missing_ok=True)
+m4_h.symlink_to(hybrid)
+bc_h = w24_dir / "bc"
+bc_h.unlink(missing_ok=True)
+bc_h.symlink_to(hybrid)
+dc_h = w24_dir / "dc"
+dc_h.unlink(missing_ok=True)
+dc_h.symlink_to(hybrid)
+
+fu_h = w24_dir / "findutils-hybrid"
+for sub in ("find", "xargs", "locate"):
+    (fu_h / sub).mkdir(parents=True, exist_ok=True)
+for sub, app in (("find", "find"), ("xargs", "xargs"), ("locate", "locate"), ("locate", "updatedb")):
+    dst = fu_h / sub / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+fr_dst = fu_h / "locate" / "frcode"
+fr_dst.unlink(missing_ok=True)
+fr_dst.symlink_to("/rustbox-findutils/oracle-gcc/locate/frcode")
+
+nc_h = w24_dir / "ncurses-hybrid"
+(nc_h / "usr/bin").mkdir(parents=True, exist_ok=True)
+(nc_h / "usr/share").mkdir(parents=True, exist_ok=True)
+for app in ("captoinfo", "clear", "infocmp", "infotocap", "ncursesw6-config", "reset", "tabs", "tic", "toe", "tput", "tset"):
+    dst = nc_h / "usr/bin" / app
+    dst.unlink(missing_ok=True)
+    dst.symlink_to(hybrid)
+nc_h_lib = nc_h / "usr/lib"
+nc_h_lib.unlink(missing_ok=True)
+nc_h_lib.symlink_to("/rustbox-ncurses/hybrid/usr/lib")
+nc_h_ti = nc_h / "usr/share/terminfo"
+nc_h_ti.unlink(missing_ok=True)
+nc_h_ti.symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
+
+for lbl, sdir in (("clang", "/rustbox-ncurses/source-clang"), ("gcc", "/rustbox-ncurses/source-gcc")):
+    nc_c = w24_dir / f"ncurses-{{lbl}}"
+    (nc_c / "usr/bin").mkdir(parents=True, exist_ok=True)
+    (nc_c / "usr/share").mkdir(parents=True, exist_ok=True)
+    for app in ("clear", "infocmp", "tabs", "tic", "toe", "tput", "tset"):
+        dst = nc_c / "usr/bin" / app
+        dst.unlink(missing_ok=True)
+        dst.symlink_to(f"{{sdir}}/progs/{{app}}")
+    for app, tgt in (("captoinfo", "tic"), ("infotocap", "tic"), ("reset", "tset")):
+        dst = nc_c / "usr/bin" / app
+        dst.unlink(missing_ok=True)
+        dst.symlink_to(tgt)
+    nc_cfg = nc_c / "usr/bin/ncursesw6-config"
+    nc_cfg.unlink(missing_ok=True)
+    nc_cfg.symlink_to("/rustbox-ncurses/hybrid/usr/bin/ncursesw6-config")
+    nc_clib = nc_c / "usr/lib"
+    nc_clib.unlink(missing_ok=True)
+    nc_clib.symlink_to(f"{{sdir}}/lib")
+    nc_cti = nc_c / "usr/share/terminfo"
+    nc_cti.unlink(missing_ok=True)
+    nc_cti.symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
@@ -216,6 +274,10 @@ for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/diffutils-oracle-differential.py", "--gcc-cmp", f"/rustbox-diffutils/oracle-{{lbl}}/src/cmp", "--gcc-diff", f"/rustbox-diffutils/oracle-{{lbl}}/src/diff", "--gcc-diff3", f"/rustbox-diffutils/oracle-{{lbl}}/src/diff3", "--gcc-sdiff", f"/rustbox-diffutils/oracle-{{lbl}}/src/sdiff", "--clang-cmp", hybrid, "--clang-diff", hybrid, "--clang-diff3", hybrid, "--clang-sdiff", hybrid, "--output", f"/work/{rel_out}/diff-diffutils-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{{lbl}}/src/patch", "--clang", hybrid, "--output", f"/work/{rel_out}/diff-patch-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{{lbl}}", "--clang-directory", str(less_h), "--output", f"/work/{rel_out}/diff-less-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/m4-differential.py", "--canonical", f"/rustbox-m4/canonical-{{lbl}}/src/m4", "--hybrid", str(m4_h), "--output", f"/work/{rel_out}/diff-m4-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/bc-oracle-differential.py", "--gcc-bc", f"/rustbox-bc/oracle-{{lbl}}/bc/bc", "--clang-bc", str(bc_h), "--gcc-dc", f"/rustbox-bc/oracle-{{lbl}}/dc/dc", "--clang-dc", str(dc_h), "--output", f"/work/{rel_out}/diff-bc-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/findutils-oracle-differential.py", "--gcc-build", f"/rustbox-findutils/oracle-{{lbl}}", "--clang-build", str(fu_h), "--output", f"/work/{rel_out}/diff-findutils-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/ncurses-oracle-differential.py", "--gcc-root", str(w24_dir / f"ncurses-{{lbl}}"), "--clang-root", str(nc_h), "--output", f"/work/{rel_out}/diff-ncurses-{{lbl}}.json"])
 
 for lbl, p_prog, p_lib, s_prog in (
     ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
@@ -479,6 +541,24 @@ for case in (
     {{"applet": "shadow-vipw", "arguments": ["--help"], "status": 0}},
     {{"applet": "sg", "arguments": ["--help"], "status": 1}},
     {{"applet": "shadow-vigr", "arguments": ["--help"], "status": 0}},
+    {{"applet": "m4", "arguments": ["--version"], "status": 0}},
+    {{"applet": "bc", "arguments": ["--version"], "status": 0}},
+    {{"applet": "dc", "arguments": ["--version"], "status": 0}},
+    {{"applet": "find", "arguments": ["--version"], "status": 0}},
+    {{"applet": "xargs", "arguments": ["--version"], "status": 0}},
+    {{"applet": "locate", "arguments": ["--version"], "status": 0}},
+    {{"applet": "updatedb", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ncursesw6-config", "arguments": ["--version"], "status": 0}},
+    {{"applet": "captoinfo", "arguments": ["-V"], "status": 0}},
+    {{"applet": "clear", "arguments": ["-V"], "status": 0}},
+    {{"applet": "infocmp", "arguments": ["-V"], "status": 0}},
+    {{"applet": "infotocap", "arguments": ["-V"], "status": 0}},
+    {{"applet": "reset", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tabs", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tic", "arguments": ["-V"], "status": 0}},
+    {{"applet": "toe", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tput", "arguments": ["-V"], "status": 0}},
+    {{"applet": "tset", "arguments": ["-V"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -647,10 +727,18 @@ PY
         "procps_gcc": json.loads((out_dir / "diff-procps-gcc.json").read_text()),
         "shadow_clang": json.loads((out_dir / "diff-shadow-clang.json").read_text()),
         "shadow_gcc": json.loads((out_dir / "diff-shadow-gcc.json").read_text()),
+        "m4_clang": _norm(json.loads((out_dir / "diff-m4-clang.json").read_text())),
+        "m4_gcc": _norm(json.loads((out_dir / "diff-m4-gcc.json").read_text())),
+        "bc_clang": json.loads((out_dir / "diff-bc-clang.json").read_text()),
+        "bc_gcc": json.loads((out_dir / "diff-bc-gcc.json").read_text()),
+        "findutils_clang": json.loads((out_dir / "diff-findutils-clang.json").read_text()),
+        "findutils_gcc": json.loads((out_dir / "diff-findutils-gcc.json").read_text()),
+        "ncurses_clang": json.loads((out_dir / "diff-ncurses-clang.json").read_text()),
+        "ncurses_gcc": json.loads((out_dir / "diff-ncurses-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-341.json"
+    receipt_path = ROOT / "evidence" / "native-wave-359.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

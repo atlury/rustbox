@@ -13,6 +13,7 @@ pub mod base32;
 pub mod base64;
 pub mod basename;
 pub mod basenc;
+pub mod bc_dc;
 pub mod bits;
 pub mod blkdiscard;
 pub mod blkid;
@@ -73,6 +74,7 @@ pub mod fdisk;
 pub mod fincore;
 pub mod findfs;
 pub mod findmnt;
+pub mod findutils;
 pub mod flock;
 pub mod fmt;
 pub mod fold;
@@ -122,6 +124,7 @@ pub mod lslocks;
 pub mod lslogins;
 pub mod lsmem;
 pub mod lsns;
+pub mod m4;
 pub mod mcookie;
 pub mod mesg;
 pub mod mkdir;
@@ -138,6 +141,7 @@ pub mod mount;
 pub mod mountpoint;
 pub mod mv;
 pub mod namei;
+pub mod ncurses;
 pub mod newgrp;
 pub mod nice;
 pub mod nl;
@@ -239,6 +243,7 @@ pub mod uuidparse;
 pub mod vipw;
 pub mod waitpid;
 pub mod wall;
+pub mod wave27_catalog;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -269,6 +274,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "basenc", run: basenc::run },
+    NativeApplet { name: "bc", run: bc_dc::run_bc_applet },
     NativeApplet { name: "bits", run: bits::run },
     NativeApplet { name: "blkdiscard", run: blkdiscard::run },
     NativeApplet { name: "blkid", run: blkid::run },
@@ -277,6 +283,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "blockdev", run: blockdev::run },
     NativeApplet { name: "bomtool", run: pkgconf::run_bomtool },
     NativeApplet { name: "cal", run: cal::run },
+    NativeApplet { name: "captoinfo", run: ncurses::run_tic_applet },
     NativeApplet { name: "cat", run: cat::run },
     NativeApplet { name: "cfdisk", run: cfdisk::run },
     NativeApplet { name: "chacl", run: acl_tools::run_chacl },
@@ -294,6 +301,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "chrt", run: chrt::run },
     NativeApplet { name: "chsh", run: chsh::run },
     NativeApplet { name: "cksum", run: cksum::run },
+    NativeApplet { name: "clear", run: ncurses::run_clear_applet },
     NativeApplet { name: "cmp", run: diffutils::run_cmp },
     NativeApplet { name: "col", run: col::run },
     NativeApplet { name: "colcrt", run: colcrt::run },
@@ -307,6 +315,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
     NativeApplet { name: "cut", run: cut::run },
     NativeApplet { name: "date", run: date::run },
+    NativeApplet { name: "dc", run: bc_dc::run_dc_applet },
     NativeApplet { name: "dd", run: dd::run },
     NativeApplet { name: "delpart", run: delpart::run },
     NativeApplet { name: "depmod", run: kmod::run },
@@ -335,6 +344,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fdisk", run: fdisk::run },
     NativeApplet { name: "fgrep", run: grep::run_fgrep },
     NativeApplet { name: "fincore", run: fincore::run },
+    NativeApplet { name: "find", run: findutils::run_find_applet },
     NativeApplet { name: "findfs", run: findfs::run },
     NativeApplet { name: "findmnt", run: findmnt::run },
     NativeApplet { name: "flock", run: flock::run },
@@ -370,6 +380,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "i386", run: setarch::run },
     NativeApplet { name: "ia64", run: setarch::run },
     NativeApplet { name: "id", run: id::run },
+    NativeApplet { name: "infocmp", run: ncurses::run_infocmp_applet },
+    NativeApplet { name: "infotocap", run: ncurses::run_tic_applet },
     NativeApplet { name: "insmod", run: kmod::run },
     NativeApplet { name: "install", run: install::run },
     NativeApplet { name: "ionice", run: ionice::run },
@@ -392,6 +404,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "linux32", run: setarch::run },
     NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
+    NativeApplet { name: "locate", run: findutils::run_locate_applet },
     NativeApplet { name: "logger", run: logger::run },
     NativeApplet { name: "login", run: login::run },
     NativeApplet { name: "logname", run: logname::run },
@@ -409,6 +422,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "lsmem", run: lsmem::run },
     NativeApplet { name: "lsmod", run: kmod::run },
     NativeApplet { name: "lsns", run: lsns::run },
+    NativeApplet { name: "m4", run: m4::run },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mesg", run: mesg::run },
@@ -431,6 +445,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mountpoint", run: mountpoint::run },
     NativeApplet { name: "mv", run: mv::run },
     NativeApplet { name: "namei", run: namei::run },
+    NativeApplet { name: "ncursesw6-config", run: ncurses::run_config_applet },
     NativeApplet { name: "newgidmap", run: shadow::run },
     NativeApplet { name: "newgrp", run: newgrp::run },
     NativeApplet { name: "newuidmap", run: shadow::run },
@@ -485,6 +500,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "realpath", run: realpath::run },
     NativeApplet { name: "rename", run: ul_rename::run },
     NativeApplet { name: "renice", run: renice::run },
+    NativeApplet { name: "reset", run: ncurses::run_tset_applet },
     NativeApplet { name: "resizepart", run: resizepart::run },
     NativeApplet { name: "rev", run: rev::run },
     NativeApplet { name: "rfkill", run: rfkill::run },
@@ -548,18 +564,23 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "switch_root", run: switch_root::run },
     NativeApplet { name: "sync", run: sync::run },
     NativeApplet { name: "sysctl", run: procps::run },
+    NativeApplet { name: "tabs", run: ncurses::run_tabs_applet },
     NativeApplet { name: "tac", run: tac::run },
     NativeApplet { name: "tail", run: tail::run },
     NativeApplet { name: "taskset", run: taskset::run },
     NativeApplet { name: "tee", run: tee::run },
     NativeApplet { name: "test", run: test_applet::run },
+    NativeApplet { name: "tic", run: ncurses::run_tic_applet },
     NativeApplet { name: "timeout", run: timeout::run },
     NativeApplet { name: "tload", run: procps::run },
+    NativeApplet { name: "toe", run: ncurses::run_toe_applet },
     NativeApplet { name: "top", run: procps::run },
     NativeApplet { name: "touch", run: touch::run },
+    NativeApplet { name: "tput", run: ncurses::run_tput_applet },
     NativeApplet { name: "tr", run: tr::run },
     NativeApplet { name: "true", run: true_false::run_true },
     NativeApplet { name: "truncate", run: truncate::run },
+    NativeApplet { name: "tset", run: ncurses::run_tset_applet },
     NativeApplet { name: "tsort", run: tsort::run },
     NativeApplet { name: "tty", run: tty::run },
     NativeApplet { name: "tunelp", run: tunelp::run },
@@ -572,6 +593,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "uniq", run: uniq::run },
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "unshare", run: unshare::run },
+    NativeApplet { name: "updatedb", run: findutils::run_updatedb_applet },
     NativeApplet { name: "uptime", run: uptime::run },
     NativeApplet { name: "useradd", run: shadow::run },
     NativeApplet { name: "userdel", run: shadow::run },
@@ -598,6 +620,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "wipefs", run: wipefs::run },
     NativeApplet { name: "write", run: write::run },
     NativeApplet { name: "x86_64", run: setarch::run },
+    NativeApplet { name: "xargs", run: findutils::run_xargs_applet },
     NativeApplet { name: "yes", run: yes::run },
     NativeApplet { name: "zramctl", run: zramctl::run },
 ];
@@ -641,7 +664,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 341);
+        assert_eq!(NATIVE_APPLETS.len(), 359);
     }
 
     #[test]

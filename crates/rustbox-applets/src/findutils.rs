@@ -1,0 +1,1027 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use rustbox_core::dev_text_tools::{
+    locate02_escape_hi, locate02_escape_lo, locate02_escape_unpack, locate02_is_single_byte,
+};
+use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use rustbox_core::regex_bre::{RegexSyntax, compile_regex_icase};
+use rustbox_sys::{FileKind, FileStat, Sys, TimeoutOutcome};
+
+use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
+use crate::wave27_catalog::{
+    FIND_HELP, FIND_VERSION, LOCATE_HELP, LOCATE_VERSION, UPDATEDB_HELP, UPDATEDB_VERSION,
+    XARGS_HELP, XARGS_VERSION,
+};
+
+#[derive(Clone)]
+enum FindExpr {
+    True,
+    Not(alloc::boxed::Box<FindExpr>),
+    And(alloc::boxed::Box<FindExpr>, alloc::boxed::Box<FindExpr>),
+    Or(alloc::boxed::Box<FindExpr>, alloc::boxed::Box<FindExpr>),
+    Name { pat: Vec<u8>, icase: bool },
+    PathPat { pat: Vec<u8>, icase: bool },
+    Type(u8),
+    Empty,
+    Print { nul: bool },
+    Printf(Vec<u8>),
+    Exec(Vec<Vec<u8>>),
+}
+
+impl FindExpr {
+    fn has_action(&self) -> bool {
+        match self {
+            FindExpr::Print { .. } | FindExpr::Printf(_) | FindExpr::Exec(_) => true,
+            FindExpr::Not(x) => x.has_action(),
+            FindExpr::And(a, b) | FindExpr::Or(a, b) => a.has_action() || b.has_action(),
+            _ => false,
+        }
+    }
+}
+
+struct FindOpts {
+    mindepth: Option<usize>,
+    maxdepth: Option<usize>,
+    depth_first: bool,
+    follow: bool,
+}
+
+fn parse_find_expr(
+    toks: &[&[u8]],
+    pos: &mut usize,
+    opts: &mut FindOpts,
+) -> Result<FindExpr, Vec<u8>> {
+    parse_or(toks, pos, opts)
+}
+
+fn parse_or(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<FindExpr, Vec<u8>> {
+    let mut left = parse_and(toks, pos, opts)?;
+    while *pos < toks.len() && (toks[*pos] == b"-o" || toks[*pos] == b"-or") {
+        *pos += 1;
+        let right = parse_and(toks, pos, opts)?;
+        left = FindExpr::Or(alloc::boxed::Box::new(left), alloc::boxed::Box::new(right));
+    }
+    Ok(left)
+}
+
+fn parse_and(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<FindExpr, Vec<u8>> {
+    let mut left = parse_unary(toks, pos, opts)?;
+    while *pos < toks.len() {
+        let t = toks[*pos];
+        if t == b"-o" || t == b"-or" || t == b")" {
+            break;
+        }
+        if t == b"-a" || t == b"-and" {
+            *pos += 1;
+        }
+        let right = parse_unary(toks, pos, opts)?;
+        left = FindExpr::And(alloc::boxed::Box::new(left), alloc::boxed::Box::new(right));
+    }
+    Ok(left)
+}
+
+fn parse_unary(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<FindExpr, Vec<u8>> {
+    if *pos >= toks.len() {
+        return Ok(FindExpr::True);
+    }
+    if toks[*pos] == b"!" || toks[*pos] == b"-not" {
+        *pos += 1;
+        return Ok(FindExpr::Not(alloc::boxed::Box::new(parse_unary(
+            toks, pos, opts,
+        )?)));
+    }
+    if toks[*pos] == b"(" {
+        *pos += 1;
+        let inner = parse_or(toks, pos, opts)?;
+        if *pos < toks.len() && toks[*pos] == b")" {
+            *pos += 1;
+        }
+        return Ok(inner);
+    }
+    let t = toks[*pos];
+    *pos += 1;
+    match t {
+        b"-mindepth" => {
+            let v = toks.get(*pos).and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.parse::<usize>().ok());
+            if let Some(n) = v {
+                *pos += 1;
+                opts.mindepth = Some(n);
+                Ok(FindExpr::True)
+            } else {
+                Err(t.to_vec())
+            }
+        }
+        b"-maxdepth" => {
+            let v = toks.get(*pos).and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.parse::<usize>().ok());
+            if let Some(n) = v {
+                *pos += 1;
+                opts.maxdepth = Some(n);
+                Ok(FindExpr::True)
+            } else {
+                Err(t.to_vec())
+            }
+        }
+        b"-depth" | b"-d" => {
+            opts.depth_first = true;
+            Ok(FindExpr::True)
+        }
+        b"-name" => {
+            let pat = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            Ok(FindExpr::Name { pat: pat.to_vec(), icase: false })
+        }
+        b"-iname" => {
+            let pat = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            Ok(FindExpr::Name { pat: pat.to_vec(), icase: true })
+        }
+        b"-path" | b"-wholename" => {
+            let pat = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            Ok(FindExpr::PathPat { pat: pat.to_vec(), icase: false })
+        }
+        b"-ipath" | b"-iwholename" => {
+            let pat = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            Ok(FindExpr::PathPat { pat: pat.to_vec(), icase: true })
+        }
+        b"-type" => {
+            let arg = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            if arg.is_empty() {
+                return Err(t.to_vec());
+            }
+            Ok(FindExpr::Type(arg[0]))
+        }
+        b"-empty" => Ok(FindExpr::Empty),
+        b"-print" => Ok(FindExpr::Print { nul: false }),
+        b"-print0" => Ok(FindExpr::Print { nul: true }),
+        b"-printf" => {
+            let arg = toks.get(*pos).ok_or_else(|| t.to_vec())?;
+            *pos += 1;
+            Ok(FindExpr::Printf(arg.to_vec()))
+        }
+        b"-exec" => {
+            let mut argv = Vec::new();
+            while *pos < toks.len() && toks[*pos] != b";" {
+                argv.push(toks[*pos].to_vec());
+                *pos += 1;
+            }
+            if *pos >= toks.len() || argv.is_empty() {
+                return Err(t.to_vec());
+            }
+            *pos += 1;
+            Ok(FindExpr::Exec(argv))
+        }
+        _ => Err(t.to_vec()),
+    }
+}
+
+fn find_relative_p<'a>(path: &'a [u8], root: &[u8]) -> &'a [u8] {
+    if path == root {
+        return b"";
+    }
+    if path.starts_with(root) {
+        let mut rest = &path[root.len()..];
+        while rest.starts_with(b"/") {
+            rest = &rest[1..];
+        }
+        return rest;
+    }
+    path
+}
+
+fn format_printf(sys: &dyn Sys, fmt: &[u8], path: &[u8], root: &[u8], st: &FileStat) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < fmt.len() {
+        if fmt[i] == b'\\' && i + 1 < fmt.len() {
+            match fmt[i + 1] {
+                b'n' => out.push(b'\n'),
+                b't' => out.push(b'\t'),
+                b'r' => out.push(b'\r'),
+                b'0' => out.push(0),
+                b'\\' => out.push(b'\\'),
+                c => {
+                    out.push(b'\\');
+                    out.push(c);
+                }
+            }
+            i += 2;
+            continue;
+        }
+        if fmt[i] == b'%' && i + 1 < fmt.len() {
+            match fmt[i + 1] {
+                b'p' => out.extend_from_slice(path),
+                b'P' => out.extend_from_slice(find_relative_p(path, root)),
+                b'f' => {
+                    let base = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
+                    out.extend_from_slice(base);
+                }
+                b's' => out.extend_from_slice(format!("{}", st.size).as_bytes()),
+                b'l' => {
+                    if (st.mode & 0o170000) == 0o120000 {
+                        if let Ok(tgt) = sys.readlink(path) {
+                            out.extend_from_slice(&tgt);
+                        }
+                    }
+                }
+                b'%' => out.push(b'%'),
+                c => {
+                    out.push(b'%');
+                    out.push(c);
+                }
+            }
+            i += 2;
+            continue;
+        }
+        out.push(fmt[i]);
+        i += 1;
+    }
+    out
+}
+
+fn eval_find_expr(
+    sys: &mut dyn Sys,
+    expr: &FindExpr,
+    path: &[u8],
+    root: &[u8],
+    st: &FileStat,
+    out: &mut Vec<u8>,
+) -> bool {
+    match expr {
+        FindExpr::True => true,
+        FindExpr::Not(e) => !eval_find_expr(sys, e, path, root, st, out),
+        FindExpr::And(a, b) => {
+            eval_find_expr(sys, a, path, root, st, out)
+                && eval_find_expr(sys, b, path, root, st, out)
+        }
+        FindExpr::Or(a, b) => {
+            eval_find_expr(sys, a, path, root, st, out)
+                || eval_find_expr(sys, b, path, root, st, out)
+        }
+        FindExpr::Name { pat, icase } => {
+            let base = if path == b"/" {
+                b"/".as_slice()
+            } else {
+                let trimmed = path.strip_suffix(b"/").unwrap_or(path);
+                trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed)
+            };
+            if *icase {
+                let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+                let b_low: Vec<u8> = base.iter().map(|b| b.to_ascii_lowercase()).collect();
+                fnmatch_noflags(&p_low, &b_low)
+            } else {
+                fnmatch_noflags(pat, base)
+            }
+        }
+        FindExpr::PathPat { pat, icase } => {
+            if *icase {
+                let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+                let s_low: Vec<u8> = path.iter().map(|b| b.to_ascii_lowercase()).collect();
+                fnmatch_noflags(&p_low, &s_low)
+            } else {
+                fnmatch_noflags(pat, path)
+            }
+        }
+        FindExpr::Type(c) => {
+            let fmt = st.mode & 0o170000;
+            match *c {
+                b'f' => fmt == 0o100000,
+                b'd' => fmt == 0o040000,
+                b'l' => fmt == 0o120000,
+                b'p' => fmt == 0o010000,
+                b'c' => fmt == 0o020000,
+                b'b' => fmt == 0o060000,
+                b's' => fmt == 0o140000,
+                _ => false,
+            }
+        }
+        FindExpr::Empty => {
+            let fmt = st.mode & 0o170000;
+            if fmt == 0o100000 {
+                st.size == 0
+            } else if fmt == 0o040000 {
+                sys.read_dir(path)
+                    .map(|e| e.iter().all(|(n, _)| n == b"." || n == b".."))
+                    .unwrap_or(false)
+            } else {
+                false
+            }
+        }
+        FindExpr::Print { nul } => {
+            out.extend_from_slice(path);
+            out.push(if *nul { 0 } else { b'\n' });
+            true
+        }
+        FindExpr::Printf(fmt) => {
+            out.extend_from_slice(&format_printf(sys, fmt, path, root, st));
+            true
+        }
+        FindExpr::Exec(argv_tmpl) => {
+            let mut argv_owned: Vec<Vec<u8>> = Vec::with_capacity(argv_tmpl.len());
+            for a in argv_tmpl {
+                if a == b"{}" {
+                    argv_owned.push(path.to_vec());
+                } else {
+                    argv_owned.push(a.clone());
+                }
+            }
+            let argv_refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
+            if !out.is_empty() {
+                if write_stdout_checked(sys, b"find", out, 1).is_err() {
+                    return false;
+                }
+                out.clear();
+            }
+            let _ = sys.flush_stdout();
+            matches!(
+                sys.run_with_timeout(&argv_owned[0], &argv_refs, None, None, 15, true, None, None),
+                TimeoutOutcome::Exited { code: 0, .. }
+            )
+        }
+    }
+}
+
+fn walk_find(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    root: &[u8],
+    depth: usize,
+    opts: &FindOpts,
+    expr: &FindExpr,
+    out: &mut Vec<u8>,
+) {
+    let Ok(st) = sys.stat(path, opts.follow) else {
+        return;
+    };
+    let min_ok = opts.mindepth.map(|m| depth >= m).unwrap_or(true);
+    let max_ok = opts.maxdepth.map(|m| depth <= m).unwrap_or(true);
+    if max_ok && !opts.depth_first && min_ok {
+        eval_find_expr(sys, expr, path, root, &st, out);
+    }
+    let is_dir = (st.mode & 0o170000) == 0o040000;
+    let can_descend = opts.maxdepth.map(|m| depth < m).unwrap_or(true);
+    if is_dir && can_descend {
+        if let Ok(entries) = sys.read_dir(path) {
+            for (name, _) in entries {
+                if name == b"." || name == b".." {
+                    continue;
+                }
+                let mut child = path.to_vec();
+                if !child.ends_with(b"/") {
+                    child.push(b'/');
+                }
+                child.extend_from_slice(&name);
+                walk_find(sys, &child, root, depth + 1, opts, expr, out);
+            }
+        }
+    }
+    if max_ok && opts.depth_first && min_ok {
+        eval_find_expr(sys, expr, path, root, &st, out);
+    }
+}
+
+pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
+    let prog = args.first().copied().unwrap_or(b"find");
+    let mut i = 1usize;
+    let mut follow = false;
+    while i < args.len() {
+        match args[i] {
+            b"-L" => follow = true,
+            b"-P" => follow = false,
+            b"-H" => {}
+            b"--help" => {
+                if let Err(c) = write_stdout_checked(sys, prog, FIND_HELP, 1) {
+                    return c;
+                }
+                return finish_stdout(sys, prog, 0, 1);
+            }
+            b"--version" => {
+                if let Err(c) = write_stdout_checked(sys, prog, FIND_VERSION, 1) {
+                    return c;
+                }
+                return finish_stdout(sys, prog, 0, 1);
+            }
+            _ => break,
+        }
+        i += 1;
+    }
+
+    let mut roots: Vec<&[u8]> = Vec::new();
+    while i < args.len() {
+        let a = args[i];
+        if a.starts_with(b"-") || a == b"!" || a == b"(" {
+            break;
+        }
+        roots.push(a);
+        i += 1;
+    }
+    if roots.is_empty() {
+        roots.push(b".");
+    }
+
+    let mut opts = FindOpts {
+        mindepth: None,
+        maxdepth: None,
+        depth_first: false,
+        follow,
+    };
+    let mut pos = 0usize;
+    let expr = if i < args.len() {
+        match parse_find_expr(&args[i..], &mut pos, &mut opts) {
+            Ok(e) => {
+                if !e.has_action() {
+                    FindExpr::And(
+                        alloc::boxed::Box::new(e),
+                        alloc::boxed::Box::new(FindExpr::Print { nul: false }),
+                    )
+                } else {
+                    e
+                }
+            }
+            Err(bad) => {
+                let mut msg = b"find: unknown predicate `".to_vec();
+                msg.extend_from_slice(&bad);
+                msg.extend_from_slice(b"'\n");
+                emit_stderr(sys, &msg);
+                return 1;
+            }
+        }
+    } else {
+        FindExpr::Print { nul: false }
+    };
+
+    let mut out = Vec::new();
+    for root in roots {
+        walk_find(sys, root, root, 0, &opts, &expr, &mut out);
+    }
+    if !out.is_empty() {
+        if let Err(c) = write_stdout_checked(sys, prog, &out, 1) {
+            return c;
+        }
+    }
+    finish_stdout(sys, prog, 0, 1)
+}
+
+fn parse_xargs_whitespace(input: &[u8]) -> Vec<Vec<u8>> {
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < input.len() {
+        while i < input.len() && input[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= input.len() {
+            break;
+        }
+        let mut tok = Vec::new();
+        while i < input.len() && !input[i].is_ascii_whitespace() {
+            let b = input[i];
+            if b == b'\\' && i + 1 < input.len() {
+                tok.push(input[i + 1]);
+                i += 2;
+            } else if b == b'\'' || b == b'"' {
+                let q = b;
+                i += 1;
+                while i < input.len() && input[i] != q {
+                    tok.push(input[i]);
+                    i += 1;
+                }
+                if i < input.len() {
+                    i += 1;
+                }
+            } else {
+                tok.push(b);
+                i += 1;
+            }
+        }
+        tokens.push(tok);
+    }
+    tokens
+}
+
+pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
+    let prog = args.first().copied().unwrap_or(b"xargs");
+    let mut null_mode = false;
+    let mut delim: Option<u8> = None;
+    let mut max_args: Option<usize> = None;
+    let mut max_lines: Option<usize> = None;
+    let mut replace_str: Option<Vec<u8>> = None;
+    let mut no_run_empty = false;
+    let mut i = 1usize;
+
+    while i < args.len() {
+        let a = args[i];
+        if a == b"--" {
+            i += 1;
+            break;
+        }
+        if a == b"--help" {
+            if let Err(c) = write_stdout_checked(sys, prog, XARGS_HELP, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"--version" {
+            if let Err(c) = write_stdout_checked(sys, prog, XARGS_VERSION, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"-0" || a == b"--null" {
+            null_mode = true;
+        } else if a == b"-r" || a == b"--no-run-if-empty" {
+            no_run_empty = true;
+        } else if a == b"-d" || a.starts_with(b"-d") {
+            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
+            if !val.is_empty() {
+                delim = Some(val[0]);
+            }
+        } else if a == b"-n" || a.starts_with(b"-n") {
+            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
+            max_args = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+        } else if a == b"-L" || a.starts_with(b"-L") {
+            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
+            max_lines = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+        } else if a == b"-I" || a.starts_with(b"-I") {
+            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"{}" };
+            replace_str = Some(val.to_vec());
+        } else if a.starts_with(b"-") && a.len() > 1 {
+            let mut msg = b"xargs: unrecognized option '".to_vec();
+            msg.extend_from_slice(a);
+            msg.extend_from_slice(b"'\nTry 'xargs --help' for more information.\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+
+    let cmd: Vec<Vec<u8>> = if i < args.len() {
+        args[i..].iter().map(|s| s.to_vec()).collect()
+    } else {
+        alloc::vec![b"/bin/echo".to_vec()]
+    };
+    let input = match read_all_stdin(sys) {
+        Ok(d) => d,
+        Err(_) => return 1,
+    };
+
+    let mut status = 0i32;
+    if let Some(rep) = replace_str {
+        for raw_line in input.split(|&b| b == b'\n') {
+            if raw_line.is_empty() {
+                continue;
+            }
+            let line = raw_line.strip_prefix(b" ").unwrap_or(raw_line);
+            let mut argv_owned = Vec::with_capacity(cmd.len());
+            for part in &cmd {
+                let mut replaced = Vec::new();
+                let mut k = 0usize;
+                while k < part.len() {
+                    if !rep.is_empty() && part[k..].starts_with(&rep) {
+                        replaced.extend_from_slice(line);
+                        k += rep.len();
+                    } else {
+                        replaced.push(part[k]);
+                        k += 1;
+                    }
+                }
+                argv_owned.push(replaced);
+            }
+            let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
+            if let TimeoutOutcome::Exited { code, .. } =
+                sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
+            {
+                if code != 0 {
+                    status = 123;
+                }
+            } else {
+                status = 123;
+            }
+        }
+        return finish_stdout(sys, prog, status, 1);
+    }
+
+    if let Some(ml) = max_lines {
+        let mut lines_buf = Vec::new();
+        let mut line_cnt = 0usize;
+        for raw_line in input.split(|&b| b == b'\n') {
+            let toks = parse_xargs_whitespace(raw_line);
+            if toks.is_empty() {
+                continue;
+            }
+            lines_buf.extend(toks);
+            line_cnt += 1;
+            if line_cnt >= ml {
+                let mut argv_owned = cmd.clone();
+                argv_owned.extend(lines_buf.drain(..));
+                let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
+                if let TimeoutOutcome::Exited { code, .. } =
+                    sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
+                {
+                    if code != 0 {
+                        status = 123;
+                    }
+                }
+                line_cnt = 0;
+            }
+        }
+        if !lines_buf.is_empty() {
+            let mut argv_owned = cmd.clone();
+            argv_owned.extend(lines_buf);
+            let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
+            if let TimeoutOutcome::Exited { code, .. } =
+                sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
+            {
+                if code != 0 {
+                    status = 123;
+                }
+            }
+        }
+        return finish_stdout(sys, prog, status, 1);
+    }
+
+    let items: Vec<Vec<u8>> = if null_mode || delim.is_some() {
+        let d = if null_mode { 0 } else { delim.unwrap_or(0) };
+        let mut v = Vec::new();
+        for (idx, slice) in input.split(|&b| b == d).enumerate() {
+            let total = input.split(|&b| b == d).count();
+            if idx + 1 == total && slice.is_empty() {
+                continue;
+            }
+            v.push(slice.to_vec());
+        }
+        v
+    } else {
+        parse_xargs_whitespace(&input)
+    };
+
+    if items.is_empty() {
+        if !no_run_empty {
+            let refs: Vec<&[u8]> = cmd.iter().map(|v| v.as_slice()).collect();
+            if let TimeoutOutcome::Exited { code, .. } =
+                sys.run_with_timeout(&cmd[0], &refs, None, None, 15, true, None, None)
+            {
+                if code != 0 {
+                    status = 123;
+                }
+            }
+        }
+        return finish_stdout(sys, prog, status, 1);
+    }
+
+    let chunk = max_args.unwrap_or(items.len()).max(1);
+    for group in items.chunks(chunk) {
+        let mut argv_owned = cmd.clone();
+        argv_owned.extend(group.iter().cloned());
+        let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
+        if let TimeoutOutcome::Exited { code, .. } =
+            sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
+        {
+            if code != 0 {
+                status = 123;
+            }
+        }
+    }
+    finish_stdout(sys, prog, status, 1)
+}
+
+fn decode_locate02(data: &[u8]) -> Vec<Vec<u8>> {
+    let mut entries = Vec::new();
+    if !data.starts_with(b"\0LOCATE02\0") {
+        return entries;
+    }
+    let mut pos = 10usize;
+    let mut prev: Vec<u8> = Vec::new();
+    let mut count: isize = 0;
+    while pos < data.len() {
+        let c = data[pos];
+        pos += 1;
+        let diff: isize = if c == 0x80 {
+            if pos + 2 > data.len() {
+                break;
+            }
+            let d = locate02_escape_unpack(data[pos], data[pos + 1]) as isize;
+            pos += 2;
+            d
+        } else {
+            (c as i8) as isize
+        };
+        count += diff;
+        let prefix_len = count.max(0) as usize;
+        let start = pos;
+        while pos < data.len() && data[pos] != 0 {
+            pos += 1;
+        }
+        let mut cur = prev[..prefix_len.min(prev.len())].to_vec();
+        cur.extend_from_slice(&data[start..pos]);
+        if pos < data.len() {
+            pos += 1;
+        }
+        prev = cur.clone();
+        entries.push(cur);
+    }
+    entries
+}
+
+pub fn run_locate(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
+    let prog = args.first().copied().unwrap_or(b"locate");
+    let mut icase = false;
+    let mut basename_only = false;
+    let mut regex_mode = false;
+    let mut count_only = false;
+    let mut limit: Option<usize> = None;
+    let mut nul_sep = false;
+    let mut db_paths: Vec<Vec<u8>> = Vec::new();
+    let mut patterns: Vec<Vec<u8>> = Vec::new();
+    let mut i = 1usize;
+
+    while i < args.len() {
+        let a = args[i];
+        if a == b"--help" {
+            if let Err(c) = write_stdout_checked(sys, prog, LOCATE_HELP, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"--version" {
+            if let Err(c) = write_stdout_checked(sys, prog, LOCATE_VERSION, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"-i" || a == b"--ignore-case" {
+            icase = true;
+        } else if a == b"-b" || a == b"--basename" {
+            basename_only = true;
+        } else if a == b"--regex" || a == b"-r" || a == b"--regexp" {
+            regex_mode = true;
+        } else if a == b"-c" || a == b"--count" {
+            count_only = true;
+        } else if a == b"-0" || a == b"--null" {
+            nul_sep = true;
+        } else if a == b"-l" || a.starts_with(b"-l") || a.starts_with(b"--limit=") {
+            let val = if let Some(v) = a.strip_prefix(b"--limit=") {
+                v
+            } else if a.len() > 2 {
+                &a[2..]
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
+            limit = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+        } else if a == b"-d" || a.starts_with(b"--database=") {
+            let val = if let Some(v) = a.strip_prefix(b"--database=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
+            db_paths.push(val.to_vec());
+        } else if a.starts_with(b"-") && a.len() > 1 {
+            let mut msg = b"locate: unrecognized option '".to_vec();
+            msg.extend_from_slice(a);
+            msg.extend_from_slice(b"'\nTry 'locate --help' for more information.\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        } else {
+            patterns.push(a.to_vec());
+        }
+        i += 1;
+    }
+
+    if db_paths.is_empty() {
+        if let Some(lp) = sys.env_var(b"LOCATE_PATH") {
+            for p in lp.split(|&b| b == b':') {
+                if !p.is_empty() {
+                    db_paths.push(p.to_vec());
+                }
+            }
+        }
+    }
+
+    let compiled_re = if regex_mode && !patterns.is_empty() {
+        match compile_regex_icase(&patterns[0], RegexSyntax::PosixExtended, icase) {
+            Ok(r) => Some(r),
+            Err(_) => return 1,
+        }
+    } else {
+        None
+    };
+
+    let mut matched = 0usize;
+    let mut out = Vec::new();
+    for db in db_paths {
+        let Ok(data) = sys.read_file(&db) else {
+            continue;
+        };
+        for entry in decode_locate02(&data) {
+            if let Some(lim) = limit {
+                if matched >= lim {
+                    break;
+                }
+            }
+            let hay = if basename_only {
+                entry.rsplit(|&b| b == b'/').next().unwrap_or(entry.as_slice())
+            } else {
+                entry.as_slice()
+            };
+            let ok = if let Some(re) = &compiled_re {
+                re.has_match(hay)
+            } else {
+                patterns.iter().all(|pat| {
+                    let has_glob = pat.iter().any(|&c| matches!(c, b'*' | b'?' | b'['));
+                    if has_glob {
+                        if icase {
+                            let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+                            let h_low: Vec<u8> = hay.iter().map(|b| b.to_ascii_lowercase()).collect();
+                            fnmatch_noflags(&p_low, &h_low)
+                        } else {
+                            fnmatch_noflags(pat, hay)
+                        }
+                    } else if icase {
+                        let pat_l: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+                        hay.windows(pat_l.len()).any(|w| {
+                            w.iter().zip(&pat_l).all(|(x, y)| x.to_ascii_lowercase() == *y)
+                        })
+                    } else {
+                        pat.is_empty() || hay.windows(pat.len()).any(|w| w == pat.as_slice())
+                    }
+                })
+            };
+            if ok {
+                matched += 1;
+                if !count_only {
+                    out.extend_from_slice(&entry);
+                    out.push(if nul_sep { 0 } else { b'\n' });
+                }
+            }
+        }
+    }
+    if count_only {
+        out.extend_from_slice(format!("{matched}\n").as_bytes());
+    }
+    if !out.is_empty() {
+        if let Err(c) = write_stdout_checked(sys, prog, &out, 1) {
+            return c;
+        }
+    }
+    finish_stdout(sys, prog, i32::from(matched == 0), 1)
+}
+
+fn walk_updatedb(sys: &dyn Sys, path: &[u8], prune: &[Vec<u8>], list: &mut Vec<Vec<u8>>) {
+    if prune.iter().any(|p| p == path) {
+        return;
+    }
+    list.push(path.to_vec());
+    if let Ok(FileKind::Dir) = sys.lstat_kind(path) {
+        if let Ok(entries) = sys.read_dir(path) {
+            for (name, _) in entries {
+                if name == b"." || name == b".." {
+                    continue;
+                }
+                let mut child = path.to_vec();
+                if !child.ends_with(b"/") {
+                    child.push(b'/');
+                }
+                child.extend_from_slice(&name);
+                walk_updatedb(sys, &child, prune, list);
+            }
+        }
+    }
+}
+
+pub fn run_updatedb(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
+    let prog = args.first().copied().unwrap_or(b"updatedb");
+    let mut localpaths: Vec<Vec<u8>> = alloc::vec![b"/".to_vec()];
+    let mut prunepaths: Vec<Vec<u8>> = Vec::new();
+    let mut output_path: Vec<u8> = b"/var/cache/locate/locatedb".to_vec();
+
+    for &a in args.iter().skip(1) {
+        if a == b"--help" {
+            let text = String::from_utf8_lossy(UPDATEDB_HELP).replacen(
+                "Usage: updatedb ",
+                &format!("Usage: {} ", String::from_utf8_lossy(prog)),
+                1,
+            );
+            if let Err(c) = write_stdout_checked(sys, prog, text.as_bytes(), 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"--version" {
+            if let Err(c) = write_stdout_checked(sys, prog, UPDATEDB_VERSION, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if let Some(v) = a.strip_prefix(b"--localpaths=") {
+            localpaths = v
+                .split(|&b| b == b' ')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_vec())
+                .collect();
+        } else if let Some(v) = a.strip_prefix(b"--prunepaths=") {
+            prunepaths = v
+                .split(|&b| b == b' ')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_vec())
+                .collect();
+        } else if let Some(v) = a.strip_prefix(b"--output=") {
+            output_path = v.to_vec();
+        } else if a.starts_with(b"--netpaths=")
+            || a.starts_with(b"--prunefs=")
+            || a.starts_with(b"--changecwd=")
+        {
+            // accepted for script compatibility
+        } else if a.starts_with(b"-") {
+            let mut msg = b"updatedb: invalid option ".to_vec();
+            msg.extend_from_slice(a);
+            msg.extend_from_slice(b"\nTry '");
+            msg.extend_from_slice(prog);
+            msg.extend_from_slice(b" --help' for more information.\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
+
+    let mut entries = Vec::new();
+    for root in localpaths {
+        walk_updatedb(sys, &root, &prunepaths, &mut entries);
+    }
+    entries.sort();
+    entries.dedup();
+
+    let mut db = b"\0LOCATE02\0".to_vec();
+    let mut prev: Vec<u8> = Vec::new();
+    let mut prev_count: isize = 0;
+    for path in entries {
+        let prefix = prev
+            .iter()
+            .zip(path.iter())
+            .take_while(|(x, y)| x == y)
+            .count();
+        let diff = (prefix as isize) - prev_count;
+        prev_count = prefix as isize;
+        let diff16 = diff as i16;
+        if locate02_is_single_byte(diff16) {
+            db.push((diff16 as i8) as u8);
+        } else {
+            db.push(0x80);
+            db.push(locate02_escape_hi(diff16));
+            db.push(locate02_escape_lo(diff16));
+        }
+        db.extend_from_slice(&path[prefix..]);
+        db.push(0);
+        prev = path;
+    }
+
+    match sys.open_create_mode(&output_path, 0o644, true, false) {
+        Ok(fd) => {
+            let wr = sys.write_fd(fd, &db);
+            let _ = sys.close_fd(fd);
+            if wr.is_err() {
+                return 1;
+            }
+        }
+        Err(_) => return 1,
+    }
+    0
+}
+
+pub fn run_find_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(program_name);
+    argv.extend_from_slice(args);
+    run_find(sys, &argv)
+}
+
+pub fn run_xargs_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(program_name);
+    argv.extend_from_slice(args);
+    run_xargs(sys, &argv)
+}
+
+pub fn run_locate_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(program_name);
+    argv.extend_from_slice(args);
+    run_locate(sys, &argv)
+}
+
+pub fn run_updatedb_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(program_name);
+    argv.extend_from_slice(args);
+    run_updatedb(sys, &argv)
+}

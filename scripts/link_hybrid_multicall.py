@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 341 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 359 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -110,6 +110,16 @@ grep_err_path = str(build / "src/.rustbox-grep-error.o")
 less_path = str(build / "src/.rustbox-less/libless_710_normalized_audit.a")
 procps_path = str(build / "src/.rustbox-procps/libprocps_ng_4_0_7_normalized_audit.a")
 shadow_path = str(build / "src/.rustbox-shadow/libshadow_4_20_4_normalized_audit.a")
+m4_audit_path = str(build / "src/.rustbox-m4-support/libm4_1_4_21_normalized_audit.a")
+m4_gnulib_path = str(build / "src/.rustbox-m4-support/libm4.a")
+bc_path = str(build / "src/.rustbox-bc/libbc_1_08_2_normalized_audit.a")
+findutils_path = str(build / "src/.rustbox-findutils/libfindutils_4_10_0_combined.a")
+findutils_pargs_path = str(build / "src/.rustbox-findutils/printf-args.o")
+findutils_pparse_path = str(build / "src/.rustbox-findutils/printf-parse.o")
+findutils_vasn_path = str(build / "src/.rustbox-findutils/vasnprintf.o")
+findutils_updatedb_path = str(build / "src/.rustbox-findutils-updatedb.o")
+ncurses_path = str(build / "src/.rustbox-ncurses/libncurses_6_6_normalized_audit.a")
+ncurses_cfg_path = str(build / "src/.rustbox-ncursesw6-config.o")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -255,6 +265,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_grep_err = 0
     dropped_less = 0
     dropped_shadow = 0
+    dropped_m4_audit = 0
+    dropped_m4_gnulib = 0
+    dropped_bc = 0
+    dropped_findutils = 0
+    dropped_findutils_pargs = 0
+    dropped_findutils_pparse = 0
+    dropped_findutils_vasn = 0
+    dropped_findutils_updatedb = 0
+    dropped_ncurses = 0
+    dropped_ncurses_cfg = 0
     seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
@@ -453,6 +473,36 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == shadow_path:
             dropped_shadow += 1
             continue
+        elif item == m4_audit_path:
+            dropped_m4_audit += 1
+            continue
+        elif item == m4_gnulib_path:
+            dropped_m4_gnulib += 1
+            continue
+        elif item == bc_path:
+            dropped_bc += 1
+            continue
+        elif item == findutils_path:
+            dropped_findutils += 1
+            continue
+        elif item == findutils_pargs_path:
+            dropped_findutils_pargs += 1
+            continue
+        elif item == findutils_pparse_path:
+            dropped_findutils_pparse += 1
+            continue
+        elif item == findutils_vasn_path:
+            dropped_findutils_vasn += 1
+            continue
+        elif item == findutils_updatedb_path:
+            dropped_findutils_updatedb += 1
+            continue
+        elif item == ncurses_path:
+            dropped_ncurses += 1
+            continue
+        elif item == ncurses_cfg_path:
+            dropped_ncurses_cfg += 1
+            continue
         elif item == procps_path:
             seen_procps += 1
             inputs.append(str(rt_procps))
@@ -533,6 +583,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_grep_err != 1
         or dropped_less != 1
         or dropped_shadow != 1
+        or dropped_m4_audit != 1
+        or dropped_m4_gnulib != 1
+        or dropped_bc != 1
+        or dropped_findutils != 1
+        or dropped_findutils_pargs != 1
+        or dropped_findutils_pparse != 1
+        or dropped_findutils_vasn != 1
+        or dropped_findutils_updatedb != 1
+        or dropped_ncurses != 1
+        or dropped_ncurses_cfg != 1
         or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
@@ -669,6 +729,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "shadow_login", "shadow_newgidmap", "shadow_newgrp", "shadow_newuidmap", "shadow_newusers",
         "shadow_nologin", "shadow_passwd", "shadow_pwck", "shadow_pwconv", "shadow_pwunconv",
         "shadow_su", "shadow_useradd", "shadow_userdel", "shadow_usermod", "shadow_vipw",
+        "m4", "bc", "dc", "find", "locate", "updatedb", "xargs",
+        "clear", "infocmp", "ncursesw6_config", "tabs", "tic", "toe", "tput", "tset",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -722,6 +784,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "less_710_normalized_audit",
         "procps_ng_4_0_7_normalized_audit",
         "shadow_4_20_4_normalized_audit",
+        "m4_1_4_21_normalized_audit",
+        "bc_1_08_2_normalized_audit",
+        "findutils_4_10_0",
+        "ncurses_6_6_normalized_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -811,6 +877,40 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     less_h.mkdir()
     for app in ("less", "lessecho"):
         (less_h / app).symlink_to(stripped)
+
+    m4_h = w24_dir / "m4"
+    m4_h.symlink_to(stripped)
+    bc_h = w24_dir / "bc"
+    bc_h.symlink_to(stripped)
+    dc_h = w24_dir / "dc"
+    dc_h.symlink_to(stripped)
+    fu_h = w24_dir / "findutils-hybrid"
+    for sub in ("find", "xargs", "locate"):
+        (fu_h / sub).mkdir(parents=True)
+    for sub, app in (("find", "find"), ("xargs", "xargs"), ("locate", "locate"), ("locate", "updatedb")):
+        (fu_h / sub / app).symlink_to(stripped)
+    (fu_h / "locate" / "frcode").symlink_to("/rustbox-findutils/oracle-gcc/locate/frcode")
+
+    nc_h = w24_dir / "ncurses-hybrid"
+    (nc_h / "usr/bin").mkdir(parents=True)
+    (nc_h / "usr/share").mkdir(parents=True)
+    for app in ("captoinfo", "clear", "infocmp", "infotocap", "ncursesw6-config", "reset", "tabs", "tic", "toe", "tput", "tset"):
+        (nc_h / "usr/bin" / app).symlink_to(stripped)
+    (nc_h / "usr/lib").symlink_to("/rustbox-ncurses/hybrid/usr/lib")
+    (nc_h / "usr/share/terminfo").symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
+
+    for lbl, sdir in (("clang", "/rustbox-ncurses/source-clang"), ("gcc", "/rustbox-ncurses/source-gcc")):
+        nc_c = w24_dir / f"ncurses-{lbl}"
+        (nc_c / "usr/bin").mkdir(parents=True)
+        (nc_c / "usr/share").mkdir(parents=True)
+        for app in ("clear", "infocmp", "tabs", "tic", "toe", "tput", "tset"):
+            (nc_c / "usr/bin" / app).symlink_to(f"{sdir}/progs/{app}")
+        for app, tgt in (("captoinfo", "tic"), ("infotocap", "tic"), ("reset", "tset")):
+            (nc_c / "usr/bin" / app).symlink_to(tgt)
+        (nc_c / "usr/bin/ncursesw6-config").symlink_to("/rustbox-ncurses/hybrid/usr/bin/ncursesw6-config")
+        (nc_c / "usr/lib").symlink_to(f"{sdir}/lib")
+        (nc_c / "usr/share/terminfo").symlink_to("/rustbox-ncurses/hybrid/usr/share/terminfo")
+
     for lbl in ("clang", "gcc"):
         diff_jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-attr-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{lbl}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", str(receipt_dir / f"diff-acl-{lbl}.json")])
@@ -822,6 +922,10 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         diff_jobs.append(["python3", "/work/tests/diffutils-oracle-differential.py", "--gcc-cmp", f"/rustbox-diffutils/oracle-{lbl}/src/cmp", "--gcc-diff", f"/rustbox-diffutils/oracle-{lbl}/src/diff", "--gcc-diff3", f"/rustbox-diffutils/oracle-{lbl}/src/diff3", "--gcc-sdiff", f"/rustbox-diffutils/oracle-{lbl}/src/sdiff", "--clang-cmp", str(stripped), "--clang-diff", str(stripped), "--clang-diff3", str(stripped), "--clang-sdiff", str(stripped), "--output", str(receipt_dir / f"diff-diffutils-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{lbl}/src/patch", "--clang", str(stripped), "--output", str(receipt_dir / f"diff-patch-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{lbl}", "--clang-directory", str(less_h), "--output", str(receipt_dir / f"diff-less-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/m4-differential.py", "--canonical", f"/rustbox-m4/canonical-{lbl}/src/m4", "--hybrid", str(m4_h), "--output", str(receipt_dir / f"diff-m4-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/bc-oracle-differential.py", "--gcc-bc", f"/rustbox-bc/oracle-{lbl}/bc/bc", "--clang-bc", str(bc_h), "--gcc-dc", f"/rustbox-bc/oracle-{lbl}/dc/dc", "--clang-dc", str(dc_h), "--output", str(receipt_dir / f"diff-bc-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/findutils-oracle-differential.py", "--gcc-build", f"/rustbox-findutils/oracle-{lbl}", "--clang-build", str(fu_h), "--output", str(receipt_dir / f"diff-findutils-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/ncurses-oracle-differential.py", "--gcc-root", str(w24_dir / f"ncurses-{lbl}"), "--clang-root", str(nc_h), "--output", str(receipt_dir / f"diff-ncurses-{lbl}.json")])
 
     for lbl, p_prog, p_lib, s_prog in (
         ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
@@ -884,8 +988,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 81,
-        "c2rust_raw_pointers_eliminated": 266286,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 99,
+        "c2rust_raw_pointers_eliminated": 343584,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
@@ -954,6 +1058,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             ".rustbox-grep-error.o",
             "libless_710_normalized_audit.a",
             "libshadow_4_20_4_normalized_audit.a",
+            "libm4_1_4_21_normalized_audit.a",
+            "libm4.a",
+            "libbc_1_08_2_normalized_audit.a",
+            "libfindutils_4_10_0_combined.a",
+            ".rustbox-findutils/printf-args.o",
+            ".rustbox-findutils/printf-parse.o",
+            ".rustbox-findutils/vasnprintf.o",
+            ".rustbox-findutils-updatedb.o",
+            "libncurses_6_6_normalized_audit.a",
+            ".rustbox-ncursesw6-config.o",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -1057,11 +1171,19 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "procps_gcc": json.loads((receipt_dir / "diff-procps-gcc.json").read_text()),
         "shadow_clang": json.loads((receipt_dir / "diff-shadow-clang.json").read_text()),
         "shadow_gcc": json.loads((receipt_dir / "diff-shadow-gcc.json").read_text()),
+        "m4_clang": _norm(json.loads((receipt_dir / "diff-m4-clang.json").read_text())),
+        "m4_gcc": _norm(json.loads((receipt_dir / "diff-m4-gcc.json").read_text())),
+        "bc_clang": json.loads((receipt_dir / "diff-bc-clang.json").read_text()),
+        "bc_gcc": json.loads((receipt_dir / "diff-bc-gcc.json").read_text()),
+        "findutils_clang": json.loads((receipt_dir / "diff-findutils-clang.json").read_text()),
+        "findutils_gcc": json.loads((receipt_dir / "diff-findutils-gcc.json").read_text()),
+        "ncurses_clang": json.loads((receipt_dir / "diff-ncurses-clang.json").read_text()),
+        "ncurses_gcc": json.loads((receipt_dir / "diff-ncurses-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-341-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-359-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

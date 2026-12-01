@@ -581,6 +581,26 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let ok = rustbox_core::procps_shadow::crypt_hash_body_valid_len(id, ln);
         expected.push(format!("crypthashlen:{id}:{ln}:{ok}"));
     }
+    for d in [0i16, 10, 127, 128, -5, -127, -128, -200] {
+        let single = rustbox_core::dev_text_tools::locate02_is_single_byte(d);
+        let hi = rustbox_core::dev_text_tools::locate02_escape_hi(d);
+        let lo = rustbox_core::dev_text_tools::locate02_escape_lo(d);
+        let rt = rustbox_core::dev_text_tools::locate02_escape_unpack(hi, lo) as u16;
+        let du = d as u16;
+        expected.push(format!("locate02:{du}:{single}:{hi}:{lo}:{rt}"));
+    }
+    for (nb, bc) in [(10u32, 2u32), (11, 2), (35, 1), (35, 2)] {
+        let pad = rustbox_core::dev_text_tools::terminfo_pad_bytes(nb, bc);
+        expected.push(format!("terminfopad:{nb}:{bc}:{pad}"));
+    }
+    for mn in [0u32, 80, 32767, 32768, 100000] {
+        let mag = rustbox_core::dev_text_tools::terminfo_magic(mn);
+        expected.push(format!("terminfomagic:{mn}:{mag}"));
+    }
+    for (a, b, s) in [(0usize, 0usize, 0usize), (5, 5, 20), (15, 15, 20), (30, 10, 20)] {
+        let ms = rustbox_core::dev_text_tools::bc_mul_scale(a, b, s);
+        expected.push(format!("bcmulscale:{a}:{b}:{s}:{ms}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
