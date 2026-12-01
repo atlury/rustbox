@@ -37,6 +37,7 @@ open RustboxCore.TextDiffPatch
 open RustboxCore.ProcpsShadow
 open RustboxCore.DevTextTools
 open RustboxCore.ArchiveNetAwk
+open RustboxCore.InetIproute
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -400,3 +401,9 @@ def main : IO Unit := do
   for (p, r, sl) in ([(0, 3, 5), (1, 3, 5), (2, 10, 5), (6, 2, 5)] : List (Nat × Nat × Nat)) do
     let (off, take) := awkSubstrSpan p r sl
     IO.println s!"awksubstr:{p}:{r}:{sl}:{off}:{take}"
+  for (fac, sev) in ([(0, 0), (1, 5), (23, 7), (99, 12)] : List (Nat × Nat)) do
+    IO.println s!"inetsyslog:{fac}:{sev}:{inetSyslogPri fac sev}"
+  for (v6, p) in ([(false, 0), (false, 24), (false, 64), (true, 64), (true, 200)] : List (Bool × Nat)) do
+    IO.println s!"netpfx:{v6}:{p}:{clampPrefixLen v6 p}"
+  for (ln, w) in ([(0, 15), (7, 15), (15, 15), (20, 15), (32, 32)] : List (Nat × Nat)) do
+    IO.println s!"routelpad:{ln}:{w}:{routelFieldPad ln w}"
