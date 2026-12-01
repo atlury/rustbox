@@ -28,6 +28,7 @@ pub mod numfmt_scale;
 pub mod passwd;
 pub mod path;
 pub mod posixtm;
+pub mod procps_shadow;
 pub mod quote;
 pub mod randint;
 pub mod regex_bre;

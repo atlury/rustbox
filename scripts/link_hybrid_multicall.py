@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link and verify the 498-applet hybrid multicall binary with 289 pointer-free native applets."""
+"""Link and verify the 498-applet hybrid multicall binary with 341 pointer-free native applets."""
 
 from __future__ import annotations
 
@@ -108,6 +108,8 @@ diffutils_err_path = str(build / "src/.rustbox-diffutils-error.o")
 grep_path = str(build / "src/.rustbox-grep/libgrep_3_12_normalized_audit.a")
 grep_err_path = str(build / "src/.rustbox-grep-error.o")
 less_path = str(build / "src/.rustbox-less/libless_710_normalized_audit.a")
+procps_path = str(build / "src/.rustbox-procps/libprocps_ng_4_0_7_normalized_audit.a")
+shadow_path = str(build / "src/.rustbox-shadow/libshadow_4_20_4_normalized_audit.a")
 
 with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     td_path = Path(td)
@@ -139,6 +141,21 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     if not drop_s01:
         raise RuntimeError("expected coreutils_small_01_reachable objects to remove")
     subprocess.run(["ar", "d", str(rt_small01), *drop_s01], check=True)
+
+    # 4b. Runtime-only copy of libprocps_ng_4_0_7_normalized_audit.a (drops all 16 c2rust procps applet CGUs; keeps allocator shim + c2rust_bitfields needed by e2fsprogs).
+    rt_procps = td_path / "libprocps_ng_runtime_only.a"
+    shutil.copy2(procps_path, rt_procps)
+    procps_members = subprocess.run(
+        ["ar", "t", str(rt_procps)], check=True, text=True, stdout=subprocess.PIPE
+    ).stdout.splitlines()
+    drop_procps = [
+        m for m in procps_members
+        if m.startswith("procps_ng_4_0_7_normalized_audit-")
+        and ".procps_ng_4_0_7_normalized_audit." in m
+    ]
+    if not drop_procps:
+        raise RuntimeError("expected procps_ng_4_0_7_normalized_audit objects to remove")
+    subprocess.run(["ar", "d", str(rt_procps), *drop_procps], check=True)
 
     # 4c. Materialize clean rustbox-dispatch.o without excluded lastlog2 (no SQLite dependency).
     dispatch_lines = [
@@ -237,6 +254,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
     dropped_grep = 0
     dropped_grep_err = 0
     dropped_less = 0
+    dropped_shadow = 0
+    seen_procps = 0
     replaced_dispatch = 0
     dropped_liblastlog2 = 0
     dropped_libsqlite3 = 0
@@ -431,6 +450,12 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         elif item == less_path:
             dropped_less += 1
             continue
+        elif item == shadow_path:
+            dropped_shadow += 1
+            continue
+        elif item == procps_path:
+            seen_procps += 1
+            inputs.append(str(rt_procps))
         elif item == liblastlog2_path:
             dropped_liblastlog2 += 1
             inputs.append(str(no_ll2_o))
@@ -507,6 +532,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         or dropped_grep != 1
         or dropped_grep_err != 1
         or dropped_less != 1
+        or dropped_shadow != 1
+        or seen_procps != 2
         or replaced_dispatch != 1
         or dropped_liblastlog2 != 1
         or dropped_libsqlite3 != 1
@@ -525,7 +552,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
                 dropped_wc_cpu_obj, dropped_numfmt_obj,
                 dropped_od_float_obj, dropped_printf_ld_obj, dropped_seq_ld_obj, dropped_sort_ld_obj,
                 dropped_ul_small01, dropped_ul_small02, dropped_ul_small03, dropped_ul_small04,
-                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, dropped_attr, dropped_acl, dropped_pkgconf, dropped_kmod, dropped_sed, dropped_patch, dropped_diffutils, dropped_diffutils_err, dropped_grep, dropped_grep_err, dropped_less, replaced_dispatch, dropped_liblastlog2,
+                dropped_ul_small05, dropped_ul_small06, dropped_ul_small07, dropped_ul_small08, dropped_ul_small09, dropped_ul_small10, dropped_ul_small11, dropped_ul_small12, dropped_ul_small13, dropped_ul_small14, dropped_attr, dropped_acl, dropped_pkgconf, dropped_kmod, dropped_sed, dropped_patch, dropped_diffutils, dropped_diffutils_err, dropped_grep, dropped_grep_err, dropped_less, dropped_shadow, seen_procps, replaced_dispatch, dropped_liblastlog2,
                 dropped_libsqlite3, seen_small01,
             )
         )
@@ -632,6 +659,16 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "attr", "getfattr", "setfattr", "chacl", "getfacl", "setfacl",
         "pkgconf", "bomtool", "pccritic", "spdxtool", "kmod",
         "sed", "grep", "cmp", "diff", "diff3", "sdiff", "patch", "less", "lessecho",
+        "procps_free", "procps_hugetop", "procps_kill", "procps_pgrep", "procps_pidof",
+        "procps_pmap", "procps_ps", "procps_pwdx", "procps_skill", "procps_slabtop",
+        "procps_sysctl", "procps_tload", "procps_top", "procps_uptime", "procps_vmstat",
+        "procps_w", "procps_watch",
+        "shadow_chage", "shadow_chfn", "shadow_chgpasswd", "shadow_chpasswd", "shadow_chsh",
+        "shadow_faillog", "shadow_getsubids", "shadow_gpasswd", "shadow_groupadd", "shadow_groupdel",
+        "shadow_groupmod", "shadow_grpck", "shadow_grpconv", "shadow_grpunconv", "shadow_lastlog",
+        "shadow_login", "shadow_newgidmap", "shadow_newgrp", "shadow_newuidmap", "shadow_newusers",
+        "shadow_nologin", "shadow_passwd", "shadow_pwck", "shadow_pwconv", "shadow_pwunconv",
+        "shadow_su", "shadow_useradd", "shadow_userdel", "shadow_usermod", "shadow_vipw",
     ):
         if f"rustbox_{ep}_main" not in syms:
             raise RuntimeError(f"missing rustbox_{ep}_main in hybrid multicall")
@@ -683,6 +720,8 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "diffutils_3_12_normalized_audit",
         "grep_3_12_normalized_audit",
         "less_710_normalized_audit",
+        "procps_ng_4_0_7_normalized_audit",
+        "shadow_4_20_4_normalized_audit",
         "rustbox_lastlog2_main",
         "ll2_import_lastlog",
         "ll2_write_entry",
@@ -784,6 +823,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         diff_jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{lbl}/src/patch", "--clang", str(stripped), "--output", str(receipt_dir / f"diff-patch-{lbl}.json")])
         diff_jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{lbl}", "--clang-directory", str(less_h), "--output", str(receipt_dir / f"diff-less-{lbl}.json")])
 
+    for lbl, p_prog, p_lib, s_prog in (
+        ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
+        ("gcc", "/rustbox-procps/programs-gcc", "/rustbox-procps/oracle-gcc/library/.libs", "/rustbox-shadow/programs-gcc"),
+    ):
+        diff_jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-procps-{lbl}.json")])
+        diff_jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", str(stripped), "--output", str(receipt_dir / f"diff-shadow-{lbl}.json")])
+
     def _run_diff(cmd):
         subprocess.run(cmd, check=True)
 
@@ -838,12 +884,13 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         return {**d, "cases": n, "passed": n if ok else 0}
 
     report = {
-        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 29,
-        "c2rust_raw_pointers_eliminated": 202231,
+        "native_applets_in_multicall": len(native_coreutils_106) + len(native_util_linux_154) + 81,
+        "c2rust_raw_pointers_eliminated": 266286,
         "baseline_stripped_bytes": baseline_stripped.stat().st_size,
         "hybrid_stripped_bytes": stripped.stat().st_size,
         "bytes_saved": baseline_stripped.stat().st_size - stripped.stat().st_size,
         "dropped_c2rust_objects_small_01": len(drop_s01),
+        "dropped_c2rust_objects_procps": len(drop_procps),
         "dropped_archives": [
             "libtrue_false_reachable.a",
             "libcoreutils_small_02_normalized_reachable.a",
@@ -906,6 +953,7 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
             "libgrep_3_12_normalized_audit.a",
             ".rustbox-grep-error.o",
             "libless_710_normalized_audit.a",
+            "libshadow_4_20_4_normalized_audit.a",
             "liblastlog2.a",
         ],
         "dropped_shared_libraries": ["libsqlite3.so.0"],
@@ -1005,11 +1053,15 @@ with tempfile.TemporaryDirectory(prefix="rustbox-hybrid-link-") as td:
         "patch_gcc": _norm(json.loads((receipt_dir / "diff-patch-gcc.json").read_text())),
         "less_clang": json.loads((receipt_dir / "diff-less-clang.json").read_text()),
         "less_gcc": json.loads((receipt_dir / "diff-less-gcc.json").read_text()),
+        "procps_clang": json.loads((receipt_dir / "diff-procps-clang.json").read_text()),
+        "procps_gcc": json.loads((receipt_dir / "diff-procps-gcc.json").read_text()),
+        "shadow_clang": json.loads((receipt_dir / "diff-shadow-clang.json").read_text()),
+        "shadow_gcc": json.loads((receipt_dir / "diff-shadow-gcc.json").read_text()),
         "cross_package_smoke": smoke_checks,
     }
     report_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
     (receipt_dir / "summary.json").write_text(report_json)
-    Path("/work/evidence/hybrid-multicall-289-native.json").write_text(report_json)
+    Path("/work/evidence/hybrid-multicall-341-native.json").write_text(report_json)
     print("HYBRID_MULTICALL_SUMMARY:", report_json)
 """
 

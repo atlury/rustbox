@@ -217,6 +217,13 @@ for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/patch-oracle-differential.py", "--gcc", f"/rustbox-patch/oracle-{{lbl}}/src/patch", "--clang", hybrid, "--output", f"/work/{rel_out}/diff-patch-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/less-oracle-differential.py", "--gcc-directory", f"/rustbox-less/oracle-{{lbl}}", "--clang-directory", str(less_h), "--output", f"/work/{rel_out}/diff-less-{{lbl}}.json"])
 
+for lbl, p_prog, p_lib, s_prog in (
+    ("clang", "/rustbox-procps/programs-clang-18", "/rustbox-procps/oracle-clang-18/library/.libs", "/rustbox-shadow/programs-clang-18"),
+    ("gcc", "/rustbox-procps/programs-gcc", "/rustbox-procps/oracle-gcc/library/.libs", "/rustbox-shadow/programs-gcc"),
+):
+    jobs.append(["python3", "/work/tests/procps-oracle-differential.py", "--gcc-root", p_prog, "--gcc-library", p_lib, "--clang-root", "/nonexistent", "--clang-library", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-procps-{{lbl}}.json"])
+    jobs.append(["python3", "/work/tests/shadow-oracle-differential.py", "--gcc-root", s_prog, "--clang-root", "/nonexistent", "--clang-multicall", hybrid, "--output", f"/work/{rel_out}/diff-shadow-{{lbl}}.json"])
+
 def run_job(cmd):
     subprocess.run(cmd, check=True)
 
@@ -420,6 +427,58 @@ for case in (
     {{"applet": "patch", "arguments": ["--version"], "status": 0}},
     {{"applet": "less", "arguments": ["--version"], "status": 0}},
     {{"applet": "lessecho", "arguments": ["-a", "alpha"], "status": 0}},
+    {{"applet": "free", "arguments": ["--version"], "status": 0}},
+    {{"applet": "hugetop", "arguments": ["--version"], "status": 0}},
+    {{"applet": "procps-kill", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pgrep", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pidof", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pidwait", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pkill", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pmap", "arguments": ["--version"], "status": 0}},
+    {{"applet": "ps", "arguments": ["--version"], "status": 0}},
+    {{"applet": "pwdx", "arguments": ["--version"], "status": 0}},
+    {{"applet": "skill", "arguments": ["--version"], "status": 0}},
+    {{"applet": "slabtop", "arguments": ["--version"], "status": 0}},
+    {{"applet": "snice", "arguments": ["--version"], "status": 0}},
+    {{"applet": "sysctl", "arguments": ["--version"], "status": 0}},
+    {{"applet": "tload", "arguments": ["--version"], "status": 0}},
+    {{"applet": "top", "arguments": ["--version"], "status": 0}},
+    {{"applet": "procps-uptime", "arguments": ["--version"], "status": 0}},
+    {{"applet": "vmstat", "arguments": ["--version"], "status": 0}},
+    {{"applet": "w", "arguments": ["--version"], "status": 0}},
+    {{"applet": "watch", "arguments": ["--version"], "status": 0}},
+    {{"applet": "chage", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-chfn", "arguments": ["--help"], "status": 0}},
+    {{"applet": "chgpasswd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "chpasswd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-chsh", "arguments": ["--help"], "status": 0}},
+    {{"applet": "faillog", "arguments": ["--help"], "status": 0}},
+    {{"applet": "getsubids", "arguments": ["--help"], "status": 1}},
+    {{"applet": "gpasswd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "groupadd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "groupdel", "arguments": ["--help"], "status": 0}},
+    {{"applet": "groupmod", "arguments": ["--help"], "status": 0}},
+    {{"applet": "grpck", "arguments": ["--help"], "status": 0}},
+    {{"applet": "grpconv", "arguments": ["--help"], "status": 0}},
+    {{"applet": "grpunconv", "arguments": ["--help"], "status": 0}},
+    {{"applet": "lastlog", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-login", "arguments": ["--help"], "status": 1}},
+    {{"applet": "newgidmap", "arguments": ["--help"], "status": 1}},
+    {{"applet": "shadow-newgrp", "arguments": ["--help"], "status": 1}},
+    {{"applet": "newuidmap", "arguments": ["--help"], "status": 1}},
+    {{"applet": "newusers", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-nologin", "arguments": ["--help"], "status": 1}},
+    {{"applet": "passwd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "pwck", "arguments": ["--help"], "status": 0}},
+    {{"applet": "pwconv", "arguments": ["--help"], "status": 0}},
+    {{"applet": "pwunconv", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-su", "arguments": ["--help"], "status": 0}},
+    {{"applet": "useradd", "arguments": ["--help"], "status": 0}},
+    {{"applet": "userdel", "arguments": ["--help"], "status": 0}},
+    {{"applet": "usermod", "arguments": ["--help"], "status": 0}},
+    {{"applet": "shadow-vipw", "arguments": ["--help"], "status": 0}},
+    {{"applet": "sg", "arguments": ["--help"], "status": 1}},
+    {{"applet": "shadow-vigr", "arguments": ["--help"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -584,10 +643,14 @@ PY
         "patch_gcc": _norm(json.loads((out_dir / "diff-patch-gcc.json").read_text())),
         "less_clang": json.loads((out_dir / "diff-less-clang.json").read_text()),
         "less_gcc": json.loads((out_dir / "diff-less-gcc.json").read_text()),
+        "procps_clang": json.loads((out_dir / "diff-procps-clang.json").read_text()),
+        "procps_gcc": json.loads((out_dir / "diff-procps-gcc.json").read_text()),
+        "shadow_clang": json.loads((out_dir / "diff-shadow-clang.json").read_text()),
+        "shadow_gcc": json.loads((out_dir / "diff-shadow-gcc.json").read_text()),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-289.json"
+    receipt_path = ROOT / "evidence" / "native-wave-341.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

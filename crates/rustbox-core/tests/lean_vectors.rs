@@ -565,6 +565,22 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let m = rustbox_core::text_diff::sed_step_match(f, s, l);
         expected.push(format!("sedstep:{f}:{s}:{l}:{m}"));
     }
+    for sec in [0u64, 86399, 86400, 1796083200] {
+        let d = rustbox_core::procps_shadow::unix_sec_to_epoch_days(sec);
+        expected.push(format!("epochdays:{sec}:{d}"));
+    }
+    for (cur, minb) in [(0u64, 100000u64), (165536, 100000), (50000, 100000)] {
+        let nxt = rustbox_core::procps_shadow::subid_next_start(cur, minb);
+        expected.push(format!("subidstart:{cur}:{minb}:{nxt}"));
+    }
+    for (fa, af) in [(false, false), (true, false), (true, true)] {
+        let code = rustbox_core::procps_shadow::pmap_exit_code(fa, af);
+        expected.push(format!("pmapexit:{fa}:{af}:{code}"));
+    }
+    for (id, ln) in [(49u8, 22u16), (49, 21), (53, 43), (54, 86), (54, 10)] {
+        let ok = rustbox_core::procps_shadow::crypt_hash_body_valid_len(id, ln);
+        expected.push(format!("crypthashlen:{id}:{ln}:{ok}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
