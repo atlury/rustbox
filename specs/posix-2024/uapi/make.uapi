@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: make
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=make.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=make.html;
 synopsis "[SD]  make [-einpqrst] [-f makefile]...\n[-j maxjobs] [-k|-S]\n\n[macro[::[:]]=value...]\n[target_name...]";
 option -e "-e" noarg: Cause environment variables, including those with null values, to override macro assignments within makefiles.;
 option -f "-f makefile" arg: Specify a different makefile. The argument makefile is a pathname of a description file, which is also referred to as the makefile. A pathname of '-' shall denote the standard input. There can be multiple instances of this option, and they shall be processed in the order specifie;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: strings
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=strings.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=strings.html;
 synopsis "strings [-a] [-t format] [-n number]\n[file...]";
 option -a "-a" noarg: Scan files in their entirety. If -a is not specified, it is implementation-defined what portion of each file is scanned for strings.;
 option -n "-n number" arg: Specify the minimum string length, where the number argument is a positive decimal integer. The default shall be 4.;

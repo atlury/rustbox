@@ -1,2 +1,2 @@
 # POSIX.1-2024 XCU specification for utility: continue
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=continue.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=continue.html;

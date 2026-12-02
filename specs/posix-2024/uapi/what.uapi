@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: what
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=what.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=what.html;
 synopsis "[XSI]  what [-s] file...";
 option -s "-s" noarg: Write at most one identification string for each file. After locating and writing to standard output the identification string following the first pattern (if any) in a file, no further data shall be read from that file and the search shall recommence from the beginning of the ne;
 operand file "file": A pathname of a file to search.;

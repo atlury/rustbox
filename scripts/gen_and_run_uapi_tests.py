@@ -76,18 +76,42 @@ REJECT_PATTERNS = (
     b"protocol ",
 )
 
-def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=False):
+SPOOL_APPLETS = {"crontab", "at", "batch", "lp", "mailx", "uucp", "uustat", "uux"}
+
+def _make_prebaked_fixtures():
+    sccs_b = b"\x01h00000\n\x01s 00002/00000/00000\n\x01d D 1.1 26/12/01 12:00:00 root 1 0\n\x01c initial\n\x01e\n\x01u\n\x01U\n\x01t\n\x01T\n\x01I 1\nalpha beta 1 2\n\x01E 1\n"
+    tar_b = b""
+    with tempfile.TemporaryDirectory(prefix="uapi-pre-") as pd:
+        pf = os.path.join(pd, "sample.txt")
+        ps = os.path.join(pd, "s.test")
+        pt = os.path.join(pd, "sample.tar")
+        with open(pf, "wb") as fh:
+            fh.write(b"alpha beta 1 2\ngamma delta 3 4\n")
+        subprocess.run([ELF, "admin", f"-i{pf}", ps], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if os.path.exists(ps):
+            with open(ps, "rb") as fh:
+                sccs_b = fh.read()
+        subprocess.run([ELF, "tar", "-cf", pt, "-C", pd, "sample.txt"], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if os.path.exists(pt):
+            with open(pt, "rb") as fh:
+                tar_b = fh.read()
+    return sccs_b, tar_b
+
+SCCS_BYTES, TAR_BYTES = _make_prebaked_fixtures()
+
+def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=False, need_spools=False):
     env = dict(os.environ)
     env["LC_ALL"] = "C"
     env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
-    env["RUSTBOX_CRON_SPOOL"] = os.path.join(cwd, "spool-cron")
-    env["RUSTBOX_AT_SPOOL"] = os.path.join(cwd, "spool-at")
-    env["RUSTBOX_LP_SPOOL"] = os.path.join(cwd, "spool-lp")
-    env["RUSTBOX_MAIL_SPOOL"] = os.path.join(cwd, "spool-mail")
-    env["RUSTBOX_UUCP_SPOOL"] = os.path.join(cwd, "spool-uucp")
     env["MAIL"] = os.path.join(cwd, "sample.txt")
-    for sd in ("spool-cron", "spool-at", "spool-lp", "spool-mail", "spool-uucp"):
-        os.makedirs(os.path.join(cwd, sd), exist_ok=True)
+    if need_spools:
+        env["RUSTBOX_CRON_SPOOL"] = os.path.join(cwd, "spool-cron")
+        env["RUSTBOX_AT_SPOOL"] = os.path.join(cwd, "spool-at")
+        env["RUSTBOX_LP_SPOOL"] = os.path.join(cwd, "spool-lp")
+        env["RUSTBOX_MAIL_SPOOL"] = os.path.join(cwd, "spool-mail")
+        env["RUSTBOX_UUCP_SPOOL"] = os.path.join(cwd, "spool-uucp")
+        for sd in ("spool-cron", "spool-at", "spool-lp", "spool-mail", "spool-uucp"):
+            os.makedirs(os.path.join(cwd, sd), exist_ok=True)
     if posix_env:
         env["POSIXLY_CORRECT"] = "1"
     try:
@@ -127,10 +151,28 @@ def test_one(item):
             fh.write(b"alpha beta 1 2\ngamma delta 3 4\n")
         with open(f_b, "wb") as fh:
             fh.write(b"alpha beta 1 9\ngamma delta 3 4\n")
+        if app in {"c17", "cflow", "ctags", "cxref", "xgettext", "msgfmt"}:
+            with open(os.path.join(td, "t.c"), "wb") as fh:
+                fh.write(b"int main(void) { return 0; }\n")
+            with open(os.path.join(td, "t.po"), "wb") as fh:
+                fh.write(b'msgid "hello"\nmsgstr "bonjour"\n')
+        if app == "make":
+            with open(os.path.join(td, "Makefile"), "wb") as fh:
+                fh.write(b"all:\n\t@true\n")
+        if app == "ar":
+            ar_hdr = b"sample.txt/     0           0     0     644     2\x60\n"
+            with open(os.path.join(td, "sample.a"), "wb") as fh:
+                fh.write(b"!<arch>\n" + ar_hdr + b"a\n")
+        if app in {"admin", "delta", "get", "prs", "rmdel", "sact", "unget", "val"}:
+            with open(os.path.join(td, "s.test"), "wb") as fh:
+                fh.write(SCCS_BYTES)
+        if app == "tar" and TAR_BYTES:
+            with open(os.path.join(td, "sample.tar"), "wb") as fh:
+                fh.write(TAR_BYTES)
 
         raw_args = [a.replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td) for a in probe["args"]]
         stdin_b = probe.get("stdin", "alpha beta 1 2\n").encode("utf-8")
-        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"))
+        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"), need_spools=(app in SPOOL_APPLETS))
         if c_to:
             return {**item, "verdict": "FAIL", "detail": "timeout"}
 
@@ -385,16 +427,18 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
     for p in sorted(XCU_UAPI_DIR.glob("*.uapi")):
         util = p.stem
         is_chap = util.startswith("V3_chap")
-        in_rb = (util in shipped) or (util == "awk" and "gawk" in shipped)
-        app = "awk" if util == "awk" and "awk" in shipped else util
         if is_chap:
-            in_rb = True
+            app = "sh"
+            in_rb = "sh" in shipped
+        else:
+            in_rb = (util in shipped) or (util == "awk" and "gawk" in shipped)
+            app = "awk" if util == "awk" and "awk" in shipped else util
         for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             ln = raw.strip()
             if not ln or ln.startswith("#") or ln.startswith("meta ") or ln.startswith("synopsis "):
                 continue
             item_id = f"xcu:{util}:{lineno}"
-            base = {"id": item_id, "source": f"{p.name}:{lineno}", "utility": util, "applet": app, "in_rustbox": False if is_chap else in_rb, "raw": ln[:180]}
+            base = {"id": item_id, "source": f"{p.name}:{lineno}", "utility": util, "applet": app, "in_rustbox": in_rb, "raw": ln[:180]}
             if ln.startswith("option "):
                 m = re.match(r'^option\s+(\S+)\s+"([^"]+)"\s+(arg|noarg):', ln)
                 if m:
@@ -490,6 +534,160 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                             probe["args"] = [flag]
                         else:
                             probe["args"] = args + ["-H"]
+                    elif app == "sh":
+                        if flag == "-c":
+                            probe["args"] = ["-c", "true"]
+                        elif flag in {"-i", "-s"}:
+                            probe["args"] = [flag]
+                            probe["stdin"] = "exit 0\n"
+                        else:
+                            probe["args"] = args + ["-c", "true"]
+                    elif app == "command":
+                        probe["args"] = args + ["true"]
+                    elif app == "fc":
+                        if flag == "-e":
+                            probe["args"] = ["-e", "true", "-l"]
+                        elif flag == "-s":
+                            probe["args"] = ["-s"]
+                        else:
+                            probe["args"] = args
+                    elif app == "read":
+                        probe["args"] = ["-d", ":", "x"] if flag == "-d" else args + ["x"]
+                    elif app == "unalias":
+                        probe["args"] = ["-a"] if flag == "-a" else ["nonexistent"]
+                    elif app == "ar":
+                        if flag in {"-r", "-q"}:
+                            probe["args"] = [flag, "{DIR}/t.a", "{FILE1}"]
+                        elif flag in {"-a", "-b", "-i"}:
+                            probe["args"] = ["-r", flag, "sample.txt", "{DIR}/sample.a", "{FILE1}"]
+                        elif flag in {"-d", "-m", "-p", "-t", "-x"}:
+                            probe["args"] = [flag, "{DIR}/sample.a", "sample.txt"]
+                        else:
+                            probe["args"] = ["-r", flag, "{DIR}/t.a", "{FILE1}"]
+                    elif app == "nm":
+                        if flag == "-f":
+                            probe["args"] = ["-f", "posix", "{FILE1}"]
+                        elif flag == "-t":
+                            probe["args"] = ["-t", "x", "{FILE1}"]
+                        else:
+                            probe["args"] = args + ["{FILE1}"]
+                    elif app == "strings":
+                        if flag == "-t":
+                            probe["args"] = ["-t", "x", "{FILE1}"]
+                        elif flag == "-n":
+                            probe["args"] = ["-n", "4", "{FILE1}"]
+                        else:
+                            probe["args"] = args + ["{FILE1}"]
+                    elif app == "c17":
+                        if flag in {"-E", "-c", "-g", "-s"}:
+                            probe["args"] = [flag, "{DIR}/t.c"]
+                        elif flag == "-O":
+                            probe["args"] = ["-O", "1", "-E", "{DIR}/t.c"]
+                        elif flag in {"-D", "-U"}:
+                            probe["args"] = [flag, "X=1" if flag == "-D" else "X", "-E", "{DIR}/t.c"]
+                        elif flag in {"-I", "-L", "-R"}:
+                            probe["args"] = [flag, "{DIR}", "-E", "{DIR}/t.c"]
+                        elif flag == "-o":
+                            probe["args"] = ["-o", "{DIR}/out", "-E", "{DIR}/t.c"]
+                        elif flag == "-B":
+                            probe["args"] = ["-B", "static", "-E", "{DIR}/t.c"]
+                        elif flag == "-l":
+                            probe["args"] = ["-E", "{DIR}/t.c", "-l", "c"]
+                        else:
+                            probe["args"] = args + ["-E", "{DIR}/t.c"]
+                    elif app == "make":
+                        if flag == "-f":
+                            probe["args"] = ["-f", "{DIR}/Makefile"]
+                        elif flag == "-C":
+                            probe["args"] = ["-C", "{DIR}"]
+                        else:
+                            probe["args"] = args + ["-f", "{DIR}/Makefile"]
+                    elif app in {"cflow", "ctags", "cxref"}:
+                        if flag == "-d":
+                            probe["args"] = ["-d", "2", "{DIR}/t.c"]
+                        elif flag == "-i":
+                            probe["args"] = ["-i", "x", "{DIR}/t.c"]
+                        elif flag == "-w":
+                            probe["args"] = ["-w", "80", "{DIR}/t.c"]
+                        elif flag in {"-f", "-o"}:
+                            probe["args"] = [flag, "{DIR}/out", "{DIR}/t.c"]
+                        else:
+                            probe["args"] = args + ["{DIR}/t.c"]
+                    elif app == "gettext":
+                        probe["args"] = args + ["hello"]
+                    elif app == "ngettext":
+                        probe["args"] = args + ["one", "many", "2"]
+                    elif app == "msgfmt":
+                        if flag == "-o":
+                            probe["args"] = ["-o", "{DIR}/out.mo", "{DIR}/t.po"]
+                        elif flag == "-D":
+                            probe["args"] = ["-D", "{DIR}", "{DIR}/t.po"]
+                        else:
+                            probe["args"] = args + ["{DIR}/t.po"]
+                    elif app == "xgettext":
+                        if flag == "-d":
+                            probe["args"] = ["-d", "dom", "-o", "{DIR}/out.pot", "{DIR}/t.c"]
+                        elif flag == "-p":
+                            probe["args"] = ["-p", "{DIR}", "-o", "out.pot", "{DIR}/t.c"]
+                        elif flag == "-K":
+                            probe["args"] = ["-K_", "-o", "{DIR}/out.pot", "{DIR}/t.c"]
+                        elif flag == "-x":
+                            probe["args"] = ["-x", "{DIR}/t.po", "-o", "{DIR}/out.pot", "{DIR}/t.c"]
+                        else:
+                            probe["args"] = args + ["-o", "{DIR}/out.pot", "{DIR}/t.c"]
+                    elif app in {"admin", "delta", "get", "prs", "rmdel", "sact", "unget", "val"}:
+                        probe["stdin"] = ""
+                        if app == "admin":
+                            if flag == "-n":
+                                probe["args"] = ["-n", "{DIR}/s.new"]
+                            elif flag == "-i":
+                                probe["args"] = [f"-i{chr(123)}FILE1{chr(125)}", "{DIR}/s.new2"]
+                            elif flag == "-t":
+                                probe["args"] = [f"-t{chr(123)}FILE1{chr(125)}", "{DIR}/s.test"]
+                            elif flag in {"-r"}:
+                                probe["args"] = ["-n", "-r1.1", "{DIR}/s.new3"]
+                            elif flag in {"-f"}:
+                                probe["args"] = ["-fb", "{DIR}/s.test"]
+                            elif flag in {"-d"}:
+                                probe["args"] = ["-db", "{DIR}/s.test"]
+                            elif flag in {"-a", "-e"}:
+                                probe["args"] = [f"{flag}root", "{DIR}/s.test"]
+                            elif flag == "-m":
+                                probe["args"] = ["-n", "-m1", "{DIR}/s.new4"]
+                            elif flag == "-y":
+                                probe["args"] = ["-n", "-yok", "{DIR}/s.new5"]
+                            else:
+                                probe["args"] = args + ["{DIR}/s.test"]
+                        elif flag == "-r":
+                            probe["args"] = ["-r1.1", "{DIR}/s.test"]
+                        elif flag in {"-c", "-d", "-i", "-m", "-x", "-y"} or (app == "delta" and flag == "-g"):
+                            val_map = {"-c": "99", "-d": ":I:", "-g": "1.1", "-i": "1.1", "-m": "test", "-x": "1.1", "-y": "ok"}
+                            probe["args"] = [flag + val_map[flag], "{DIR}/s.test"]
+                        else:
+                            probe["args"] = args + ["{DIR}/s.test"]
+                    elif app == "sccs":
+                        if flag == "-d":
+                            probe["args"] = ["-d", "{DIR}", "tell"]
+                        elif flag == "-p":
+                            probe["args"] = ["-p", "SCCS", "tell"]
+                        else:
+                            probe["args"] = [flag, "tell"]
+                    elif app == "what":
+                        probe["args"] = args + ["{FILE1}"]
+                    elif app == "uucp":
+                        probe["args"] = args + ["{FILE1}", "{DIR}/dst"]
+                    elif app == "uustat":
+                        if flag in {"-k", "-r"}:
+                            probe["args"] = [flag, "job1"]
+                        elif flag == "-s":
+                            probe["args"] = ["-s", "local"]
+                        elif flag == "-u":
+                            probe["args"] = ["-u", "root"]
+                        else:
+                            probe["args"] = args
+                    elif app == "uux":
+                        probe["args"] = args + ["true"]
+                        probe["stdin"] = ""
                     items.append({**base, "kind": "option", "exec_probe": probe})
                     continue
             elif ln.startswith("special_var "):

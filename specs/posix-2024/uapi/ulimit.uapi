@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: ulimit
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=ulimit.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=ulimit.html;
 synopsis "ulimit [-H|-S] -a\n\n\n\n[XSI] ulimit [-H|-S] [-c|-d|-f|-n|-s|-t|-v] [newlimit]";
 option -H "-H" noarg: Report hard limit(s) or set only a hard limit.;
 option -S "-S" noarg: Report soft limit(s) or set only a soft limit.;

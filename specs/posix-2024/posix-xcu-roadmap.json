@@ -22,75 +22,14 @@
       "tables": 0
     }
   ],
-  "currently_shipped_in_rustbox": 113,
+  "currently_shipped_in_rustbox": 171,
   "expansion_tranches": {
-    "tranche_a_shell_and_builtins": [
-      "alias",
-      "bg",
-      "break",
-      "cd",
-      "colon",
-      "command",
-      "continue",
-      "dot",
-      "eval",
-      "exec",
-      "exit",
-      "export",
-      "fc",
-      "fg",
-      "getopts",
-      "hash",
-      "jobs",
-      "read",
-      "readonly",
-      "return",
-      "set",
-      "sh",
-      "shift",
-      "times",
-      "trap",
-      "type",
-      "ulimit",
-      "umask",
-      "unalias",
-      "unset",
-      "wait"
-    ],
+    "tranche_a_shell_and_builtins": [],
     "tranche_b_core_posix_utilities": [],
-    "tranche_c_toolchain_and_dev": [
-      "ar",
-      "c17",
-      "cflow",
-      "ctags",
-      "cxref",
-      "gencat",
-      "gettext",
-      "make",
-      "msgfmt",
-      "ngettext",
-      "nm",
-      "strings",
-      "strip",
-      "xgettext"
-    ],
-    "tranche_d_optional_xsi_up_sccs_uucp": [
-      "admin",
-      "delta",
-      "get",
-      "prs",
-      "rmdel",
-      "sact",
-      "sccs",
-      "unget",
-      "uucp",
-      "uustat",
-      "uux",
-      "val",
-      "what"
-    ]
+    "tranche_c_toolchain_and_dev": [],
+    "tranche_d_optional_xsi_up_sccs_uucp": []
   },
-  "missing_from_rustbox_count": 58,
+  "missing_from_rustbox_count": 0,
   "schema": 1,
   "standard": "POSIX.1-2024 XCU",
   "total_xcu_utilities": 171,
@@ -134,7 +73,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "admin",
       "stdin_dash": true,
       "total_items": 63
@@ -156,7 +95,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "alias",
       "stdin_dash": false,
       "total_items": 23
@@ -178,7 +117,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ar",
       "stdin_dash": false,
       "total_items": 62
@@ -332,7 +271,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "bg",
       "stdin_dash": false,
       "total_items": 16
@@ -354,7 +293,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "break",
       "stdin_dash": false,
       "total_items": 0
@@ -376,7 +315,7 @@
         "table_items": 22,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "c17",
       "stdin_dash": false,
       "total_items": 137
@@ -442,7 +381,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "cd",
       "stdin_dash": true,
       "total_items": 48
@@ -464,7 +403,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "cflow",
       "stdin_dash": false,
       "total_items": 28
@@ -596,7 +535,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "colon",
       "stdin_dash": false,
       "total_items": 0
@@ -640,7 +579,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "command",
       "stdin_dash": false,
       "total_items": 39
@@ -684,7 +623,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "continue",
       "stdin_dash": false,
       "total_items": 0
@@ -772,7 +711,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ctags",
       "stdin_dash": false,
       "total_items": 26
@@ -816,7 +755,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "cxref",
       "stdin_dash": false,
       "total_items": 27
@@ -882,7 +821,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "delta",
       "stdin_dash": true,
       "total_items": 45
@@ -970,7 +909,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "dot",
       "stdin_dash": false,
       "total_items": 0
@@ -1080,7 +1019,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "eval",
       "stdin_dash": false,
       "total_items": 0
@@ -1124,7 +1063,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "exec",
       "stdin_dash": false,
       "total_items": 0
@@ -1146,7 +1085,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "exit",
       "stdin_dash": false,
       "total_items": 0
@@ -1190,7 +1129,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "export",
       "stdin_dash": false,
       "total_items": 0
@@ -1256,7 +1195,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "fc",
       "stdin_dash": false,
       "total_items": 48
@@ -1278,7 +1217,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "fg",
       "stdin_dash": false,
       "total_items": 15
@@ -1388,7 +1327,7 @@
         "table_items": 9,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "gencat",
       "stdin_dash": true,
       "total_items": 49
@@ -1410,7 +1349,7 @@
         "table_items": 18,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "get",
       "stdin_dash": true,
       "total_items": 95
@@ -1454,7 +1393,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "getopts",
       "stdin_dash": false,
       "total_items": 40
@@ -1476,7 +1415,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "gettext",
       "stdin_dash": false,
       "total_items": 50
@@ -1520,7 +1459,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "hash",
       "stdin_dash": false,
       "total_items": 21
@@ -1652,7 +1591,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "jobs",
       "stdin_dash": false,
       "total_items": 25
@@ -1960,7 +1899,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "make",
       "stdin_dash": true,
       "total_items": 270
@@ -2092,7 +2031,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "msgfmt",
       "stdin_dash": false,
       "total_items": 59
@@ -2158,7 +2097,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ngettext",
       "stdin_dash": false,
       "total_items": 50
@@ -2224,7 +2163,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "nm",
       "stdin_dash": false,
       "total_items": 34
@@ -2422,7 +2361,7 @@
         "table_items": 53,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "prs",
       "stdin_dash": true,
       "total_items": 95
@@ -2488,7 +2427,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "read",
       "stdin_dash": true,
       "total_items": 43
@@ -2532,7 +2471,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "readonly",
       "stdin_dash": false,
       "total_items": 0
@@ -2598,7 +2537,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "return",
       "stdin_dash": false,
       "total_items": 0
@@ -2642,7 +2581,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "rmdel",
       "stdin_dash": true,
       "total_items": 22
@@ -2686,7 +2625,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "sact",
       "stdin_dash": true,
       "total_items": 18
@@ -2708,7 +2647,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "sccs",
       "stdin_dash": false,
       "total_items": 59
@@ -2752,7 +2691,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "set",
       "stdin_dash": false,
       "total_items": 0
@@ -2774,7 +2713,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "sh",
       "stdin_dash": true,
       "total_items": 255
@@ -2796,7 +2735,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "shift",
       "stdin_dash": false,
       "total_items": 0
@@ -2884,7 +2823,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "strings",
       "stdin_dash": false,
       "total_items": 24
@@ -2906,7 +2845,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "strip",
       "stdin_dash": false,
       "total_items": 14
@@ -3104,7 +3043,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "times",
       "stdin_dash": false,
       "total_items": 0
@@ -3192,7 +3131,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "trap",
       "stdin_dash": false,
       "total_items": 0
@@ -3280,7 +3219,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "type",
       "stdin_dash": false,
       "total_items": 12
@@ -3302,7 +3241,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ulimit",
       "stdin_dash": false,
       "total_items": 40
@@ -3324,7 +3263,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "umask",
       "stdin_dash": true,
       "total_items": 31
@@ -3346,7 +3285,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "unalias",
       "stdin_dash": false,
       "total_items": 16
@@ -3434,7 +3373,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "unget",
       "stdin_dash": true,
       "total_items": 22
@@ -3500,7 +3439,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "unset",
       "stdin_dash": false,
       "total_items": 0
@@ -3522,7 +3461,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "uucp",
       "stdin_dash": false,
       "total_items": 28
@@ -3588,7 +3527,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "uustat",
       "stdin_dash": false,
       "total_items": 21
@@ -3610,7 +3549,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "uux",
       "stdin_dash": true,
       "total_items": 34
@@ -3632,7 +3571,7 @@
         "table_items": 0,
         "xrat_refs": 0
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "val",
       "stdin_dash": true,
       "total_items": 23
@@ -3676,7 +3615,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "wait",
       "stdin_dash": false,
       "total_items": 24
@@ -3720,7 +3659,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "what",
       "stdin_dash": false,
       "total_items": 22
@@ -3808,7 +3747,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "xgettext",
       "stdin_dash": true,
       "total_items": 53

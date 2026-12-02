@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: sact
-meta guideline_12_2=false stdin_dash=true in_rustbox=false source=sact.html;
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=sact.html;
 synopsis "[XSI]  sact file...";
 operand file "file": A pathname of an existing SCCS file or a directory. If file is a directory, the sact utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files s;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: xgettext
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=xgettext.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=xgettext.html;
 synopsis "[CD]  xgettext [-j] [-n] [-d default-domain]\n[-K keyword-spec]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-p pathname] file...\n\n\n\nxgettext -a [-n] [-d default-domain] [-p pathname]\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-x exclude-file] file...";
 option -a "-a" noarg: Extract all strings, not just those found in calls to gettext family functions. Only one dot-po file shall be created.;
 option -d "-d default-domain" arg: Name the default output file default-domain.po instead of messages.po.;

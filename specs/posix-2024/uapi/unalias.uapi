@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: unalias
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=unalias.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=unalias.html;
 synopsis "unalias alias-name...\n\n\n\nunalias -a";
 option -a "-a" noarg: Remove all alias definitions from the current shell execution environment.;
 operand alias-name "alias-name": The name of an alias to be removed.;

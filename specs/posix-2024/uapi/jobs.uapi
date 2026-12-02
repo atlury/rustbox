@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: jobs
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=jobs.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=jobs.html;
 synopsis "[UP]  jobs [-l|-p] [job_id...]";
 option -l "-l" noarg: (The letter ell.) Provide more information about each job listed. See STDOUT for details.;
 option -p "-p" noarg: Display only the process IDs for the process group leaders of job-control background jobs and the process IDs associated with non-job-control background jobs (if supported).;

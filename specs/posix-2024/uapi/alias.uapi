@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: alias
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=alias.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=alias.html;
 synopsis "alias [alias-name[=string]...]";
 operand alias-name "alias-name": Write the alias definition to standard output.;
 operand alias-name=string "alias-name=string": Assign the value of string to the alias alias-name.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: hash
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=hash.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=hash.html;
 synopsis "hash [utility...]\n\n\n\nhash -r";
 option -r "-r" noarg: Forget all previously remembered utility locations.;
 operand utility "utility": The name of a utility to be searched for and added to the list of remembered locations. If the search does not find utility, it is unspecified whether or not this is treated as an error. If utility contains one or more <slash> characters, the results are unspecified.;

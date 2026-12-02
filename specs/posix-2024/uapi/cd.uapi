@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: cd
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=cd.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=cd.html;
 synopsis "cd [-L] [directory]\n\n\n\ncd -P [-e] [directory]";
 option -e "-e" noarg: If the -P option is in effect, the current working directory is successfully changed, and the correct value of the PWD environment variable cannot be determined, exit with exit status 1.;
 option -L "-L" noarg: Handle the operand dot-dot logically; symbolic link components shall not be resolved before dot-dot components are processed (see steps 8. and 9. in the DESCRIPTION).;

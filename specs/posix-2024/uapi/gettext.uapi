@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: gettext
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=gettext.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=gettext.html;
 synopsis "gettext [-e|-E] [-d textdomain] [textdomain] msgid\n\n\n\ngettext [-e|-E] [-n] -s [-d textdomain]\nmsgid...\n\n\n\nngettext [-e|-E] [-d textdomain] [textdomain] msgid\nmsgid_plural n";
 option -d "-d textdomain" arg: Retrieve the translated message from the domain textdomain, if textdomain is not specified as an operand.;
 option -e "-e" noarg: Process C-language escape sequences in msgid and msgid_plural operands.;

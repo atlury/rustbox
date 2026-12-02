@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: cxref
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=cxref.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=cxref.html;
 synopsis "[XSI]  cxref [-cs] [-o file] [-w num]\n[-D name[=def]]... [-I dir]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-U name]... file...";
 option -c "-c" noarg: Write a combined cross-reference of all input files.;
 option -s "-s" noarg: Operate silently; do not print input filenames.;

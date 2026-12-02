@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: get
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=get.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=get.html;
 synopsis "[XSI]  get [-begkmnlLpst] [-c cutoff] [-i\nlist] [-r SID] [-x list] file...";
 option -r "-r SID" arg: Indicate the SCCS Identification String (SID) of the version (delta) of an SCCS file to be retrieved. The table shows, for the most useful cases, what version of an SCCS file is retrieved (as well as the SID of the version to be eventually created by delta if the -e option is als;
 option -c "-c cutoff" arg: Indicate the cutoff date-time, in the form: YY[MM[DD[HH[MM[SS]]]]] For the YY component, values in the range [69,99] shall refer to years 1969 to 1999 inclusive, and values in the range [00,68] shall refer to years 2000 to 2068 inclusive.;

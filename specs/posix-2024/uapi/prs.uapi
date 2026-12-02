@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: prs
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=prs.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=prs.html;
 synopsis "[XSI]  prs [-a] [-d dataspec]\n[-r[SID]] file...\n\n\n\nprs [-e|-l] -c cutoff [-d dataspec]\nfile...\n\n\n\nprs [-e|-l] -r[SID] [-d dataspec]\nfile...";
 option -d "-d dataspec" arg: Specify the output data specification. The dataspec shall be a string consisting of SCCS file data keywords (see Data Keywords) interspersed with optional user-supplied text.;
 option -r "-r[SID]" arg: Specify the SCCS identification string (SID) of a delta for which information is desired. If no SID option-argument is specified, the SID of the most recently created delta shall be assumed.;

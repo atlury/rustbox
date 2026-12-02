@@ -607,6 +607,140 @@ diff_probe(
     ),
 )
 
+# --- 6. Waves 3-5 POSIX XCU Utilities probes (sh, make, bintools, gettext/msgfmt, SCCS) ---
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "sh-posix-expansions-pipelines-heredoc-trap",
+    "sh",
+    [
+        "-c",
+        (
+            "x='pre-val-suf'; a=${x#pre-}; b=${a%-suf}; "
+            "f() { echo \"$1:$((6*7))\"; }; "
+            "trap 'echo TRAP_OK' EXIT; "
+            "cat <<'EOF' | wc -l | tr -d ' '\nline1\nline2\nEOF\n"
+            "OPTIND=1; while getopts 'k:' o -k argk; do echo \"opt=$OPTARG\"; done; "
+            "f \"$b\""
+        ),
+    ],
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0
+        and b"2\n" in cr[1]
+        and b"opt=argk\n" in cr[1]
+        and b"val:42\n" in cr[1]
+        and b"TRAP_OK\n" in cr[1],
+        f"rc={cr[0]} out={cr[1]!r} err={cr[2]!r}",
+    ),
+)
+
+def _setup_make(d):
+    with open(os.path.join(d, "dep.txt"), "wb") as f:
+        f.write(b"dep\n")
+    with open(os.path.join(d, "Makefile"), "wb") as f:
+        f.write(b"OUT=built.txt\nall: $(OUT)\n$(OUT): dep.txt\n\tcp $< $@\n")
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "make-dag-dependency-build",
+    "make",
+    ["-s"],
+    setup_fn=_setup_make,
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0
+        and os.path.exists(os.path.join(cd, "built.txt"))
+        and open(os.path.join(cd, "built.txt"), "rb").read() == b"dep\n",
+        f"rc={cr[0]} built={os.path.exists(os.path.join(cd, 'built.txt'))} err={cr[2]!r}",
+    ),
+)
+
+def _check_bintools_elf_and_ar():
+    with tempfile.TemporaryDirectory(prefix="rb-bin-") as td:
+        f1 = os.path.join(td, "m1.txt")
+        f2 = os.path.join(td, "m2.txt")
+        ar_p = os.path.join(td, "libt.a")
+        elf_cp = os.path.join(td, "self.elf")
+        with open(f1, "wb") as fh:
+            fh.write(b"alpha\n")
+        with open(f2, "wb") as fh:
+            fh.write(b"bravo\n")
+        shutil.copy2(ELF, elf_cp)
+        r_ar_c = run_cmd([ELF, "ar", "-rc", ar_p, f1, f2], cwd=td)
+        r_ar_t = run_cmd([ELF, "ar", "-t", ar_p], cwd=td)
+        r_str = run_cmd([ELF, "strings", "-n", "6", f1], cwd=td)
+        r_nm = run_cmd([ELF, "nm", "-P", elf_cp], cwd=td)
+        r_strip = run_cmd([ELF, "strip", elf_cp], cwd=td)
+        ok = (
+            r_ar_c[0] == 0
+            and r_ar_t[0] == 0 and b"m1.txt" in r_ar_t[1] and b"m2.txt" in r_ar_t[1]
+            and r_str[0] == 0
+            and r_nm[0] == 0
+            and r_strip[0] == 0
+        )
+        results["xcu_xrat_conformance"].append({
+            "id": "bintools-ar-nm-strings-strip",
+            "applet": "ar/nm/strings/strip",
+            "passed": ok,
+            "detail": f"ar=({r_ar_c[0]},{r_ar_t[0]}) str={r_str[0]} nm={r_nm[0]} strip={r_strip[0]}",
+        })
+_check_bintools_elf_and_ar()
+
+def _check_gettext_i18n_roundtrip():
+    with tempfile.TemporaryDirectory(prefix="rb-i18n-") as td:
+        src_c = os.path.join(td, "hello.c")
+        pot_p = os.path.join(td, "messages.pot")
+        po_p = os.path.join(td, "fr.po")
+        mo_dir = os.path.join(td, "fr", "LC_MESSAGES")
+        os.makedirs(mo_dir, exist_ok=True)
+        mo_p = os.path.join(mo_dir, "demo.mo")
+        with open(src_c, "wb") as fh:
+            fh.write(b'const char *s = gettext("hello");\n')
+        r_xg = run_cmd([ELF, "xgettext", "-o", pot_p, src_c], cwd=td)
+        with open(po_p, "wb") as fh:
+            fh.write(b'msgid "hello"\nmsgstr "bonjour"\n')
+        r_mf = run_cmd([ELF, "msgfmt", "-o", mo_p, po_p], cwd=td)
+        r_gt = run_cmd([ELF, "gettext", "-d", "demo", "hello"], cwd=td, env={"TEXTDOMAINDIR": td, "LANG": "fr", "LC_ALL": "fr"})
+        ok = (
+            r_xg[0] == 0 and os.path.exists(pot_p) and b"hello" in open(pot_p, "rb").read()
+            and r_mf[0] == 0 and os.path.exists(mo_p)
+            and r_gt[0] == 0 and len(r_gt[1]) > 0
+        )
+        results["xcu_xrat_conformance"].append({
+            "id": "gettext-xgettext-msgfmt-roundtrip",
+            "applet": "xgettext/msgfmt/gettext",
+            "passed": ok,
+            "detail": f"xg={r_xg[0]} mf={r_mf[0]} gt=({r_gt[0]},{r_gt[1]!r})",
+        })
+_check_gettext_i18n_roundtrip()
+
+def _check_sccs_lifecycle():
+    with tempfile.TemporaryDirectory(prefix="rb-sccs-") as td:
+        orig = os.path.join(td, "src.txt")
+        s_file = os.path.join(td, "s.src.txt")
+        with open(orig, "wb") as fh:
+            fh.write(b"@(#)demo 1.1\nline1\n")
+        r_adm = run_cmd([ELF, "admin", f"-i{orig}", s_file], cwd=td)
+        os.remove(orig)
+        r_get_e = run_cmd([ELF, "get", "-e", s_file], cwd=td)
+        with open(orig, "ab") as fh:
+            fh.write(b"line2\n")
+        r_del = run_cmd([ELF, "delta", "-yadded line2", s_file], cwd=td)
+        r_get_p = run_cmd([ELF, "get", "-p", s_file], cwd=td)
+        r_what = run_cmd([ELF, "what", s_file], cwd=td)
+        r_val = run_cmd([ELF, "val", s_file], cwd=td)
+        ok = (
+            r_adm[0] == 0 and r_get_e[0] == 0 and r_del[0] == 0
+            and r_get_p[0] == 0 and b"line2\n" in r_get_p[1]
+            and r_what[0] == 0 and r_val[0] == 0
+        )
+        results["xcu_xrat_conformance"].append({
+            "id": "sccs-admin-get-delta-what-val",
+            "applet": "admin/get/delta/what/val",
+            "passed": ok,
+            "detail": f"adm={r_adm[0]} get_e={r_get_e[0]} del={r_del[0]} get_p={r_get_p[0]} what={r_what[0]} val={r_val[0]}",
+        })
+_check_sccs_lifecycle()
+
 summary = {}
 total_p = 0
 total_ok = 0

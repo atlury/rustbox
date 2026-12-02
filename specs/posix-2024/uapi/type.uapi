@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: type
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=type.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=type.html;
 synopsis "[XSI]  type name...";
 operand name "name": A name to be interpreted.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);

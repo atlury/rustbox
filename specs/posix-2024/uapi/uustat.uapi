@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: uustat
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=uustat.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=uustat.html;
 synopsis "[UU]  uustat [-q|-k jobid|-r jobid]\n\n\n\nuustat [-s system] [-u user]";
 option -q "-q" noarg: Write the jobs queued for each machine.;
 option -k "-k jobid" arg: Kill the uucp request whose job identification is jobid. The application shall ensure that the killed uucp request belongs to the person invoking uustat unless that user has appropriate privileges.;

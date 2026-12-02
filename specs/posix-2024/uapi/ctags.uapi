@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: ctags
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=ctags.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=ctags.html;
 synopsis "[CD SD]  ctags [-a] [-f tagsfile] pathname...\n\n\n\nctags -x pathname...";
 option -a "-a" noarg: Append to tagsfile.;
 option -f "-f tagsfile" arg: Write the object locator lists into tagsfile instead of the default file named tags in the current directory.;

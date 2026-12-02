@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: cflow
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=cflow.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=cflow.html;
 synopsis "[XSI]  cflow [-r] [-d num] [-D\nname[=def]]... [-i incl] [-I\ndir]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-U dir]... file...";
 option -d "-d num" arg: Indicate the depth at which the flowgraph is cut off. The application shall ensure that the argument num is a decimal integer. By default this is a very large number (typically greater than 32000). Attempts to set the cut-off depth to a non-positive integer shall be ignored.;
 option -i "-i incl" arg: Increase the number of included symbols. The incl option-argument is one of the following characters:;

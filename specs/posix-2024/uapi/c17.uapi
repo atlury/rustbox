@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: c17
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=c17.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=c17.html;
 synopsis "[CD]  c17 [options...] pathname [[pathname]\n[-I directory]\n \u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-L\ndirectory] [-l library] [-R directory]]...";
 option -B "-B mode" arg: If mode is dynamic, produce a dynamically linked executable file. If the -B option is present with -c, -E, or -G, the result is unspecified.;
 option -c "-c" noarg: Suppress the link-edit phase of the compilation, and do not remove any object files that are produced. The application shall ensure that all operands are of the form file.c or file.i.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: strip
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=strip.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=strip.html;
 synopsis "[SD]  strip file...";
 operand file "file": A pathname referring to a strippable file.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);

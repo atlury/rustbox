@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: umask
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=umask.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=umask.html;
 synopsis "umask [-S] [mask]";
 option -S "-S" noarg: Produce symbolic output.;
 operand mask "mask": A string specifying the new file mode creation mask. The string is treated in the same way as the mode operand described in the EXTENDED DESCRIPTION section for chmod. For a symbolic_mode value, the new value of the file mode creation mask shall be the logical complement of the f;

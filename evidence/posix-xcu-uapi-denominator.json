@@ -1,59 +1,54 @@
 {
   "by_kind": {
     "bnf_token": {
-      "UNIMPLEMENTED_UTILITY": 17,
-      "UNMAPPED_PROSE": 47
+      "UNMAPPED_PROSE": 64
     },
     "builtin": {
       "PASS": 90,
-      "UNIMPLEMENTED_UTILITY": 150,
-      "UNMAPPED_PROSE": 507
+      "UNMAPPED_PROSE": 657
     },
     "error_consequence": {
       "PASS": 10,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 1,
-      "UNIMPLEMENTED_UTILITY": 43,
-      "UNMAPPED_PROSE": 102
+      "UNMAPPED_PROSE": 145
     },
     "option": {
-      "PASS": 422,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 20,
-      "UNIMPLEMENTED_UTILITY": 190
+      "PASS": 612,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 20
     },
     "prose": {
-      "UNIMPLEMENTED_UTILITY": 2401,
-      "UNMAPPED_PROSE": 6090
+      "UNMAPPED_PROSE": 8491
     },
     "special_var": {
       "PASS": 16
     },
     "table": {
-      "UNIMPLEMENTED_UTILITY": 183,
-      "UNMAPPED_PROSE": 284
+      "UNMAPPED_PROSE": 467
     },
     "xrat": {
-      "UNIMPLEMENTED_UTILITY": 27,
-      "UNMAPPED_PROSE": 103
+      "UNMAPPED_PROSE": 130
     }
   },
   "by_utility": {
     "V3_chap01": {
-      "UNIMPLEMENTED_UTILITY": 142
+      "UNMAPPED_PROSE": 142
     },
     "V3_chap02": {
-      "UNIMPLEMENTED_UTILITY": 720
+      "UNMAPPED_PROSE": 720
     },
     "[": {
       "UNMAPPED_PROSE": 64
     },
     "admin": {
-      "UNIMPLEMENTED_UTILITY": 75
+      "PASS": 12,
+      "UNMAPPED_PROSE": 63
     },
     "alias": {
-      "UNIMPLEMENTED_UTILITY": 23
+      "UNMAPPED_PROSE": 23
     },
     "ar": {
-      "UNIMPLEMENTED_UTILITY": 62
+      "PASS": 16,
+      "UNMAPPED_PROSE": 46
     },
     "asa": {
       "UNMAPPED_PROSE": 21
@@ -77,10 +72,11 @@
       "UNMAPPED_PROSE": 198
     },
     "bg": {
-      "UNIMPLEMENTED_UTILITY": 16
+      "UNMAPPED_PROSE": 16
     },
     "c17": {
-      "UNIMPLEMENTED_UTILITY": 137
+      "PASS": 14,
+      "UNMAPPED_PROSE": 123
     },
     "cal": {
       "UNMAPPED_PROSE": 19
@@ -90,10 +86,12 @@
       "UNMAPPED_PROSE": 25
     },
     "cd": {
-      "UNIMPLEMENTED_UTILITY": 48
+      "PASS": 3,
+      "UNMAPPED_PROSE": 45
     },
     "cflow": {
-      "UNIMPLEMENTED_UTILITY": 30
+      "PASS": 3,
+      "UNMAPPED_PROSE": 27
     },
     "chgrp": {
       "PASS": 5,
@@ -119,7 +117,8 @@
       "UNMAPPED_PROSE": 28
     },
     "command": {
-      "UNIMPLEMENTED_UTILITY": 39
+      "PASS": 3,
+      "UNMAPPED_PROSE": 36
     },
     "compress": {
       "UNMAPPED_PROSE": 41
@@ -137,14 +136,16 @@
       "UNMAPPED_PROSE": 43
     },
     "ctags": {
-      "UNIMPLEMENTED_UTILITY": 26
+      "PASS": 3,
+      "UNMAPPED_PROSE": 23
     },
     "cut": {
       "PASS": 7,
       "UNMAPPED_PROSE": 38
     },
     "cxref": {
-      "UNIMPLEMENTED_UTILITY": 27
+      "PASS": 7,
+      "UNMAPPED_PROSE": 20
     },
     "date": {
       "PASS": 1,
@@ -154,7 +155,8 @@
       "UNMAPPED_PROSE": 72
     },
     "delta": {
-      "UNIMPLEMENTED_UTILITY": 45
+      "PASS": 7,
+      "UNMAPPED_PROSE": 38
     },
     "df": {
       "PASS": 3,
@@ -197,10 +199,11 @@
       "UNMAPPED_PROSE": 3
     },
     "fc": {
-      "UNIMPLEMENTED_UTILITY": 48
+      "PASS": 5,
+      "UNMAPPED_PROSE": 43
     },
     "fg": {
-      "UNIMPLEMENTED_UTILITY": 15
+      "UNMAPPED_PROSE": 15
     },
     "file": {
       "PASS": 5,
@@ -219,27 +222,30 @@
       "UNMAPPED_PROSE": 27
     },
     "gencat": {
-      "UNIMPLEMENTED_UTILITY": 49
+      "UNMAPPED_PROSE": 49
     },
     "get": {
-      "UNIMPLEMENTED_UTILITY": 97
+      "PASS": 15,
+      "UNMAPPED_PROSE": 82
     },
     "getconf": {
       "PASS": 1,
       "UNMAPPED_PROSE": 28
     },
     "getopts": {
-      "UNIMPLEMENTED_UTILITY": 40
+      "UNMAPPED_PROSE": 40
     },
     "gettext": {
-      "UNIMPLEMENTED_UTILITY": 50
+      "PASS": 5,
+      "UNMAPPED_PROSE": 45
     },
     "grep": {
       "PASS": 13,
       "UNMAPPED_PROSE": 48
     },
     "hash": {
-      "UNIMPLEMENTED_UTILITY": 21
+      "PASS": 1,
+      "UNMAPPED_PROSE": 20
     },
     "head": {
       "PASS": 3,
@@ -262,7 +268,8 @@
       "UNMAPPED_PROSE": 69
     },
     "jobs": {
-      "UNIMPLEMENTED_UTILITY": 25
+      "PASS": 2,
+      "UNMAPPED_PROSE": 23
     },
     "join": {
       "PASS": 7,
@@ -315,7 +322,8 @@
       "UNMAPPED_PROSE": 374
     },
     "make": {
-      "UNIMPLEMENTED_UTILITY": 270
+      "PASS": 12,
+      "UNMAPPED_PROSE": 258
     },
     "man": {
       "PASS": 1,
@@ -337,7 +345,8 @@
       "UNMAPPED_PROSE": 123
     },
     "msgfmt": {
-      "UNIMPLEMENTED_UTILITY": 59
+      "PASS": 6,
+      "UNMAPPED_PROSE": 53
     },
     "mv": {
       "PASS": 2,
@@ -348,7 +357,8 @@
       "UNMAPPED_PROSE": 25
     },
     "ngettext": {
-      "UNIMPLEMENTED_UTILITY": 50
+      "PASS": 5,
+      "UNMAPPED_PROSE": 45
     },
     "nice": {
       "PASS": 1,
@@ -359,7 +369,8 @@
       "UNMAPPED_PROSE": 35
     },
     "nm": {
-      "UNIMPLEMENTED_UTILITY": 37
+      "PASS": 10,
+      "UNMAPPED_PROSE": 27
     },
     "nohup": {
       "UNMAPPED_PROSE": 25
@@ -392,7 +403,8 @@
       "UNMAPPED_PROSE": 49
     },
     "prs": {
-      "UNIMPLEMENTED_UTILITY": 96
+      "PASS": 6,
+      "UNMAPPED_PROSE": 90
     },
     "ps": {
       "PASS": 15,
@@ -403,7 +415,8 @@
       "UNMAPPED_PROSE": 19
     },
     "read": {
-      "UNIMPLEMENTED_UTILITY": 43
+      "PASS": 2,
+      "UNMAPPED_PROSE": 41
     },
     "readlink": {
       "PASS": 1,
@@ -422,24 +435,27 @@
       "UNMAPPED_PROSE": 42
     },
     "rmdel": {
-      "UNIMPLEMENTED_UTILITY": 22
+      "PASS": 1,
+      "UNMAPPED_PROSE": 21
     },
     "rmdir": {
       "PASS": 1,
       "UNMAPPED_PROSE": 20
     },
     "sact": {
-      "UNIMPLEMENTED_UTILITY": 18
+      "UNMAPPED_PROSE": 18
     },
     "sccs": {
-      "UNIMPLEMENTED_UTILITY": 59
+      "PASS": 3,
+      "UNMAPPED_PROSE": 56
     },
     "sed": {
       "PASS": 34,
       "UNMAPPED_PROSE": 103
     },
     "sh": {
-      "UNIMPLEMENTED_UTILITY": 255
+      "PASS": 3,
+      "UNMAPPED_PROSE": 252
     },
     "sleep": {
       "UNMAPPED_PROSE": 14
@@ -453,10 +469,11 @@
       "UNMAPPED_PROSE": 32
     },
     "strings": {
-      "UNIMPLEMENTED_UTILITY": 27
+      "PASS": 3,
+      "UNMAPPED_PROSE": 24
     },
     "strip": {
-      "UNIMPLEMENTED_UTILITY": 14
+      "UNMAPPED_PROSE": 14
     },
     "stty": {
       "PASS": 2,
@@ -511,16 +528,19 @@
       "UNMAPPED_PROSE": 15
     },
     "type": {
-      "UNIMPLEMENTED_UTILITY": 12
+      "UNMAPPED_PROSE": 12
     },
     "ulimit": {
-      "UNIMPLEMENTED_UTILITY": 40
+      "PASS": 10,
+      "UNMAPPED_PROSE": 30
     },
     "umask": {
-      "UNIMPLEMENTED_UTILITY": 31
+      "PASS": 1,
+      "UNMAPPED_PROSE": 30
     },
     "unalias": {
-      "UNIMPLEMENTED_UTILITY": 16
+      "PASS": 1,
+      "UNMAPPED_PROSE": 15
     },
     "uname": {
       "PASS": 6,
@@ -534,7 +554,8 @@
       "UNMAPPED_PROSE": 25
     },
     "unget": {
-      "UNIMPLEMENTED_UTILITY": 22
+      "PASS": 3,
+      "UNMAPPED_PROSE": 19
     },
     "uniq": {
       "PASS": 5,
@@ -544,7 +565,8 @@
       "UNMAPPED_PROSE": 11
     },
     "uucp": {
-      "UNIMPLEMENTED_UTILITY": 28
+      "PASS": 8,
+      "UNMAPPED_PROSE": 20
     },
     "uudecode": {
       "PASS": 1,
@@ -555,27 +577,31 @@
       "UNMAPPED_PROSE": 59
     },
     "uustat": {
-      "UNIMPLEMENTED_UTILITY": 21
+      "PASS": 5,
+      "UNMAPPED_PROSE": 16
     },
     "uux": {
-      "UNIMPLEMENTED_UTILITY": 34
+      "PASS": 3,
+      "UNMAPPED_PROSE": 31
     },
     "val": {
-      "UNIMPLEMENTED_UTILITY": 23
+      "PASS": 4,
+      "UNMAPPED_PROSE": 19
     },
     "vi": {
       "PASS": 5,
       "UNMAPPED_PROSE": 509
     },
     "wait": {
-      "UNIMPLEMENTED_UTILITY": 24
+      "UNMAPPED_PROSE": 24
     },
     "wc": {
       "PASS": 5,
       "UNMAPPED_PROSE": 25
     },
     "what": {
-      "UNIMPLEMENTED_UTILITY": 22
+      "PASS": 1,
+      "UNMAPPED_PROSE": 21
     },
     "who": {
       "PASS": 13,
@@ -589,7 +615,8 @@
       "UNMAPPED_PROSE": 52
     },
     "xgettext": {
-      "UNIMPLEMENTED_UTILITY": 53
+      "PASS": 7,
+      "UNMAPPED_PROSE": 46
     },
     "yacc": {
       "PASS": 6,
@@ -604,9 +631,8 @@
   "schema": 1,
   "total_items": 10703,
   "verdict_counts": {
-    "PASS": 538,
+    "PASS": 728,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 21,
-    "UNIMPLEMENTED_UTILITY": 3011,
-    "UNMAPPED_PROSE": 7133
+    "UNMAPPED_PROSE": 9954
   }
 }

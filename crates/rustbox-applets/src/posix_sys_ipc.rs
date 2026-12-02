@@ -3438,6 +3438,7 @@ pub fn run_mailx(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::collections::BTreeMap;
     use rustbox_core::zlib_cramfs::zlib_compress;
     use rustbox_sys::mock::MockSys;
 

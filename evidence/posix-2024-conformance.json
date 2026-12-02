@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "9adcf16e4f88097e1854f937d6a5ef89d8b85f03f39de7486e297349d99ffa55",
-    "size_bytes": 6174536,
+    "sha256": "46d73c2e7b10abd9e0d879b03969997b5ae13763fe4797651782a62c07ce0176",
+    "size_bytes": 6788744,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
@@ -257,6 +257,36 @@
         "detail": "rc=0 content=b'hello rustbox\\n'",
         "id": "ex-s-c-substitute-wq",
         "passed": true
+      },
+      {
+        "applet": "sh",
+        "detail": "rc=0 out=b'2\\nopt=argk\\nval:42\\nTRAP_OK\\n' err=b''",
+        "id": "sh-posix-expansions-pipelines-heredoc-trap",
+        "passed": true
+      },
+      {
+        "applet": "make",
+        "detail": "rc=0 built=True err=b''",
+        "id": "make-dag-dependency-build",
+        "passed": true
+      },
+      {
+        "applet": "ar/nm/strings/strip",
+        "detail": "ar=(0,0) str=0 nm=0 strip=0",
+        "id": "bintools-ar-nm-strings-strip",
+        "passed": true
+      },
+      {
+        "applet": "xgettext/msgfmt/gettext",
+        "detail": "xg=0 mf=0 gt=(0,b'bonjour')",
+        "id": "gettext-xgettext-msgfmt-roundtrip",
+        "passed": true
+      },
+      {
+        "applet": "admin/get/delta/what/val",
+        "detail": "adm=0 get_e=0 del=0 get_p=0 what=0 val=0",
+        "id": "sccs-admin-get-delta-what-val",
+        "passed": true
       }
     ],
     "xsh_conformance": [
@@ -320,7 +350,7 @@
   "spec_digests": {
     "applet_completeness": {
       "path": "specs/applet-completeness.json",
-      "sha256": "98abf7f776886f568ec11ac5923a0d6059ceafc33b73244006593a7aa0776cab"
+      "sha256": "3cd0e3ff0681a039a0c7c370958b3ddb2952136f6e3bb082ac7cb532b5c9109d"
     },
     "gnu_bootstrap": {
       "path": "specs/overlays/gnu-bootstrap.json",
@@ -350,12 +380,12 @@
   "specification_surface": {
     "applet_tiers": {
       "tier1_complete": 38,
-      "tier2_partial_engine": 360,
+      "tier2_partial_engine": 420,
       "tier3_catalog_stub": 120
     },
     "gnu_bootstrap_catalog_stubs": [],
     "gnu_bootstrap_required_count": 108,
-    "rustbox_native_applets": 518,
+    "rustbox_native_applets": 578,
     "xbd_headers": 86,
     "xcu_utilities": 171,
     "xcu_utilities_in_rustbox": 93,
@@ -378,8 +408,8 @@
       },
       "xcu_xrat_conformance": {
         "failed": 0,
-        "passed": 16,
-        "total": 16
+        "passed": 21,
+        "total": 21
       },
       "xsh_conformance": {
         "failed": 0,
@@ -387,7 +417,7 @@
         "total": 9
       }
     },
-    "passed": 48,
-    "total": 48
+    "passed": 53,
+    "total": 53
   }
 }

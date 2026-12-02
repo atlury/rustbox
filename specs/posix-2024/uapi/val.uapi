@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: val
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=val.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=val.html;
 synopsis "[XSI]  val -\n\n\n\nval [-s] [-m name] [-r SID] [-y\ntype] file...";
 option -m "-m name" arg: Specify a name, which is compared with the SCCS %M% keyword in file; see get.;
 option -r "-r SID" arg: Specify a SID (SCCS Identification String), an SCCS delta number. A check shall be made to determine whether the SID is ambiguous (for example, -r 1 is ambiguous because it physically does not exist but implies 1.1, 1.2, and so on, which may exist) or invalid (for example, -r 1.0;

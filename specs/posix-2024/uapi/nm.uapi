@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: nm
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=nm.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=nm.html;
 synopsis "[SD]  nm [-APv] [-g|-u] [-t format]\nfile...\n\n\n\n\n[XSI]  nm [-APv] [-efox] [-g|-u] [-t\nformat] file...";
 option -A "-A" noarg: Write the full pathname or library name of an object on each line.;
 option -e "-e" noarg: [XSI] Write only external (global) and static symbol information.;

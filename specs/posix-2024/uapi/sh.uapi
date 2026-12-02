@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: sh
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=sh.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=sh.html;
 synopsis "[OB] sh [-abCefhimnuvx] [-o option]...\n[+abCefhimnuvx]\n[+o option]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [command_file [argument...]]\n\n\n\n[OB] sh -c [-abCefhimnuvx] [-o option]...\n[+abCefhimnuvx]\n[+o option]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 command_string [command_name\n[argument...]]\n\n\n\n[OB] sh -s [-abCefhimnuvx] [-o option]...\n[+abCefhimnuvx]\n[+o option]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [argument...]";
 option -c "-c" noarg: Read commands from the command_string operand. Set the value of special parameter 0 (see 2.5.2 Special Parameters) from the value of the command_name operand and the positional parameters ($1, $2, and so on) in sequence from the remaining argument operands. No commands shall be r;
 option -i "-i" noarg: Specify that the shell is interactive; see below. An implementation may treat specifying the -i option as an error if the real user ID of the calling process does not equal the effective user ID or if the real group ID does not equal the effective group ID.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: getopts
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=getopts.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=getopts.html;
 synopsis "getopts optstring name [param...]";
 operand optstring "optstring": A string containing the option characters recognized by the utility invoking getopts. If a character is followed by a <colon>, the option shall be expected to have an argument, which should be supplied as a separate argument. Applications should specify an option character and it;
 operand name "name": The name of a shell variable that shall be set by the getopts utility to the option character that was found.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: ar
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=ar.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=ar.html;
 synopsis "[SD]  ar -d [-v] archive file...\n\n\n\n\n[XSI]  ar -m [-v] archive file...\n\nar -m -a [-v] posname archive file...\n\nar -m -b [-v] posname archive file...\n\nar -m -i [-v] posname archive file...\n\n\n\n\n[XSI] ar -p [-v] [-s] archive\n[file...]\n\n\n\n[XSI]  ar -q [-cv] archive file...\n\n\n\n\nar -r [-cuv] archive file...\n\n\n\n[XSI]  ar -r -a [-cuv] posname archive file...\n\nar -r -b [-cuv] posname archive file...\n\nar -r -i [-cuv] posname archive file...\n\n\n\n\n[XSI] ar -t [-v] [-s] archive\n[file...]\n\n\n\n[XSI] ar -x [-v] [-sCT] archive\n[file...]";
 option -a "-a" noarg: [XSI] Position new files in the archive after the file named by the posname operand.;
 option -b "-b" noarg: [XSI] Position new files in the archive before the file named by the posname operand.;

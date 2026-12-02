@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: admin
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=admin.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=admin.html;
 synopsis "[XSI]  admin -i[name] [-n] [-a login]\n[-d flag] [-e login] [-f flag]\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-m mrlist] [-r rel]\n[-t[name] [-y[comment]] newfile\n\n\n\nadmin -n [-a login] [-d flag] [-e login]\n[-f flag] [-m mrlist]\n\n[-t[name]] [-y[comment]] newfile...\n\n\n\nadmin [-a login] [-d flag] [-m mrlist]\n[-r rel] [-t[name]] file...\n\n\n\nadmin -h file...\n\n\n\nadmin -z file...";
 option -n "-n" noarg: Create a new SCCS file. When -n is used without -i, the SCCS file shall be created with control information but without any file data.;
 option -i "-i[name]" arg: Specify the name of a file from which the text for a new SCCS file shall be taken. The text constitutes the first delta of the file (see the -r option for the delta numbering scheme). If the -i option is used, but the name option-argument is omitted, the text shall be obtained by;

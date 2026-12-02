@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: read
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=read.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=read.html;
 synopsis "read [-r] [-d delim] var...";
 option -d "-d delim" arg: If delim consists of one single-byte character, that byte shall be used as the logical line delimiter. If delim is the null string, the logical line delimiter shall be the null byte. Otherwise, the behavior is unspecified.;
 option -r "-r" noarg: Do not treat a <backslash> character in any special way. Consider each <backslash> to be part of the input line.;

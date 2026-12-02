@@ -1,2 +1,2 @@
 # POSIX.1-2024 XCU specification for utility: dot
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=dot.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=dot.html;

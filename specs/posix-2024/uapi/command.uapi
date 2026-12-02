@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: command
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=command.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=command.html;
 synopsis "command [-p] command_name [argument...]\n\n\n\ncommand [-p][-v|-V] command_name";
 option -p "-p" noarg: Perform the command search using a default value for PATH that is guaranteed to find all of the standard utilities.;
 option -v "-v" noarg: Write a string to standard output that indicates the pathname or command that will be used by the shell, in the current shell execution environment (see 2.13 Shell Execution Environment), to invoke command_name, but do not invoke command_name. Executable utilities, regular built-;

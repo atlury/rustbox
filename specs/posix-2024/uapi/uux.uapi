@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: uux
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=uux.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=uux.html;
 synopsis "[UU]  uux [-jnp] command-string";
 option -j "-j" noarg: Write the job identification string to standard output. This job identification can be used by uustat to obtain the status or terminate a job.;
 option -n "-n" noarg: Do not notify the user if the command fails.;

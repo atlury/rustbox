@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: gencat
-meta guideline_12_2=false stdin_dash=true in_rustbox=false source=gencat.html;
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=gencat.html;
 synopsis "gencat catfile msgfile...";
 operand catfile "catfile": A pathname of the formatted message catalog. If '-' is specified, standard output shall be used. The format of the message catalog produced is unspecified.;
 operand msgfile "msgfile": A pathname of a message text source file. If '-' is specified for an instance of msgfile, standard input shall be used. The format of message text source files is defined in the EXTENDED DESCRIPTION section.;

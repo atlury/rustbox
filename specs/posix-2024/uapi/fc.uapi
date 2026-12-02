@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: fc
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=fc.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=fc.html;
 synopsis "[UP]  fc [-r] [-e editor] [first\n[last]]\n\n\n\nfc -l [-nr] [first [last]]\n\n\n\nfc -s [old=new] [first]";
 option -e "-e editor" arg: Use the editor named by editor to edit the commands. The editor string is a utility name, subject to search via the PATH variable (see XBD 8. Environment Variables). The value in the FCEDIT variable shall be used as a default when -e is not specified. If FCEDIT is null or unset, ;
 option -l "-l" noarg: (The letter ell.) List the commands rather than invoking an editor on them. The commands shall be written in the sequence indicated by the first and last operands, as affected by -r, with each command preceded by the command number.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: fg
-meta guideline_12_2=false stdin_dash=false in_rustbox=false source=fg.html;
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=fg.html;
 synopsis "[UP]  fg [job_id]";
 operand job_id "job_id": Specify the job to be run as a foreground job. If no job_id operand is given, the job_id for the job that was most recently suspended, placed in the background, or run as a background job shall be used. The format of job_id is described in XBD 3.182 Job ID.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: sccs
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=sccs.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=sccs.html;
 synopsis "[XSI]  sccs [-r] [-d path] [-p\npath] command [options...] [operands...]";
 option -d "-d path" arg: A pathname of a directory to be used as a root directory for the SCCS files. The default shall be the current directory. The -d option shall take precedence over the PROJECTDIR variable. See -p.;
 option -p "-p path" arg: A pathname of a directory in which the SCCS files are located. The default shall be the SCCS directory. The -p option differs from the -d option in that the -d option-argument shall be prefixed to the entire pathname and the -p option-argument shall be inserted before the final c;

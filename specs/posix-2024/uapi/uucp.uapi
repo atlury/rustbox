@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: uucp
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=uucp.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=uucp.html;
 synopsis "[UU]  uucp [-cCdfjmr] [-n user]\nsource-file... destination-file";
 option -c "-c" noarg: Do not copy local file to the spool directory for transfer to the remote machine (default).;
 option -C "-C" noarg: Force the copy of local files to the spool directory for transfer.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: delta
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=delta.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=delta.html;
 synopsis "[XSI]  delta [-nps] [-g list] [-m\nmrlist] [-r SID] [-y[comment]] file...";
 option -r "-r SID" arg: Uniquely identify which delta is to be made to the SCCS file. The use of this option shall be necessary only if two or more outstanding get commands for editing (get -e) on the same SCCS file were done by the same person (login name). The SID value specified with the -r option ca;
 option -s "-s" noarg: Suppress the report to standard output of the activity associated with each file. See the STDOUT section.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: msgfmt
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=msgfmt.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=msgfmt.html;
 synopsis "msgfmt [-cfSv] [-D dir] [-o outputfile]\npathname...";
 option -c "-c" noarg: If this option and -v are both specified, msgfmt shall detect and diagnose input file abnormalities which might represent translation errors. The msgid and msgstr strings shall be compared. It shall be considered abnormal if one string starts or ends with a <newline> while the ot;
 option -D "-D dir" arg: Add dir to the list of directories to search for input files.;

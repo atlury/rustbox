@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: rmdel
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=rmdel.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=rmdel.html;
 synopsis "[XSI]  rmdel -r SID file...";
 option -r "-r SID" arg: Specify the SCCS identification string (SID) of the delta to be deleted.;
 operand file "file": A pathname of an existing SCCS file or a directory. If file is a directory, the rmdel utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files ;
