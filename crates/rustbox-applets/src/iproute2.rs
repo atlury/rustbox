@@ -2162,6 +2162,15 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b"--packet" => { packet = true; explicit_proto = true; }
                 b"--dccp" => { dccp = true; explicit_proto = true; }
                 b"--sctp" => { sctp = true; explicit_proto = true; }
+                b"--tipc" | b"--tipcinfo" | b"--vsock" | b"--xdp" | b"--mptcp" => {
+                    explicit_proto = true;
+                }
+                b"--inet-sockopt" | b"--bpf-maps" => {}
+                b"--bpf-map-id" => {
+                    if val.is_none() && i + 1 < args.len() {
+                        i += 1;
+                    }
+                }
                 b"--ipv4" => only_v4 = true,
                 b"--ipv6" => only_v6 = true,
                 b"--listening" => listening = true,
@@ -2199,6 +2208,7 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b"unix" => unix = true,
                         b"link" => packet = true,
                         b"netlink" => netlink = true,
+                        b"tipc" | b"vsock" | b"xdp" | b"mptcp" => {}
                         _ => {}
                     }
                 }
@@ -2217,6 +2227,7 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             b"netlink" => netlink = true,
                             b"dccp" => dccp = true,
                             b"sctp" => sctp = true,
+                            b"tipc" | b"vsock" | b"xdp" | b"mptcp" => {}
                             _ => {}
                         }
                     }
@@ -2279,6 +2290,7 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b"unix" => unix = true,
                         b"link" => packet = true,
                         b"netlink" => netlink = true,
+                        b"tipc" | b"vsock" | b"xdp" | b"mptcp" => {}
                         _ => {}
                     }
                     break;
@@ -2297,6 +2309,7 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             b"netlink" => netlink = true,
                             b"dccp" => dccp = true,
                             b"sctp" => sctp = true,
+                            b"tipc" | b"vsock" | b"xdp" | b"mptcp" => {}
                             _ => {}
                         }
                     }
@@ -4593,7 +4606,7 @@ fn run_ip_cmd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             b"-l" | b"-loops" => {
                 if i + 1 < args.len() { i += 1; }
             }
-            b"-V" | b"-Version" => {
+            b"-V" | b"-Version" | b"--Version" => {
                 if let Some(entry) = IPR_CATALOG.iter().find(|e| e.name == b"ip") {
                     write_out(sys, &decompress(entry.v_out.0, entry.v_out.1));
                     write_err(sys, &decompress(entry.v_err.0, entry.v_err.1));
@@ -6889,7 +6902,7 @@ fn run_devlink_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let obj = args.get(i).copied().unwrap_or(b"help");
     if obj == b"help" {
-        return try_catalog_help_version(b"devlink", &[b"--help"], sys).unwrap_or(0);
+        return try_catalog_help_version(b"devlink", &[b"-h"], sys).unwrap_or(0);
     }
 
     match obj {

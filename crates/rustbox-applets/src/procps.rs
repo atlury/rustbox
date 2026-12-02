@@ -1836,11 +1836,23 @@ fn run_ps(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             no_headers = true;
         } else if a == b"-p" || a == b"--pid" || a == b"-q" || a == b"--quick-pid" {
             i += 1;
-            if i < args.len() {
-                parse_u32_list(args[i], &mut filter_pids);
+            if i >= args.len() {
+                emit_stderr(sys, b"error: list of process IDs must follow -p\n");
+                return 1;
+            }
+            let before = filter_pids.len();
+            parse_u32_list(args[i], &mut filter_pids);
+            if filter_pids.len() == before {
+                emit_stderr(sys, b"error: process ID list syntax error\n");
+                return 1;
             }
         } else if let Some(rest) = a.strip_prefix(b"-p") {
+            let before = filter_pids.len();
             parse_u32_list(rest, &mut filter_pids);
+            if filter_pids.len() == before {
+                emit_stderr(sys, b"error: process ID list syntax error\n");
+                return 1;
+            }
         } else if a == b"--ppid" && i + 1 < args.len() {
             i += 1;
             parse_u32_list(args[i], &mut filter_ppids);
@@ -1881,6 +1893,12 @@ fn run_ps(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         } else if a == b"ef" || a == b"-ef" {
             show_all = true;
             full_fmt = true;
+        } else if a.starts_with(b"--") {
+            let mut msg = b"error: unsupported option '".to_vec();
+            msg.extend_from_slice(a);
+            msg.extend_from_slice(b"'\n");
+            emit_stderr(sys, &msg);
+            return 1;
         }
         i += 1;
     }

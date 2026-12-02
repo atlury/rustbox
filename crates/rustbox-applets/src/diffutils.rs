@@ -6,14 +6,17 @@ use core::cmp::Ordering;
 use rustbox_core::diag::append_strerror;
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
+use rustbox_core::mcel::decode_utf8_char;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_with_style};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_core::size::parse_unsigned_with_suffix;
 use rustbox_core::text_diff::{
-    DiffOp, ascii_fold_lower, cmp_octal_hi, cmp_octal_lo, cmp_octal_mid, diff_by,
+    DiffHunk, DiffOp, ascii_fold_lower, cmp_octal_hi, cmp_octal_lo, cmp_octal_mid, diff_by,
     diff_change_hunks, diff_merge_status, split_lines_no_eol,
 };
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
+use rustbox_core::wc_core::unicode_char_width;
 use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{current_locale, emit_stderr, finish_stdout, is_posixly_correct, write_stdout_checked};
@@ -1099,6 +1102,423 @@ struct ExcludePattern {
     casefold: bool,
 }
 
+#[derive(Clone, Default)]
+struct TzSpec {
+    std_offset_secs: i64,
+    dst_offset_secs: Option<i64>,
+    dst_rules: Option<(TzRule, TzRule)>,
+    transitions: Vec<(i64, i64)>,
+}
+
+#[derive(Clone, Copy)]
+enum TzRuleKind {
+    MonthWeekDay { month: u8, week: u8, dow: u8 },
+    Julian1(u16),
+    Julian0(u16),
+}
+
+#[derive(Clone, Copy)]
+struct TzRule {
+    kind: TzRuleKind,
+    secs_of_day: i64,
+}
+
+impl TzSpec {
+    fn from_sys(sys: &dyn Sys) -> Self {
+        if let Some(raw) = sys.env_var(b"TZ") {
+            let trimmed = raw.strip_prefix(b":").unwrap_or(&raw);
+            if trimmed.is_empty() {
+                return Self::default();
+            }
+            if trimmed.starts_with(b"/") {
+                if let Ok(bytes) = sys.read_file(trimmed) {
+                    if let Some(tz) = Self::parse_tzif(&bytes) {
+                        return tz;
+                    }
+                }
+            }
+            if let Some(tz) = Self::parse_posix(trimmed) {
+                return tz;
+            }
+            let mut zi_path = b"/usr/share/zoneinfo/".to_vec();
+            zi_path.extend_from_slice(trimmed);
+            if let Ok(bytes) = sys.read_file(&zi_path) {
+                if let Some(tz) = Self::parse_tzif(&bytes) {
+                    return tz;
+                }
+            }
+            return Self::default();
+        }
+        if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
+            if let Some(tz) = Self::parse_tzif(&bytes) {
+                return tz;
+            }
+        }
+        Self::default()
+    }
+
+    fn parse_tz_name(s: &[u8], pos: &mut usize) -> bool {
+        if *pos >= s.len() {
+            return false;
+        }
+        if s[*pos] == b'<' {
+            let mut i = *pos + 1;
+            while i < s.len() && s[i] != b'>' {
+                i += 1;
+            }
+            if i >= s.len() || i == *pos + 1 {
+                return false;
+            }
+            *pos = i + 1;
+            true
+        } else {
+            let start = *pos;
+            while *pos < s.len() && s[*pos].is_ascii_alphabetic() {
+                *pos += 1;
+            }
+            *pos - start >= 3
+        }
+    }
+
+    fn parse_hms_offset(s: &[u8], pos: &mut usize, allow_sign: bool) -> Option<i64> {
+        if *pos >= s.len() {
+            return None;
+        }
+        let mut sign = 1i64;
+        if allow_sign && (s[*pos] == b'+' || s[*pos] == b'-') {
+            if s[*pos] == b'-' {
+                sign = -1;
+            }
+            *pos += 1;
+        }
+        let parse_u = |s: &[u8], pos: &mut usize| -> Option<i64> {
+            let start = *pos;
+            while *pos < s.len() && s[*pos].is_ascii_digit() {
+                *pos += 1;
+            }
+            if *pos == start {
+                return None;
+            }
+            core::str::from_utf8(&s[start..*pos]).ok()?.parse::<i64>().ok()
+        };
+        let hh = parse_u(s, pos)?;
+        let mut mm = 0i64;
+        let mut ss = 0i64;
+        if *pos < s.len() && s[*pos] == b':' {
+            *pos += 1;
+            mm = parse_u(s, pos)?;
+            if *pos < s.len() && s[*pos] == b':' {
+                *pos += 1;
+                ss = parse_u(s, pos)?;
+            }
+        }
+        Some(sign * (hh * 3600 + mm * 60 + ss))
+    }
+
+    fn parse_rule(s: &[u8], pos: &mut usize) -> Option<TzRule> {
+        let kind = if *pos < s.len() && s[*pos] == b'M' {
+            *pos += 1;
+            let parse_u = |s: &[u8], pos: &mut usize| -> Option<u8> {
+                let start = *pos;
+                while *pos < s.len() && s[*pos].is_ascii_digit() {
+                    *pos += 1;
+                }
+                if *pos == start {
+                    return None;
+                }
+                core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u8>().ok()
+            };
+            let month = parse_u(s, pos)?;
+            if *pos >= s.len() || s[*pos] != b'.' {
+                return None;
+            }
+            *pos += 1;
+            let week = parse_u(s, pos)?;
+            if *pos >= s.len() || s[*pos] != b'.' {
+                return None;
+            }
+            *pos += 1;
+            let dow = parse_u(s, pos)?;
+            TzRuleKind::MonthWeekDay { month, week, dow }
+        } else if *pos < s.len() && s[*pos] == b'J' {
+            *pos += 1;
+            let start = *pos;
+            while *pos < s.len() && s[*pos].is_ascii_digit() {
+                *pos += 1;
+            }
+            let d = core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u16>().ok()?;
+            TzRuleKind::Julian1(d)
+        } else {
+            let start = *pos;
+            while *pos < s.len() && s[*pos].is_ascii_digit() {
+                *pos += 1;
+            }
+            if *pos == start {
+                return None;
+            }
+            let d = core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u16>().ok()?;
+            TzRuleKind::Julian0(d)
+        };
+        let secs_of_day = if *pos < s.len() && s[*pos] == b'/' {
+            *pos += 1;
+            Self::parse_hms_offset(s, pos, true)?
+        } else {
+            2 * 3600
+        };
+        Some(TzRule { kind, secs_of_day })
+    }
+
+    fn parse_posix(s: &[u8]) -> Option<Self> {
+        let mut pos = 0usize;
+        if !Self::parse_tz_name(s, &mut pos) {
+            return None;
+        }
+        let west_std = Self::parse_hms_offset(s, &mut pos, true)?;
+        let std_offset_secs = -west_std;
+        if pos == s.len() {
+            return Some(Self {
+                std_offset_secs,
+                dst_offset_secs: None,
+                dst_rules: None,
+                transitions: Vec::new(),
+            });
+        }
+        if !Self::parse_tz_name(s, &mut pos) {
+            return None;
+        }
+        let dst_offset_secs = if pos < s.len() && s[pos] != b',' {
+            -Self::parse_hms_offset(s, &mut pos, true)?
+        } else {
+            std_offset_secs + 3600
+        };
+        let dst_rules = if pos < s.len() && s[pos] == b',' {
+            pos += 1;
+            let start = Self::parse_rule(s, &mut pos)?;
+            if pos >= s.len() || s[pos] != b',' {
+                return None;
+            }
+            pos += 1;
+            let end = Self::parse_rule(s, &mut pos)?;
+            Some((start, end))
+        } else {
+            None
+        };
+        if pos != s.len() {
+            return None;
+        }
+        Some(Self {
+            std_offset_secs,
+            dst_offset_secs: Some(dst_offset_secs),
+            dst_rules,
+            transitions: Vec::new(),
+        })
+    }
+
+    fn parse_tzif(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 44 || &bytes[0..4] != b"TZif" {
+            return None;
+        }
+        let ver = bytes[4];
+        let be32 = |off: usize| -> Option<usize> {
+            let b: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
+            Some(u32::from_be_bytes(b) as usize)
+        };
+        let be_i32 = |off: usize| -> Option<i32> {
+            let b: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
+            Some(i32::from_be_bytes(b))
+        };
+        let be_i64 = |off: usize| -> Option<i64> {
+            let b: [u8; 8] = bytes.get(off..off + 8)?.try_into().ok()?;
+            Some(i64::from_be_bytes(b))
+        };
+
+        let mut hdr_off = 0usize;
+        let mut is_64 = false;
+        if ver == b'2' || ver == b'3' {
+            let tzh_ttisutcnt = be32(20)?;
+            let tzh_ttisstdcnt = be32(24)?;
+            let tzh_leapcnt = be32(28)?;
+            let tzh_timecnt = be32(32)?;
+            let tzh_typecnt = be32(36)?;
+            let tzh_charcnt = be32(40)?;
+            let v1_data = tzh_timecnt * 5
+                + tzh_typecnt * 6
+                + tzh_charcnt
+                + tzh_leapcnt * 8
+                + tzh_ttisstdcnt
+                + tzh_ttisutcnt;
+            let off2 = 44 + v1_data;
+            if bytes.get(off2..off2 + 4) == Some(b"TZif") {
+                hdr_off = off2;
+                is_64 = true;
+            }
+        }
+
+        let tzh_ttisutcnt = be32(hdr_off + 20)?;
+        let tzh_ttisstdcnt = be32(hdr_off + 24)?;
+        let tzh_leapcnt = be32(hdr_off + 28)?;
+        let tzh_timecnt = be32(hdr_off + 32)?;
+        let tzh_typecnt = be32(hdr_off + 36)?;
+        let tzh_charcnt = be32(hdr_off + 40)?;
+        if tzh_typecnt == 0 {
+            return None;
+        }
+        let data_off = hdr_off + 44;
+        let time_sz = if is_64 { 8 } else { 4 };
+        let trans_times_off = data_off;
+        let trans_idx_off = trans_times_off + tzh_timecnt * time_sz;
+        let ttinfo_off = trans_idx_off + tzh_timecnt;
+
+        let mut tt_utoffs = Vec::with_capacity(tzh_typecnt);
+        for k in 0..tzh_typecnt {
+            tt_utoffs.push(be_i32(ttinfo_off + k * 6)? as i64);
+        }
+        let mut transitions = Vec::with_capacity(tzh_timecnt);
+        for k in 0..tzh_timecnt {
+            let t = if is_64 {
+                be_i64(trans_times_off + k * 8)?
+            } else {
+                be_i32(trans_times_off + k * 4)? as i64
+            };
+            let idx = *bytes.get(trans_idx_off + k)? as usize;
+            let off = *tt_utoffs.get(idx)?;
+            transitions.push((t, off));
+        }
+
+        let mut footer_tz: Option<Self> = None;
+        if is_64 {
+            let leap_sz = 12;
+            let footer_start = ttinfo_off
+                + tzh_typecnt * 6
+                + tzh_charcnt
+                + tzh_leapcnt * leap_sz
+                + tzh_ttisstdcnt
+                + tzh_ttisutcnt;
+            if let Some(rest) = bytes.get(footer_start..) {
+                if let Some(after_nl) = rest.strip_prefix(b"\n") {
+                    let end = after_nl.iter().position(|&b| b == b'\n').unwrap_or(after_nl.len());
+                    if end > 0 {
+                        footer_tz = Self::parse_posix(&after_nl[..end]);
+                    }
+                }
+            }
+        }
+
+        let default_off = tt_utoffs.first().copied().unwrap_or(0);
+        if let Some(mut ft) = footer_tz {
+            ft.transitions = transitions;
+            Some(ft)
+        } else {
+            Some(Self {
+                std_offset_secs: default_off,
+                dst_offset_secs: None,
+                dst_rules: None,
+                transitions,
+            })
+        }
+    }
+
+    fn rule_to_utc(year: i64, rule: TzRule, offset_secs: i64) -> i64 {
+        let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+        let mdays: [u8; 12] = [
+            31,
+            if is_leap { 29 } else { 28 },
+            31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+        ];
+        let day_in_year = match rule.kind {
+            TzRuleKind::Julian1(d) => {
+                let mut dd = d as i64;
+                if is_leap && dd > 59 {
+                    dd -= 1;
+                }
+                dd.saturating_sub(1)
+            }
+            TzRuleKind::Julian0(d) => d as i64,
+            TzRuleKind::MonthWeekDay { month, week, dow } => {
+                let m = month.clamp(1, 12) as usize;
+                let mut doy = 0i64;
+                for &dm in &mdays[..m - 1] {
+                    doy += dm as i64;
+                }
+                let jan1_days = rustbox_core::posixtm::days_from_civil(year, 1, 1);
+                let month1_days = jan1_days + doy;
+                let month1_dow = (month1_days + 4).rem_euclid(7) as u8;
+                let first_match = (dow as i64 - month1_dow as i64).rem_euclid(7);
+                let mut target = doy + first_match + (week.saturating_sub(1) as i64) * 7;
+                let max_day = doy + (mdays[m - 1] as i64) - 1;
+                while target > max_day {
+                    target -= 7;
+                }
+                target
+            }
+        };
+        let jan1_days = rustbox_core::posixtm::days_from_civil(year, 1, 1);
+        (jan1_days + day_in_year) * 86400 + rule.secs_of_day - offset_secs
+    }
+
+    fn offset_at(&self, secs: i64) -> i64 {
+        if !self.transitions.is_empty() {
+            let last = self.transitions.last().unwrap();
+            if secs < last.0 {
+                let idx = self.transitions.partition_point(|&(t, _)| t <= secs);
+                return if idx == 0 {
+                    self.std_offset_secs
+                } else {
+                    self.transitions[idx - 1].1
+                };
+            }
+        }
+        if let (Some(dst_off), Some((start_r, end_r))) = (self.dst_offset_secs, self.dst_rules) {
+            let (y, _, _, _, _, _) = unix_to_ymd_hms_utc(secs + self.std_offset_secs);
+            let t_start = Self::rule_to_utc(y, start_r, self.std_offset_secs);
+            let t_end = Self::rule_to_utc(y, end_r, dst_off);
+            let in_dst = if t_start <= t_end {
+                secs >= t_start && secs < t_end
+            } else {
+                secs >= t_start || secs < t_end
+            };
+            return if in_dst { dst_off } else { self.std_offset_secs };
+        }
+        self.std_offset_secs
+    }
+}
+
+fn quote_diff_filename(name: &[u8], loc: LocaleKind) -> Vec<u8> {
+    if name.contains(&b' ') || name.contains(&b'"') || name.contains(&b'\\') {
+        return quote_with_style(name, QuotingStyle::C, loc);
+    }
+    let mut i = 0usize;
+    while i < name.len() {
+        let b = name[i];
+        if b < 0x20 || b == 0x7f {
+            return quote_with_style(name, QuotingStyle::C, loc);
+        }
+        if b >= 0x80 {
+            match loc {
+                LocaleKind::Utf8 => {
+                    if let Some((ch, len)) = decode_utf8_char(&name[i..]) {
+                        let cp = ch as u32;
+                        if (0x7f..=0x9f).contains(&cp) || matches!(cp, 0x00ad | 0x2028 | 0x2029) {
+                            return quote_with_style(name, QuotingStyle::C, loc);
+                        }
+                        i += len;
+                        continue;
+                    }
+                    return quote_with_style(name, QuotingStyle::C, loc);
+                }
+                LocaleKind::Iso88591 if b >= 0xa0 => {}
+                _ => return quote_with_style(name, QuotingStyle::C, loc),
+            }
+        }
+        i += 1;
+    }
+    name.to_vec()
+}
+
+fn squote_diff(name: &[u8], loc: LocaleKind) -> Vec<u8> {
+    quote_with_style(name, QuotingStyle::ShellEscape, loc)
+}
+
 struct DiffConfig {
     fmt: DiffFormat,
     brief: bool,
@@ -1127,6 +1547,9 @@ struct DiffConfig {
     function_regexes: Vec<CompiledRegex>,
     excludes: Vec<ExcludePattern>,
     starting_file: Option<Vec<u8>>,
+    switch_string: Vec<u8>,
+    locale: LocaleKind,
+    tz: TzSpec,
 }
 
 fn strip_cr_before_lf(bytes: &[u8]) -> Vec<u8> {
@@ -1143,20 +1566,69 @@ fn strip_cr_before_lf(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn expand_tabs_line(line: &[u8], tabsize: usize) -> Vec<u8> {
+fn expand_tabs_line(line: &[u8], tabsize: usize, locale: LocaleKind) -> Vec<u8> {
     let ts = tabsize.max(1);
     let mut out = Vec::with_capacity(line.len());
+    let mut tab = 0usize;
     let mut col = 0usize;
-    for &b in line {
-        if b == b'\t' {
-            let adv = ts - (col % ts);
-            for _ in 0..adv {
-                out.push(b' ');
+    let mut i = 0usize;
+    while i < line.len() {
+        match line[i] {
+            b'\t' => {
+                let adv = ts - col;
+                for _ in 0..adv {
+                    out.push(b' ');
+                }
+                tab += 1;
+                col = 0;
+                i += 1;
             }
-            col += adv;
-        } else {
-            out.push(b);
-            col += 1;
+            b'\r' => {
+                out.push(b'\r');
+                tab = 0;
+                col = 0;
+                i += 1;
+            }
+            b'\x08' => {
+                out.push(b'\x08');
+                if col > 0 {
+                    col -= 1;
+                } else if tab > 0 {
+                    tab -= 1;
+                    col = ts - 1;
+                }
+                i += 1;
+            }
+            0x00 | 0x07 | 0x0b | 0x0c => {
+                out.push(line[i]);
+                i += 1;
+            }
+            b => {
+                if locale == LocaleKind::Utf8 && b >= 0x80 {
+                    if let Some((ch, len)) = decode_utf8_char(&line[i..]) {
+                        let w = unicode_char_width(ch as u32);
+                        col += w;
+                        tab += col / ts;
+                        col %= ts;
+                        out.extend_from_slice(&line[i..i + len]);
+                        i += len;
+                        continue;
+                    }
+                }
+                let w = if (0x20..=0x7e).contains(&b)
+                    || (locale == LocaleKind::Iso88591 && b >= 0xa0)
+                    || (locale == LocaleKind::Utf8 && b >= 0x80)
+                {
+                    1
+                } else {
+                    0
+                };
+                col += w;
+                tab += col / ts;
+                col %= ts;
+                out.push(b);
+                i += 1;
+            }
         }
     }
     out
@@ -1218,17 +1690,10 @@ fn emit_output_line_text(
                 let (w, len) = if b < 0x80 {
                     let w = if (0x20..=0x7e).contains(&b) { 1 } else { 0 };
                     (w, 1)
+                } else if let Some((ch, len)) = decode_utf8_char(&line[i..]) {
+                    (unicode_char_width(ch as u32), len)
                 } else {
-                    let mut seq_len = 1usize;
-                    if (b & 0xe0) == 0xc0 {
-                        seq_len = 2;
-                    } else if (b & 0xf0) == 0xe0 {
-                        seq_len = 3;
-                    } else if (b & 0xf8) == 0xf0 {
-                        seq_len = 4;
-                    }
-                    seq_len = seq_len.min(line.len() - i);
-                    (1, seq_len)
+                    (1, 1)
                 };
                 col += w;
                 tab += col / ts;
@@ -1267,16 +1732,21 @@ fn emit_flagged_line(
     emit_output_line_text(out, line, expand_tabs, tabsize, cr_pfx.as_deref());
 }
 
-fn normalize_diff_line(line: &[u8], opts: CompareOpts) -> Vec<u8> {
+fn normalize_diff_line(
+    line: &[u8],
+    opts: CompareOpts,
+    tabsize: usize,
+    locale: LocaleKind,
+) -> Vec<u8> {
     let base = if opts.ignore_tab_expansion {
-        expand_tabs_line(line, 8)
+        expand_tabs_line(line, tabsize, locale)
     } else {
         line.to_vec()
     };
     let mut out = Vec::with_capacity(base.len());
     let mut i = 0usize;
     while i < base.len() {
-        let mut b = base[i];
+        let b = base[i];
         if matches!(b, b' ' | b'\t') {
             if opts.ignore_all_space {
                 i += 1;
@@ -1293,9 +1763,21 @@ fn normalize_diff_line(line: &[u8], opts: CompareOpts) -> Vec<u8> {
             }
         }
         if opts.ignore_case {
-            b = ascii_fold_lower(b);
+            if locale == LocaleKind::Utf8 && b >= 0x80 {
+                if let Some((ch, len)) = decode_utf8_char(&base[i..]) {
+                    let mut buf = [0u8; 4];
+                    for lc in ch.to_lowercase() {
+                        let enc = lc.encode_utf8(&mut buf);
+                        out.extend_from_slice(enc.as_bytes());
+                    }
+                    i += len;
+                    continue;
+                }
+            }
+            out.push(ascii_fold_lower(b));
+        } else {
+            out.push(b);
         }
-        out.push(b);
         i += 1;
     }
     if opts.ignore_trailing_space {
@@ -1306,14 +1788,21 @@ fn normalize_diff_line(line: &[u8], opts: CompareOpts) -> Vec<u8> {
     out
 }
 
-fn format_unified_mtime(secs: i64, nsec: i64) -> Vec<u8> {
-    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(secs);
-    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}.{nsec:09} +0000").into_bytes()
+fn format_unified_mtime(secs: i64, nsec: i64, tz: &TzSpec) -> Vec<u8> {
+    let off = tz.offset_at(secs);
+    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(secs + off);
+    let sign = if off < 0 { '-' } else { '+' };
+    let abs_off = off.abs();
+    let oh = abs_off / 3600;
+    let om = (abs_off % 3600) / 60;
+    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}.{nsec:09} {sign}{oh:02}{om:02}")
+        .into_bytes()
 }
 
-fn format_context_mtime(secs: i64) -> Vec<u8> {
-    let wd = (secs.div_euclid(86400) + 4).rem_euclid(7) as usize;
-    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(secs);
+fn format_context_mtime(secs: i64, tz: &TzSpec) -> Vec<u8> {
+    let adj = secs + tz.offset_at(secs);
+    let wd = (adj.div_euclid(86400) + 4).rem_euclid(7) as usize;
+    let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(adj);
     let mname = core::str::from_utf8(MONTH_ABBR[(m as usize).saturating_sub(1)]).unwrap_or("Jan");
     let wname = core::str::from_utf8(WD_ABBR[wd]).unwrap_or("Thu");
     format!("{wname} {mname} {d:2} {hh:02}:{mm:02}:{ss:02} {y:04}").into_bytes()
@@ -1398,6 +1887,7 @@ fn sdiff_geometry(width: usize, tabsize: usize, expand_tabs: bool) -> (usize, us
     (half, pipe, col2)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_sdiff_side(
     out: &mut Vec<u8>,
     left: Option<(&[u8], bool)>,
@@ -1407,6 +1897,7 @@ fn emit_sdiff_side(
     tabsize: usize,
     expand_tabs: bool,
     left_column: bool,
+    locale: LocaleKind,
     palette: &ColorPalette,
     last_ctx: &mut ColorCtx,
     colors_enabled: bool,
@@ -1488,18 +1979,24 @@ fn emit_sdiff_side(
                     }
                 }
                 _ => {
-                    let len = if b < 0x80 {
-                        1
-                    } else if (b & 0xe0) == 0xc0 {
-                        2.min(s.len() - i)
-                    } else if (b & 0xf0) == 0xe0 {
-                        3.min(s.len() - i)
-                    } else if (b & 0xf8) == 0xf0 {
-                        4.min(s.len() - i)
+                    let (w, len) = if b < 0x80 {
+                        let w = if (0x20..=0x7e).contains(&b) { 1 } else { 0 };
+                        (w, 1)
+                    } else if locale == LocaleKind::Utf8 {
+                        if let Some((ch, len)) = decode_utf8_char(&s[i..]) {
+                            (unicode_char_width(ch as u32), len)
+                        } else {
+                            (1, 1)
+                        }
                     } else {
-                        1
+                        let w = if locale == LocaleKind::Iso88591 && b >= 0xa0 {
+                            1
+                        } else {
+                            1
+                        };
+                        (w, 1)
                     };
-                    in_pos += 1;
+                    in_pos += w;
                     if in_pos <= out_bound {
                         out_pos = in_pos;
                         buf.extend_from_slice(&s[i..i + len]);
@@ -1968,6 +2465,24 @@ fn format_ifdef_group(
     p
 }
 
+fn is_ignorable_line(line: &[u8], cfg: &DiffConfig) -> bool {
+    if cfg.opts.ignore_blank_lines {
+        if cfg.opts.ignore_all_space || cfg.opts.ignore_space_change {
+            if line.iter().all(|b| matches!(*b, b' ' | b'\t')) {
+                return true;
+            }
+        } else if line.is_empty() {
+            return true;
+        }
+    }
+    cfg.ignore_regexes.iter().any(|re| re.has_match(line))
+}
+
+struct HunkEntry {
+    hunk: DiffHunk,
+    ignore: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn diff_file_pair(
     raw_a: &[u8],
@@ -1989,15 +2504,26 @@ fn diff_file_pair(
         (raw_a, raw_b)
     };
 
+    let msg_la = if mtime_a.is_some() {
+        squote_diff(label_a, cfg.locale)
+    } else {
+        label_a.to_vec()
+    };
+    let msg_lb = if mtime_b.is_some() {
+        squote_diff(label_b, cfg.locale)
+    } else {
+        label_b.to_vec()
+    };
+
     let is_bin = !cfg.opts.text && (a_bytes.contains(&0) || b_bytes.contains(&0));
     if is_bin {
         if a_bytes == b_bytes {
             return (0, Vec::new());
         }
         let mut out = b"Binary files ".to_vec();
-        out.extend_from_slice(label_a);
+        out.extend_from_slice(&msg_la);
         out.extend_from_slice(b" and ");
-        out.extend_from_slice(label_b);
+        out.extend_from_slice(&msg_lb);
         out.extend_from_slice(b" differ\n");
         return (1, out);
     }
@@ -2005,34 +2531,64 @@ fn diff_file_pair(
     let (alines, a_nl) = split_lines_no_eol(a_bytes);
     let (blines, b_nl) = split_lines_no_eol(b_bytes);
 
-    let anorm: Vec<Vec<u8>> = alines.iter().map(|l| normalize_diff_line(l, cfg.opts)).collect();
-    let bnorm: Vec<Vec<u8>> = blines.iter().map(|l| normalize_diff_line(l, cfg.opts)).collect();
+    let robust = !matches!(cfg.fmt, DiffFormat::Ed | DiffFormat::ForwardEd);
+    let check_eof_nl = robust
+        && !cfg.opts.ignore_trailing_space
+        && !cfg.opts.ignore_space_change
+        && !cfg.opts.ignore_all_space;
+
+    let anorm: Vec<(Vec<u8>, bool)> = alines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let nl = if check_eof_nl && i + 1 == alines.len() {
+                a_nl
+            } else {
+                true
+            };
+            (normalize_diff_line(l, cfg.opts, cfg.tabsize, cfg.locale), nl)
+        })
+        .collect();
+    let bnorm: Vec<(Vec<u8>, bool)> = blines
+        .iter()
+        .enumerate()
+        .map(|(j, l)| {
+            let nl = if check_eof_nl && j + 1 == blines.len() {
+                b_nl
+            } else {
+                true
+            };
+            (normalize_diff_line(l, cfg.opts, cfg.tabsize, cfg.locale), nl)
+        })
+        .collect();
     let ops = diff_by(&anorm, &bnorm, |x, y| x == y);
-    let mut hunks = diff_change_hunks(&ops);
+    let raw_hunks = diff_change_hunks(&ops);
+    let check_ignore = cfg.opts.ignore_blank_lines || !cfg.ignore_regexes.is_empty();
+    let hunks: Vec<HunkEntry> = raw_hunks
+        .into_iter()
+        .map(|h| {
+            let ignore = if check_ignore {
+                let a_skip = (h.a_start..h.a_start + h.a_len)
+                    .all(|i| is_ignorable_line(alines[i], cfg));
+                let b_skip = (h.b_start..h.b_start + h.b_len)
+                    .all(|j| is_ignorable_line(blines[j], cfg));
+                a_skip && b_skip
+            } else {
+                false
+            };
+            HunkEntry { hunk: h, ignore }
+        })
+        .collect();
 
-    if cfg.opts.ignore_blank_lines || !cfg.ignore_regexes.is_empty() {
-        hunks.retain(|h| {
-            let a_skip = (h.a_start..h.a_start + h.a_len).all(|i| {
-                (cfg.opts.ignore_blank_lines && alines[i].is_empty())
-                    || cfg.ignore_regexes.iter().any(|re| re.has_match(alines[i]))
-            });
-            let b_skip = (h.b_start..h.b_start + h.b_len).all(|j| {
-                (cfg.opts.ignore_blank_lines && blines[j].is_empty())
-                    || cfg.ignore_regexes.iter().any(|re| re.has_match(blines[j]))
-            });
-            !(a_skip && b_skip)
-        });
-    }
-
-    let has_diff = !hunks.is_empty() || (a_nl != b_nl && a_bytes != b_bytes);
+    let has_diff = hunks.iter().any(|h| !h.ignore);
     let status = if has_diff { 1u8 } else { 0u8 };
 
     if cfg.brief {
         if has_diff {
             let mut out = b"Files ".to_vec();
-            out.extend_from_slice(label_a);
+            out.extend_from_slice(&msg_la);
             out.extend_from_slice(b" and ");
-            out.extend_from_slice(label_b);
+            out.extend_from_slice(&msg_lb);
             out.extend_from_slice(b" differ\n");
             return (1, out);
         }
@@ -2055,9 +2611,37 @@ fn diff_file_pair(
     let pal = &cfg.palette;
     let ce = cfg.colors_enabled;
 
+    if !cfg.paginate {
+        if let Some((pa, pb)) = recursive_header {
+            out.extend_from_slice(b"diff");
+            out.extend_from_slice(&cfg.switch_string);
+            out.push(b' ');
+            out.extend_from_slice(&quote_diff_filename(pa, cfg.locale));
+            out.push(b' ');
+            out.extend_from_slice(&quote_diff_filename(pb, cfg.locale));
+            out.push(b'\n');
+        }
+    }
+
+    let active_hunks: Vec<DiffHunk> = hunks
+        .iter()
+        .filter(|h| !h.ignore)
+        .map(|h| h.hunk)
+        .collect();
+    let hdr_la = if mtime_a.is_some() {
+        quote_diff_filename(label_a, cfg.locale)
+    } else {
+        label_a.to_vec()
+    };
+    let hdr_lb = if mtime_b.is_some() {
+        quote_diff_filename(label_b, cfg.locale)
+    } else {
+        label_b.to_vec()
+    };
+
     match cfg.fmt {
         DiffFormat::Normal => {
-            for h in &hunks {
+            for h in &active_hunks {
                 let kind = if h.a_len == 0 {
                     b'a'
                 } else if h.b_len == 0 {
@@ -2111,29 +2695,21 @@ fn diff_file_pair(
             }
         }
         DiffFormat::Unified(ctx) => {
-            if let Some((pa, pb)) = recursive_header {
-                out.extend_from_slice(b"diff -ru");
-                out.push(b' ');
-                out.extend_from_slice(pa);
-                out.push(b' ');
-                out.extend_from_slice(pb);
-                out.push(b'\n');
-            }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"--- ");
-            out.extend_from_slice(label_a);
+            out.extend_from_slice(&hdr_la);
             if let Some((sec, nsec)) = mtime_a {
                 out.push(b'\t');
-                out.extend_from_slice(&format_unified_mtime(sec, nsec));
+                out.extend_from_slice(&format_unified_mtime(sec, nsec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"+++ ");
-            out.extend_from_slice(label_b);
+            out.extend_from_slice(&hdr_lb);
             if let Some((sec, nsec)) = mtime_b {
                 out.push(b'\t');
-                out.extend_from_slice(&format_unified_mtime(sec, nsec));
+                out.extend_from_slice(&format_unified_mtime(sec, nsec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
@@ -2145,18 +2721,29 @@ fn diff_file_pair(
             while gi < hunks.len() {
                 let mut gj = gi + 1;
                 while gj < hunks.len() {
-                    let prev_end = hunks[gj - 1].a_start + hunks[gj - 1].a_len + ctx;
-                    let next_beg = hunks[gj].a_start.saturating_sub(ctx);
-                    if prev_end >= next_beg {
+                    let prev_end = hunks[gj - 1].hunk.a_start + hunks[gj - 1].hunk.a_len;
+                    let next_beg = hunks[gj].hunk.a_start;
+                    let thresh = if hunks[gj].ignore {
+                        ctx
+                    } else {
+                        ctx.saturating_mul(2).saturating_add(1)
+                    };
+                    if next_beg.saturating_sub(prev_end) < thresh {
                         gj += 1;
                     } else {
                         break;
                     }
                 }
-                let a_beg = hunks[gi].a_start.saturating_sub(ctx);
-                let b_beg = hunks[gi].b_start.saturating_sub(ctx);
-                let a_end = (hunks[gj - 1].a_start + hunks[gj - 1].a_len + ctx).min(alines.len());
-                let b_end = (hunks[gj - 1].b_start + hunks[gj - 1].b_len + ctx).min(blines.len());
+                if hunks[gi..gj].iter().all(|h| h.ignore) {
+                    gi = gj;
+                    continue;
+                }
+                let a_beg = hunks[gi].hunk.a_start.saturating_sub(ctx);
+                let b_beg = hunks[gi].hunk.b_start.saturating_sub(ctx);
+                let a_end =
+                    (hunks[gj - 1].hunk.a_start + hunks[gj - 1].hunk.a_len + ctx).min(alines.len());
+                let b_end =
+                    (hunks[gj - 1].hunk.b_start + hunks[gj - 1].hunk.b_len + ctx).min(blines.len());
                 let a_cnt = a_end - a_beg;
                 let b_cnt = b_end - b_beg;
                 let hdr_a1 = if a_cnt == 0 { a_beg } else { a_beg + 1 };
@@ -2182,7 +2769,8 @@ fn diff_file_pair(
                 out.push(b'\n');
 
                 let mut ca = a_beg;
-                for h in &hunks[gi..gj] {
+                for he in &hunks[gi..gj] {
+                    let h = he.hunk;
                     while ca < h.a_start {
                         if !(cfg.suppress_blank_empty && alines[ca].is_empty()) {
                             out.push(if cfg.initial_tab { b'\t' } else { b' ' });
@@ -2196,6 +2784,9 @@ fn diff_file_pair(
                             Some(cr_pfx),
                         );
                         out.push(b'\n');
+                        if ca + 1 == alines.len() && !a_nl {
+                            out.extend_from_slice(b"\\ No newline at end of file\n");
+                        }
                         ca += 1;
                     }
                     for i in h.a_start..h.a_start + h.a_len {
@@ -2253,6 +2844,9 @@ fn diff_file_pair(
                         Some(cr_pfx),
                     );
                     out.push(b'\n');
+                    if ca + 1 == alines.len() && !a_nl {
+                        out.extend_from_slice(b"\\ No newline at end of file\n");
+                    }
                     ca += 1;
                 }
                 gi = gj;
@@ -2261,19 +2855,19 @@ fn diff_file_pair(
         DiffFormat::Context(ctx) => {
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"*** ");
-            out.extend_from_slice(label_a);
+            out.extend_from_slice(&hdr_la);
             if let Some((sec, _)) = mtime_a {
                 out.push(b'\t');
-                out.extend_from_slice(&format_context_mtime(sec));
+                out.extend_from_slice(&format_context_mtime(sec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"--- ");
-            out.extend_from_slice(label_b);
+            out.extend_from_slice(&hdr_lb);
             if let Some((sec, _)) = mtime_b {
                 out.push(b'\t');
-                out.extend_from_slice(&format_context_mtime(sec));
+                out.extend_from_slice(&format_context_mtime(sec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
@@ -2285,18 +2879,29 @@ fn diff_file_pair(
             while gi < hunks.len() {
                 let mut gj = gi + 1;
                 while gj < hunks.len() {
-                    let prev_end = hunks[gj - 1].a_start + hunks[gj - 1].a_len + ctx;
-                    let next_beg = hunks[gj].a_start.saturating_sub(ctx);
-                    if prev_end >= next_beg {
+                    let prev_end = hunks[gj - 1].hunk.a_start + hunks[gj - 1].hunk.a_len;
+                    let next_beg = hunks[gj].hunk.a_start;
+                    let thresh = if hunks[gj].ignore {
+                        ctx
+                    } else {
+                        ctx.saturating_mul(2).saturating_add(1)
+                    };
+                    if next_beg.saturating_sub(prev_end) < thresh {
                         gj += 1;
                     } else {
                         break;
                     }
                 }
-                let a_beg = hunks[gi].a_start.saturating_sub(ctx);
-                let b_beg = hunks[gi].b_start.saturating_sub(ctx);
-                let a_end = (hunks[gj - 1].a_start + hunks[gj - 1].a_len + ctx).min(alines.len());
-                let b_end = (hunks[gj - 1].b_start + hunks[gj - 1].b_len + ctx).min(blines.len());
+                if hunks[gi..gj].iter().all(|h| h.ignore) {
+                    gi = gj;
+                    continue;
+                }
+                let a_beg = hunks[gi].hunk.a_start.saturating_sub(ctx);
+                let b_beg = hunks[gi].hunk.b_start.saturating_sub(ctx);
+                let a_end =
+                    (hunks[gj - 1].hunk.a_start + hunks[gj - 1].hunk.a_len + ctx).min(alines.len());
+                let b_end =
+                    (hunks[gj - 1].hunk.b_start + hunks[gj - 1].hunk.b_len + ctx).min(blines.len());
                 let a_cnt = a_end - a_beg;
                 let b_cnt = b_end - b_beg;
                 let func = find_function_line(
@@ -2317,10 +2922,11 @@ fn diff_file_pair(
                 out.extend_from_slice(b" ****");
                 pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 out.push(b'\n');
-                let has_old_changes = hunks[gi..gj].iter().any(|h| h.a_len > 0);
+                let has_old_changes = hunks[gi..gj].iter().any(|h| h.hunk.a_len > 0);
                 if has_old_changes {
                     let mut ca = a_beg;
-                    for h in &hunks[gi..gj] {
+                    for he in &hunks[gi..gj] {
+                        let h = he.hunk;
                         while ca < h.a_start {
                             pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
                             emit_flagged_line(
@@ -2334,6 +2940,9 @@ fn diff_file_pair(
                             );
                             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
+                            if ca + 1 == alines.len() && !a_nl {
+                                out.extend_from_slice(b"\\ No newline at end of file\n");
+                            }
                             ca += 1;
                         }
                         let ch = if h.b_len > 0 { b"!" } else { b"-" };
@@ -2369,6 +2978,9 @@ fn diff_file_pair(
                         );
                         pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
+                        if ca + 1 == alines.len() && !a_nl {
+                            out.extend_from_slice(b"\\ No newline at end of file\n");
+                        }
                         ca += 1;
                     }
                 }
@@ -2378,10 +2990,11 @@ fn diff_file_pair(
                 out.extend_from_slice(b" ----");
                 pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 out.push(b'\n');
-                let has_new_changes = hunks[gi..gj].iter().any(|h| h.b_len > 0);
+                let has_new_changes = hunks[gi..gj].iter().any(|h| h.hunk.b_len > 0);
                 if has_new_changes {
                     let mut cb = b_beg;
-                    for h in &hunks[gi..gj] {
+                    for he in &hunks[gi..gj] {
+                        let h = he.hunk;
                         while cb < h.b_start {
                             pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
                             emit_flagged_line(
@@ -2395,6 +3008,9 @@ fn diff_file_pair(
                             );
                             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
+                            if cb + 1 == blines.len() && !b_nl {
+                                out.extend_from_slice(b"\\ No newline at end of file\n");
+                            }
                             cb += 1;
                         }
                         let ch = if h.a_len > 0 { b"!" } else { b"+" };
@@ -2430,6 +3046,9 @@ fn diff_file_pair(
                         );
                         pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
+                        if cb + 1 == blines.len() && !b_nl {
+                            out.extend_from_slice(b"\\ No newline at end of file\n");
+                        }
                         cb += 1;
                     }
                 }
@@ -2438,7 +3057,7 @@ fn diff_file_pair(
         }
         DiffFormat::SideBySide => {
             let mut ca = 0usize;
-            for h in &hunks {
+            for h in &active_hunks {
                 if !cfg.suppress_common && ca < h.a_start {
                     let count = h.a_start - ca;
                     if cfg.sdiff_merge_assist {
@@ -2457,6 +3076,7 @@ fn diff_file_pair(
                             cfg.tabsize,
                             cfg.expand_tabs,
                             cfg.left_column,
+                            cfg.locale,
                             pal,
                             &mut last_ctx,
                             ce,
@@ -2482,6 +3102,7 @@ fn diff_file_pair(
                         cfg.tabsize,
                         cfg.expand_tabs,
                         cfg.left_column,
+                        cfg.locale,
                         pal,
                         &mut last_ctx,
                         ce,
@@ -2498,6 +3119,7 @@ fn diff_file_pair(
                         cfg.tabsize,
                         cfg.expand_tabs,
                         cfg.left_column,
+                        cfg.locale,
                         pal,
                         &mut last_ctx,
                         ce,
@@ -2514,6 +3136,7 @@ fn diff_file_pair(
                         cfg.tabsize,
                         cfg.expand_tabs,
                         cfg.left_column,
+                        cfg.locale,
                         pal,
                         &mut last_ctx,
                         ce,
@@ -2539,6 +3162,7 @@ fn diff_file_pair(
                         cfg.tabsize,
                         cfg.expand_tabs,
                         cfg.left_column,
+                        cfg.locale,
                         pal,
                         &mut last_ctx,
                         ce,
@@ -2548,7 +3172,7 @@ fn diff_file_pair(
             }
         }
         DiffFormat::Ed => {
-            for h in hunks.iter().rev() {
+            for h in active_hunks.iter().rev() {
                 let kind = if h.a_len == 0 {
                     b'a'
                 } else if h.b_len == 0 {
@@ -2569,7 +3193,7 @@ fn diff_file_pair(
             }
         }
         DiffFormat::ForwardEd => {
-            for h in &hunks {
+            for h in &active_hunks {
                 if h.a_len == 0 {
                     out.extend_from_slice(format!("a{}\n", h.a_start).as_bytes());
                 } else {
@@ -2594,7 +3218,7 @@ fn diff_file_pair(
             }
         }
         DiffFormat::Rcs => {
-            for h in &hunks {
+            for h in &active_hunks {
                 if h.a_len > 0 {
                     out.extend_from_slice(
                         format!("d{} {}\n", h.a_start + 1, h.a_len).as_bytes(),
@@ -2617,7 +3241,7 @@ fn diff_file_pair(
         DiffFormat::Ifdef => {
             let mut ca = 0usize;
             let mut cb = 0usize;
-            for h in &hunks {
+            for h in &active_hunks {
                 if ca < h.a_start || cb < h.b_start {
                     let span = GroupSpan {
                         from0: ca,
@@ -3150,9 +3774,10 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg: Some(a) } if val == b'F' as i32 => {
                 match compile_regex(a, RegexSyntax::PosixBasicNewline) {
                     Ok(re) => function_regexes.push(re),
-                    Err(_) => {
-                        let mut body = quote_locale(a, loc);
-                        body.extend_from_slice(b": invalid regular expression");
+                    Err(err_msg) => {
+                        let mut body = squote_diff(a, loc);
+                        body.extend_from_slice(b": ");
+                        body.extend_from_slice(err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -3160,9 +3785,10 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg: Some(a) } if val == b'I' as i32 => {
                 match compile_regex(a, RegexSyntax::PosixBasicNewline) {
                     Ok(re) => ignore_regexes.push(re),
-                    Err(_) => {
-                        let mut body = quote_locale(a, loc);
-                        body.extend_from_slice(b": invalid regular expression");
+                    Err(err_msg) => {
+                        let mut body = squote_diff(a, loc);
+                        body.extend_from_slice(b": ");
+                        body.extend_from_slice(err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -3470,6 +4096,10 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let _ = horizon_lines;
 
+    let posixly_correct = is_posixly_correct(sys);
+    let switch_string = build_switch_string(args, &all, posixly_correct, loc);
+    let tz = TzSpec::from_sys(sys);
+
     let cfg = DiffConfig {
         fmt,
         brief,
@@ -3498,6 +4128,9 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         function_regexes,
         excludes,
         starting_file,
+        switch_string,
+        locale: loc,
+        tz,
     };
 
     let mut status = 0u8;
@@ -3544,6 +4177,107 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     finish_stdout(sys, program_name, status as i32, 2)
 }
 
+fn build_switch_string(
+    args: &[&[u8]],
+    specs: &[OptSpec<'_>],
+    posixly_correct: bool,
+    locale: LocaleKind,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i];
+        if a == b"--" {
+            break;
+        }
+        if a == b"-" || !a.starts_with(b"-") {
+            if posixly_correct {
+                break;
+            }
+            i += 1;
+            continue;
+        }
+        let mut take_next = false;
+        if let Some(long_part) = a.strip_prefix(b"--") {
+            if !long_part.contains(&b'=') {
+                if let Some(sp) = specs.iter().find(|s| {
+                    !s.long.is_empty() && s.long.as_bytes().starts_with(long_part)
+                }) {
+                    if sp.arg_kind == OptArgKind::Required {
+                        take_next = true;
+                    }
+                }
+            }
+        } else {
+            let short_bytes = &a[1..];
+            let mut k = 0usize;
+            while k < short_bytes.len() {
+                let ch = short_bytes[k];
+                if let Some(sp) = specs.iter().find(|s| s.short == Some(ch)) {
+                    if sp.arg_kind == OptArgKind::Required {
+                        if k + 1 >= short_bytes.len() {
+                            take_next = true;
+                        }
+                        break;
+                    } else if sp.arg_kind == OptArgKind::Optional {
+                        break;
+                    }
+                }
+                k += 1;
+            }
+        }
+        out.push(b' ');
+        out.extend_from_slice(&quote_with_style(a, QuotingStyle::Shell, locale));
+        if take_next && i + 1 < args.len() {
+            i += 1;
+            out.push(b' ');
+            out.extend_from_slice(&quote_with_style(args[i], QuotingStyle::Shell, locale));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn read_stdin_dir_entry(
+    sys: &mut dyn Sys,
+    base: &[u8],
+    ignore_case: bool,
+    no_dereference: bool,
+) -> Result<(Vec<u8>, FileStat, Option<Vec<u8>>), i32> {
+    let saved_fd = sys.open_dir_readonly(b".");
+    let saved_cwd = if saved_fd.is_err() {
+        sys.getcwd().ok()
+    } else {
+        None
+    };
+    if let Err(e) = sys.fchdir_fd(0) {
+        if let Ok(fd) = saved_fd {
+            let _ = sys.close_fd(fd);
+        }
+        return Err(e);
+    }
+    let rel_path = find_dir_file_pathname(sys, b".", base, ignore_case);
+    let entry_name = rel_path.strip_prefix(b"./").unwrap_or(&rel_path).to_vec();
+    let st_res = sys.stat(&entry_name, !no_dereference);
+    let data_res = match &st_res {
+        Ok(s) if (s.mode & 0o170000) == 0o100000 => Some(sys.read_file(&entry_name)),
+        _ => None,
+    };
+    if let Ok(fd) = saved_fd {
+        let _ = sys.fchdir_fd(fd);
+        let _ = sys.close_fd(fd);
+    } else if let Some(ref cwd) = saved_cwd {
+        let _ = sys.chdir(cwd);
+    }
+    let st = st_res?;
+    let data = match data_res {
+        Some(Ok(d)) => Some(d),
+        Some(Err(e)) => return Err(e),
+        None => None,
+    };
+    Ok((entry_name, st, data))
+}
+
 fn compare_top_pair(
     sys: &mut dyn Sys,
     prog: &[u8],
@@ -3553,16 +4287,22 @@ fn compare_top_pair(
     cfg: &DiffConfig,
     out: &mut Vec<u8>,
 ) -> u8 {
+    if raw_p1 == b"-" && raw_p2 == b"-" {
+        return 0;
+    }
+
     let mut p1_buf = raw_p1.to_vec();
     let mut p2_buf = raw_p2.to_vec();
+    let mut preloaded_d1: Option<Vec<u8>> = None;
+    let mut preloaded_d2: Option<Vec<u8>> = None;
 
     let mut st1 = if raw_p1 == b"-" {
-        None
+        sys.fstat_fd(0).ok().map(Ok)
     } else {
         Some(sys.stat(raw_p1, !cfg.no_dereference))
     };
     let mut st2 = if raw_p2 == b"-" {
-        None
+        sys.fstat_fd(0).ok().map(Ok)
     } else {
         Some(sys.stat(raw_p2, !cfg.no_dereference))
     };
@@ -3576,25 +4316,63 @@ fn compare_top_pair(
                 let _ = emit_diff_fatal(sys, prog, b"cannot compare '-' to a directory");
                 return 2;
             }
-            p1_buf = find_dir_file_pathname(
-                sys,
-                raw_p1,
-                last_path_component(raw_p2),
-                cfg.ignore_file_name_case,
-            );
-            st1 = Some(sys.stat(&p1_buf, !cfg.no_dereference));
+            if raw_p1 == b"-" {
+                match read_stdin_dir_entry(
+                    sys,
+                    last_path_component(raw_p2),
+                    cfg.ignore_file_name_case,
+                    cfg.no_dereference,
+                ) {
+                    Ok((entry_name, st, data_opt)) => {
+                        p1_buf = join_dir_entry(b"-", &entry_name);
+                        st1 = Some(Ok(st));
+                        preloaded_d1 = data_opt;
+                    }
+                    Err(e) => {
+                        p1_buf = join_dir_entry(b"-", last_path_component(raw_p2));
+                        st1 = Some(Err(e));
+                    }
+                }
+            } else {
+                p1_buf = find_dir_file_pathname(
+                    sys,
+                    raw_p1,
+                    last_path_component(raw_p2),
+                    cfg.ignore_file_name_case,
+                );
+                st1 = Some(sys.stat(&p1_buf, !cfg.no_dereference));
+            }
         } else {
             if raw_p1 == b"-" {
                 let _ = emit_diff_fatal(sys, prog, b"cannot compare '-' to a directory");
                 return 2;
             }
-            p2_buf = find_dir_file_pathname(
-                sys,
-                raw_p2,
-                last_path_component(raw_p1),
-                cfg.ignore_file_name_case,
-            );
-            st2 = Some(sys.stat(&p2_buf, !cfg.no_dereference));
+            if raw_p2 == b"-" {
+                match read_stdin_dir_entry(
+                    sys,
+                    last_path_component(raw_p1),
+                    cfg.ignore_file_name_case,
+                    cfg.no_dereference,
+                ) {
+                    Ok((entry_name, st, data_opt)) => {
+                        p2_buf = join_dir_entry(b"-", &entry_name);
+                        st2 = Some(Ok(st));
+                        preloaded_d2 = data_opt;
+                    }
+                    Err(e) => {
+                        p2_buf = join_dir_entry(b"-", last_path_component(raw_p1));
+                        st2 = Some(Err(e));
+                    }
+                }
+            } else {
+                p2_buf = find_dir_file_pathname(
+                    sys,
+                    raw_p2,
+                    last_path_component(raw_p1),
+                    cfg.ignore_file_name_case,
+                );
+                st2 = Some(sys.stat(&p2_buf, !cfg.no_dereference));
+            }
         }
     }
 
@@ -3709,6 +4487,8 @@ fn compare_top_pair(
 
     let d1 = if treat_miss1 {
         Vec::new()
+    } else if let Some(d) = preloaded_d1 {
+        d
     } else if p1 == b"-" {
         read_stdin_all(sys)
     } else {
@@ -3722,6 +4502,8 @@ fn compare_top_pair(
     };
     let d2 = if treat_miss2 {
         Vec::new()
+    } else if let Some(d) = preloaded_d2 {
+        d
     } else if p2 == b"-" {
         read_stdin_all(sys)
     } else {
@@ -3746,18 +4528,26 @@ fn compare_top_pair(
         && cfg.ignore_regexes.is_empty()
         && d1.len() != d2.len()
     {
-        let la = labels.first().map_or(p1, |v| v.as_slice());
-        let lb = labels.get(1).map_or(p2, |v| v.as_slice());
+        let la = labels.first().map_or_else(|| squote_diff(p1, cfg.locale), |v| v.clone());
+        let lb = labels.get(1).map_or_else(|| squote_diff(p2, cfg.locale), |v| v.clone());
         out.extend_from_slice(b"Files ");
-        out.extend_from_slice(la);
+        out.extend_from_slice(&la);
         out.extend_from_slice(b" and ");
-        out.extend_from_slice(lb);
+        out.extend_from_slice(&lb);
         out.extend_from_slice(b" differ\n");
         return 1;
     }
 
-    let mt1 = s1_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
-    let mt2 = s2_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
+    let mt1 = if raw_p1 == b"-" && !is_dir1 {
+        sys.clock_realtime_timespec().unwrap_or((0, 0))
+    } else {
+        s1_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec))
+    };
+    let mt2 = if raw_p2 == b"-" && !is_dir2 {
+        sys.clock_realtime_timespec().unwrap_or((0, 0))
+    } else {
+        s2_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec))
+    };
     let la = labels.first().map_or(p1, |v| v.as_slice());
     let lb = labels.get(1).map_or(p2, |v| v.as_slice());
     let mta_opt = if !labels.is_empty() { None } else { Some(mt1) };
@@ -3874,9 +4664,9 @@ fn compare_dirs(
                                 compare_dirs(sys, prog, &p1, &p2, true, false, false, cfg, status, out);
                             } else {
                                 out.extend_from_slice(b"Only in ");
-                                out.extend_from_slice(d1);
+                                out.extend_from_slice(&squote_diff(d1, cfg.locale));
                                 out.extend_from_slice(b": ");
-                                out.extend_from_slice(&name);
+                                out.extend_from_slice(&squote_diff(&name, cfg.locale));
                                 out.push(b'\n');
                                 *status = diff_merge_status(*status, 1);
                             }
@@ -3890,27 +4680,17 @@ fn compare_dirs(
                                 Some(mt),
                                 Some((0, 0)),
                                 cfg,
-                                Some((p1.as_slice(), p2.as_slice()))
-                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                                Some((p1.as_slice(), p2.as_slice())),
                             );
-                            let fixed = if matches!(cfg.fmt, DiffFormat::Unified(_))
-                                && diff_out.starts_with(b"diff -ru ")
-                            {
-                                let mut r = b"diff -ruN ".to_vec();
-                                r.extend_from_slice(&diff_out[9..]);
-                                r
-                            } else {
-                                diff_out
-                            };
                             *status = diff_merge_status(*status, st);
-                            out.extend_from_slice(&fixed);
+                            out.extend_from_slice(&diff_out);
                         }
                     }
                 } else {
                     out.extend_from_slice(b"Only in ");
-                    out.extend_from_slice(d1);
+                    out.extend_from_slice(&squote_diff(d1, cfg.locale));
                     out.extend_from_slice(b": ");
-                    out.extend_from_slice(&name);
+                    out.extend_from_slice(&squote_diff(&name, cfg.locale));
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
@@ -3927,9 +4707,9 @@ fn compare_dirs(
                                 compare_dirs(sys, prog, &p1, &p2, false, true, false, cfg, status, out);
                             } else {
                                 out.extend_from_slice(b"Only in ");
-                                out.extend_from_slice(d2);
+                                out.extend_from_slice(&squote_diff(d2, cfg.locale));
                                 out.extend_from_slice(b": ");
-                                out.extend_from_slice(&name);
+                                out.extend_from_slice(&squote_diff(&name, cfg.locale));
                                 out.push(b'\n');
                                 *status = diff_merge_status(*status, 1);
                             }
@@ -3943,31 +4723,17 @@ fn compare_dirs(
                                 Some((0, 0)),
                                 Some(mt),
                                 cfg,
-                                Some((p1.as_slice(), p2.as_slice()))
-                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                                Some((p1.as_slice(), p2.as_slice())),
                             );
-                            let fixed = if matches!(cfg.fmt, DiffFormat::Unified(_))
-                                && diff_out.starts_with(b"diff -ru ")
-                            {
-                                let mut r = if cfg.new_file {
-                                    b"diff -ruN ".to_vec()
-                                } else {
-                                    b"diff -ruP ".to_vec()
-                                };
-                                r.extend_from_slice(&diff_out[9..]);
-                                r
-                            } else {
-                                diff_out
-                            };
                             *status = diff_merge_status(*status, st);
-                            out.extend_from_slice(&fixed);
+                            out.extend_from_slice(&diff_out);
                         }
                     }
                 } else {
                     out.extend_from_slice(b"Only in ");
-                    out.extend_from_slice(d2);
+                    out.extend_from_slice(&squote_diff(d2, cfg.locale));
                     out.extend_from_slice(b": ");
-                    out.extend_from_slice(&name);
+                    out.extend_from_slice(&squote_diff(&name, cfg.locale));
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
@@ -3991,15 +4757,15 @@ fn compare_dirs(
                             compare_dirs(sys, prog, &p1, &p2, true, true, false, cfg, status, out);
                         } else {
                             out.extend_from_slice(b"Common subdirectories: ");
-                            out.extend_from_slice(&p1);
+                            out.extend_from_slice(&squote_diff(&p1, cfg.locale));
                             out.extend_from_slice(b" and ");
-                            out.extend_from_slice(&p2);
+                            out.extend_from_slice(&squote_diff(&p2, cfg.locale));
                             out.push(b'\n');
                         }
                     } else if is_l1 && is_l2 {
                         if let (Ok(t1), Ok(t2)) = (sys.readlink(&p1), sys.readlink(&p2)) {
                             if t1 != t2 {
-                                let loc = current_locale(sys);
+                                let loc = cfg.locale;
                                 out.extend_from_slice(b"Symbolic links ");
                                 out.extend_from_slice(&quote_locale(&p1, loc));
                                 out.extend_from_slice(b" -> ");
@@ -4012,9 +4778,9 @@ fn compare_dirs(
                                 *status = diff_merge_status(*status, 1);
                             } else if cfg.report_identical {
                                 out.extend_from_slice(b"Files ");
-                                out.extend_from_slice(&p1);
+                                out.extend_from_slice(&squote_diff(&p1, cfg.locale));
                                 out.extend_from_slice(b" and ");
-                                out.extend_from_slice(&p2);
+                                out.extend_from_slice(&squote_diff(&p2, cfg.locale));
                                 out.extend_from_slice(b" are identical\n");
                             }
                         }
@@ -4028,26 +4794,25 @@ fn compare_dirs(
                                 Some((s1.mtime_sec, s1.mtime_nsec)),
                                 Some((s2.mtime_sec, s2.mtime_nsec)),
                                 cfg,
-                                Some((p1.as_slice(), p2.as_slice()))
-                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                                Some((p1.as_slice(), p2.as_slice())),
                             );
                             *status = diff_merge_status(*status, st);
                             out.extend_from_slice(&diff_out);
                             if st == 0 && cfg.report_identical {
                                 out.extend_from_slice(b"Files ");
-                                out.extend_from_slice(&p1);
+                                out.extend_from_slice(&squote_diff(&p1, cfg.locale));
                                 out.extend_from_slice(b" and ");
-                                out.extend_from_slice(&p2);
+                                out.extend_from_slice(&squote_diff(&p2, cfg.locale));
                                 out.extend_from_slice(b" are identical\n");
                             }
                         }
                     } else {
                         out.extend_from_slice(b"File ");
-                        out.extend_from_slice(&p1);
+                        out.extend_from_slice(&squote_diff(&p1, cfg.locale));
                         out.extend_from_slice(b" is a ");
                         out.extend_from_slice(file_type_label(s1.mode));
                         out.extend_from_slice(b" while file ");
-                        out.extend_from_slice(&p2);
+                        out.extend_from_slice(&squote_diff(&p2, cfg.locale));
                         out.extend_from_slice(b" is a ");
                         out.extend_from_slice(file_type_label(s2.mode));
                         out.push(b'\n');
@@ -4773,9 +5538,10 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             OptEvent::Option { val, arg: Some(a) } if val == b'I' as i32 => {
                 match compile_regex(a, RegexSyntax::PosixBasicNewline) {
                     Ok(re) => ignore_regexes.push(re),
-                    Err(_) => {
-                        let mut body = quote_locale(a, loc);
-                        body.extend_from_slice(b": invalid regular expression");
+                    Err(err_msg) => {
+                        let mut body = squote_diff(a, loc);
+                        body.extend_from_slice(b": ");
+                        body.extend_from_slice(err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -4875,8 +5641,14 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         };
         let (alines, a_nl) = split_lines_no_eol(d1);
         let (blines, b_nl) = split_lines_no_eol(d2);
-        let anorm: Vec<Vec<u8>> = alines.iter().map(|l| normalize_diff_line(l, opts)).collect();
-        let bnorm: Vec<Vec<u8>> = blines.iter().map(|l| normalize_diff_line(l, opts)).collect();
+        let anorm: Vec<Vec<u8>> = alines
+            .iter()
+            .map(|l| normalize_diff_line(l, opts, tabsize, loc))
+            .collect();
+        let bnorm: Vec<Vec<u8>> = blines
+            .iter()
+            .map(|l| normalize_diff_line(l, opts, tabsize, loc))
+            .collect();
         let ops = diff_by(&anorm, &bnorm, |x, y| x == y);
         let mut hunks = diff_change_hunks(&ops);
         if opts.ignore_blank_lines || !ignore_regexes.is_empty() {
@@ -4918,6 +5690,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                         tabsize,
                         expand_tabs,
                         left_col,
+                        loc,
                         &pal,
                         &mut last_ctx,
                         false,
@@ -4947,6 +5720,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     tabsize,
                     expand_tabs,
                     left_col,
+                    loc,
                     &pal,
                     &mut last_ctx,
                     false,
@@ -4962,6 +5736,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     tabsize,
                     expand_tabs,
                     left_col,
+                    loc,
                     &pal,
                     &mut last_ctx,
                     false,
@@ -4977,6 +5752,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     tabsize,
                     expand_tabs,
                     left_col,
+                    loc,
                     &pal,
                     &mut last_ctx,
                     false,
@@ -5078,6 +5854,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                         tabsize,
                         expand_tabs,
                         left_col,
+                        loc,
                         &pal,
                         &mut last_ctx,
                         false,
@@ -5161,6 +5938,9 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         function_regexes: Vec::new(),
         excludes: Vec::new(),
         starting_file: None,
+        switch_string: Vec::new(),
+        locale: loc,
+        tz: TzSpec::default(),
     };
 
     let (st, out) = diff_file_pair(&d1, &d2, p1, p2, None, None, &cfg, None);
@@ -5170,4 +5950,120 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         }
     }
     finish_stdout(sys, program_name, st as i32, 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    fn run_diff_mock(sys: &mut MockSys, args: &[&[u8]]) -> i32 {
+        run_diff(b"diff", args, sys)
+    }
+
+    fn set_file(sys: &mut MockSys, path: &[u8], data: &[u8]) {
+        sys.files.insert(path.to_vec(), data.to_vec());
+    }
+
+    #[test]
+    fn test_invalid_re_message() {
+        let mut sys = MockSys::default();
+        set_file(&mut sys, b"a", b"\n");
+        set_file(&mut sys, b"b", b"b\n");
+        let rc = run_diff_mock(&mut sys, &[b"-Ix", b"-I\\", b"a", b"b"]);
+        assert_eq!(rc, 2);
+        assert!(sys.stdout.is_empty());
+        assert_eq!(sys.stderr, b"diff: '\\': Trailing backslash\n");
+    }
+
+    #[test]
+    fn test_ignore_case_utf8() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"LC_ALL".to_vec(), b"C.UTF-8".to_vec()));
+        set_file(&mut sys, b"a", "AĀȀΆΑАӐḀἈＡ𐐀-Δ\n".as_bytes());
+        set_file(&mut sys, b"b", "aāȁάαаӑḁἀａ𐐨-δ\n".as_bytes());
+        let rc = run_diff_mock(&mut sys, &[b"-i", b"a", b"b"]);
+        assert_eq!(rc, 0);
+        assert!(sys.stdout.is_empty());
+    }
+
+    #[test]
+    fn test_ignore_tab_expansion_controls_and_utf8() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"LC_ALL".to_vec(), b"C.UTF-8".to_vec()));
+        set_file(&mut sys, b"a", b"\r\x08\tx\n");
+        set_file(&mut sys, b"b", b"\r\x08        x\n");
+        assert_eq!(run_diff_mock(&mut sys, &[b"-E", b"a", b"b"]), 0);
+        assert!(sys.stdout.is_empty());
+
+        set_file(&mut sys, b"a2", "\t字字字xx\tx \t字 \txxx x\t\tx\n".as_bytes());
+        set_file(&mut sys, b"b2", " \t字字字xx        x \t字 \txxx x\t\tx\n".as_bytes());
+        assert_eq!(run_diff_mock(&mut sys, &[b"-E", b"a2", b"b2"]), 0);
+        assert!(sys.stdout.is_empty());
+    }
+
+    #[test]
+    fn test_ignore_matching_lines_keeps_intervening_context_hunk() {
+        let mut sys = MockSys::default();
+        set_file(&mut sys, b"a", b"1a\n2\n3a\n4\n5\n6\n");
+        set_file(&mut sys, b"b", b"1b\n2\n3b\n4\n5\n6\n7\n");
+        let rc = run_diff_mock(&mut sys, &[b"-u", b"--ignore-matching-lines", b"3", b"a", b"b"]);
+        assert_eq!(rc, 1);
+        let out = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out.contains("-3a\n+3b\n"));
+        assert!(out.contains("@@ -1,6 +1,7 @@\n"));
+    }
+
+    #[test]
+    fn test_no_newline_at_eof_context_and_mismatch() {
+        let mut sys = MockSys::default();
+        set_file(&mut sys, b"a", b"\n1");
+        set_file(&mut sys, b"b", b"\n0\n\n1");
+        let rc = run_diff_mock(&mut sys, &[b"--suppress-blank-empty", b"-U1", b"a", b"b"]);
+        assert_eq!(rc, 1);
+        let out = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out.ends_with(" 1\n\\ No newline at end of file\n"));
+
+        let mut sys2 = MockSys::default();
+        set_file(&mut sys2, b"a", b"\n1\n");
+        set_file(&mut sys2, b"b", b"\n0\n\n1");
+        let rc2 = run_diff_mock(&mut sys2, &[b"--suppress-blank-empty", b"-U1", b"a", b"b"]);
+        assert_eq!(rc2, 1);
+        let out2 = core::str::from_utf8(&sys2.stdout).unwrap();
+        assert!(out2.contains("-1\n+0\n+\n+1\n\\ No newline at end of file\n"));
+    }
+
+    #[test]
+    fn test_side_by_side_utf8_widths() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"LC_ALL".to_vec(), b"C.UTF-8".to_vec()));
+        set_file(
+            &mut sys,
+            b"in1",
+            "a\nab\nabc\n[一天早上，當格雷戈爾·薩姆沙從不安的夢中醒來時，\n 他發現自己在床上變成了一隻可怕的害蟲。\n]\n".as_bytes(),
+        );
+        set_file(
+            &mut sys,
+            b"in2",
+            "ab\nabcd\n<一天早上，當格雷戈爾·薩姆沙從不安的夢中醒來時，\n 他發現自己在床上變成了一隻可怕的害蟲。\n>\n".as_bytes(),
+        );
+        let rc = run_diff_mock(&mut sys, &[b"-y", b"-W", b"44", b"in1", b"in2"]);
+        assert_eq!(rc, 1);
+        let expected = "a\t\t     <\nab\t\t\tab\nabc\t\t     |\tabcd\n[一天早上，當格雷戈  |\t<一天早上，當格雷戈\n 他發現自己在床上變\t 他發現自己在床上變\n]\t\t     |\t>\n";
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), expected);
+    }
+
+    #[test]
+    fn test_filename_quoting_and_timezone() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"TZ".to_vec(), b"EST5".to_vec()));
+        set_file(&mut sys, b"a/\t", b"tab\n");
+        set_file(&mut sys, b"b/\x01", b"one\n");
+        let rc = run_diff_mock(&mut sys, &[b"-u", b"a/\t", b"b/\x01"]);
+        assert_eq!(rc, 1);
+        let out = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out.contains("--- \"a/\\t\"\t"));
+        assert!(out.contains("+++ \"b/\\001\"\t"));
+        assert!(out.contains(" -0500\n"));
+    }
 }

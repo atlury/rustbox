@@ -317,7 +317,8 @@ def parse_posix_volumes(counters: Counter) -> set[str]:
                 if dt.lstrip().startswith("-"):
                     flags = re.findall(r"(?:^|[\s,|])(-[A-Za-z0-9@#?])", dt.lstrip())
                     fcsv = ",".join(flags) if flags else dt.split()[0]
-                    ak = "reqarg" if (re.search(r"<i\b|\[|=", dt) or len(dt.split()) > 1) else "noarg"
+                    non_flag = [t for t in re.split(r"[\s,|]+", dt.strip()) if t and not t.startswith("-")]
+                    ak = "reqarg" if ("=" in dt or non_flag) else "noarg"
                     lines.append(f"html_opt {app} {fcsv} {ak} {json.dumps(dt, ensure_ascii=True)} {json.dumps(clean_field(dd)[:240], ensure_ascii=True)};")
                     counters["xcu_opt"] += 1
             for dt, dd in extract_dl_pairs(secs.get("ENVIRONMENT VARIABLES", "")):
@@ -367,10 +368,6 @@ def infer_upstream_applet(pkg_name: str, rel_html: Path, title_hint: str, shippe
             stem = stem[: -len(sfx)]
     if stem == "lbracket":
         return "["
-    if stem in shipped_set:
-        return stem
-    if title_hint in shipped_set:
-        return title_hint
     base = pkg_name.split("-")[0]
     if pkg_name.startswith("procps-ng"):
         base = "procps"
@@ -378,6 +375,18 @@ def infer_upstream_applet(pkg_name: str, rel_html: Path, title_hint: str, shippe
         base = "util-linux"
     elif pkg_name.startswith("e2fsprogs"):
         base = "e2fsprogs"
+    elif pkg_name.startswith("shadow"):
+        base = "shadow"
+    elif pkg_name.startswith("inetutils"):
+        base = "inetutils"
+    if f"{base}-{stem}" in shipped_set:
+        return f"{base}-{stem}"
+    if stem in shipped_set:
+        return stem
+    if title_hint and f"{base}-{title_hint}" in shipped_set:
+        return f"{base}-{title_hint}"
+    if title_hint in shipped_set:
+        return title_hint
     if pkg_name.startswith("diffutils") and stem in {"cmp", "diff", "diff3", "sdiff"}:
         return stem
     if pkg_name.startswith("findutils") and stem in {"find", "locate", "updatedb", "xargs"}:
@@ -415,24 +424,36 @@ def infer_upstream_applet(pkg_name: str, rel_html: Path, title_hint: str, shippe
 
 def extract_flags_from_dt(dt_html: str, dt_txt: str, app: str) -> tuple[list[str], str]:
     flags: list[str] = []
-    # Prefer mandoc <code class="Fl"> or <b> tokens if present
     dt_clean = dt_txt.replace("\u2212", "-").replace("\u2010", "-")
     if not dt_clean.lstrip().startswith("-"):
         return [], "noarg"
     for m in re.finditer(r"(?:^|[\s,|\[])(--[A-Za-z0-9][A-Za-z0-9_.+-]*|-[A-Za-z0-9@#?])(?=$|[\s,=\[\]<*])", dt_clean):
         flg = m.group(1)
-        if flg in {"--", "-", "---"} or len(flg) > 40 or flg.endswith("--"):
+        if flg in {"--", "-", "---", "-#"} or len(flg) > 40 or flg.endswith("--"):
             continue
+        if app == "cut" and flg == "-M":
+            continue
+        if flg == "--GTYPE-group-format":
+            flg = "--old-group-format"
+        elif flg == "--LTYPE-line-format":
+            flg = "--old-line-format"
         if len(flg) == 2 and flg[1].isdigit() and app not in NUMERIC_OPT_APPLETS:
             continue
         if flg not in flags:
             flags.append(flg)
     ak = "noarg"
-    if re.search(r"\[=", dt_clean) or "[<" in dt_clean:
+    toks = [t.strip(",|") for t in dt_clean.split() if t.strip(",|")]
+    first_tok = toks[0] if toks else ""
+    if "[" in first_tok and "=" in first_tok:
         ak = "optarg"
-    elif re.search(r"=[A-Za-z<_\[]|<var\b|<i\b|<[A-Za-z_]+>", dt_html) or (flags and len(dt_clean.split()) > len(flags) and not all(tok.startswith("-") for tok in dt_clean.split())):
-        # Check whether extra token after flag is an argument placeholder rather than punctuation
-        tail = re.sub(r"(?:^|[\s,|])(--[A-Za-z0-9_.+-]+|-[A-Za-z0-9])", "", dt_clean).strip(" ,[]=")
+    elif flags and len(toks) > 1 and not toks[1].startswith("-") and not toks[1].startswith("["):
+        ak = "reqarg"
+    elif re.search(r"\[=", dt_clean) or "[<" in dt_clean:
+        ak = "optarg"
+    elif re.search(r"=[A-Za-z<_\[]|<[A-Za-z_]+>", dt_clean) or re.search(r"<var\b|<i\b", dt_html):
+        ak = "reqarg"
+    else:
+        tail = re.sub(r"(?:^|[\s,|])(--[A-Za-z0-9_.+-]+|-[A-Za-z0-9@#?][A-Za-z0-9_.+-]*)", "", dt_clean).strip(" ,[]=")
         if tail:
             ak = "reqarg"
     return flags, ak
@@ -440,15 +461,14 @@ def extract_flags_from_dt(dt_html: str, dt_txt: str, app: str) -> tuple[list[str
 
 def parse_texi_sections(doc: str, pkg_name: str, default_app: str, shipped_set: set[str]) -> list[tuple[str, str, str]]:
     """Split a texi2any --html --no-split file into [(applet, section_title, chunk_html)]."""
-    markers = list(re.finditer(r'<div class="(?:chapter|section|subsection|subsubsection|top)-level-extent"\s+id="([^"]+)"', doc))
+    markers = list(re.finditer(r'<div class="(top|chapter|section|subsection|subsubsection)-level-extent"\s+id="([^"]+)"', doc))
     if not markers:
         return [(default_app, pkg_name, doc)]
+    levels = {"top": 0, "chapter": 1, "section": 2, "subsection": 3, "subsubsection": 4}
     pkg_subs = {
-        "diffutils": {"cmp", "diff", "diff3", "sdiff"},
-        "findutils": {"find", "locate", "updatedb", "xargs"},
         "inetutils": {
-            "dnsdomainname", "ftp", "ftpd", "hostname", "ifconfig", "inetd",
-            "logger", "ping", "ping6", "rcp", "rexec", "rexecd", "rlogin",
+            "dnsdomainname", "ftp", "ftpd", "inetutils-hostname", "hostname", "ifconfig", "inetd",
+            "inetutils-logger", "logger", "ping", "ping6", "rcp", "rexec", "rexecd", "rlogin",
             "rlogind", "rsh", "rshd", "syslogd", "talk", "talkd", "telnet",
             "telnetd", "tftp", "tftpd", "traceroute", "uucpd", "whois",
         },
@@ -456,29 +476,57 @@ def parse_texi_sections(doc: str, pkg_name: str, default_app: str, shipped_set: 
     }
     sub_key = next((k for k in pkg_subs if pkg_name.startswith(k)), None)
     out: list[tuple[str, str, str]] = []
-    cur_app = default_app
+    cur_app = "" if pkg_name.startswith(("diffutils", "findutils")) else default_app
+    app_level = 99
     for i, m in enumerate(markers):
-        nid = m.group(1)
+        lvl = levels.get(m.group(1), 5)
+        nid = m.group(2)
         start = m.start()
         end = markers[i + 1].start() if i + 1 < len(markers) else len(doc)
         chunk = doc[start:end]
-        nid_low = nid.lower().replace("-invocation", "")
+        nid_raw_low = nid.lower()
+        nid_low = nid_raw_low.replace("-invocation", "")
         if nid_low.startswith("invoking-"):
             nid_low = nid_low[len("invoking-") :]
         if nid_low in {"g_t_005b", "lbracket"}:
             nid_low = "test"
-        if pkg_name.startswith("coreutils") and nid_low in shipped_set:
-            cur_app = nid_low
+        if pkg_name.startswith("coreutils"):
+            if nid_raw_low.endswith("-invocation"):
+                cur_app = nid_low if nid_low in shipped_set else "coreutils"
+                app_level = lvl
+            elif lvl <= app_level:
+                cur_app = "coreutils"
+                app_level = 99
+        elif pkg_name.startswith("diffutils"):
+            if nid in {"Invoking-cmp", "Invoking-diff", "Invoking-diff3", "Invoking-sdiff"}:
+                cur_app = nid.split("-", 1)[1]
+                app_level = lvl
+            elif nid == "Invoking-patch" or lvl <= app_level:
+                cur_app = ""
+                app_level = 99
+        elif pkg_name.startswith("findutils"):
+            if nid in {"Invoking-find", "Invoking-locate", "Invoking-updatedb", "Invoking-xargs"}:
+                cur_app = nid.split("-", 1)[1]
+                app_level = lvl
+            elif lvl <= app_level:
+                cur_app = ""
+                app_level = 99
         elif sub_key:
             tok = nid_low.split("-")[0]
-            if nid_low in pkg_subs[sub_key] and nid_low in shipped_set:
+            if pkg_name.startswith("inetutils") and f"inetutils-{nid_low}" in shipped_set:
+                cur_app = f"inetutils-{nid_low}"
+                app_level = lvl
+            elif nid_low in pkg_subs[sub_key] and nid_low in shipped_set:
                 cur_app = nid_low
+                app_level = lvl
             elif tok in pkg_subs[sub_key] and tok in shipped_set:
                 cur_app = tok
-            elif pkg_name.startswith("findutils") and "xargs" in nid_low:
-                cur_app = "xargs"
-            elif pkg_name.startswith("findutils") and ("locate" in nid_low or "database" in nid_low):
-                cur_app = "locate"
+                app_level = lvl
+            elif lvl <= app_level:
+                cur_app = default_app
+                app_level = 99
+        if not cur_app:
+            continue
         hm = re.search(r"<h[1-4][^>]*>(.*?)</h[1-4]>", chunk, flags=re.I | re.S)
         htitle = strip_tags(hm.group(1)) if hm else nid
         out.append((cur_app, htitle, chunk))
@@ -586,11 +634,15 @@ def parse_upstream_html(counters: Counter, shipped: list[str]) -> set[str]:
                                 counters["upstream_subcmd"] += 1
                 elif sec_u == "ENVIRONMENT" or "ENVIRONMENT VARIABLE" in sec_u:
                     for dt_raw, dd_raw in extract_dl_pairs(sec_html):
-                        vname = dt_raw.split()[0]
+                        dt_clean = clean_field(strip_tags(dt_raw))
+                        dd_clean = clean_field(strip_tags(dd_raw))[:200]
+                        vname = dt_clean.split()[0].split("=")[0].rstrip(":,;") if dt_clean else ""
+                        if not vname or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", vname):
+                            continue
                         key = ("env", app, vname)
                         if key not in seen:
                             seen.add(key)
-                            lines.append(f"html_env {app} {json.dumps(vname, ensure_ascii=True)} {json.dumps(dd_raw[:200], ensure_ascii=True)};")
+                            lines.append(f"html_env {app} {json.dumps(vname, ensure_ascii=True)} {json.dumps(dd_clean, ensure_ascii=True)};")
                             counters["upstream_env"] += 1
                 elif sec_u in {"EXIT STATUS", "RETURN VALUE", "DIAGNOSTICS"}:
                     for dt_raw, dd_raw in extract_dl_pairs(sec_html):

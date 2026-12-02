@@ -19,7 +19,7 @@ html_opt gzip --synchronous noarg "--synchronous" "Use synchronous output. With 
 html_opt gzip -t,--test noarg "-t --test" "Test. Check the compressed file integrity then quit.";
 html_opt gzip -v,--verbose noarg "-v --verbose" "Verbose. Display the name and percentage reduction for each file compressed or decompressed.";
 html_opt gzip -V,--version noarg "-V --version" "Version. Display the version number and compilation options then quit.";
-html_opt gzip -#,--fast,--best reqarg "-# --fast --best" "Regulate the speed of compression using the specified digit #, where -1 or --fast indicates the fastest compression method (less compression) and -9 or --best indicates the slowest compression method (best compression). ";
+html_opt gzip --fast,--best noarg "-# --fast --best" "Regulate the speed of compression using the specified digit #, where -1 or --fast indicates the fastest compression method (less compression) and -9 or --best indicates the slowest compression method (best compression). ";
 html_opt gzip --rsyncable noarg "--rsyncable" "When you synchronize a compressed file between two computers, this option allows rsync to transfer only files that were changed in the archive instead of the entire archive. Normally, after a change is made to any file i";
 html_exit gzip "Usage: gzip [-cdfhklLnNrtvV19] [-S suffi" "Invalid options were specified on the command line.";
 html_exit gzip "file: not in gzip format" "The file specified to gunzip has not been compressed.";

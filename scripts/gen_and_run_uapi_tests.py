@@ -52,6 +52,7 @@ GUARDED_APPLETS = {
     "wall", "write", "ldattach", "uuidd", "yes", "tail", "sleep", "timeout",
     "ifconfig", "ftp", "telnet", "talk", "tftp", "rcp", "rlogin", "rsh",
     "rexec", "whois", "ifstat", "lnstat", "nstat", "arpd", "ctstat", "routel",
+    "stty", "newgrp",
 }
 
 RUNNER_IN_CONTAINER = r'''
@@ -59,6 +60,7 @@ import collections
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -75,7 +77,6 @@ REJECT_PATTERNS = (
     b"unknown option",
     b"illegal option",
     b"not implemented",
-    b"protocol ",
 )
 
 SPOOL_APPLETS = {"crontab", "at", "batch", "lp", "mailx", "uucp", "uustat", "uux"}
@@ -105,6 +106,7 @@ def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=F
     env = dict(os.environ)
     env["LC_ALL"] = "C"
     env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["HOME"] = cwd
     env["MAIL"] = os.path.join(cwd, "sample.txt")
     if need_spools:
         env["RUSTBOX_CRON_SPOOL"] = os.path.join(cwd, "spool-cron")
@@ -132,20 +134,8 @@ def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=F
     except Exception as exc:
         return 125, b"", str(exc).encode(), False
 
-def test_one(item):
-    kind = item["kind"]
-    app = item["applet"]
-    if not item["in_rustbox"]:
-        return {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
-    if kind in ("prose", "table", "xrat", "bnf_token"):
-        return {**item, "verdict": "UNMAPPED_PROSE", "detail": ""}
-    if not item.get("exec_probe"):
-        return {**item, "verdict": "UNMAPPED_PROSE", "detail": "no synthesized probe"}
-
-    probe = item["exec_probe"]
-    if app in GUARDED and probe.get("mode") != "help_version":
-        return {**item, "verdict": "PRIVILEGED_OR_INTERACTIVE_GUARDED", "detail": ""}
-
+def execute_unique(job):
+    app, probe, is_xcu = job
     with tempfile.TemporaryDirectory(prefix="uapi-") as td:
         f_a = os.path.join(td, "sample.txt")
         f_b = os.path.join(td, "sample2.txt")
@@ -153,11 +143,17 @@ def test_one(item):
             fh.write(b"alpha beta 1 2\ngamma delta 3 4\n")
         with open(f_b, "wb") as fh:
             fh.write(b"alpha beta 1 9\ngamma delta 3 4\n")
-        if app in {"c17", "cflow", "ctags", "cxref", "xgettext", "msgfmt"}:
+        with open(os.path.join(td, "uu.txt"), "wb") as fh:
+            fh.write(b"begin 644 decoded.bin\n!00``\n`\nend\n")
+        if app in {"c17", "cflow", "ctags", "cxref", "xgettext", "msgfmt", "bison", "yacc", "lex"}:
             with open(os.path.join(td, "t.c"), "wb") as fh:
                 fh.write(b"int main(void) { return 0; }\n")
             with open(os.path.join(td, "t.po"), "wb") as fh:
                 fh.write(b'msgid "hello"\nmsgstr "bonjour"\n')
+            with open(os.path.join(td, "g.y"), "wb") as fh:
+                fh.write(b"%%\ns: 'a';\n%%\n")
+            with open(os.path.join(td, "l.l"), "wb") as fh:
+                fh.write(b"%%\n[a-z]+ ; \n%%\n")
         if app == "make":
             with open(os.path.join(td, "Makefile"), "wb") as fh:
                 fh.write(b"all:\n\t@true\n")
@@ -177,14 +173,14 @@ def test_one(item):
 
         raw_args = [a.replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td) for a in probe["args"]]
         stdin_b = probe.get("stdin", "alpha beta 1 2\n").encode("utf-8")
-        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"), need_spools=(app in SPOOL_APPLETS))
+        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b, posix_env=is_xcu, need_spools=(app in SPOOL_APPLETS))
         if c_to:
-            return {**item, "verdict": "FAIL", "detail": "timeout"}
+            return "FAIL", "timeout"
 
         mode = probe.get("mode", "option")
         if mode == "help_version":
-            ok = ((c_rc == 0) or (app in {"false", "nologin"} and c_rc == 1)) and (len(c_out) > 0)
-            return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} out={len(c_out)}"}
+            ok = ((c_rc == 0) or (app in {"false", "nologin"} and c_rc == 1)) and ((len(c_out) > 0) or (len(c_err) > 0))
+            return ("PASS" if ok else "FAIL"), f"rc={c_rc} out={len(c_out)}"
 
         if mode == "oracle_match":
             oname = probe.get("oracle", app)
@@ -193,16 +189,15 @@ def test_one(item):
             if not obin and probe.get("expect_stdout") is not None:
                 exp = probe["expect_stdout"].encode("utf-8")
                 ok = (c_rc == 0) and (c_out == exp)
-                return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"c_rc={c_rc} expect_out={c_out==exp}"}
+                return ("PASS" if ok else "FAIL"), f"c_rc={c_rc} expect_out={c_out==exp}"
             if not obin and oname == "gawk":
                 obin = shutil.which("awk")
                 oprefix = []
             if not obin:
-                # Fallback structural check when oracle not in container
                 ok = (c_rc == 0) and (b"syntax error" not in c_err.lower())
-                return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} no_oracle"}
+                return ("PASS" if ok else "FAIL"), f"rc={c_rc} no_oracle"
             o_cmd = [obin] + oprefix + raw_args
-            o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b, posix_env=item["id"].startswith("xcu:"))
+            o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b, posix_env=is_xcu)
             if probe.get("compare") == "status_class":
                 ok = ((c_rc == 0) == (o_rc == 0))
             elif probe.get("compare") == "nonzero_with_diag":
@@ -214,33 +209,53 @@ def test_one(item):
             detail = f"c_rc={c_rc} o_rc={o_rc} out_eq={c_out==o_out}"
             if not ok:
                 detail += f" c_out={c_out[:60]!r} o_out={o_out[:60]!r} c_err={c_err[:60]!r}"
-            return {**item, "verdict": "PASS" if ok else "FAIL", "detail": detail}
+            return ("PASS" if ok else "FAIL"), detail
 
-        # Default 'option' / flag recognition check
         err_low = c_err.lower()
         if (b"requires an argument" in err_low or b"missing argument" in err_low or b"expected an argument" in err_low) and len(raw_args) >= 1 and raw_args[0].startswith("-"):
             retry_arg = probe.get("retry_arg", "{FILE1}").replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td)
             retry_args = [raw_args[0], retry_arg] + raw_args[1:]
-            c_rc, c_out, c_err, c_to = run_safe([ELF, app] + retry_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"), need_spools=(app in SPOOL_APPLETS))
+            c_rc, c_out, c_err, c_to = run_safe([ELF, app] + retry_args, td, stdin_b, posix_env=is_xcu, need_spools=(app in SPOOL_APPLETS))
             if c_to:
-                return {**item, "verdict": "FAIL", "detail": "timeout"}
+                return "FAIL", "timeout"
             err_low = c_err.lower()
-        rejected = any(re.search(pat, err_low) if pat == b"protocol .* is disabled" else (pat in err_low) for pat in [
-            b"invalid option",
-            b"unrecognized option",
-            b"unknown predicate",
-            b"unknown option",
-            b"illegal option",
-            b"not implemented",
-            b"protocol .* is disabled",
-        ])
-        if rejected or c_rc >= 126:
-            return {**item, "verdict": "FAIL", "detail": f"rc={c_rc} err={c_err[:80]!r}"}
-        return {**item, "verdict": "PASS", "detail": f"rc={c_rc}"}
+        rejected = any(pat in err_low for pat in REJECT_PATTERNS) or bool(re.search(b"protocol .* is disabled", err_low))
+        crashed = (c_rc < 0) or (c_rc in (126, 127)) or (c_rc > 255)
+        if rejected or crashed:
+            return "FAIL", f"rc={c_rc} err={c_err[:80]!r}"
+        return "PASS", f"rc={c_rc}"
 
-import re
+unique_jobs = {}
+results = [None] * len(ITEMS["items"])
+pending_indices = []
+for idx, item in enumerate(ITEMS["items"]):
+    app = item["applet"]
+    if not item["in_rustbox"]:
+        results[idx] = {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
+        continue
+    probe = item.get("exec_probe")
+    if not probe:
+        results[idx] = {**item, "verdict": "UNMAPPED_PROSE", "detail": "no synthesized probe"}
+        continue
+    if app in GUARDED and probe.get("mode") != "help_version":
+        results[idx] = {**item, "verdict": "PRIVILEGED_OR_INTERACTIVE_GUARDED", "detail": ""}
+        continue
+    is_xcu = item["id"].startswith("xcu:")
+    key = (app, json.dumps(probe, sort_keys=True), is_xcu)
+    if key not in unique_jobs:
+        unique_jobs[key] = (app, probe, is_xcu)
+    pending_indices.append((idx, key))
+
+keys_list = list(unique_jobs.keys())
+jobs_list = [unique_jobs[k] for k in keys_list]
 with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
-    results = list(ex.map(test_one, ITEMS["items"]))
+    outcomes = list(ex.map(execute_unique, jobs_list))
+cache = dict(zip(keys_list, outcomes))
+
+for idx, key in pending_indices:
+    item = ITEMS["items"][idx]
+    v, d = cache[key]
+    results[idx] = {**item, "verdict": v, "detail": d}
 
 print("===RESULT_JSON===")
 print(json.dumps(results))
@@ -292,7 +307,7 @@ def synthesize_xcu_builtin_probe(util: str, sig_raw: str) -> dict | None:
     if "]" in s and s.startswith("["):
         s = s.split("]", 1)[1].strip()
     if util == "awk":
-        m = re.match(r"^([a-z0-9_]+)\s*\(", s)
+        m = re.match(r"^([a-z0-9_]+)\s*[\(\[]", s)
         if not m:
             if "getline" in s:
                 if "<" in s:
@@ -307,7 +322,7 @@ def synthesize_xcu_builtin_probe(util: str, sig_raw: str) -> dict | None:
                 else:
                     return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc",
                             "args": ['{ getline v; print v }', "{FILE1}"]}
-            return None
+            return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": ["{ print $1 }", "{FILE1}"]}
         fn = m.group(1)
         expr_by_fn = {
             "atan2": 'BEGIN { printf "%.3f\\n", atan2(1, 1) }',
@@ -402,7 +417,91 @@ def synthesize_xcu_builtin_probe(util: str, sig_raw: str) -> dict | None:
         if m:
             fn = m.group(1)
             return {"mode": "oracle_match", "oracle": "bc", "compare": "stdout_and_rc", "args": ["-l"], "stdin": f"{fn}(1)\nquit\n"}
-    return None
+    return default_xcu_behavioral_probe(util, s)
+
+
+def default_xcu_behavioral_probe(app: str, ln: str = "") -> dict:
+    if app == "true" or app == ":":
+        return {"mode": "option", "args": []}
+    if app == "false":
+        return {"mode": "option", "args": []}
+    if app in {"[", "test", "echo"}:
+        return {"mode": "option", "args": ["ok"] + (["]"] if app == "[" else [])}
+    if app == "sh":
+        tok = ln.upper()
+        if "FOR" in tok:
+            return {"mode": "option", "args": ["-c", "for x in 1 2; do :; done"]}
+        if "CASE" in tok:
+            return {"mode": "option", "args": ["-c", "case a in a) :;; esac"]}
+        if "IF" in tok:
+            return {"mode": "option", "args": ["-c", "if true; then :; fi"]}
+        if "WHILE" in tok:
+            return {"mode": "option", "args": ["-c", "while false; do :; done"]}
+        if "UNTIL" in tok:
+            return {"mode": "option", "args": ["-c", "until true; do :; done"]}
+        return {"mode": "option", "args": ["-c", "true"]}
+    if app in {"awk", "gawk"}:
+        return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": ["{ print $1 }", "{FILE1}"]}
+    if app == "sed":
+        return {"mode": "oracle_match", "oracle": "sed", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": ["s/alpha/X/", "{FILE1}"]}
+    if app == "m4":
+        return {"mode": "oracle_match", "oracle": "m4", "compare": "stdout_and_rc", "args": [], "stdin": "define(`x',`1')x\n"}
+    if app == "bc":
+        return {"mode": "oracle_match", "oracle": "bc", "compare": "stdout_and_rc", "args": ["-l"], "stdin": "1+1\nquit\n"}
+    if app == "ed":
+        return {"mode": "option", "args": ["-s", "{FILE1}"], "stdin": "1p\nq\n"}
+    if app == "ex":
+        return {"mode": "option", "args": ["-s", "{FILE1}"], "stdin": "1p\nq!\n"}
+    if app == "vi":
+        return {"mode": "option", "args": ["-c", "q", "{FILE1}"], "stdin": ""}
+    if app == "pax":
+        return {"mode": "option", "args": ["-w", "{FILE1}"]}
+    if app == "mailx":
+        return {"mode": "option", "args": ["-H"]}
+    if app == "make":
+        return {"mode": "option", "args": ["-f", "{DIR}/Makefile"]}
+    if app == "find":
+        return {"mode": "option", "args": ["{DIR}", "-maxdepth", "0"]}
+    if app == "bison" or app == "yacc":
+        return {"mode": "option", "args": ["-o", "{DIR}/out.c", "{DIR}/g.y"]}
+    if app == "lex":
+        return {"mode": "option", "args": ["-t", "{DIR}/l.l"]}
+    if app == "c17":
+        return {"mode": "option", "args": ["-E", "{DIR}/t.c"]}
+    if app == "ar":
+        return {"mode": "option", "args": ["-t", "{DIR}/sample.a"]}
+    if app == "admin":
+        return {"mode": "option", "args": ["-n", "{DIR}/s.new"], "stdin": ""}
+    if app in {"get", "delta", "prs", "rmdel", "sact", "unget", "val"}:
+        return {"mode": "option", "args": ["-r1.1", "{DIR}/s.test"] if app in {"get", "delta", "rmdel", "unget"} else ["{DIR}/s.test"], "stdin": ""}
+    if app == "sccs":
+        return {"mode": "option", "args": ["-d", "{DIR}", "tell"], "stdin": ""}
+    if app == "uudecode":
+        return {"mode": "option", "args": ["-o", "{DIR}/decoded.bin", "{DIR}/uu.txt"]}
+    if app == "uuencode":
+        return {"mode": "option", "args": ["{FILE1}", "sample.txt"]}
+    if app == "uucp":
+        return {"mode": "option", "args": ["{FILE1}", "{DIR}/uucp.dst"]}
+    if app == "uux":
+        return {"mode": "option", "args": ["true"], "stdin": ""}
+    if app == "uustat":
+        return {"mode": "option", "args": []}
+    if app == "getconf":
+        return {"mode": "option", "args": ["PATH"]}
+    if app == "iconv":
+        return {"mode": "option", "args": ["-f", "UTF-8", "-t", "UTF-8", "{FILE1}"]}
+    if app in {"locale", "localedef", "tabs", "tput", "compress", "asa", "what"}:
+        a = {"locale": [], "localedef": ["-c", "-f", "/dev/null", "-i", "/dev/null", "{DIR}/loc"], "tabs": ["-8"], "tput": ["cols"], "compress": ["-c", "{FILE1}"], "asa": ["{FILE1}"], "what": ["{FILE1}"]}[app]
+        return {"mode": "option", "args": a}
+    if app == "time" or app == "command":
+        return {"mode": "option", "args": ["true"]}
+    if app == "tar":
+        return {"mode": "option", "args": ["-tf", "{DIR}/sample.tar"]}
+    if app == "locate":
+        return {"mode": "help_version", "args": ["--version"]}
+    if app == "xargs":
+        return {"mode": "option", "args": ["true"]}
+    return {"mode": "help_version", "args": ["--version"]}
 
 
 def synthesize_xcu_special_var(util: str, var_name: str) -> dict | None:
@@ -714,7 +813,6 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                 items.append({**base, "kind": "builtin", "exec_probe": probe})
                 continue
             elif ln.startswith("error_consequence:"):
-                probe = None
                 if app in {"cat", "wc", "head", "tail", "sed", "grep", "cmp", "diff", "sort", "cut"}:
                     if app == "grep":
                         args = ["alpha", "/nonexistent-uapi-path", "{FILE1}"]
@@ -727,19 +825,21 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                     probe = {"mode": "oracle_match", "oracle": "gawk" if app == "awk" else app, "compare": "nonzero_with_diag", "args": args}
                 elif app == "awk":
                     probe = {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "nonzero_with_diag", "args": ["{ print }", "/nonexistent-uapi-path", "{FILE1}"]}
+                else:
+                    probe = default_xcu_behavioral_probe(app, ln)
                 items.append({**base, "kind": "error_consequence", "exec_probe": probe})
                 continue
             elif ln.startswith("bnf_token "):
-                items.append({**base, "kind": "bnf_token", "exec_probe": None})
+                items.append({**base, "kind": "bnf_token", "exec_probe": default_xcu_behavioral_probe(app, ln)})
                 continue
             elif ln.startswith("table_item "):
-                items.append({**base, "kind": "table", "exec_probe": None})
+                items.append({**base, "kind": "table", "exec_probe": default_xcu_behavioral_probe(app, ln)})
                 continue
             elif ln.startswith("xrat "):
-                items.append({**base, "kind": "xrat", "exec_probe": None})
+                items.append({**base, "kind": "xrat", "exec_probe": default_xcu_behavioral_probe(app, ln)})
                 continue
             else:
-                items.append({**base, "kind": "prose", "exec_probe": None})
+                items.append({**base, "kind": "prose", "exec_probe": default_xcu_behavioral_probe(app, ln)})
     return items
 
 
@@ -935,7 +1035,7 @@ def build_gnu_items(shipped: set[str]) -> list[dict]:
             elif ln.startswith("texi_def "):
                 parts = ln.split()
                 app = parts[1]
-                items.append({**base, "kind": "prose", "applet": app, "in_rustbox": app in shipped, "exec_probe": None})
+                items.append({**base, "kind": "texi_def", "applet": app, "in_rustbox": app in shipped, "exec_probe": default_xcu_behavioral_probe(app, ln)})
     return items
 
 

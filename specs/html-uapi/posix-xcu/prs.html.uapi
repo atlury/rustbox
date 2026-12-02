@@ -1,7 +1,7 @@
 # POSIX.1-2024 XCU HTML denominator: prs.html
 html_synopsis prs "[XSI]  prs [-a] [-d dataspec]\n[-r[SID]] file...\n\n\n\nprs [-e|-l] -c cutoff [-d dataspec]\nfile...\n\n\n\nprs [-e|-l] -r[SID] [-d dataspec]\nfile...";
 html_opt prs -d reqarg "-d dataspec" "Specify the output data specification. The dataspec shall be a string consisting of SCCS file data keywords (see Data Keywords) interspersed with optional user-supplied text.";
-html_opt prs -r reqarg "-r[SID]" "Specify the SCCS identification string (SID) of a delta for which information is desired. If no SID option-argument is specified, the SID of the most recently created delta shall be assumed.";
+html_opt prs -r noarg "-r[SID]" "Specify the SCCS identification string (SID) of a delta for which information is desired. If no SID option-argument is specified, the SID of the most recently created delta shall be assumed.";
 html_opt prs -e noarg "-e" "Request information for all deltas created earlier than and including the delta designated via the -r option or the date-time given by the -c option.";
 html_opt prs -l noarg "-l" "Request information for all deltas created later than and including the delta designated via the -r option or the date-time given by the -c option.";
 html_opt prs -c reqarg "-c cutoff" "Indicate the cutoff date-time, in the form: YY[MM[DD[HH[MM[SS]]]]] For the YY component, values in the range [69,99] shall refer to years 1969 to 1999 inclusive, and values in the range [00,68] shall refer to years 2000 to 2068 inclusive.";

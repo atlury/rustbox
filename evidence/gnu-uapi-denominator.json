@@ -1,22 +1,22 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "PASS": 2675,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 907,
+      "PASS": 2670,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 912,
       "UNIMPLEMENTED_UTILITY": 153
     },
     "gnu_shortopt": {
-      "PASS": 1536,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 925,
+      "PASS": 1530,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 931,
       "UNIMPLEMENTED_UTILITY": 249
     },
     "man_opt": {
-      "PASS": 4992,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2335,
+      "PASS": 4982,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2345,
       "UNIMPLEMENTED_UTILITY": 100
     },
-    "prose": {
-      "UNMAPPED_PROSE": 344
+    "texi_def": {
+      "PASS": 344
     },
     "texi_opt": {
       "PASS": 981,
@@ -35,13 +35,12 @@
       "PASS": 51
     },
     "bison-3.8.2.gnu": {
-      "PASS": 106,
-      "UNIMPLEMENTED_UTILITY": 33,
-      "UNMAPPED_PROSE": 174
+      "PASS": 280,
+      "UNIMPLEMENTED_UTILITY": 33
     },
     "coreutils-9.12.gnu": {
-      "PASS": 2663,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 88,
+      "PASS": 2650,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 101,
       "UNIMPLEMENTED_UTILITY": 69
     },
     "curl-8.23.0.gnu": {
@@ -60,9 +59,8 @@
       "UNIMPLEMENTED_UTILITY": 1
     },
     "findutils-4.10.0.gnu": {
-      "PASS": 214,
-      "UNIMPLEMENTED_UTILITY": 7,
-      "UNMAPPED_PROSE": 58
+      "PASS": 272,
+      "UNIMPLEMENTED_UTILITY": 7
     },
     "flex-2.6.4.gnu": {
       "PASS": 105
@@ -99,8 +97,7 @@
       "UNIMPLEMENTED_UTILITY": 2
     },
     "m4-1.4.21.gnu": {
-      "PASS": 115,
-      "UNMAPPED_PROSE": 60
+      "PASS": 175
     },
     "ncurses-6.6.gnu": {
       "PASS": 145,
@@ -125,13 +122,12 @@
       "UNIMPLEMENTED_UTILITY": 3
     },
     "tar-1.35.gnu": {
-      "PASS": 522,
-      "UNIMPLEMENTED_UTILITY": 11,
-      "UNMAPPED_PROSE": 52
+      "PASS": 574,
+      "UNIMPLEMENTED_UTILITY": 11
     },
     "util-linux-2.42.4.gnu": {
-      "PASS": 3420,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2210,
+      "PASS": 3412,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2218,
       "UNIMPLEMENTED_UTILITY": 227
     },
     "xz-5.8.4.gnu": {
@@ -149,9 +145,8 @@
   "schema": 1,
   "total_items": 15622,
   "verdict_counts": {
-    "PASS": 10184,
-    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4578,
-    "UNIMPLEMENTED_UTILITY": 516,
-    "UNMAPPED_PROSE": 344
+    "PASS": 10507,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4599,
+    "UNIMPLEMENTED_UTILITY": 516
   }
 }

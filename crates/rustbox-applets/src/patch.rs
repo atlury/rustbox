@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -8,8 +9,8 @@ use rustbox_core::diag::append_strerror;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
-use rustbox_core::text_diff::split_lines_no_eol;
-use rustbox_sys::Sys;
+use rustbox_core::text_diff::{DiffOp, diff_by, split_lines_no_eol};
+use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{current_locale, emit_stderr, finish_stdout, is_posixly_correct, write_stdout_checked};
 
@@ -269,7 +270,7 @@ fn quote_patch_name(name: &[u8], style: PatchQuotingStyle, locale: LocaleKind) -
 fn emit_patch_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     let mut msg = Vec::new();
     msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
+    msg.extend_from_slice(b": **** ");
     msg.extend_from_slice(body);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
@@ -326,17 +327,31 @@ struct Hunk {
     old_trailing_nl: bool,
     new_trailing_nl: bool,
     raw_lines: Vec<Vec<u8>>,
+    ed_cmd: u8,
 }
 
 struct FilePatch {
     kind: DiffKind,
+    is_git_diff: bool,
+    is_git_binary: bool,
+    is_binary_diff: bool,
     old_name: Option<Vec<u8>>,
     new_name: Option<Vec<u8>>,
+    index_name: Option<Vec<u8>>,
     old_time: Option<(i64, i64)>,
     new_time: Option<(i64, i64)>,
+    old_mode: Option<u32>,
+    new_mode: Option<u32>,
+    copy_from: Option<Vec<u8>>,
+    copy_to: Option<Vec<u8>>,
+    rename_from: Option<Vec<u8>>,
+    rename_to: Option<Vec<u8>>,
+    old_nonexistent: u8,
+    new_nonexistent: u8,
     header_lines: Vec<Vec<u8>>,
     header_start_line: usize,
     hunks: Vec<Hunk>,
+    parse_error: Option<Vec<u8>>,
 }
 
 fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
@@ -349,6 +364,103 @@ fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
         out.extend_from_slice(&buf[..n]);
     }
     out
+}
+
+fn unquote_c_name(raw: &[u8]) -> Option<Vec<u8>> {
+    if raw.len() >= 2 && raw[0] == b'"' && raw[raw.len() - 1] == b'"' {
+        let inner = &raw[1..raw.len() - 1];
+        let mut out = Vec::with_capacity(inner.len());
+        let mut i = 0usize;
+        while i < inner.len() {
+            if inner[i] != b'\\' {
+                if inner[i] == 0 {
+                    return None;
+                }
+                out.push(inner[i]);
+                i += 1;
+                continue;
+            }
+            i += 1;
+            if i >= inner.len() {
+                return None;
+            }
+            let b = match inner[i] {
+                b'a' => {
+                    i += 1;
+                    0x07
+                }
+                b'b' => {
+                    i += 1;
+                    0x08
+                }
+                b'f' => {
+                    i += 1;
+                    0x0c
+                }
+                b'n' => {
+                    i += 1;
+                    b'\n'
+                }
+                b'r' => {
+                    i += 1;
+                    b'\r'
+                }
+                b't' => {
+                    i += 1;
+                    b'\t'
+                }
+                b'v' => {
+                    i += 1;
+                    0x0b
+                }
+                b'\\' => {
+                    i += 1;
+                    b'\\'
+                }
+                b'"' => {
+                    i += 1;
+                    b'"'
+                }
+                b'\'' => {
+                    i += 1;
+                    b'\''
+                }
+                b'?' => {
+                    i += 1;
+                    b'?'
+                }
+                c if (b'0'..=b'7').contains(&c) => {
+                    let mut val = (c - b'0') as u16;
+                    i += 1;
+                    for _ in 0..2 {
+                        if i < inner.len() && (b'0'..=b'7').contains(&inner[i]) {
+                            val = val * 8 + (inner[i] - b'0') as u16;
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if val > 255 {
+                        return None;
+                    }
+                    val as u8
+                }
+                other => {
+                    i += 1;
+                    other
+                }
+            };
+            if b == 0 {
+                return None;
+            }
+            out.push(b);
+        }
+        Some(out)
+    } else if raw.contains(&0) {
+        None
+    } else {
+        Some(raw.to_vec())
+    }
 }
 
 fn parse_header_timestamp(ts_raw: &[u8]) -> Option<(i64, i64)> {
@@ -391,21 +503,41 @@ fn parse_header_timestamp(ts_raw: &[u8]) -> Option<(i64, i64)> {
     None
 }
 
-fn parse_header_name_and_time(rest: &[u8]) -> (Vec<u8>, Option<(i64, i64)>) {
+fn parse_header_name_and_time(rest: &[u8]) -> (Option<Vec<u8>>, Option<(i64, i64)>) {
     let mut start = 0usize;
     while start < rest.len() && rest[start] == b' ' {
         start += 1;
     }
     let slice = &rest[start..];
+    if slice.starts_with(b"\"") {
+        let mut i = 1usize;
+        while i < slice.len() {
+            if slice[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if slice[i] == b'"' {
+                let name = unquote_c_name(&slice[..=i]);
+                let after = &slice[i + 1..];
+                let ts = if let Some(after_tab) = after.strip_prefix(b"\t") {
+                    parse_header_timestamp(after_tab)
+                } else {
+                    None
+                };
+                return (name, ts);
+            }
+            i += 1;
+        }
+    }
     if let Some(tab) = slice.iter().position(|&b| b == b'\t') {
-        let name = slice[..tab].to_vec();
+        let name = unquote_c_name(&slice[..tab]);
         let ts = parse_header_timestamp(&slice[tab + 1..]);
         return (name, ts);
     }
     if let Some(sp) = slice.iter().position(|&b| matches!(b, b' ' | b'\r')) {
-        return (slice[..sp].to_vec(), None);
+        return (unquote_c_name(&slice[..sp]), None);
     }
-    (slice.to_vec(), None)
+    (unquote_c_name(slice), None)
 }
 
 fn parse_usize_prefix(s: &[u8]) -> Option<(usize, usize)> {
@@ -418,6 +550,36 @@ fn parse_usize_prefix(s: &[u8]) -> Option<(usize, usize)> {
     }
     let val = core::str::from_utf8(&s[..i]).ok()?.parse::<usize>().ok()?;
     Some((val, i))
+}
+
+fn parse_ctx_range(s: &[u8]) -> Option<(usize, usize, bool)> {
+    let mut trimmed = s;
+    while let Some(&last) = trimmed.last() {
+        if last == b'*' || last == b'-' || last == b' ' || last == b'\t' {
+            trimmed = &trimmed[..trimmed.len() - 1];
+        } else {
+            break;
+        }
+    }
+    let mut p = 0usize;
+    while p < trimmed.len() && (trimmed[p] == b' ' || trimmed[p] == b'\t') {
+        p += 1;
+    }
+    let (start, len1) = parse_usize_prefix(&trimmed[p..])?;
+    p += len1;
+    while p < trimmed.len() && (trimmed[p] == b' ' || trimmed[p] == b'\t') {
+        p += 1;
+    }
+    if p < trimmed.len() && trimmed[p] == b',' {
+        p += 1;
+        while p < trimmed.len() && (trimmed[p] == b' ' || trimmed[p] == b'\t') {
+            p += 1;
+        }
+        let end = parse_usize_prefix(&trimmed[p..]).map_or(start, |(v, _)| v);
+        Some((start, end, true))
+    } else {
+        Some((start, start, false))
+    }
 }
 
 fn parse_range_u(s: &[u8]) -> Option<(usize, usize, usize)> {
@@ -449,116 +611,99 @@ fn parse_ed_header(line: &[u8]) -> Option<(usize, usize, u8)> {
     Some((a1, a2, line[pos]))
 }
 
-fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch> {
+fn parse_octal_mode(s: &[u8]) -> Option<u32> {
+    let trimmed = s.trim_ascii();
+    if trimmed.is_empty() || !trimmed.iter().all(|b| (b'0'..=b'7').contains(b)) {
+        return None;
+    }
+    u32::from_str_radix(core::str::from_utf8(trimmed).ok()?, 8).ok()
+}
+
+fn parse_git_diff_names(rest: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    let s = rest.trim_ascii();
+    if s.starts_with(b"\"") {
+        let mut i = 1usize;
+        while i < s.len() {
+            if s[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if s[i] == b'"' {
+                let first = unquote_c_name(&s[..=i]);
+                let rem = s[i + 1..].trim_ascii_start();
+                let second = unquote_c_name(rem);
+                return (first, second);
+            }
+            i += 1;
+        }
+    }
+    // Look for ` b/` or ` a/` boundary
+    if let Some(pos) = s.windows(3).position(|w| w == b" b/" || w == b" a/") {
+        return (unquote_c_name(&s[..pos]), unquote_c_name(&s[pos + 1..]));
+    }
+    if let Some(sp) = s.iter().position(|&b| b == b' ') {
+        return (
+            unquote_c_name(&s[..sp]),
+            unquote_c_name(s[sp + 1..].trim_ascii_start()),
+        );
+    }
+    (None, None)
+}
+
+fn parse_patches(
+    patch_bytes: &[u8],
+    forced: Option<DiffKind>,
+    has_orig_operand: bool,
+) -> Result<Vec<FilePatch>, (usize, Vec<u8>)> {
     let (lines, _) = split_lines_no_eol(patch_bytes);
+    for (idx, ln) in lines.iter().enumerate() {
+        if ln.contains(&0) {
+            return Err((
+                idx + 1,
+                format!("patch line {} contains NUL byte", idx + 1).into_bytes(),
+            ));
+        }
+    }
     let mut patches = Vec::new();
     let mut i = 0usize;
+    let mut pending_index: Option<Vec<u8>> = None;
+    let mut pending_index_line: Option<Vec<u8>> = None;
 
-    while i < lines.len() {
-        // Unified header: "--- " followed by "+++ " and "@@ "
-        if forced.is_none_or(|f| f == DiffKind::Unified)
-            && lines[i].starts_with(b"--- ")
-            && i + 1 < lines.len()
-            && lines[i + 1].starts_with(b"+++ ")
-        {
-            let (old_name, old_time) = parse_header_name_and_time(&lines[i][4..]);
-            let (new_name, new_time) = parse_header_name_and_time(&lines[i + 1][4..]);
-            let header_lines = alloc::vec![lines[i].to_vec(), lines[i + 1].to_vec()];
-            let header_start_line = i + 3;
-            i += 2;
-            let mut hunks = Vec::new();
-            while i < lines.len() && lines[i].starts_with(b"@@ -") {
-                let raw_hdr = lines[i];
-                let mut p = 4usize;
-                let Some((os, ol, u1)) = parse_range_u(&raw_hdr[p..]) else {
-                    break;
-                };
-                p += u1;
-                if !raw_hdr[p..].starts_with(b" +") {
-                    break;
-                }
-                p += 2;
-                let Some((ns, nl, _)) = parse_range_u(&raw_hdr[p..]) else {
-                    break;
-                };
-                let mut raw_lines = alloc::vec![raw_hdr.to_vec()];
-                i += 1;
+    let parse_unified_hunks = |lines: &[&[u8]], i: &mut usize| -> (Vec<Hunk>, Option<Vec<u8>>) {
+        let mut hunks = Vec::new();
+        let mut parse_err: Option<Vec<u8>> = None;
+        while *i < lines.len() && lines[*i].starts_with(b"@@ -") {
+            let raw_hdr = lines[*i];
+            let mut p = 4usize;
+            let Some((os, ol, u1)) = parse_range_u(&raw_hdr[p..]) else {
+                break;
+            };
+            p += u1;
+            if !raw_hdr[p..].starts_with(b" +") {
+                break;
+            }
+            p += 2;
+            let Some((ns, nl, _)) = parse_range_u(&raw_hdr[p..]) else {
+                break;
+            };
+            let mut raw_lines = alloc::vec![raw_hdr.to_vec()];
+            *i += 1;
 
-                let mut old_lines = Vec::new();
-                let mut new_lines = Vec::new();
-                let mut old_rem = ol;
-                let mut new_rem = nl;
-                let mut ctx_before = 0usize;
-                let mut ctx_after = 0usize;
-                let mut seen_change = false;
-                let mut old_trailing_nl = true;
-                let mut new_trailing_nl = true;
-                let mut last_tag = b' ';
+            let mut old_lines = Vec::new();
+            let mut new_lines = Vec::new();
+            let mut old_rem = ol;
+            let mut new_rem = nl;
+            let mut ctx_before = 0usize;
+            let mut ctx_after = 0usize;
+            let mut seen_change = false;
+            let mut old_trailing_nl = true;
+            let mut new_trailing_nl = true;
+            let mut last_tag = b' ';
 
-                while i < lines.len() && (old_rem > 0 || new_rem > 0) {
-                    let ln = lines[i];
-                    if ln.starts_with(b"\\ ") {
-                        raw_lines.push(ln.to_vec());
-                        match last_tag {
-                            b'-' => old_trailing_nl = false,
-                            b'+' => new_trailing_nl = false,
-                            b' ' => {
-                                old_trailing_nl = false;
-                                new_trailing_nl = false;
-                            }
-                            _ => {}
-                        }
-                        i += 1;
-                        continue;
-                    }
-                    let (tag, content) = if ln.is_empty() {
-                        (b' ', &b""[..])
-                    } else {
-                        (ln[0], &ln[1..])
-                    };
-                    match tag {
-                        b' ' => {
-                            if old_rem == 0 || new_rem == 0 {
-                                break;
-                            }
-                            old_rem -= 1;
-                            new_rem -= 1;
-                            old_lines.push(content.to_vec());
-                            new_lines.push(content.to_vec());
-                            if !seen_change {
-                                ctx_before += 1;
-                            } else {
-                                ctx_after += 1;
-                            }
-                            last_tag = b' ';
-                        }
-                        b'-' => {
-                            if old_rem == 0 {
-                                break;
-                            }
-                            old_rem -= 1;
-                            old_lines.push(content.to_vec());
-                            seen_change = true;
-                            ctx_after = 0;
-                            last_tag = b'-';
-                        }
-                        b'+' => {
-                            if new_rem == 0 {
-                                break;
-                            }
-                            new_rem -= 1;
-                            new_lines.push(content.to_vec());
-                            seen_change = true;
-                            ctx_after = 0;
-                            last_tag = b'+';
-                        }
-                        _ => break,
-                    }
+            while *i < lines.len() && (old_rem > 0 || new_rem > 0) {
+                let ln = lines[*i];
+                if ln.starts_with(b"\\ ") {
                     raw_lines.push(ln.to_vec());
-                    i += 1;
-                }
-                while i < lines.len() && lines[i].starts_with(b"\\ ") {
-                    raw_lines.push(lines[i].to_vec());
                     match last_tag {
                         b'-' => old_trailing_nl = false,
                         b'+' => new_trailing_nl = false,
@@ -568,118 +713,663 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                         }
                         _ => {}
                     }
-                    i += 1;
+                    *i += 1;
+                    continue;
                 }
-                hunks.push(Hunk {
-                    old_start: os,
-                    old_len: ol,
-                    new_start: ns,
-                    new_len: nl,
-                    old_lines,
-                    new_lines,
-                    ctx_before,
-                    ctx_after,
-                    old_trailing_nl,
-                    new_trailing_nl,
-                    raw_lines,
-                });
+                let (tag, content) = if ln.is_empty() {
+                    (b' ', &b""[..])
+                } else {
+                    (ln[0], &ln[1..])
+                };
+                match tag {
+                    b' ' => {
+                        if old_rem == 0 || new_rem == 0 {
+                            parse_err = Some(
+                                format!(
+                                    "malformed patch at line {}: {}\n",
+                                    *i + 1,
+                                    String::from_utf8_lossy(ln)
+                                )
+                                .into_bytes(),
+                            );
+                            break;
+                        }
+                        old_rem -= 1;
+                        new_rem -= 1;
+                        old_lines.push(content.to_vec());
+                        new_lines.push(content.to_vec());
+                        if !seen_change {
+                            ctx_before += 1;
+                        } else {
+                            ctx_after += 1;
+                        }
+                        last_tag = b' ';
+                    }
+                    b'-' => {
+                        if old_rem == 0 {
+                            parse_err = Some(
+                                format!(
+                                    "malformed patch at line {}: {}\n",
+                                    *i + 1,
+                                    String::from_utf8_lossy(ln)
+                                )
+                                .into_bytes(),
+                            );
+                            break;
+                        }
+                        old_rem -= 1;
+                        old_lines.push(content.to_vec());
+                        seen_change = true;
+                        ctx_after = 0;
+                        last_tag = b'-';
+                    }
+                    b'+' => {
+                        if new_rem == 0 {
+                            parse_err = Some(
+                                format!(
+                                    "malformed patch at line {}: {}\n",
+                                    *i + 1,
+                                    String::from_utf8_lossy(ln)
+                                )
+                                .into_bytes(),
+                            );
+                            break;
+                        }
+                        new_rem -= 1;
+                        new_lines.push(content.to_vec());
+                        seen_change = true;
+                        ctx_after = 0;
+                        last_tag = b'+';
+                    }
+                    _ => {
+                        parse_err = Some(
+                            format!(
+                                "malformed patch at line {}: {}\n",
+                                *i + 1,
+                                String::from_utf8_lossy(ln)
+                            )
+                            .into_bytes(),
+                        );
+                        break;
+                    }
+                }
+                raw_lines.push(ln.to_vec());
+                *i += 1;
             }
-            if !hunks.is_empty() {
+            if parse_err.is_none() && (old_rem > 0 || new_rem > 0) {
+                parse_err = Some(
+                    format!("unexpected end of file in patch at line {}", *i + 1).into_bytes(),
+                );
+            }
+            while *i < lines.len() && lines[*i].starts_with(b"\\ ") {
+                raw_lines.push(lines[*i].to_vec());
+                match last_tag {
+                    b'-' => old_trailing_nl = false,
+                    b'+' => new_trailing_nl = false,
+                    b' ' => {
+                        old_trailing_nl = false;
+                        new_trailing_nl = false;
+                    }
+                    _ => {}
+                }
+                *i += 1;
+            }
+            hunks.push(Hunk {
+                old_start: os,
+                old_len: ol,
+                new_start: ns,
+                new_len: nl,
+                old_lines,
+                new_lines,
+                ctx_before,
+                ctx_after,
+                old_trailing_nl,
+                new_trailing_nl,
+                raw_lines,
+                ed_cmd: 0,
+            });
+            if parse_err.is_some() {
+                break;
+            }
+        }
+        (hunks, parse_err)
+    };
+
+    let parse_ed_hunks = |lines: &[&[u8]], i: &mut usize| -> (Vec<Hunk>, Option<Vec<u8>>) {
+        let mut hunks = Vec::new();
+        let mut parse_err: Option<Vec<u8>> = None;
+        while *i < lines.len() {
+            let Some((a1, a2, cmd)) = parse_ed_header(lines[*i]) else {
+                break;
+            };
+            let mut raw_lines = alloc::vec![lines[*i].to_vec()];
+            *i += 1;
+            let mut new_lines = Vec::new();
+            let mut found_dot = cmd == b'd';
+            if cmd == b'a' || cmd == b'c' {
+                while *i < lines.len() {
+                    raw_lines.push(lines[*i].to_vec());
+                    if lines[*i] == b"." {
+                        *i += 1;
+                        found_dot = true;
+                        break;
+                    }
+                    new_lines.push(lines[*i].to_vec());
+                    *i += 1;
+                }
+            }
+            if !found_dot {
+                parse_err = Some(b"unexpected end of file in patch".to_vec());
+            }
+            let old_len = if cmd == b'a' { 0 } else { a2 - a1 + 1 };
+            let new_len = new_lines.len();
+            hunks.push(Hunk {
+                old_start: a1,
+                old_len,
+                new_start: a1,
+                new_len,
+                old_lines: Vec::new(),
+                new_lines,
+                ctx_before: 0,
+                ctx_after: 0,
+                old_trailing_nl: true,
+                new_trailing_nl: true,
+                raw_lines,
+                ed_cmd: cmd,
+            });
+            if parse_err.is_some() {
+                break;
+            }
+        }
+        (hunks, parse_err)
+    };
+
+    while i < lines.len() {
+        if let Some(idx_rest) = lines[i].strip_prefix(b"Index:") {
+            let trimmed = idx_rest.trim_ascii();
+            pending_index = unquote_c_name(trimmed);
+            pending_index_line = Some(lines[i].to_vec());
+            i += 1;
+            continue;
+        }
+
+        // Git diff header: "diff --git ..."
+        if lines[i].starts_with(b"diff --git ") {
+            let header_start_line = i + 1;
+            let (mut old_name, mut new_name) = parse_git_diff_names(&lines[i][11..]);
+            let mut old_time = None;
+            let mut new_time = None;
+            let mut old_mode: Option<u32> = None;
+            let mut new_mode: Option<u32> = None;
+            let mut copy_from: Option<Vec<u8>> = None;
+            let mut copy_to: Option<Vec<u8>> = None;
+            let mut rename_from: Option<Vec<u8>> = None;
+            let mut rename_to: Option<Vec<u8>> = None;
+            let mut old_nonexistent = 0u8;
+            let mut new_nonexistent = 0u8;
+            let mut is_git_binary = false;
+            let mut is_binary_diff = false;
+            let mut header_lines = Vec::new();
+            if let Some(il) = pending_index_line.take() {
+                header_lines.push(il);
+            }
+            i += 1;
+            while i < lines.len() {
+                let ln = lines[i];
+                if let Some(m) = ln.strip_prefix(b"old mode ") {
+                    old_mode = parse_octal_mode(m);
+                } else if let Some(m) = ln.strip_prefix(b"new mode ") {
+                    new_mode = parse_octal_mode(m);
+                } else if let Some(m) = ln.strip_prefix(b"deleted file mode ") {
+                    old_mode = parse_octal_mode(m);
+                    new_nonexistent = 2;
+                } else if let Some(m) = ln.strip_prefix(b"new file mode ") {
+                    new_mode = parse_octal_mode(m);
+                    old_nonexistent = 2;
+                } else if let Some(rest) = ln.strip_prefix(b"copy from ") {
+                    copy_from = unquote_c_name(rest.trim_ascii());
+                } else if let Some(rest) = ln.strip_prefix(b"copy to ") {
+                    copy_to = unquote_c_name(rest.trim_ascii());
+                } else if let Some(rest) = ln.strip_prefix(b"rename from ") {
+                    rename_from = unquote_c_name(rest.trim_ascii());
+                } else if let Some(rest) = ln.strip_prefix(b"rename to ") {
+                    rename_to = unquote_c_name(rest.trim_ascii());
+                } else if ln.starts_with(b"similarity index ")
+                    || ln.starts_with(b"dissimilarity index ")
+                {
+                } else if let Some(rest) = ln.strip_prefix(b"index ") {
+                    if let Some(sp) = rest.iter().position(|&b| b == b' ') {
+                        if let Some(m) = parse_octal_mode(&rest[sp + 1..]) {
+                            if old_mode.is_none() {
+                                old_mode = Some(m);
+                            }
+                            if new_mode.is_none() {
+                                new_mode = Some(m);
+                            }
+                        }
+                    }
+                } else if ln == b"GIT binary patch" {
+                    is_git_binary = true;
+                    i += 1;
+                    while i < lines.len() && !lines[i].starts_with(b"diff ") {
+                        i += 1;
+                    }
+                    break;
+                } else if ln.starts_with(b"Binary files ") && ln.ends_with(b" differ") {
+                    is_binary_diff = true;
+                } else {
+                    break;
+                }
+                i += 1;
+            }
+            if !is_git_binary
+                && i + 1 < lines.len()
+                && lines[i].starts_with(b"--- ")
+                && lines[i + 1].starts_with(b"+++ ")
+            {
+                let (on, ot) = parse_header_name_and_time(&lines[i][4..]);
+                let (nn, nt) = parse_header_name_and_time(&lines[i + 1][4..]);
+                old_name = on;
+                new_name = nn;
+                old_time = ot;
+                new_time = nt;
+                header_lines.push(lines[i].to_vec());
+                header_lines.push(lines[i + 1].to_vec());
+                i += 2;
+            } else if header_lines.is_empty() {
+                if let Some(ref on) = old_name {
+                    header_lines.push([b"--- ", on.as_slice()].concat());
+                }
+                if let Some(ref nn) = new_name {
+                    header_lines.push([b"+++ ", nn.as_slice()].concat());
+                }
+            }
+            if old_name.as_deref() == Some(b"/dev/null") {
+                old_nonexistent = 2;
+            }
+            if new_name.as_deref() == Some(b"/dev/null") {
+                new_nonexistent = 2;
+            }
+            let (hunks, parse_error) = if is_git_binary {
+                (Vec::new(), None)
+            } else {
+                parse_unified_hunks(&lines, &mut i)
+            };
+            if old_nonexistent == 0 {
+                if hunks.first().is_some_and(|h| h.old_start == 0) {
+                    old_nonexistent = 1 + u8::from(old_time.is_none());
+                } else if old_time.is_some_and(|(s, _)| s == 0) {
+                    old_nonexistent = 2;
+                }
+            }
+            if new_nonexistent == 0 {
+                if !hunks.is_empty() && hunks.iter().all(|h| h.new_len == 0) {
+                    new_nonexistent = if new_time.is_some_and(|(s, _)| s == 0) { 2 } else { 1 };
+                } else if new_time.is_some_and(|(s, _)| s == 0) {
+                    new_nonexistent = 2;
+                }
+            }
+            let idx_name = pending_index.take();
+            patches.push(FilePatch {
+                kind: DiffKind::Unified,
+                is_git_diff: true,
+                is_git_binary,
+                is_binary_diff,
+                old_name,
+                new_name,
+                index_name: idx_name,
+                old_time,
+                new_time,
+                old_mode,
+                new_mode,
+                copy_from,
+                copy_to,
+                rename_from,
+                rename_to,
+                old_nonexistent,
+                new_nonexistent,
+                header_lines,
+                header_start_line,
+                hunks,
+                parse_error,
+            });
+            continue;
+        }
+
+        // Unified header: "--- " followed by "+++ "
+        if lines[i].starts_with(b"--- ") && i + 1 < lines.len() && lines[i + 1].starts_with(b"+++ ")
+        {
+            let (old_name, old_time) = parse_header_name_and_time(&lines[i][4..]);
+            let (new_name, new_time) = parse_header_name_and_time(&lines[i + 1][4..]);
+            let mut header_lines = Vec::new();
+            if let Some(il) = pending_index_line.take() {
+                header_lines.push(il);
+            }
+            header_lines.push(lines[i].to_vec());
+            header_lines.push(lines[i + 1].to_vec());
+            let header_start_line = i + 3;
+            let saved_i = i;
+            i += 2;
+            if forced == Some(DiffKind::Ed) && i < lines.len() && parse_ed_header(lines[i]).is_some()
+            {
+                let (hunks, parse_error) = parse_ed_hunks(&lines, &mut i);
+                if !hunks.is_empty() || parse_error.is_some() {
+                    patches.push(FilePatch {
+                        kind: DiffKind::Ed,
+                        is_git_diff: false,
+                        is_git_binary: false,
+                        is_binary_diff: false,
+                        old_name,
+                        new_name,
+                        index_name: pending_index.take(),
+                        old_time,
+                        new_time,
+                        old_mode: None,
+                        new_mode: None,
+                        copy_from: None,
+                        copy_to: None,
+                        rename_from: None,
+                        rename_to: None,
+                        old_nonexistent: 0,
+                        new_nonexistent: 0,
+                        header_lines,
+                        header_start_line,
+                        hunks,
+                        parse_error,
+                    });
+                    continue;
+                }
+            }
+            if forced.is_none_or(|f| f == DiffKind::Unified)
+                && i < lines.len()
+                && lines[i].starts_with(b"@@ -")
+            {
+                let (hunks, parse_error) = parse_unified_hunks(&lines, &mut i);
+                let old_nonexistent = if old_name.as_deref() == Some(b"/dev/null") {
+                    2
+                } else if hunks.first().is_some_and(|h| h.old_start == 0) {
+                    1 + u8::from(old_time.is_none())
+                } else if old_time.is_some_and(|(s, _)| s == 0) {
+                    2
+                } else {
+                    0
+                };
+                let new_nonexistent = if new_name.as_deref() == Some(b"/dev/null") {
+                    2
+                } else if new_time.is_some_and(|(s, _)| s == 0) {
+                    2
+                } else if !hunks.is_empty() && hunks.iter().all(|h| h.new_len == 0) {
+                    1
+                } else {
+                    0
+                };
+                if !hunks.is_empty() || parse_error.is_some() {
+                    patches.push(FilePatch {
+                        kind: DiffKind::Unified,
+                        is_git_diff: false,
+                        is_git_binary: false,
+                        is_binary_diff: false,
+                        old_name,
+                        new_name,
+                        index_name: pending_index.take(),
+                        old_time,
+                        new_time,
+                        old_mode: None,
+                        new_mode: None,
+                        copy_from: None,
+                        copy_to: None,
+                        rename_from: None,
+                        rename_to: None,
+                        old_nonexistent,
+                        new_nonexistent,
+                        header_lines,
+                        header_start_line,
+                        hunks,
+                        parse_error,
+                    });
+                    continue;
+                }
+            }
+            i = saved_i;
+        }
+
+        // Naked unified hunks when orig_operand or forced Unified or Index: was given
+        if (forced == Some(DiffKind::Unified)
+            || (forced.is_none() && (has_orig_operand || pending_index.is_some())))
+            && lines[i].starts_with(b"@@ -")
+        {
+            let header_start_line = i + 1;
+            let mut header_lines = Vec::new();
+            if let Some(il) = pending_index_line.take() {
+                header_lines.push(il);
+            }
+            let (hunks, parse_error) = parse_unified_hunks(&lines, &mut i);
+            if !hunks.is_empty() || parse_error.is_some() {
+                let idx_name = pending_index.take();
+                let old_nonexistent = if hunks.first().is_some_and(|h| h.old_start == 0) {
+                    2
+                } else {
+                    0
+                };
+                let new_nonexistent = if !hunks.is_empty() && hunks.iter().all(|h| h.new_len == 0) {
+                    1
+                } else {
+                    0
+                };
                 patches.push(FilePatch {
                     kind: DiffKind::Unified,
-                    old_name: Some(old_name),
-                    new_name: Some(new_name),
-                    old_time,
-                    new_time,
+                    is_git_diff: false,
+                    is_git_binary: false,
+                    is_binary_diff: false,
+                    old_name: None,
+                    new_name: None,
+                    index_name: idx_name,
+                    old_time: None,
+                    new_time: None,
+                    old_mode: None,
+                    new_mode: None,
+                    copy_from: None,
+                    copy_to: None,
+                    rename_from: None,
+                    rename_to: None,
+                    old_nonexistent,
+                    new_nonexistent,
                     header_lines,
                     header_start_line,
                     hunks,
+                    parse_error,
                 });
                 continue;
             }
         }
 
         // Context diff header: "*** " followed by "--- " and "***************"
-        if forced.is_none_or(|f| f == DiffKind::Context)
+        let has_ctx_header = forced.is_none_or(|f| f == DiffKind::Context)
             && lines[i].starts_with(b"*** ")
             && i + 1 < lines.len()
             && lines[i + 1].starts_with(b"--- ")
             && i + 2 < lines.len()
-            && lines[i + 2].starts_with(b"***************")
-        {
-            let (old_name, old_time) = parse_header_name_and_time(&lines[i][4..]);
-            let (new_name, new_time) = parse_header_name_and_time(&lines[i + 1][4..]);
-            let header_lines = alloc::vec![lines[i].to_vec(), lines[i + 1].to_vec()];
-            let header_start_line = i + 3;
-            i += 2;
+            && lines[i + 2].starts_with(b"***************");
+        let has_naked_ctx = !has_ctx_header
+            && (forced == Some(DiffKind::Context)
+                || (forced.is_none() && (has_orig_operand || pending_index.is_some())))
+            && lines[i].starts_with(b"***************")
+            && i + 1 < lines.len()
+            && lines[i + 1].starts_with(b"*** ");
+
+        if has_ctx_header || has_naked_ctx {
+            let (old_name, old_time, new_name, new_time, header_lines, header_start_line) =
+                if has_ctx_header {
+                    let (on, ot) = parse_header_name_and_time(&lines[i][4..]);
+                    let (nn, nt) = parse_header_name_and_time(&lines[i + 1][4..]);
+                    let mut hl = Vec::new();
+                    if let Some(il) = pending_index_line.take() {
+                        hl.push(il);
+                    }
+                    hl.push(lines[i].to_vec());
+                    hl.push(lines[i + 1].to_vec());
+                    let hsl = i + 3;
+                    i += 2;
+                    (on, ot, nn, nt, hl, hsl)
+                } else {
+                    let mut hl = Vec::new();
+                    if let Some(il) = pending_index_line.take() {
+                        hl.push(il);
+                    }
+                    (None, None, None, None, hl, i + 1)
+                };
             let mut hunks = Vec::new();
+            let mut parse_error: Option<Vec<u8>> = None;
             while i < lines.len() && lines[i].starts_with(b"***************") {
                 let mut raw_lines = alloc::vec![lines[i].to_vec()];
                 i += 1;
                 if i >= lines.len() || !lines[i].starts_with(b"*** ") {
                     break;
                 }
-                let mut os = 1usize;
-                let mut oe = 0usize;
-                if let Some((a, _)) = parse_usize_prefix(&lines[i][4..]) {
-                    os = a;
-                    let after = &lines[i][4..];
-                    if let Some(cpos) = after.iter().position(|&b| b == b',') {
-                        oe = parse_usize_prefix(&after[cpos + 1..]).map_or(a, |(v, _)| v);
-                    } else {
-                        oe = a;
-                    }
-                }
+                let hunk_beg_line = i + 1;
+                let (os, oe, o_has_comma) = parse_ctx_range(&lines[i][4..]).unwrap_or((1, 0, false));
                 raw_lines.push(lines[i].to_vec());
                 i += 1;
                 let mut old_lines = Vec::new();
+                let mut old_tags = Vec::new();
+                let mut old_trailing_nl = true;
                 while i < lines.len() && !lines[i].starts_with(b"--- ") {
                     let ln = lines[i];
-                    raw_lines.push(ln.to_vec());
+                    if ln.starts_with(b"\\ ") {
+                        raw_lines.push(ln.to_vec());
+                        old_trailing_nl = false;
+                        i += 1;
+                        continue;
+                    }
                     if ln.len() >= 2 && matches!(&ln[..2], b"  " | b"- " | b"! ") {
+                        raw_lines.push(ln.to_vec());
+                        old_tags.push(ln[0]);
                         old_lines.push(ln[2..].to_vec());
+                    } else if ln.starts_with(b" ") {
+                        // Single leading space in context hunk line
+                        let mut fixed_raw = b"  ".to_vec();
+                        fixed_raw.extend_from_slice(&ln[1..]);
+                        raw_lines.push(fixed_raw);
+                        old_tags.push(b' ');
+                        old_lines.push(ln[1..].to_vec());
+                    } else if ln.starts_with(b"-") || ln.starts_with(b"!") {
+                        let mut fixed_raw = alloc::vec![ln[0], b' '];
+                        fixed_raw.extend_from_slice(&ln[1..]);
+                        raw_lines.push(fixed_raw);
+                        old_tags.push(ln[0]);
+                        old_lines.push(ln[1..].to_vec());
+                    } else {
+                        raw_lines.push(ln.to_vec());
                     }
                     i += 1;
                 }
                 if i >= lines.len() || !lines[i].starts_with(b"--- ") {
+                    parse_error = Some(
+                        format!("no '---' found in patch at line {hunk_beg_line}").into_bytes(),
+                    );
                     break;
                 }
-                let mut ns = 1usize;
-                let mut ne = 0usize;
-                if let Some((a, _)) = parse_usize_prefix(&lines[i][4..]) {
-                    ns = a;
-                    let after = &lines[i][4..];
-                    if let Some(cpos) = after.iter().position(|&b| b == b',') {
-                        ne = parse_usize_prefix(&after[cpos + 1..]).map_or(a, |(v, _)| v);
-                    } else {
-                        ne = a;
-                    }
-                }
+                let (ns, ne, n_has_comma) = parse_ctx_range(&lines[i][4..]).unwrap_or((1, 0, false));
                 raw_lines.push(lines[i].to_vec());
                 i += 1;
                 let mut new_lines = Vec::new();
+                let mut new_tags = Vec::new();
+                let mut new_trailing_nl = true;
                 while i < lines.len()
                     && !lines[i].starts_with(b"***************")
                     && !lines[i].starts_with(b"*** ")
+                    && !lines[i].starts_with(b"--- ")
+                    && !lines[i].starts_with(b"diff ")
                 {
                     let ln = lines[i];
-                    raw_lines.push(ln.to_vec());
+                    if ln.starts_with(b"\\ ") {
+                        raw_lines.push(ln.to_vec());
+                        new_trailing_nl = false;
+                        i += 1;
+                        continue;
+                    }
                     if ln.len() >= 2 && matches!(&ln[..2], b"  " | b"+ " | b"! ") {
+                        raw_lines.push(ln.to_vec());
+                        new_tags.push(ln[0]);
                         new_lines.push(ln[2..].to_vec());
+                    } else if ln.starts_with(b" ") {
+                        let mut fixed_raw = b"  ".to_vec();
+                        fixed_raw.extend_from_slice(&ln[1..]);
+                        raw_lines.push(fixed_raw);
+                        new_tags.push(b' ');
+                        new_lines.push(ln[1..].to_vec());
+                    } else if ln.starts_with(b"+") || ln.starts_with(b"!") {
+                        let mut fixed_raw = alloc::vec![ln[0], b' '];
+                        fixed_raw.extend_from_slice(&ln[1..]);
+                        raw_lines.push(fixed_raw);
+                        new_tags.push(ln[0]);
+                        new_lines.push(ln[1..].to_vec());
+                    } else {
+                        break;
                     }
                     i += 1;
                 }
-                let old_len = oe.saturating_sub(os) + usize::from(oe >= os);
-                let new_len = ne.saturating_sub(ns) + usize::from(ne >= ns);
-                if old_lines.len() < old_len {
-                    old_lines.clear();
-                    for r in &raw_lines {
-                        if r.starts_with(b"  ") || r.starts_with(b"- ") || r.starts_with(b"! ") {
-                            let content = r[2..].to_vec();
-                            if new_lines.iter().all(|x| x != &content) || r.starts_with(b"  ") {
-                                old_lines.push(content);
-                            }
+                let old_len = if (!o_has_comma && old_lines.is_empty()) || os == 0 || oe < os {
+                    0
+                } else {
+                    oe - os + 1
+                };
+                let new_len = if (!n_has_comma && new_lines.is_empty()) || ns == 0 || ne < ns {
+                    0
+                } else {
+                    ne - ns + 1
+                };
+
+                let mut repl_missing = false;
+                if new_lines.is_empty() && new_len > 0 && !old_lines.is_empty() {
+                    repl_missing = true;
+                    for (idx, tag) in old_tags.iter().enumerate() {
+                        if *tag == b' ' {
+                            new_lines.push(old_lines[idx].clone());
+                            new_tags.push(b' ');
+                            let mut rl = b"  ".to_vec();
+                            rl.extend_from_slice(&old_lines[idx]);
+                            raw_lines.push(rl);
                         }
+                    }
+                }
+                let mut ptrn_missing = false;
+                if old_lines.is_empty() && old_len > 0 && !new_lines.is_empty() {
+                    ptrn_missing = true;
+                    for (idx, tag) in new_tags.iter().enumerate() {
+                        if *tag == b' ' {
+                            old_lines.push(new_lines[idx].clone());
+                            old_tags.push(b' ');
+                        }
+                    }
+                }
+
+                if (!ptrn_missing && !old_lines.is_empty() && old_lines.len() != old_len)
+                    || (!repl_missing && !new_lines.is_empty() && new_lines.len() != new_len)
+                {
+                    parse_error = Some(
+                        format!(
+                            "replacement text or line numbers mangled in hunk at line {hunk_beg_line}"
+                        )
+                        .into_bytes(),
+                    );
+                }
+
+                let tags_for_ctx = if !old_tags.is_empty() {
+                    &old_tags
+                } else {
+                    &new_tags
+                };
+                let mut ctx_before = 0usize;
+                while ctx_before < tags_for_ctx.len() && tags_for_ctx[ctx_before] == b' ' {
+                    ctx_before += 1;
+                }
+                let mut ctx_after = 0usize;
+                if ctx_before < tags_for_ctx.len() {
+                    while ctx_after < tags_for_ctx.len()
+                        && tags_for_ctx[tags_for_ctx.len() - 1 - ctx_after] == b' '
+                    {
+                        ctx_after += 1;
                     }
                 }
                 hunks.push(Hunk {
@@ -689,30 +1379,62 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                     new_len,
                     old_lines,
                     new_lines,
-                    ctx_before: 0,
-                    ctx_after: 0,
-                    old_trailing_nl: true,
-                    new_trailing_nl: true,
+                    ctx_before,
+                    ctx_after,
+                    old_trailing_nl,
+                    new_trailing_nl,
                     raw_lines,
+                    ed_cmd: 0,
                 });
+                if parse_error.is_some() {
+                    break;
+                }
             }
-            if !hunks.is_empty() {
+            if !hunks.is_empty() || parse_error.is_some() {
+                let old_nonexistent = if old_name.as_deref() == Some(b"/dev/null") {
+                    2
+                } else if hunks.first().is_some_and(|h| h.old_start == 0) {
+                    1 + u8::from(old_time.is_none())
+                } else {
+                    0
+                };
+                let new_nonexistent = if new_name.as_deref() == Some(b"/dev/null") {
+                    2
+                } else if !hunks.is_empty() && hunks.iter().all(|h| h.new_len == 0) {
+                    1
+                } else {
+                    0
+                };
                 patches.push(FilePatch {
                     kind: DiffKind::Context,
-                    old_name: Some(old_name),
-                    new_name: Some(new_name),
+                    is_git_diff: false,
+                    is_git_binary: false,
+                    is_binary_diff: false,
+                    old_name,
+                    new_name,
+                    index_name: pending_index.take(),
                     old_time,
                     new_time,
+                    old_mode: None,
+                    new_mode: None,
+                    copy_from: None,
+                    copy_to: None,
+                    rename_from: None,
+                    rename_to: None,
+                    old_nonexistent,
+                    new_nonexistent,
                     header_lines,
                     header_start_line,
                     hunks,
+                    parse_error,
                 });
                 continue;
             }
         }
 
         // Normal diff hunk(s): `<n1>[,<n2>](a|c|d)<n3>[,<n4>]`
-        if forced.is_none_or(|f| f == DiffKind::Normal)
+        if (forced == Some(DiffKind::Normal)
+            || (forced.is_none() && (has_orig_operand || pending_index.is_some())))
             && let Some((os, ol, cmd, ns, nl)) = parse_normal_header(lines[i])
         {
             let mut hunks = Vec::new();
@@ -723,6 +1445,8 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                 i += 1;
                 let mut old_lines = Vec::new();
                 let mut new_lines = Vec::new();
+                let mut old_trailing_nl = true;
+                let mut new_trailing_nl = true;
                 if cmd == b'c' || cmd == b'd' {
                     for _ in 0..ol {
                         if i < lines.len() && lines[i].starts_with(b"< ") {
@@ -730,6 +1454,11 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                             old_lines.push(lines[i][2..].to_vec());
                             i += 1;
                         }
+                    }
+                    if i < lines.len() && lines[i].starts_with(b"\\ ") {
+                        raw_lines.push(lines[i].to_vec());
+                        old_trailing_nl = false;
+                        i += 1;
                     }
                 }
                 if cmd == b'c' && i < lines.len() && lines[i] == b"---" {
@@ -744,6 +1473,11 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                             i += 1;
                         }
                     }
+                    if i < lines.len() && lines[i].starts_with(b"\\ ") {
+                        raw_lines.push(lines[i].to_vec());
+                        new_trailing_nl = false;
+                        i += 1;
+                    }
                 }
                 hunks.push(Hunk {
                     old_start: os,
@@ -754,9 +1488,10 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                     new_lines,
                     ctx_before: 0,
                     ctx_after: 0,
-                    old_trailing_nl: true,
-                    new_trailing_nl: true,
+                    old_trailing_nl,
+                    new_trailing_nl,
                     raw_lines,
+                    ed_cmd: 0,
                 });
                 if i < lines.len() {
                     if let Some(nxt) = parse_normal_header(lines[i]) {
@@ -766,80 +1501,77 @@ fn parse_patches(patch_bytes: &[u8], forced: Option<DiffKind>) -> Vec<FilePatch>
                 }
                 break;
             }
+            let idx_name = pending_index.take();
+            let mut hl = Vec::new();
+            if let Some(il) = pending_index_line.take() {
+                hl.push(il);
+            }
             patches.push(FilePatch {
                 kind: DiffKind::Normal,
+                is_git_diff: false,
+                is_git_binary: false,
+                is_binary_diff: false,
                 old_name: None,
                 new_name: None,
+                index_name: idx_name,
                 old_time: None,
                 new_time: None,
-                header_lines: Vec::new(),
+                old_mode: None,
+                new_mode: None,
+                copy_from: None,
+                copy_to: None,
+                rename_from: None,
+                rename_to: None,
+                old_nonexistent: 0,
+                new_nonexistent: 0,
+                header_lines: hl,
                 header_start_line: 1,
                 hunks,
+                parse_error: None,
             });
             continue;
         }
 
         // Ed script hunk(s): `<n1>[,<n2>](a|c|d)`
-        if forced.is_none_or(|f| f == DiffKind::Ed)
-            && let Some((a1, a2, cmd)) = parse_ed_header(lines[i])
+        if (forced == Some(DiffKind::Ed)
+            || (forced.is_none() && (has_orig_operand || pending_index.is_some())))
+            && parse_ed_header(lines[i]).is_some()
         {
-            let mut hunks = Vec::new();
-            let mut cur_hdr = (a1, a2, cmd);
-            loop {
-                let (a1, a2, cmd) = cur_hdr;
-                let mut raw_lines = alloc::vec![lines[i].to_vec()];
-                i += 1;
-                let mut new_lines = Vec::new();
-                if cmd == b'a' || cmd == b'c' {
-                    while i < lines.len() {
-                        raw_lines.push(lines[i].to_vec());
-                        if lines[i] == b"." {
-                            i += 1;
-                            break;
-                        }
-                        new_lines.push(lines[i].to_vec());
-                        i += 1;
-                    }
-                }
-                let old_len = if cmd == b'a' { 0 } else { a2 - a1 + 1 };
-                let new_len = new_lines.len();
-                hunks.push(Hunk {
-                    old_start: a1,
-                    old_len,
-                    new_start: a1,
-                    new_len,
-                    old_lines: Vec::new(),
-                    new_lines,
-                    ctx_before: 0,
-                    ctx_after: 0,
-                    old_trailing_nl: true,
-                    new_trailing_nl: true,
-                    raw_lines,
-                });
-                if i < lines.len() {
-                    if let Some(nxt) = parse_ed_header(lines[i]) {
-                        cur_hdr = nxt;
-                        continue;
-                    }
-                }
-                break;
+            let (hunks, parse_error) = parse_ed_hunks(&lines, &mut i);
+            let idx_name = pending_index.take();
+            let mut hl = Vec::new();
+            if let Some(il) = pending_index_line.take() {
+                hl.push(il);
             }
             patches.push(FilePatch {
                 kind: DiffKind::Ed,
+                is_git_diff: false,
+                is_git_binary: false,
+                is_binary_diff: false,
                 old_name: None,
                 new_name: None,
+                index_name: idx_name,
                 old_time: None,
                 new_time: None,
-                header_lines: Vec::new(),
+                old_mode: None,
+                new_mode: None,
+                copy_from: None,
+                copy_to: None,
+                rename_from: None,
+                rename_to: None,
+                old_nonexistent: 0,
+                new_nonexistent: 0,
+                header_lines: hl,
                 header_start_line: 1,
                 hunks,
+                parse_error,
             });
             continue;
         }
 
         i += 1;
     }
-    patches
+    Ok(patches)
 }
 
 fn parse_normal_header(line: &[u8]) -> Option<(usize, usize, u8, usize, usize)> {
@@ -876,12 +1608,21 @@ fn parse_normal_header(line: &[u8]) -> Option<(usize, usize, u8, usize, usize)> 
     Some((a1, alen, cmd, b1, blen))
 }
 
-fn strip_path(name: &[u8], strip: Option<usize>) -> Vec<u8> {
+fn strip_path(name: &[u8], strip: Option<usize>) -> Option<Vec<u8>> {
     let Some(n) = strip else {
-        return name.rsplit(|&b| b == b'/').next().unwrap_or(name).to_vec();
+        let base = name.rsplit(|&b| b == b'/').next().unwrap_or(name);
+        return if base.is_empty() {
+            None
+        } else {
+            Some(base.to_vec())
+        };
     };
     if n == 0 {
-        return name.to_vec();
+        return if name.is_empty() {
+            None
+        } else {
+            Some(name.to_vec())
+        };
     }
     let mut skipped = 0usize;
     let mut pos = 0usize;
@@ -894,10 +1635,162 @@ fn strip_path(name: &[u8], strip: Option<usize>) -> Vec<u8> {
         }
         pos += 1;
     }
-    if skipped >= n && pos <= name.len() {
-        name[pos..].to_vec()
+    if skipped >= n && pos < name.len() {
+        Some(name[pos..].to_vec())
     } else {
-        name.to_vec()
+        None
+    }
+}
+
+fn filename_is_safe(name: &[u8], cwd_is_root: bool) -> bool {
+    if name.is_empty() || name.contains(&0) {
+        return false;
+    }
+    if name.starts_with(b"/") && !cwd_is_root {
+        return false;
+    }
+    for comp in name.split(|&b| b == b'/') {
+        if comp == b".." {
+            return false;
+        }
+    }
+    true
+}
+
+fn count_components(name: &[u8], existing_only: bool, sys: &dyn Sys) -> usize {
+    let mut count = 0usize;
+    let mut cur = Vec::new();
+    let comps: Vec<&[u8]> = name.split(|&b| b == b'/').filter(|c| !c.is_empty() && *c != b".").collect();
+    let parent_count = comps.len().saturating_sub(1);
+    for (idx, comp) in comps.iter().take(parent_count).enumerate() {
+        if idx > 0 || name.starts_with(b"/") {
+            cur.push(b'/');
+        }
+        cur.extend_from_slice(comp);
+        if !existing_only || sys.stat(&cur, true).is_ok() {
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    count
+}
+
+fn canonicalize_rel_within_cwd(sys: &dyn Sys, cwd: &[u8], path: &[u8]) -> Result<Vec<Vec<u8>>, ()> {
+    let mut stack: Vec<Vec<u8>> = if path.starts_with(b"/") {
+        Vec::new()
+    } else {
+        cwd.split(|&b| b == b'/')
+            .filter(|c| !c.is_empty() && *c != b".")
+            .map(|c| c.to_vec())
+            .collect()
+    };
+    let cwd_comps: Vec<Vec<u8>> = cwd
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .map(|c| c.to_vec())
+        .collect();
+
+    let mut queue: Vec<Vec<u8>> = path
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .map(|c| c.to_vec())
+        .collect();
+    let target_name = queue.pop();
+    let mut steps = 0usize;
+    let mut idx = 0usize;
+    while idx < queue.len() {
+        steps += 1;
+        if steps > 64 {
+            return Err(());
+        }
+        let comp = queue[idx].clone();
+        idx += 1;
+        if comp == b".." {
+            if stack.pop().is_none() {
+                return Err(());
+            }
+            if stack.len() < cwd_comps.len() || stack[..cwd_comps.len()] != cwd_comps[..] {
+                return Err(());
+            }
+            continue;
+        }
+        stack.push(comp);
+        let mut cur_abs = Vec::new();
+        for s in &stack {
+            cur_abs.push(b'/');
+            cur_abs.extend_from_slice(s);
+        }
+        if cur_abs.is_empty() {
+            cur_abs.push(b'/');
+        }
+        if let Ok(st) = sys.stat(&cur_abs, false) {
+            if (st.mode & 0o170000) == 0o120000 {
+                let link_target = sys.readlink(&cur_abs).map_err(|_| ())?;
+                if link_target.starts_with(b"/") {
+                    stack.clear();
+                } else {
+                    stack.pop();
+                }
+                let mut rest: Vec<Vec<u8>> = link_target
+                    .split(|&b| b == b'/')
+                    .filter(|c| !c.is_empty() && *c != b".")
+                    .map(|c| c.to_vec())
+                    .collect();
+                rest.extend_from_slice(&queue[idx..]);
+                queue = rest;
+                idx = 0;
+            }
+        }
+    }
+    if stack.len() < cwd_comps.len() || stack[..cwd_comps.len()] != cwd_comps[..] {
+        return Err(());
+    }
+    if let Some(t) = target_name {
+        if t == b".." && (stack.len() <= cwd_comps.len()) {
+            return Err(());
+        }
+    }
+    Ok(stack)
+}
+
+fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
+    let Some(slash) = path.iter().rposition(|&b| b == b'/') else {
+        return;
+    };
+    let parent = &path[..slash];
+    if parent.is_empty() {
+        return;
+    }
+    let mut cur = Vec::new();
+    for (idx, comp) in parent.split(|&b| b == b'/').enumerate() {
+        if idx == 0 && path.starts_with(b"/") {
+            cur.push(b'/');
+            continue;
+        }
+        if comp.is_empty() {
+            continue;
+        }
+        if !cur.is_empty() && !cur.ends_with(b"/") {
+            cur.push(b'/');
+        }
+        cur.extend_from_slice(comp);
+        if cur != b"." {
+            let _ = sys.mkdir(&cur, 0o777);
+        }
+    }
+}
+
+fn remove_empty_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
+    let mut cur = path.to_vec();
+    while let Some(slash) = cur.iter().rposition(|&b| b == b'/') {
+        cur.truncate(slash);
+        if cur.is_empty() || cur == b"." || cur == b"/" {
+            break;
+        }
+        if sys.rmdir(&cur).is_err() {
+            break;
+        }
     }
 }
 
@@ -929,64 +1822,580 @@ fn lines_match(a: &[u8], b: &[u8], ignore_ws: bool) -> bool {
     }
 }
 
-fn locate_hunk(
-    file_lines: &[Vec<u8>],
+fn patch_match_at(
+    orig_lines: &[Vec<u8>],
+    pat: &[Vec<u8>],
+    where_1: isize,
+    prefix_fuzz: usize,
+    suffix_fuzz: usize,
+    ignore_ws: bool,
+) -> bool {
+    let sub_len = pat.len().saturating_sub(prefix_fuzz + suffix_fuzz);
+    if sub_len == 0 {
+        return where_1 >= 1 && (where_1 as usize) <= orig_lines.len() + 1;
+    }
+    let start_1 = where_1 + prefix_fuzz as isize;
+    if start_1 < 1 {
+        return false;
+    }
+    let start0 = (start_1 - 1) as usize;
+    if start0 + sub_len > orig_lines.len() {
+        return false;
+    }
+    for k in 0..sub_len {
+        if !lines_match(&orig_lines[start0 + k], &pat[prefix_fuzz + k], ignore_ws) {
+            return false;
+        }
+    }
+    true
+}
+
+fn locate_hunk_gnu(
+    orig_lines: &[Vec<u8>],
     hunk: &Hunk,
-    min_start: usize,
+    in_offset: &mut isize,
+    last_frozen_line: usize,
     max_fuzz: usize,
     ignore_ws: bool,
-) -> Option<(usize, usize, usize)> {
+) -> Option<(usize, usize, usize, usize)> {
     let pat = &hunk.old_lines;
-    let max_f = max_fuzz.min(hunk.ctx_before).min(hunk.ctx_after);
-    for fuzz in 0..=max_f {
-        let lo = fuzz;
-        let hi = pat.len() - fuzz;
-        let sub = &pat[lo..hi];
-        let want_pos = if hunk.old_start == 0 {
-            0
-        } else {
-            (hunk.old_start - 1 + lo).min(file_lines.len())
-        };
-        if sub.is_empty() {
-            let p = want_pos.max(min_start).min(file_lines.len());
-            return Some((p, lo, hi));
+    let pat_lines = pat.len();
+    let prefix_context = hunk.ctx_before;
+    let suffix_context = hunk.ctx_after;
+    let context = prefix_context.max(suffix_context);
+    let mymaxfuzz = max_fuzz.min(context);
+    let first_guess = hunk.old_start as isize + *in_offset;
+
+    if pat_lines == 0 {
+        let w = (first_guess + 1).max(last_frozen_line as isize + 1).max(1) as usize;
+        return Some((w, 0, 0, 0));
+    }
+
+    for fuzz in 0..=mymaxfuzz {
+        let mut prefix_fuzz = fuzz as isize + prefix_context as isize - context as isize;
+        let suffix_fuzz = fuzz as isize + suffix_context as isize - context as isize;
+        let eff_suffix = suffix_fuzz.max(0) as usize;
+        let max_where = orig_lines.len() as isize - (pat_lines as isize - suffix_fuzz) + 1;
+        let min_where = last_frozen_line as isize + 1;
+        let max_pos_offset = max_where - first_guess;
+        let mut max_neg_offset = first_guess - min_where;
+        if first_guess <= max_neg_offset {
+            max_neg_offset = first_guess - 1;
         }
-        let max_off = file_lines.len();
-        for delta in 0..=max_off {
-            for sign in [1isize, -1isize] {
-                if delta == 0 && sign == -1 {
-                    continue;
-                }
-                let cand = want_pos as isize + sign * (delta as isize);
-                if cand < min_start as isize {
-                    continue;
-                }
-                let c = cand as usize;
-                if c + sub.len() > file_lines.len() {
-                    continue;
-                }
-                if sub
-                    .iter()
-                    .enumerate()
-                    .all(|(k, pl)| lines_match(&file_lines[c + k], pl, ignore_ws))
+        let max_offset = max_pos_offset.max(max_neg_offset);
+
+        if prefix_fuzz < 0 && hunk.old_start <= 1 {
+            if suffix_fuzz < 0
+                && (pat_lines != orig_lines.len() || prefix_context < last_frozen_line)
+            {
+                continue;
+            }
+            let offset = 1 - first_guess;
+            if last_frozen_line <= prefix_context
+                && offset <= max_pos_offset
+                && patch_match_at(orig_lines, pat, 1, 0, eff_suffix, ignore_ws)
+            {
+                *in_offset += offset;
+                return Some((1, fuzz, 0, eff_suffix));
+            }
+            continue;
+        } else if prefix_fuzz < 0 {
+            prefix_fuzz = 0;
+        }
+        let eff_prefix = prefix_fuzz as usize;
+
+        if suffix_fuzz < 0 {
+            let offset = first_guess - (orig_lines.len() as isize - pat_lines as isize + 1);
+            let target_w = first_guess - offset;
+            if offset <= max_neg_offset
+                && target_w >= min_where
+                && patch_match_at(orig_lines, pat, target_w, eff_prefix, 0, ignore_ws)
+            {
+                *in_offset -= offset;
+                return Some((target_w as usize, fuzz, eff_prefix, 0));
+            }
+            continue;
+        }
+
+        let min_offset = if max_pos_offset < 0 {
+            first_guess - max_where
+        } else if max_neg_offset < 0 {
+            first_guess - min_where
+        } else {
+            0
+        };
+        let mut offset = min_offset;
+        while offset <= max_offset {
+            if offset <= max_pos_offset {
+                let w = first_guess + offset;
+                if w >= min_where
+                    && patch_match_at(orig_lines, pat, w, eff_prefix, eff_suffix, ignore_ws)
                 {
-                    return Some((c, lo, hi));
+                    *in_offset += offset;
+                    return Some((w as usize, fuzz, eff_prefix, eff_suffix));
                 }
             }
+            if offset > 0 && offset <= max_neg_offset {
+                let w = first_guess - offset;
+                if w >= min_where
+                    && patch_match_at(orig_lines, pat, w, eff_prefix, eff_suffix, ignore_ws)
+                {
+                    *in_offset -= offset;
+                    return Some((w as usize, fuzz, eff_prefix, eff_suffix));
+                }
+            }
+            offset += 1;
         }
     }
     None
 }
 
-fn strip_patch_cr_if_crlf(raw: &[u8]) -> (Vec<u8>, bool) {
-    let mut has_crlf = false;
-    for i in 0..raw.len().saturating_sub(1) {
-        if raw[i] == b'\r' && raw[i + 1] == b'\n' {
-            has_crlf = true;
-            break;
+enum MergeOutcome {
+    Clean,
+    Merged(Vec<u8>),
+    Conflict(Vec<u8>),
+}
+
+fn format_linerange(from: usize, to: usize) -> String {
+    if to <= from {
+        format!("{from}")
+    } else {
+        format!("{from}-{to}")
+    }
+}
+
+fn merge_hunk_lines(
+    hunk_num: usize,
+    old_lines: &[Vec<u8>],
+    new_lines: &[Vec<u8>],
+    orig_lines: &[Vec<u8>],
+    hunk: &Hunk,
+    in_offset: isize,
+    last_frozen_line: usize,
+    out_offset: &mut isize,
+    use_diff3: bool,
+    ignore_ws: bool,
+    clean_where: Option<usize>,
+    out_lines: &mut Vec<Vec<u8>>,
+    next_orig_idx: &mut usize,
+    quiet: bool,
+    verbose: bool,
+) -> (usize, MergeOutcome) {
+    let applies_cleanly = clean_where.is_some();
+    let (mut where_1, matched) = if let Some(w) = clean_where {
+        (w, old_lines.len())
+    } else {
+        let pat_len = old_lines.len();
+        let context_lines = hunk.ctx_before + hunk.ctx_after;
+        let min_where = last_frozen_line + 1;
+        let first_guess = (hunk.old_start as isize + in_offset)
+            .max(min_where as isize)
+            .min(orig_lines.len() as isize + 1) as usize;
+        if context_lines == 0 || pat_len == 0 {
+            (first_guess, 0)
+        } else {
+            let max_changes = 2 * context_lines;
+            let mut min_matched = pat_len.saturating_sub(context_lines);
+            let max_where = orig_lines.len() + context_lines + 1 - pat_len.min(orig_lines.len() + context_lines);
+            let max_pos = max_where as isize - first_guess as isize;
+            let max_neg = first_guess as isize - min_where as isize;
+            let max_off = max_pos.max(max_neg).max(0);
+            let mut best_w = first_guess;
+            let mut best_m = 0usize;
+            let mut best_c = usize::MAX;
+            let mut off = 0isize;
+            'search: while off <= max_off {
+                for sign in [1isize, -1isize] {
+                    if off == 0 && sign == -1 {
+                        continue;
+                    }
+                    let cand = first_guess as isize + sign * off;
+                    if cand < min_where as isize || cand > max_where as isize {
+                        continue;
+                    }
+                    let g = cand as usize;
+                    let avail = orig_lines.len().saturating_sub(g - 1);
+                    let take = pat_len.min(avail);
+                    if take < min_matched {
+                        continue;
+                    }
+                    let ops = diff_by(old_lines, &orig_lines[g - 1..g - 1 + take], |a, b| {
+                        lines_match(a, b, ignore_ws)
+                    });
+                    let eq_cnt: usize = ops
+                        .iter()
+                        .map(|op| match op {
+                            DiffOp::Equal(_, _) => 1,
+                            _ => 0,
+                        })
+                        .sum();
+                    let chg_cnt: usize = ops
+                        .iter()
+                        .map(|op| match op {
+                            DiffOp::Equal(_, _) => 0,
+                            _ => 1,
+                        })
+                        .sum();
+                    if chg_cnt <= max_changes && eq_cnt > best_m {
+                        best_m = take;
+                        best_w = g;
+                        best_c = chg_cnt;
+                        min_matched = eq_cnt;
+                        if chg_cnt == 0 {
+                            break 'search;
+                        }
+                    }
+                }
+                off += 1;
+            }
+            if best_c == usize::MAX {
+                (first_guess, 0)
+            } else {
+                (best_w, best_m)
+            }
+        }
+    };
+
+    // Copy input lines before where_1
+    while *next_orig_idx < where_1.saturating_sub(1) && *next_orig_idx < orig_lines.len() {
+        out_lines.push(orig_lines[*next_orig_idx].clone());
+        *next_orig_idx += 1;
+    }
+
+    // Build diff(old, new) and diff(old, in_slice)
+    let in_start0 = where_1.saturating_sub(1);
+    let in_slice = &orig_lines[in_start0..(in_start0 + matched).min(orig_lines.len())];
+
+    let ops_new = diff_by(old_lines, new_lines, |a, b| a == b);
+    let ops_in = diff_by(old_lines, in_slice, |a, b| lines_match(a, b, ignore_ws));
+
+    // Convert ops into per-old-index actions and before-old-index insertions
+    let mut new_ins_before = alloc::vec![Vec::<usize>::new(); old_lines.len() + 1];
+    let mut old_del_new = alloc::vec![false; old_lines.len()];
+    let mut old_idx = 0usize;
+    let mut new_idx = 0usize;
+    for op in &ops_new {
+        match *op {
+            DiffOp::Equal(_, _) => {
+                old_idx += 1;
+                new_idx += 1;
+            }
+            DiffOp::Delete(_) => {
+                old_del_new[old_idx] = true;
+                old_idx += 1;
+            }
+            DiffOp::Insert(_) => {
+                new_ins_before[old_idx].push(new_idx);
+                new_idx += 1;
+            }
         }
     }
-    if !has_crlf {
+
+    let mut in_ins_before = alloc::vec![Vec::<usize>::new(); old_lines.len() + 1];
+    let mut old_del_in = alloc::vec![false; old_lines.len()];
+    let mut oi = 0usize;
+    let mut ii = 0usize;
+    for op in &ops_in {
+        match *op {
+            DiffOp::Equal(_, _) => {
+                oi += 1;
+                ii += 1;
+            }
+            DiffOp::Delete(_) => {
+                old_del_in[oi] = true;
+                oi += 1;
+            }
+            DiffOp::Insert(_) => {
+                in_ins_before[oi].push(ii);
+                ii += 1;
+            }
+        }
+    }
+
+    // Walk 0..=old_lines.len() emitting clean, merged, already-applied, or conflict regions
+    let orig_at = |idx: usize, fallback_p: usize| -> Vec<u8> {
+        if idx >= in_start0 {
+            if let Some(line) = in_slice.get(idx - in_start0) {
+                return line.clone();
+            }
+        }
+        old_lines.get(fallback_p).cloned().unwrap_or_default()
+    };
+    let mut results: Vec<(&'static str, usize, usize)> = Vec::new();
+    let mut has_conflict = false;
+    let mut p = 0usize;
+    while p <= old_lines.len() {
+        let patch_wants_ins = !new_ins_before[p].is_empty();
+        let patch_wants_del = p < old_lines.len() && old_del_new[p];
+        let local_has_ins = !in_ins_before[p].is_empty();
+        let local_has_del = p < old_lines.len() && old_del_in[p];
+
+        if !patch_wants_ins && !patch_wants_del && !local_has_ins && !local_has_del {
+            if p < old_lines.len() {
+                out_lines.push(orig_at(*next_orig_idx, p));
+                *next_orig_idx += 1;
+                where_1 += 1;
+            }
+            p += 1;
+            continue;
+        }
+
+        // Check non-conflicting cases first:
+        // Case 1: Only patch modifies at p (no local change spanning this range)
+        if (patch_wants_ins || patch_wants_del) && !local_has_ins && !local_has_del {
+            let mut old_span = 0usize;
+            let mut ins_lines_list: Vec<Vec<u8>> = Vec::new();
+            for &ni in &new_ins_before[p] {
+                ins_lines_list.push(new_lines[ni].clone());
+            }
+            let mut conflict_here = false;
+            let mut q = p;
+            while q < old_lines.len() && old_del_new[q] {
+                if old_del_in[q] || !in_ins_before[q + 1].is_empty() && q + 1 < old_lines.len() && old_del_new[q + 1] {
+                    conflict_here = true;
+                    break;
+                }
+                old_span += 1;
+                q += 1;
+                if q <= old_lines.len() && !new_ins_before[q].is_empty() && !old_del_new.get(q).copied().unwrap_or(false) && !old_del_in.get(q).copied().unwrap_or(false) && in_ins_before[q].is_empty() {
+                    for &ni in &new_ins_before[q] {
+                        ins_lines_list.push(new_lines[ni].clone());
+                    }
+                    break;
+                }
+            }
+            if !conflict_here {
+                let rep_from = (where_1 as isize + *out_offset) as usize;
+                let rep_to = rep_from + ins_lines_list.len().saturating_sub(1);
+                if verbose || (!quiet && !applies_cleanly) {
+                    results.push(("merged", rep_from, rep_to));
+                }
+                for l in &ins_lines_list {
+                    out_lines.push(l.clone());
+                }
+                *next_orig_idx += old_span;
+                where_1 += old_span;
+                *out_offset += ins_lines_list.len() as isize - old_span as isize;
+                p = q;
+                if p == old_lines.len() && old_span == 0 {
+                    break;
+                }
+                if old_span == 0 {
+                    // Also emit kept line p if p < old_lines.len()
+                    if p < old_lines.len() {
+                        out_lines.push(orig_at(*next_orig_idx, p));
+                        *next_orig_idx += 1;
+                        where_1 += 1;
+                    }
+                    p += 1;
+                }
+                continue;
+            }
+        }
+
+        // Case 2: Only local modifies at p (patch keeps context)
+        if !patch_wants_ins && !patch_wants_del && (local_has_ins || local_has_del) {
+            if local_has_ins {
+                for &li in &in_ins_before[p] {
+                    out_lines.push(in_slice[li].clone());
+                    *next_orig_idx += 1;
+                    where_1 += 1;
+                }
+            }
+            if local_has_del {
+                p += 1;
+                continue;
+            }
+            if p < old_lines.len() && !old_del_new[p] {
+                out_lines.push(orig_at(*next_orig_idx, p));
+                *next_orig_idx += 1;
+                where_1 += 1;
+            }
+            p += 1;
+            continue;
+        }
+
+        // Conflict or already-applied region! Expand to cover contiguous changes on either side.
+        let start_p = p;
+        let mut end_p = p;
+        let mut local_seg: Vec<Vec<u8>> = Vec::new();
+        let mut patch_seg: Vec<Vec<u8>> = Vec::new();
+        let mut base_seg: Vec<Vec<u8>> = Vec::new();
+
+        loop {
+            for &li in &in_ins_before[end_p] {
+                local_seg.push(in_slice[li].clone());
+                *next_orig_idx += 1;
+                where_1 += 1;
+            }
+            for &ni in &new_ins_before[end_p] {
+                patch_seg.push(new_lines[ni].clone());
+            }
+            if end_p >= old_lines.len() {
+                break;
+            }
+            let d_new = old_del_new[end_p];
+            let d_in = old_del_in[end_p];
+            if d_new || d_in {
+                base_seg.push(old_lines[end_p].clone());
+                if !d_in {
+                    local_seg.push(orig_at(*next_orig_idx, end_p));
+                    *next_orig_idx += 1;
+                    where_1 += 1;
+                }
+                if !d_new {
+                    patch_seg.push(old_lines[end_p].clone());
+                }
+                end_p += 1;
+                if end_p <= old_lines.len()
+                    && (in_ins_before[end_p].is_empty() && new_ins_before[end_p].is_empty())
+                    && !(end_p < old_lines.len() && (old_del_new[end_p] || old_del_in[end_p]))
+                {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        let _ = start_p;
+
+        if local_seg == patch_seg {
+            let from = (where_1 as isize - local_seg.len() as isize + *out_offset) as usize;
+            let to = from + local_seg.len().saturating_sub(1);
+            if !quiet {
+                results.push(("already applied", from, to));
+            }
+            for l in local_seg {
+                out_lines.push(l);
+            }
+        } else {
+            // Trim common prefix/suffix when not diff3
+            let mut cpre = 0usize;
+            if !use_diff3 {
+                while cpre < local_seg.len()
+                    && cpre < patch_seg.len()
+                    && local_seg[cpre] == patch_seg[cpre]
+                {
+                    cpre += 1;
+                }
+            }
+            let mut csuf = 0usize;
+            if !use_diff3 {
+                while csuf < (local_seg.len() - cpre)
+                    && csuf < (patch_seg.len() - cpre)
+                    && local_seg[local_seg.len() - 1 - csuf]
+                        == patch_seg[patch_seg.len() - 1 - csuf]
+                {
+                    csuf += 1;
+                }
+            }
+            let orig_here = where_1 - local_seg.len();
+            for l in &local_seg[..cpre] {
+                out_lines.push(l.clone());
+            }
+            let loc_mid = &local_seg[cpre..local_seg.len() - csuf];
+            let pat_mid = &patch_seg[cpre..patch_seg.len() - csuf];
+            let mut conflict_block = Vec::new();
+            conflict_block.push(b"<<<<<<<".to_vec());
+            conflict_block.extend_from_slice(loc_mid);
+            if use_diff3 {
+                conflict_block.push(b"|||||||".to_vec());
+                conflict_block.extend_from_slice(&base_seg);
+            }
+            conflict_block.push(b"=======".to_vec());
+            conflict_block.extend_from_slice(pat_mid);
+            conflict_block.push(b">>>>>>>".to_vec());
+
+            let rep_from = ((orig_here + cpre) as isize + *out_offset) as usize;
+            let rep_to = rep_from + conflict_block.len() - 1;
+            has_conflict = true;
+            if !quiet {
+                results.push(("NOT MERGED", rep_from, rep_to));
+            }
+            *out_offset += conflict_block.len() as isize - loc_mid.len() as isize;
+            out_lines.extend(conflict_block);
+            for l in &local_seg[local_seg.len() - csuf..] {
+                out_lines.push(l.clone());
+            }
+        }
+        if end_p == start_p {
+            if start_p >= old_lines.len() {
+                break;
+            }
+            out_lines.push(orig_at(*next_orig_idx, start_p));
+            *next_orig_idx += 1;
+            where_1 += 1;
+            p = start_p + 1;
+        } else {
+            p = end_p;
+            if p == old_lines.len() {
+                break;
+            }
+        }
+    }
+
+    let final_last_frozen = (in_start0 + matched).max(last_frozen_line);
+    if results.is_empty() {
+        return (final_last_frozen, MergeOutcome::Clean);
+    }
+    let mut msg = format!("Hunk #{hunk_num} ");
+    let mut prev_what = "";
+    for (idx, &(what, from, to)) in results.iter().enumerate() {
+        if idx == 0 {
+            msg.push_str(&format!("{what} at "));
+        } else if prev_what == what {
+            msg.push(',');
+        } else {
+            msg.push_str(&format!(", {what} at "));
+        }
+        msg.push_str(&format_linerange(from, to));
+        prev_what = what;
+    }
+    msg.push_str(".\n");
+    if has_conflict {
+        (final_last_frozen, MergeOutcome::Conflict(msg.into_bytes()))
+    } else {
+        (final_last_frozen, MergeOutcome::Merged(msg.into_bytes()))
+    }
+}
+
+fn detect_and_strip_patch_cr(raw: &[u8], no_strip: bool) -> (Vec<u8>, bool) {
+    if no_strip {
+        return (raw.to_vec(), false);
+    }
+    let mut total_checked = 0usize;
+    let mut crlf_checked = 0usize;
+    let mut pos = 0usize;
+    while pos < raw.len() {
+        let end = raw[pos..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(raw.len(), |p| pos + p);
+        let line = &raw[pos..end];
+        let ends_cr = line.ends_with(b"\r");
+        let stripped = line.strip_suffix(b"\r").unwrap_or(line);
+        // Do not inspect @@ lines (diff -p function names may have CRs)
+        if !stripped.starts_with(b"@@ ")
+            && (stripped.starts_with(b"--- ")
+                || stripped.starts_with(b"+++ ")
+                || stripped.starts_with(b"*** ")
+                || stripped.starts_with(b" ")
+                || stripped.starts_with(b"-")
+                || stripped.starts_with(b"+")
+                || stripped.starts_with(b"!")
+                || stripped.starts_with(b"< ")
+                || stripped.starts_with(b"> ")
+                || stripped == b"---"
+                || parse_normal_header(stripped).is_some())
+        {
+            total_checked += 1;
+            if ends_cr {
+                crlf_checked += 1;
+            }
+        }
+        pos = if end < raw.len() { end + 1 } else { raw.len() };
+    }
+    if total_checked == 0 || crlf_checked != total_checked {
         return (raw.to_vec(), false);
     }
     let mut out = Vec::with_capacity(raw.len());
@@ -1073,6 +2482,21 @@ fn compute_backup_path(
     }
 }
 
+fn extract_hunk_function(rh: &Hunk) -> &[u8] {
+    let Some(hdr) = rh.raw_lines.first() else {
+        return b"";
+    };
+    if hdr.starts_with(b"***************") {
+        return &hdr[15..];
+    }
+    if hdr.starts_with(b"@@ ") {
+        if let Some(pos) = hdr[3..].windows(3).position(|w| w == b" @@") {
+            return &hdr[3 + pos + 3..];
+        }
+    }
+    b""
+}
+
 fn format_reject_file(
     fp: &FilePatch,
     failed_hunks: &[Hunk],
@@ -1100,6 +2524,10 @@ fn format_reject_file(
 
     let old_n = fp.old_name.as_deref().unwrap_or(target);
     let new_n = fp.new_name.as_deref().unwrap_or(target);
+    if let Some(il) = fp.header_lines.iter().find(|l| l.starts_with(b"Index:")) {
+        rej.extend_from_slice(il);
+        rej.push(b'\n');
+    }
     if eff == DiffKind::Unified {
         rej.extend_from_slice(b"--- ");
         rej.extend_from_slice(old_n);
@@ -1108,22 +2536,42 @@ fn format_reject_file(
         rej.extend_from_slice(new_n);
         rej.push(b'\n');
         for rh in failed_hunks {
-            rej.extend_from_slice(
-                format!(
-                    "@@ -{},{} +{},{} @@\n",
-                    rh.old_start, rh.old_len, rh.new_start, rh.new_len
-                )
-                .as_bytes(),
-            );
-            for ol in &rh.old_lines {
-                rej.push(b'-');
-                rej.extend_from_slice(ol);
-                rej.push(b'\n');
+            let func = extract_hunk_function(rh);
+            let old_r = if rh.old_len == 1 {
+                format!("{}", rh.old_start)
+            } else {
+                format!("{},{}", rh.old_start, rh.old_len)
+            };
+            let new_r = if rh.new_len == 1 {
+                format!("{}", rh.new_start)
+            } else {
+                format!("{},{}", rh.new_start, rh.new_len)
+            };
+            rej.extend_from_slice(format!("@@ -{old_r} +{new_r} @@").as_bytes());
+            rej.extend_from_slice(func);
+            rej.push(b'\n');
+            let ops = diff_by(&rh.old_lines, &rh.new_lines, |a, b| a == b);
+            for op in ops {
+                match op {
+                    DiffOp::Equal(i, _) => {
+                        rej.push(b' ');
+                        rej.extend_from_slice(&rh.old_lines[i]);
+                        rej.push(b'\n');
+                    }
+                    DiffOp::Delete(i) => {
+                        rej.push(b'-');
+                        rej.extend_from_slice(&rh.old_lines[i]);
+                        rej.push(b'\n');
+                    }
+                    DiffOp::Insert(j) => {
+                        rej.push(b'+');
+                        rej.extend_from_slice(&rh.new_lines[j]);
+                        rej.push(b'\n');
+                    }
+                }
             }
-            for nl in &rh.new_lines {
-                rej.push(b'+');
-                rej.extend_from_slice(nl);
-                rej.push(b'\n');
+            if !rh.old_trailing_nl || !rh.new_trailing_nl {
+                rej.extend_from_slice(b"\\ No newline at end of file\n");
             }
         }
     } else {
@@ -1134,7 +2582,10 @@ fn format_reject_file(
         rej.extend_from_slice(new_n);
         rej.push(b'\n');
         for rh in failed_hunks {
-            rej.extend_from_slice(b"***************\n");
+            let func = extract_hunk_function(rh);
+            rej.extend_from_slice(b"***************");
+            rej.extend_from_slice(func);
+            rej.push(b'\n');
             let o_end = if rh.old_len == 0 {
                 0
             } else {
@@ -1150,12 +2601,47 @@ fn format_reject_file(
             } else {
                 rej.extend_from_slice(format!("*** {},{o_end} ****\n", rh.old_start).as_bytes());
             }
-            if !rh.old_lines.is_empty() {
-                let tag = if rh.new_lines.is_empty() { b"- " } else { b"! " };
-                for ol in &rh.old_lines {
+            let ops = diff_by(&rh.old_lines, &rh.new_lines, |a, b| a == b);
+            let mut old_emitted: Vec<(&'static [u8], usize)> = Vec::new();
+            let mut new_emitted: Vec<(&'static [u8], usize)> = Vec::new();
+            let mut k = 0usize;
+            while k < ops.len() {
+                match ops[k] {
+                    DiffOp::Equal(oi, ni) => {
+                        old_emitted.push((b"  ", oi));
+                        new_emitted.push((b"  ", ni));
+                        k += 1;
+                    }
+                    _ => {
+                        let mut dels = Vec::new();
+                        let mut inss = Vec::new();
+                        while k < ops.len() {
+                            match ops[k] {
+                                DiffOp::Delete(oi) => dels.push(oi),
+                                DiffOp::Insert(ni) => inss.push(ni),
+                                DiffOp::Equal(_, _) => break,
+                            }
+                            k += 1;
+                        }
+                        let o_tag = if inss.is_empty() { b"- " } else { b"! " };
+                        let n_tag = if dels.is_empty() { b"+ " } else { b"! " };
+                        for oi in dels {
+                            old_emitted.push((o_tag, oi));
+                        }
+                        for ni in inss {
+                            new_emitted.push((n_tag, ni));
+                        }
+                    }
+                }
+            }
+            if old_emitted.iter().any(|(t, _)| *t != b"  ") {
+                for (tag, oi) in &old_emitted {
                     rej.extend_from_slice(tag);
-                    rej.extend_from_slice(ol);
+                    rej.extend_from_slice(&rh.old_lines[*oi]);
                     rej.push(b'\n');
+                }
+                if !rh.old_trailing_nl {
+                    rej.extend_from_slice(b"\\ No newline at end of file\n");
                 }
             }
             if rh.new_len <= 1 {
@@ -1163,12 +2649,14 @@ fn format_reject_file(
             } else {
                 rej.extend_from_slice(format!("--- {},{n_end} ----\n", rh.new_start).as_bytes());
             }
-            if !rh.new_lines.is_empty() {
-                let tag = if rh.old_lines.is_empty() { b"+ " } else { b"! " };
-                for nl in &rh.new_lines {
+            if new_emitted.iter().any(|(t, _)| *t != b"  ") {
+                for (tag, ni) in &new_emitted {
                     rej.extend_from_slice(tag);
-                    rej.extend_from_slice(nl);
+                    rej.extend_from_slice(&rh.new_lines[*ni]);
                     rej.push(b'\n');
+                }
+                if !rh.new_trailing_nl {
+                    rej.extend_from_slice(b"\\ No newline at end of file\n");
                 }
             }
         }
@@ -1537,20 +3025,141 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         read_stdin_all(sys)
     };
 
-    let (patch_bytes, stripped_cr) = if no_strip_trailing_cr {
-        (raw_patch_bytes, false)
-    } else {
-        strip_patch_cr_if_crlf(&raw_patch_bytes)
-    };
+    let (patch_bytes, stripped_cr) =
+        detect_and_strip_patch_cr(&raw_patch_bytes, no_strip_trailing_cr);
 
-    let patches = parse_patches(&patch_bytes, forced_diff_type);
-    let _ = (batch, patch_get, debug_flags);
+    let patches = match parse_patches(&patch_bytes, forced_diff_type, orig_operand.is_some()) {
+        Ok(p) => p,
+        Err((_, msg)) => {
+            return emit_patch_fatal(sys, program_name, &msg);
+        }
+    };
+    let _ = (patch_get, debug_flags);
     let mut stdout_msg = Vec::new();
     let mut any_failed = false;
 
+    if patches.is_empty() {
+        if !patch_bytes.is_empty() {
+            return emit_patch_fatal(
+                sys,
+                program_name,
+                b"Only garbage was found in the patch input.",
+            );
+        }
+        if let (Some(orig), Some(out_p)) = (orig_operand, output_file.as_ref()) {
+            let data = sys.read_file(orig).unwrap_or_default();
+            if !dry_run {
+                ensure_parent_dirs(sys, out_p);
+                let _ = sys.unlink(out_p);
+                if let Ok(fd) = sys.open_truncate_target(out_p, false) {
+                    let _ = sys.ftruncate_fd(fd, 0);
+                    let _ = sys.write_fd(fd, &data);
+                    let _ = sys.close_fd(fd);
+                }
+            }
+            if verbosity != Verbosity::Silent {
+                let verb = if dry_run { "checking" } else { "patching" };
+                stdout_msg.extend_from_slice(format!("{verb} file ").as_bytes());
+                stdout_msg.extend_from_slice(&quote_patch_name(out_p, quoting_style, loc));
+                stdout_msg.extend_from_slice(b" (read from ");
+                stdout_msg.extend_from_slice(&quote_patch_name(orig, quoting_style, loc));
+                stdout_msg.extend_from_slice(b")\n");
+            }
+        }
+        if !stdout_msg.is_empty() {
+            if let Err(c) = write_stdout_checked(sys, program_name, &stdout_msg, 2) {
+                return c;
+            }
+        }
+        return finish_stdout(sys, program_name, 0, 2);
+    }
+
+    let quiet = verbosity == Verbosity::Silent;
+    let verbose = verbosity == Verbosity::Verbose;
+    if stripped_cr && !quiet {
+        stdout_msg.extend_from_slice(
+            b"(Stripping trailing CRs from patch; use --binary to disable.)\n",
+        );
+    }
+
+    let cwd = sys.getcwd().unwrap_or_else(|_| b"/".to_vec());
+    let cwd_is_root = cwd == b"/";
+    let mut created_backups: Vec<Vec<u8>> = Vec::new();
+    let mut created_rejects: Vec<Vec<u8>> = Vec::new();
+    let mut deleted_paths: Vec<Vec<u8>> = Vec::new();
+    let mut dash_o_inputs: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    let mut dash_o_written = false;
+
+    struct QueuedWrite {
+        deleted: bool,
+        data: Vec<u8>,
+        symlink_target: Option<Vec<u8>>,
+        mode: Option<u32>,
+        mtime: Option<(i64, i64)>,
+        clean_empty_dirs: bool,
+    }
+    let mut queued_writes: BTreeMap<Vec<u8>, QueuedWrite> = BTreeMap::new();
+    let mut queued_order: Vec<Vec<u8>> = Vec::new();
+
+    let queued_hits = |qw: &BTreeMap<Vec<u8>, QueuedWrite>, path: &[u8]| -> bool {
+        qw.keys().any(|k| {
+            k.as_slice() == path
+                || (path.len() > k.len()
+                    && path.starts_with(k)
+                    && path[k.len()] == b'/')
+                || (k.len() > path.len()
+                    && k.starts_with(path)
+                    && k[path.len()] == b'/')
+        })
+    };
+
+    let flush_queued = |sys: &mut dyn Sys,
+                        qw: &mut BTreeMap<Vec<u8>, QueuedWrite>,
+                        qo: &mut Vec<Vec<u8>>| {
+        for key in qo.drain(..) {
+            if let Some(item) = qw.remove(&key) {
+                if item.deleted {
+                    let _ = sys.unlink(&key);
+                    if item.clean_empty_dirs {
+                        remove_empty_parent_dirs(sys, &key);
+                    }
+                } else if let Some(ref lt) = item.symlink_target {
+                    ensure_parent_dirs(sys, &key);
+                    let _ = sys.unlink(&key);
+                    let _ = sys.symlink(lt, &key);
+                } else {
+                    ensure_parent_dirs(sys, &key);
+                    let _ = sys.unlink(&key);
+                    if let Ok(fd) = sys.open_write_target(&key, false) {
+                        let _ = sys.write_fd(fd, &item.data);
+                        let _ = sys.close_fd(fd);
+                    }
+                    if let Some(m) = item.mode {
+                        let _ = sys.chmod_path(&key, m & 0o7777);
+                    }
+                    if let Some(ts) = item.mtime {
+                        let _ = sys.utimensat_path(None, Some(&key), Some([ts, ts]), false);
+                    }
+                }
+            }
+        }
+    };
+
     for (pidx, fp) in patches.iter().enumerate() {
-        let quiet = verbosity == Verbosity::Silent;
-        let verbose = verbosity == Verbosity::Verbose;
+        let deferred_malformed = match fp.parse_error {
+            Some(ref err_msg) if err_msg.starts_with(b"malformed patch") => {
+                Some(err_msg.clone())
+            }
+            Some(ref err_msg) => {
+                flush_queued(sys, &mut queued_writes, &mut queued_order);
+                if !stdout_msg.is_empty() {
+                    let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+                }
+                return emit_patch_fatal(sys, program_name, err_msg);
+            }
+            None => None,
+        };
+
         if verbose {
             let kind_str = match fp.kind {
                 DiffKind::Unified => "a unified diff",
@@ -1565,14 +3174,489 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             };
             stdout_msg.extend_from_slice(format!("{intro}{kind_str} to me...\n").as_bytes());
         }
-        if stripped_cr && !quiet {
+
+        let mut eff_reverse = reverse;
+        let is_copy = fp.copy_from.is_some() || fp.copy_to.is_some();
+        let is_rename = fp.rename_from.is_some() || fp.rename_to.is_some();
+
+        let old_git_mode_pre = if eff_reverse { fp.new_mode } else { fp.old_mode };
+        let new_git_mode_pre = if eff_reverse { fp.old_mode } else { fp.new_mode };
+        let is_git_symlink_pre = new_git_mode_pre.is_some_and(|m| (m & 0o170000) == 0o120000)
+            || old_git_mode_pre.is_some_and(|m| (m & 0o170000) == 0o120000);
+
+        let (resolved_in, resolved_out, early_symlink_refusal): (Option<Vec<u8>>, Option<Vec<u8>>, Option<(Vec<u8>, Option<Vec<u8>>)>) =
+            {
+                let mut stripped_cands: [Option<Vec<u8>>; 3] = [None, None, None];
+                let mut stats: [Option<FileStat>; 3] = [None, None, None];
+                let mut valid_safe: [bool; 3] = [false, false, false];
+                let mut warned_invalid: Vec<Vec<u8>> = Vec::new();
+                let mut check_valid = |cand: &[u8], out: &mut Vec<u8>| -> bool {
+                    if filename_is_safe(cand, cwd_is_root) {
+                        true
+                    } else {
+                        if !warned_invalid.iter().any(|w| w.as_slice() == cand) {
+                            out.extend_from_slice(b"Ignoring potentially dangerous file name ");
+                            out.extend_from_slice(&quote_patch_name(cand, quoting_style, loc));
+                            out.push(b'\n');
+                            warned_invalid.push(cand.to_vec());
+                        }
+                        false
+                    }
+                };
+
+                if let Some(op) = orig_operand {
+                    stripped_cands[0] = Some(op.to_vec());
+                    if fp.is_git_diff {
+                        if !queued_writes.is_empty() && queued_hits(&queued_writes, op) {
+                            flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        }
+                    } else if !queued_writes.is_empty() {
+                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                    }
+                    stats[0] = if deleted_paths.iter().any(|d| d == op) {
+                        None
+                    } else {
+                        sys.stat(op, follow_symlinks).ok()
+                    };
+                    valid_safe[0] = true;
+                } else {
+                    let raw_cands: [Option<&Vec<u8>>; 3] = [
+                        fp.old_name.as_ref(),
+                        fp.new_name.as_ref(),
+                        if posixly_correct || (fp.old_name.is_none() && fp.new_name.is_none()) {
+                            fp.index_name.as_ref()
+                        } else {
+                            None
+                        },
+                    ];
+                    for idx in 0..3 {
+                        if let Some(raw) = raw_cands[idx] {
+                            if raw.as_slice() == b"/dev/null" {
+                                continue;
+                            }
+                            stripped_cands[idx] = strip_path(raw, strip);
+                        }
+                    }
+                    if fp.is_git_diff {
+                        if !queued_writes.is_empty() {
+                            let need_flush = if is_copy || is_rename {
+                                let out_idx = if eff_reverse { 0 } else { 1 };
+                                let out_hit = stripped_cands[out_idx]
+                                    .as_deref()
+                                    .is_some_and(|s| queued_hits(&queued_writes, s));
+                                let prefix_hit = stripped_cands.iter().flatten().any(|s| {
+                                    queued_writes.keys().any(|k| {
+                                        s.len() > k.len() && s.starts_with(k) && s[k.len()] == b'/'
+                                    })
+                                });
+                                out_hit || prefix_hit
+                            } else {
+                                stripped_cands
+                                    .iter()
+                                    .flatten()
+                                    .any(|s| queued_hits(&queued_writes, s))
+                            };
+                            if need_flush {
+                                flush_queued(sys, &mut queued_writes, &mut queued_order);
+                            }
+                        }
+                    } else if !queued_writes.is_empty() {
+                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                    }
+                    for idx in 0..3 {
+                        if let Some(ref s) = stripped_cands[idx] {
+                            let st = if deleted_paths.iter().any(|d| d == s) {
+                                None
+                            } else {
+                                sys.stat(s, follow_symlinks).ok()
+                            };
+                            if st.is_some() {
+                                valid_safe[idx] = check_valid(s, &mut stdout_msg);
+                            }
+                            stats[idx] = st;
+                        }
+                    }
+                }
+
+                let mut chosen_idx: Option<usize> = if orig_operand.is_some() { Some(0) } else { None };
+                if chosen_idx.is_none() {
+                    if posixly_correct {
+                        for idx in 0..3 {
+                            if stats[idx].is_some() && valid_safe[idx] {
+                                chosen_idx = Some(idx);
+                                break;
+                            }
+                        }
+                    } else {
+                        // best_name among existing files
+                        let mut best_key: Option<(usize, usize, usize)> = None;
+                        for idx in 0..3 {
+                            if stats[idx].is_some() && valid_safe[idx] {
+                                if let Some(ref name) = stripped_cands[idx] {
+                                    let key = (
+                                        count_components(name, false, sys),
+                                        name.rsplit(|&b| b == b'/').next().unwrap_or(name).len(),
+                                        name.len(),
+                                    );
+                                    if best_key.is_none_or(|bk| key < bk) {
+                                        best_key = Some(key);
+                                        chosen_idx = Some(idx);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Symlink refusal check before maybe_reverse (e.g. creating over an existing symlink)
+                let sym_refusal = if let Some(cidx) = chosen_idx {
+                    if let (Some(st), Some(cname)) = (stats[cidx], stripped_cands[cidx].as_ref()) {
+                        if (st.mode & 0o170000) == 0o120000 && !is_git_symlink_pre && !follow_symlinks {
+                            Some((cname.clone(), output_file.clone()))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                // maybe_reverse check
+                let first_non_null = stripped_cands
+                    .iter()
+                    .enumerate()
+                    .find_map(|(idx, o)| o.as_ref().map(|v| (idx, v.clone())));
+                let mut skip_due_to_reverse_prompt = false;
+                let mut skipped_hunk_msg = false;
+
+                if sym_refusal.is_none() {
+                    if let Some((f_idx, f_name)) = first_non_null {
+                        let check_idx = chosen_idx.unwrap_or(f_idx);
+                        let check_name = stripped_cands[check_idx].as_deref().unwrap_or(&f_name);
+                        let nonexistent = stats[check_idx].is_none();
+                        let is_empty = nonexistent
+                            || stats[check_idx].is_some_and(|st| st.size == 0);
+                        let says_nonex = if eff_reverse ^ is_empty {
+                            fp.new_nonexistent
+                        } else {
+                            fp.old_nonexistent
+                        };
+                        let mut looks_reversed = (!is_empty as u8) < says_nonex;
+                        if is_empty {
+                            let a = if eff_reverse ^ nonexistent {
+                                fp.new_nonexistent
+                            } else {
+                                fp.old_nonexistent
+                            };
+                            let b = if (!eff_reverse) ^ nonexistent {
+                                fp.new_nonexistent
+                            } else {
+                                fp.old_nonexistent
+                            };
+                            if a == 1 && b == 2 {
+                                looks_reversed = false;
+                            }
+                        }
+                        if fp.hunks.is_empty()
+                            && !eff_reverse
+                            && fp.new_nonexistent == 2
+                            && !nonexistent
+                        {
+                            looks_reversed = false;
+                        }
+                        if looks_reversed && !is_copy && !is_rename {
+                            let action = if nonexistent {
+                                "delete"
+                            } else if is_empty {
+                                "empty out"
+                            } else {
+                                "create"
+                            };
+                            let state = if nonexistent {
+                                "does not exist"
+                            } else if is_empty {
+                                "is already empty"
+                            } else {
+                                "already exists"
+                            };
+                            let qn = quote_patch_name(check_name, quoting_style, loc);
+                            let rev_note = if eff_reverse { ", when reversed," } else { "" };
+                            stdout_msg.extend_from_slice(
+                                format!("The next patch{rev_note} would {action} the file ")
+                                    .as_bytes(),
+                            );
+                            stdout_msg.extend_from_slice(&qn);
+                            stdout_msg.extend_from_slice(format!(",\nwhich {state}!").as_bytes());
+                            if force {
+                                stdout_msg.extend_from_slice(b"  Applying it anyway.\n");
+                                if chosen_idx.is_none() {
+                                    chosen_idx = Some(f_idx);
+                                }
+                            } else if batch {
+                                stdout_msg.extend_from_slice(b"  Assuming -R.\n");
+                                eff_reverse = !eff_reverse;
+                                if chosen_idx.is_none() {
+                                    chosen_idx = Some(f_idx);
+                                }
+                            } else {
+                                stdout_msg.extend_from_slice(
+                                    b"  Assume -R? [n] \nApply anyway? [n] \nSkipping patch.\n",
+                                );
+                                skip_due_to_reverse_prompt = true;
+                                skipped_hunk_msg = true;
+                            }
+                        }
+                    }
+                }
+
+                if skip_due_to_reverse_prompt {
+                    if skipped_hunk_msg && fp.kind != DiffKind::Ed {
+                        let n = fp.hunks.len();
+                        let noun = if n == 1 { "hunk" } else { "hunks" };
+                        stdout_msg.extend_from_slice(
+                            format!("{n} out of {n} {noun} ignored\n").as_bytes(),
+                        );
+                    }
+                    any_failed = true;
+                    continue;
+                }
+
+                if sym_refusal.is_none() && chosen_idx.is_none() {
+                    let creating = if eff_reverse {
+                        fp.new_nonexistent
+                    } else {
+                        fp.old_nonexistent
+                    } > 0;
+                    if creating {
+                        let mut min_newdirs = usize::MAX;
+                        let mut newdirs = [usize::MAX; 3];
+                        for idx in 0..3 {
+                            if let Some(ref name) = stripped_cands[idx] {
+                                let nd = count_components(name, false, sys)
+                                    .saturating_sub(count_components(name, true, sys));
+                                newdirs[idx] = nd;
+                                if nd < min_newdirs {
+                                    min_newdirs = nd;
+                                }
+                            }
+                        }
+                        let mut best_key: Option<(usize, usize, usize)> = None;
+                        for idx in 0..3 {
+                            if newdirs[idx] == min_newdirs {
+                                if let Some(ref name) = stripped_cands[idx] {
+                                    if check_valid(name, &mut stdout_msg) {
+                                        let key = (
+                                            count_components(name, false, sys),
+                                            name.rsplit(|&b| b == b'/')
+                                                .next()
+                                                .unwrap_or(name)
+                                                .len(),
+                                            name.len(),
+                                        );
+                                        if best_key.is_none_or(|bk| key < bk) {
+                                            best_key = Some(key);
+                                            chosen_idx = Some(idx);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if is_copy || is_rename {
+                    let in_idx = if eff_reverse { 1 } else { 0 };
+                    let out_idx = if eff_reverse { 0 } else { 1 };
+                    let in_c = stripped_cands[in_idx]
+                        .clone()
+                        .filter(|n| check_valid(n, &mut stdout_msg));
+                    let out_c = stripped_cands[out_idx]
+                        .clone()
+                        .filter(|n| check_valid(n, &mut stdout_msg));
+                    if let (Some(inn), Some(outn)) = (in_c, out_c) {
+                        if stats[in_idx].is_none() && stats[out_idx].is_some() && is_rename {
+                            // Already renamed
+                            (Some(outn.clone()), Some(outn), sym_refusal)
+                        } else {
+                            (Some(inn), Some(outn), sym_refusal)
+                        }
+                    } else {
+                        (None, None, sym_refusal)
+                    }
+                } else {
+                    let t = chosen_idx.and_then(|idx| stripped_cands[idx].clone());
+                    (t.clone(), t, sym_refusal)
+                }
+            };
+
+        let _ = early_symlink_refusal;
+        let (Some(in_target), Some(out_target)) = (resolved_in, resolved_out) else {
             stdout_msg.extend_from_slice(
-                b"(Stripping trailing CRs from patch; use --binary to disable.)\n",
+                format!("can't find file to patch at input line {}\n", fp.header_start_line)
+                    .as_bytes(),
             );
+            if !matches!(fp.kind, DiffKind::Ed | DiffKind::Normal) {
+                stdout_msg.extend_from_slice(if strip.is_none() {
+                    b"Perhaps you should have used the -p or --strip option?\n"
+                } else {
+                    b"Perhaps you used the wrong -p or --strip option?\n"
+                });
+            }
+            if !fp.header_lines.is_empty() {
+                stdout_msg.extend_from_slice(b"The text leading up to this was:\n--------------------------\n");
+                for hl in &fp.header_lines {
+                    stdout_msg.push(b'|');
+                    stdout_msg.extend_from_slice(hl);
+                    stdout_msg.push(b'\n');
+                }
+                stdout_msg.extend_from_slice(b"--------------------------\n");
+                if !force && !batch {
+                    stdout_msg.extend_from_slice(b"File to patch: \nSkip this patch? [y] \n");
+                }
+            }
+            stdout_msg.extend_from_slice(b"No file to patch.  Skipping patch.\n");
+            if fp.kind != DiffKind::Ed {
+                let n = fp.hunks.len();
+                let noun = if n == 1 { "hunk" } else { "hunks" };
+                stdout_msg.extend_from_slice(format!("{n} out of {n} {noun} ignored\n").as_bytes());
+            }
+            any_failed = true;
+            continue;
+        };
+
+        let dest = output_file.as_deref().unwrap_or(&out_target).to_vec();
+        let qin = quote_patch_name(&in_target, quoting_style, loc);
+        let qdest = quote_patch_name(&dest, quoting_style, loc);
+
+        if output_file.is_some() && dest.contains(&b'\n') {
+            flush_queued(sys, &mut queued_writes, &mut queued_order);
+            if !stdout_msg.is_empty() {
+                let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+            }
+            let mut msg = b"Can't create file ".to_vec();
+            msg.extend_from_slice(&qdest);
+            msg.extend_from_slice(b" : Invalid byte sequence");
+            return emit_patch_fatal(sys, program_name, &msg);
+        }
+
+        if fp.is_git_binary {
+            stdout_msg.extend_from_slice(b"File ");
+            stdout_msg.extend_from_slice(&qdest);
+            stdout_msg.extend_from_slice(b": git binary diffs are not supported.\n");
+            any_failed = true;
+            continue;
+        }
+
+        // Check symlink traversal safety on dest and in_target
+        if orig_operand.is_none()
+            && (canonicalize_rel_within_cwd(sys, &cwd, &dest).is_err()
+                || canonicalize_rel_within_cwd(sys, &cwd, &in_target).is_err())
+        {
+            stdout_msg.extend_from_slice(b"Invalid file name ");
+            stdout_msg.extend_from_slice(&qdest);
+            stdout_msg.extend_from_slice(b" -- skipping patch\n");
+            any_failed = true;
+            continue;
+        }
+
+        let old_git_mode = if eff_reverse { fp.new_mode } else { fp.old_mode };
+        let new_git_mode = if eff_reverse { fp.old_mode } else { fp.new_mode };
+        let is_git_symlink = new_git_mode.is_some_and(|m| (m & 0o170000) == 0o120000)
+            || old_git_mode.is_some_and(|m| (m & 0o170000) == 0o120000);
+
+        let in_lstat = sys.stat(&in_target, follow_symlinks);
+        let in_is_symlink = matches!(in_lstat, Ok(st) if (st.mode & 0o170000) == 0o120000);
+
+        if in_is_symlink && !is_git_symlink && !follow_symlinks {
+            stdout_msg.extend_from_slice(b"File ");
+            stdout_msg.extend_from_slice(&qin);
+            stdout_msg.extend_from_slice(b" is not a regular file -- refusing to patch\n");
+            let mut failed_hunks = fp.hunks.clone();
+            if eff_reverse {
+                for h in &mut failed_hunks {
+                    core::mem::swap(&mut h.old_start, &mut h.new_start);
+                    core::mem::swap(&mut h.old_len, &mut h.new_len);
+                    core::mem::swap(&mut h.old_lines, &mut h.new_lines);
+                    core::mem::swap(&mut h.old_trailing_nl, &mut h.new_trailing_nl);
+                }
+            }
+            let nf = failed_hunks.len();
+            let hunk_word = if nf == 1 { "hunk" } else { "hunks" };
+            let rej_path = reject_file.clone().unwrap_or_else(|| {
+                let mut p = dest.clone();
+                p.extend_from_slice(b".rej");
+                p
+            });
+            stdout_msg.extend_from_slice(
+                format!("{nf} out of {nf} {hunk_word} ignored").as_bytes(),
+            );
+            if !dry_run && !failed_hunks.is_empty() {
+                stdout_msg.extend_from_slice(b" -- saving rejects to file ");
+                stdout_msg.extend_from_slice(&quote_patch_name(&rej_path, quoting_style, loc));
+                let rej_bytes = format_reject_file(fp, &failed_hunks, reject_format, &dest);
+                let append_rej = created_rejects.iter().any(|r| r == &rej_path);
+                if !append_rej {
+                    let _ = sys.unlink(&rej_path);
+                    created_rejects.push(rej_path.clone());
+                }
+                ensure_parent_dirs(sys, &rej_path);
+                if let Ok(fd) = sys.open_write_target(&rej_path, append_rej) {
+                    let _ = sys.write_fd(fd, &rej_bytes);
+                    let _ = sys.close_fd(fd);
+                }
+            }
+            stdout_msg.push(b'\n');
+            any_failed = true;
+            continue;
+        }
+
+        if read_only_behavior != ReadOnlyBehavior::Ignore
+            && let Ok(st) = in_lstat
+            && (st.mode & 0o170000) != 0o120000
+            && sys.euidaccess(&in_target, 2).is_err()
+        {
+            stdout_msg.extend_from_slice(b"File ");
+            stdout_msg.extend_from_slice(&qin);
+            stdout_msg.extend_from_slice(b" is read-only; ");
+            if read_only_behavior == ReadOnlyBehavior::Warn {
+                stdout_msg.extend_from_slice(b"trying to patch anyway\n");
+            } else {
+                stdout_msg.extend_from_slice(b"refusing to patch\n");
+                let n = fp.hunks.len();
+                let hunk_word = if n == 1 { "hunk" } else { "hunks" };
+                let rej_path = reject_file.clone().unwrap_or_else(|| {
+                    let mut p = dest.clone();
+                    p.extend_from_slice(b".rej");
+                    p
+                });
+                stdout_msg.extend_from_slice(
+                    format!("{n} out of {n} {hunk_word} ignored").as_bytes(),
+                );
+                if !dry_run && !fp.hunks.is_empty() {
+                    stdout_msg.extend_from_slice(b" -- saving rejects to file ");
+                    stdout_msg.extend_from_slice(&quote_patch_name(&rej_path, quoting_style, loc));
+                    let rej_bytes = format_reject_file(fp, &fp.hunks, reject_format, &dest);
+                    let append_rej = created_rejects.iter().any(|r| r == &rej_path);
+                    if !append_rej {
+                        let _ = sys.unlink(&rej_path);
+                        created_rejects.push(rej_path.clone());
+                    }
+                    ensure_parent_dirs(sys, &rej_path);
+                    if let Ok(fd) = sys.open_write_target(&rej_path, append_rej) {
+                        let _ = sys.write_fd(fd, &rej_bytes);
+                        let _ = sys.close_fd(fd);
+                    }
+                }
+                stdout_msg.push(b'\n');
+                any_failed = true;
+                continue;
+            }
         }
 
         let mut hunks = fp.hunks.clone();
-        if reverse {
+        if eff_reverse {
             for h in &mut hunks {
                 core::mem::swap(&mut h.old_start, &mut h.new_start);
                 core::mem::swap(&mut h.old_len, &mut h.new_len);
@@ -1581,110 +3665,124 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
 
-        let resolved_target: Option<Vec<u8>> = if let Some(op) = orig_operand {
-            Some(op.to_vec())
+        let old_symlink_target: Option<Vec<u8>> = if in_is_symlink && is_git_symlink {
+            sys.readlink(&in_target).ok()
         } else {
-            let candidates: [Option<&Vec<u8>>; 2] =
-                [fp.old_name.as_ref(), fp.new_name.as_ref()];
-            let mut found = None;
-            for cand in candidates.into_iter().flatten() {
-                if cand.as_slice() == b"/dev/null" {
-                    continue;
-                }
-                let s = strip_path(cand, strip);
-                if sys.stat(&s, follow_symlinks).is_ok() {
-                    found = Some(s);
-                    break;
-                }
-            }
-            if found.is_none() && (force || fp.old_name.as_deref() == Some(b"/dev/null")) {
-                if force {
-                    if let Some(nn) = fp.new_name.as_ref().filter(|n| n.as_slice() != b"/dev/null") {
-                        found = Some(strip_path(nn, strip));
-                    }
-                }
-            }
-            found
+            None
         };
-
-        let Some(target) = resolved_target else {
-            stdout_msg.extend_from_slice(
-                format!(
-                    "can't find file to patch at input line {}\n\
-Perhaps you should have used the -p or --strip option?\n\
-The text leading up to this was:\n\
---------------------------\n",
-                    fp.header_start_line
-                )
-                .as_bytes(),
-            );
-            for hl in &fp.header_lines {
-                stdout_msg.push(b'|');
-                stdout_msg.extend_from_slice(hl);
-                stdout_msg.push(b'\n');
-            }
-            stdout_msg.extend_from_slice(
-                b"--------------------------\nFile to patch: \nSkip this patch? [y] \nSkipping patch.\n",
-            );
-            let n = hunks.len();
-            let noun = if n == 1 { "hunk" } else { "hunks" };
-            stdout_msg.extend_from_slice(format!("{n} out of {n} {noun} ignored\n").as_bytes());
-            any_failed = true;
-            continue;
-        };
-
-        let qtarget = quote_patch_name(&target, quoting_style, loc);
-        let target_stat = sys.stat(&target, follow_symlinks);
-        if read_only_behavior != ReadOnlyBehavior::Ignore
-            && let Ok(st) = target_stat
-            && (st.mode & 0o170000) != 0o120000
-            && sys.euidaccess(&target, 2).is_err()
+        let existing: Vec<u8> = if let Some(ref lt) = old_symlink_target {
+            lt.clone()
+        } else if output_file.is_some()
+            && let Some(prev_out) = dash_o_inputs.get(&in_target)
         {
-            stdout_msg.extend_from_slice(b"File ");
-            stdout_msg.extend_from_slice(&qtarget);
-            stdout_msg.extend_from_slice(b" is read-only; ");
-            if read_only_behavior == ReadOnlyBehavior::Warn {
-                stdout_msg.extend_from_slice(b"trying to patch anyway\n");
-            } else {
-                stdout_msg.extend_from_slice(b"refusing to patch\n");
-                any_failed = true;
-                continue;
-            }
-        }
+            prev_out.clone()
+        } else if deleted_paths.iter().any(|d| d == &in_target) {
+            Vec::new()
+        } else {
+            sys.read_file(&in_target).unwrap_or_default()
+        };
 
-        let existing = sys.read_file(&target).unwrap_or_default();
         let (orig_slices, mut out_trailing_nl) = split_lines_no_eol(&existing);
-        let mut lines: Vec<Vec<u8>> = orig_slices.into_iter().map(|s| s.to_vec()).collect();
+        let orig_lines: Vec<Vec<u8>> = orig_slices.iter().map(|s| s.to_vec()).collect();
+        let mut lines: Vec<Vec<u8>> = orig_lines.clone();
         if existing.is_empty() {
             out_trailing_nl = true;
         }
 
-        if !quiet {
+        if !quiet && (fp.kind != DiffKind::Ed || verbose) {
             let verb = if dry_run { "checking" } else { "patching" };
-            stdout_msg.extend_from_slice(format!("{verb} file ").as_bytes());
-            stdout_msg.extend_from_slice(&qtarget);
-            stdout_msg.push(b'\n');
+            let kind_label = if is_git_symlink {
+                "symbolic link"
+            } else {
+                "file"
+            };
+            stdout_msg.extend_from_slice(format!("{verb} {kind_label} ").as_bytes());
+            stdout_msg.extend_from_slice(&qdest);
+            let renamed_or_copied = in_target != dest;
+            let already_renamed = !renamed_or_copied && is_rename;
+            if renamed_or_copied || already_renamed {
+                stdout_msg.push(b' ');
+                let orig_src = if already_renamed {
+                    if eff_reverse {
+                        fp.new_name
+                            .as_deref()
+                            .and_then(|n| strip_path(n, strip))
+                            .unwrap_or_else(|| in_target.clone())
+                    } else {
+                        fp.old_name
+                            .as_deref()
+                            .and_then(|n| strip_path(n, strip))
+                            .unwrap_or_else(|| in_target.clone())
+                    }
+                } else {
+                    in_target.clone()
+                };
+                let qsrc = quote_patch_name(&orig_src, quoting_style, loc);
+                let act_word = if already_renamed {
+                    "already renamed"
+                } else if is_copy {
+                    "copied"
+                } else if is_rename {
+                    "renamed"
+                } else {
+                    "read"
+                };
+                stdout_msg.extend_from_slice(format!("({act_word} from ").as_bytes());
+                stdout_msg.extend_from_slice(&qsrc);
+                stdout_msg.extend_from_slice(b")\n");
+            } else {
+                stdout_msg.push(b'\n');
+            }
         }
 
-        let mut cur_min = 0usize;
-        let mut cum_offset: isize = 0;
+        if let Some(ref err_msg) = deferred_malformed {
+            flush_queued(sys, &mut queued_writes, &mut queued_order);
+            if !stdout_msg.is_empty() {
+                let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+            }
+            return emit_patch_fatal(sys, program_name, err_msg);
+        }
+
+        let mut in_offset: isize = 0;
+        let mut out_offset: isize = 0;
+        let mut last_frozen_line: usize = 0;
         let mut mismatch = false;
+        let mut applied_count = 0usize;
         let mut failed_hunks: Vec<Hunk> = Vec::new();
+        let mut merge_next_orig_idx = 0usize;
+        let mut merged_lines: Vec<Vec<u8>> = Vec::new();
+        let use_merge = merge_diff3.is_some();
 
         if fp.kind == DiffKind::Ed {
-            // Ed scripts apply in reverse line order unless already reversed
             for hunk in hunks.iter() {
-                let start0 = hunk.old_start.saturating_sub(1);
-                if hunk.old_len == 0 {
-                    let pos = hunk.old_start.min(lines.len());
-                    lines.splice(pos..pos, hunk.new_lines.clone());
-                } else if start0 + hunk.old_len <= lines.len() {
-                    lines.splice(start0..start0 + hunk.old_len, hunk.new_lines.clone());
+                if hunk.ed_cmd == b'a' {
+                    if hunk.old_start > lines.len() {
+                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        return emit_patch_fatal(
+                            sys,
+                            program_name,
+                            b"ed script failed: line out of range",
+                        );
+                    }
+                    lines.splice(hunk.old_start..hunk.old_start, hunk.new_lines.clone());
+                    applied_count += 1;
                 } else {
-                    any_failed = true;
-                    failed_hunks.push(hunk.clone());
-                    mismatch = true;
+                    let start0 = hunk.old_start.saturating_sub(1);
+                    if hunk.old_start == 0 || start0 + hunk.old_len > lines.len() {
+                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        return emit_patch_fatal(
+                            sys,
+                            program_name,
+                            b"ed script failed: line out of range",
+                        );
+                    }
+                    lines.splice(start0..start0 + hunk.old_len, hunk.new_lines.clone());
+                    applied_count += 1;
                 }
+            }
+        } else if fp.is_binary_diff {
+            if !existing.is_empty() {
+                mismatch = true;
             }
         } else {
             for (hidx, hunk) in hunks.iter().enumerate() {
@@ -1693,7 +3791,7 @@ The text leading up to this was:\n\
                     let target_idx = hunk
                         .old_start
                         .saturating_sub(1)
-                        .saturating_add_signed(cum_offset)
+                        .saturating_add_signed(out_offset)
                         .min(lines.len());
                     let mut lead = 0usize;
                     while lead < hunk.old_lines.len()
@@ -1720,59 +3818,106 @@ The text leading up to this was:\n\
                     repl.extend_from_slice(&hunk.new_lines[lead..lead + new_mid_len]);
                     repl.push(b"#endif".to_vec());
                     lines.splice(pos..pos + old_mid_len, repl.clone());
-                    cum_offset += repl.len() as isize - old_mid_len as isize;
+                    out_offset += repl.len() as isize - old_mid_len as isize;
+                    applied_count += 1;
                     continue;
                 }
 
-                let mut adjusted = hunk.clone();
-                if cum_offset != 0 {
-                    adjusted.old_start =
-                        adjusted.old_start.saturating_add_signed(cum_offset).max(1);
-                }
-                if let Some((found_pos, lo, hi)) =
-                    locate_hunk(&lines, &adjusted, cur_min, max_fuzz, ignore_ws)
-                {
-                    let orig_expected = hunk.old_start.saturating_sub(1) + lo;
-                    let offset = found_pos as isize - orig_expected as isize;
-                    let reported_line = (found_pos + 1).saturating_sub(lo);
-                    let mut fuzz = lo.max(hunk.old_lines.len() - hi);
-                    if fuzz == 0
-                        && hunk.old_start == 1
-                        && hunk.ctx_before == 0
-                        && hunk.ctx_after > 0
-                        && found_pos > 0
+                let hunk_max_fuzz = if use_merge { 0 } else { max_fuzz };
+                let prev_in_off = in_offset;
+                let loc_res = locate_hunk_gnu(
+                    &orig_lines,
+                    hunk,
+                    &mut in_offset,
+                    last_frozen_line,
+                    hunk_max_fuzz,
+                    ignore_ws,
+                );
+
+                let create_conflict = match loc_res {
+                    Some((1, _, _, _))
+                        if (if eff_reverse {
+                            fp.new_nonexistent
+                        } else {
+                            fp.old_nonexistent
+                        }) == 2
+                            && !existing.is_empty() =>
                     {
-                        fuzz = 1;
+                        true
                     }
-                    if offset != 0 || fuzz != 0 {
-                        mismatch = true;
-                    }
-                    if verbose || ((offset != 0 || fuzz != 0) && !quiet) {
-                        let mut msg = format!("Hunk #{hnum} succeeded at {reported_line}");
-                        if fuzz > 0 {
-                            msg.push_str(&format!(" with fuzz {fuzz}"));
+                    _ => false,
+                };
+
+                if let Some((where_1, fuzz, p_fuzz, s_fuzz)) = loc_res.filter(|_| !create_conflict)
+                {
+                    if use_merge {
+                        let (new_frozen, outcome) = merge_hunk_lines(
+                            hnum,
+                            &hunk.old_lines,
+                            &hunk.new_lines,
+                            &orig_lines,
+                            hunk,
+                            prev_in_off,
+                            last_frozen_line,
+                            &mut out_offset,
+                            merge_diff3.unwrap_or(false),
+                            ignore_ws,
+                            Some(where_1),
+                            &mut merged_lines,
+                            &mut merge_next_orig_idx,
+                            quiet,
+                            verbose,
+                        );
+                        last_frozen_line = new_frozen;
+                        if let MergeOutcome::Merged(m) = outcome {
+                            stdout_msg.extend_from_slice(&m);
                         }
-                        if offset != 0 {
-                            let unit = if offset.abs() == 1 { "line" } else { "lines" };
-                            msg.push_str(&format!(" (offset {offset} {unit})"));
+                        out_trailing_nl = hunk.new_trailing_nl;
+                        applied_count += 1;
+                    } else {
+                        let newwhere = (where_1 as isize + out_offset) as usize;
+                        if fuzz > 0 || in_offset != 0 {
+                            mismatch = true;
                         }
-                        msg.push_str(".\n");
-                        stdout_msg.extend_from_slice(msg.as_bytes());
+                        if verbose || ((in_offset != 0 || fuzz != 0) && !quiet) {
+                            let mut msg = format!("Hunk #{hnum} succeeded at {newwhere}");
+                            if fuzz > 0 {
+                                msg.push_str(&format!(" with fuzz {fuzz}"));
+                            }
+                            if in_offset != 0 {
+                                let unit = if in_offset == 1 { "line" } else { "lines" };
+                                msg.push_str(&format!(" (offset {in_offset} {unit})"));
+                            }
+                            msg.push_str(".\n");
+                            stdout_msg.extend_from_slice(msg.as_bytes());
+                        }
+                        let old_mid_len = hunk.old_lines.len().saturating_sub(p_fuzz + s_fuzz);
+                        let new_lo = p_fuzz.min(hunk.new_lines.len());
+                        let new_hi = hunk.new_lines.len().saturating_sub(s_fuzz);
+                        let new_mid = hunk.new_lines[new_lo..new_hi].to_vec();
+                        let apply_idx = ((where_1 - 1 + p_fuzz) as isize + out_offset) as usize;
+                        lines.splice(apply_idx..apply_idx + old_mid_len, new_mid.clone());
+                        out_trailing_nl = hunk.new_trailing_nl;
+                        out_offset += new_mid.len() as isize - old_mid_len as isize;
+                        last_frozen_line = where_1 - 1 + hunk.old_lines.len().saturating_sub(s_fuzz);
+                        applied_count += 1;
                     }
-                    let old_mid_len = hi - lo;
-                    let new_lo = lo.min(hunk.new_lines.len());
-                    let new_hi = hunk.new_lines.len().saturating_sub(hunk.old_lines.len() - hi);
-                    let new_mid = hunk.new_lines[new_lo..new_hi].to_vec();
-                    lines.splice(found_pos..found_pos + old_mid_len, new_mid.clone());
-                    out_trailing_nl = hunk.new_trailing_nl;
-                    cum_offset += new_mid.len() as isize - old_mid_len as isize;
-                    cur_min = found_pos + new_mid.len();
                 } else if forward {
-                    let mut rev_hunk = adjusted.clone();
+                    let mut rev_hunk = hunk.clone();
                     core::mem::swap(&mut rev_hunk.old_start, &mut rev_hunk.new_start);
                     core::mem::swap(&mut rev_hunk.old_len, &mut rev_hunk.new_len);
                     core::mem::swap(&mut rev_hunk.old_lines, &mut rev_hunk.new_lines);
-                    if locate_hunk(&lines, &rev_hunk, cur_min, max_fuzz, ignore_ws).is_some() {
+                    let mut tmp_off = prev_in_off;
+                    if locate_hunk_gnu(
+                        &orig_lines,
+                        &rev_hunk,
+                        &mut tmp_off,
+                        last_frozen_line,
+                        hunk_max_fuzz,
+                        ignore_ws,
+                    )
+                    .is_some()
+                    {
                         if !quiet {
                             stdout_msg.extend_from_slice(
                                 b"Reversed (or previously applied) patch detected!  Skipping patch.\n",
@@ -1783,142 +3928,327 @@ The text leading up to this was:\n\
                     mismatch = true;
                     any_failed = true;
                     failed_hunks.push(hunk.clone());
+                    let newwhere = (hunk.old_start as isize + out_offset).max(1) as usize;
                     if !quiet {
                         stdout_msg.extend_from_slice(
-                            format!("Hunk #{hnum} FAILED at {}.\n", hunk.old_start).as_bytes(),
+                            format!("Hunk #{hnum} FAILED at {newwhere}.\n").as_bytes(),
                         );
                     }
                 } else if let Some(use_diff3) = merge_diff3 {
-                    mismatch = true;
-                    any_failed = true;
-                    let mut lead = 0usize;
-                    while lead < hunk.old_lines.len()
-                        && lead < hunk.new_lines.len()
-                        && hunk.old_lines[lead] == hunk.new_lines[lead]
-                    {
-                        lead += 1;
-                    }
-                    let mut trail = 0usize;
-                    while trail < (hunk.old_lines.len() - lead)
-                        && trail < (hunk.new_lines.len() - lead)
-                        && hunk.old_lines[hunk.old_lines.len() - 1 - trail]
-                            == hunk.new_lines[hunk.new_lines.len() - 1 - trail]
-                    {
-                        trail += 1;
-                    }
-                    let target_idx = hunk
-                        .old_start
-                        .saturating_sub(1)
-                        .saturating_add(lead)
-                        .saturating_add_signed(cum_offset)
-                        .min(lines.len());
-                    let old_mid = &hunk.old_lines[lead..hunk.old_lines.len() - trail];
-                    let new_mid = &hunk.new_lines[lead..hunk.new_lines.len() - trail];
-                    let local_len = old_mid.len().min(lines.len().saturating_sub(target_idx));
-                    let local_mid = lines[target_idx..target_idx + local_len].to_vec();
-
-                    let mut conflict = Vec::new();
-                    conflict.push(b"<<<<<<<".to_vec());
-                    conflict.extend_from_slice(&local_mid);
-                    if use_diff3 {
-                        conflict.push(b"|||||||".to_vec());
-                        conflict.extend_from_slice(old_mid);
-                    }
-                    conflict.push(b"=======".to_vec());
-                    conflict.extend_from_slice(new_mid);
-                    conflict.push(b">>>>>>>".to_vec());
-
-                    let start_1 = target_idx + 1;
-                    let end_1 = target_idx + conflict.len();
-                    lines.splice(target_idx..target_idx + local_len, conflict.clone());
-                    cum_offset += conflict.len() as isize - local_len as isize;
-                    if !quiet {
-                        stdout_msg.extend_from_slice(
-                            format!("Hunk #{hnum} NOT MERGED at {start_1}-{end_1}.\n").as_bytes(),
-                        );
+                    let (new_frozen, outcome) = merge_hunk_lines(
+                        hnum,
+                        &hunk.old_lines,
+                        &hunk.new_lines,
+                        &orig_lines,
+                        hunk,
+                        prev_in_off,
+                        last_frozen_line,
+                        &mut out_offset,
+                        use_diff3,
+                        ignore_ws,
+                        None,
+                        &mut merged_lines,
+                        &mut merge_next_orig_idx,
+                        quiet,
+                        verbose,
+                    );
+                    last_frozen_line = new_frozen;
+                    out_trailing_nl = hunk.new_trailing_nl;
+                    applied_count += 1;
+                    match outcome {
+                        MergeOutcome::Clean => {}
+                        MergeOutcome::Merged(m) => {
+                            stdout_msg.extend_from_slice(&m);
+                        }
+                        MergeOutcome::Conflict(m) => {
+                            mismatch = true;
+                            any_failed = true;
+                            stdout_msg.extend_from_slice(&m);
+                        }
                     }
                 } else {
                     mismatch = true;
                     any_failed = true;
                     failed_hunks.push(hunk.clone());
+                    let newwhere = (hunk.old_start as isize + out_offset).max(1) as usize;
+                    let patch_cr = hunk
+                        .old_lines
+                        .first()
+                        .or_else(|| hunk.new_lines.first())
+                        .is_some_and(|l| l.ends_with(b"\r"));
+                    let inp_cr = if !orig_lines.is_empty() {
+                        let idx = newwhere.min(orig_lines.len()).saturating_sub(1);
+                        orig_lines[idx].ends_with(b"\r")
+                    } else {
+                        false
+                    };
+                    let cr_note = if !orig_lines.is_empty() && patch_cr != inp_cr {
+                        " (different line endings)"
+                    } else {
+                        ""
+                    };
                     if !quiet {
                         stdout_msg.extend_from_slice(
-                            format!("Hunk #{hnum} FAILED at {}.\n", hunk.old_start).as_bytes(),
+                            format!("Hunk #{hnum} FAILED at {newwhere}{cr_note}.\n").as_bytes(),
                         );
                     }
                 }
             }
+            if use_merge {
+                while merge_next_orig_idx < orig_lines.len() {
+                    merged_lines.push(orig_lines[merge_next_orig_idx].clone());
+                    merge_next_orig_idx += 1;
+                }
+                lines = merged_lines;
+            }
         }
 
+        let mut final_bytes = Vec::new();
+        for (li, ln) in lines.iter().enumerate() {
+            final_bytes.extend_from_slice(ln);
+            if li + 1 < lines.len() || out_trailing_nl {
+                final_bytes.push(b'\n');
+            }
+        }
+
+        let expected_empty = (if eff_reverse {
+            fp.old_nonexistent
+        } else {
+            fp.new_nonexistent
+        }) == 2;
+        let should_delete = final_bytes.is_empty()
+            && (remove_empty || (expected_empty && !posixly_correct) || is_git_symlink);
+
+        if !final_bytes.is_empty()
+            && expected_empty
+            && (remove_empty || !posixly_correct)
+            && !(use_merge && any_failed)
+        {
+            mismatch = true;
+            any_failed = true;
+            if !quiet {
+                stdout_msg.extend_from_slice(b"Not deleting file ");
+                stdout_msg.extend_from_slice(&qdest);
+                stdout_msg.extend_from_slice(b" as content differs from patch\n");
+            }
+        }
+
+        let set_mode = new_git_mode.is_some() && old_git_mode != new_git_mode;
+        let anything_changed = applied_count > 0
+            || fp.kind == DiffKind::Ed
+            || set_mode
+            || is_copy
+            || is_rename
+            || (should_delete && in_lstat.is_ok());
+
         if !dry_run {
-            let dest = output_file.as_deref().unwrap_or(&target);
+            if output_file.is_none() && dest.contains(&b'\n') {
+                flush_queued(sys, &mut queued_writes, &mut queued_order);
+                if !stdout_msg.is_empty() {
+                    let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+                }
+                let mut msg = b"Can't rename file ab.XXXXXX to ".to_vec();
+                msg.extend_from_slice(&qdest);
+                msg.extend_from_slice(b" : Invalid byte sequence");
+                return emit_patch_fatal(sys, program_name, &msg);
+            }
+
             let need_backup =
                 backup || (backup_if_mismatch && (mismatch || !failed_hunks.is_empty()));
-            if need_backup && sys.stat(dest, follow_symlinks).is_ok() {
-                if let Some(bak) = compute_backup_path(
-                    sys,
-                    dest,
-                    backup_type,
-                    origprae.as_deref(),
-                    origbase.as_deref(),
-                    origsuff.as_deref(),
-                    &simple_suffix,
-                ) {
-                    if let Ok(fd) = sys.open_truncate_target(&bak, false) {
-                        let _ = sys.ftruncate_fd(fd, 0);
-                        let _ = sys.write_fd(fd, &existing);
+            if need_backup && output_file.is_none() {
+                let mut bak_targets: Vec<&[u8]> = Vec::new();
+                if is_rename && in_target != dest {
+                    bak_targets.push(&in_target);
+                }
+                bak_targets.push(&dest);
+                for bt in bak_targets {
+                    if let Some(bak) = compute_backup_path(
+                        sys,
+                        bt,
+                        backup_type,
+                        origprae.as_deref(),
+                        origbase.as_deref(),
+                        origsuff.as_deref(),
+                        &simple_suffix,
+                    ) {
+                        if !created_backups.iter().any(|b| b == &bak) {
+                            ensure_parent_dirs(sys, &bak);
+                            let _ = sys.unlink(&bak);
+                            if bt == in_target.as_slice() && is_git_symlink {
+                                if let Some(ref lt) = old_symlink_target {
+                                    let _ = sys.symlink(lt, &bak);
+                                } else if let Ok(fd) = sys.open_write_target(&bak, false) {
+                                    let _ = sys.close_fd(fd);
+                                }
+                            } else if let Ok(st) = sys.stat(bt, follow_symlinks) {
+                                let bt_data = if bt == in_target.as_slice() {
+                                    existing.clone()
+                                } else {
+                                    sys.read_file(bt).unwrap_or_default()
+                                };
+                                if let Ok(fd) = sys.open_write_target(&bak, false) {
+                                    let _ = sys.write_fd(fd, &bt_data);
+                                    let _ = sys.close_fd(fd);
+                                }
+                                let _ = sys.chmod_path(&bak, st.mode & 0o7777);
+                            } else if let Ok(fd) = sys.open_write_target(&bak, false) {
+                                let _ = sys.close_fd(fd);
+                            }
+                            created_backups.push(bak);
+                        }
+                    }
+                }
+            }
+
+            let mut target_mtime: Option<(i64, i64)> = None;
+            if (set_time || set_utc) && anything_changed {
+                let old_ts = if eff_reverse { fp.new_time } else { fp.old_time };
+                let new_ts = if eff_reverse { fp.old_time } else { fp.new_time };
+                let old_nonex = if eff_reverse {
+                    fp.new_nonexistent
+                } else {
+                    fp.old_nonexistent
+                };
+                if let Some(nts) = new_ts {
+                    let time_mismatch = !force
+                        && old_nonex != 2
+                        && old_ts.is_some()
+                        && in_lstat.is_ok_and(|st| {
+                            (st.mtime_sec, st.mtime_nsec) != old_ts.unwrap()
+                        });
+                    if time_mismatch {
+                        stdout_msg.extend_from_slice(b"Not setting time of file ");
+                        stdout_msg.extend_from_slice(&qdest);
+                        stdout_msg.extend_from_slice(b" (time mismatch)\n");
+                    } else if !force && (mismatch || !failed_hunks.is_empty()) {
+                        stdout_msg.extend_from_slice(b"Not setting time of file ");
+                        stdout_msg.extend_from_slice(&qdest);
+                        stdout_msg.extend_from_slice(b" (contents mismatch)\n");
+                    } else {
+                        target_mtime = Some(nts);
+                    }
+                }
+            }
+
+            let target_mode = if set_mode {
+                new_git_mode
+            } else if let Ok(st) = in_lstat {
+                Some(st.mode & 0o7777)
+            } else {
+                None
+            };
+
+            if anything_changed {
+                if output_file.is_some() {
+                    dash_o_inputs.insert(in_target.clone(), final_bytes.clone());
+                }
+                if should_delete {
+                    deleted_paths.push(dest.clone());
+                } else {
+                    deleted_paths.retain(|d| d != &dest);
+                }
+                if fp.is_git_diff && output_file.is_none() && !should_delete {
+                    if is_rename && in_target != dest {
+                        let _ = sys.unlink(&in_target);
+                    }
+                    if !queued_writes.contains_key(&dest) {
+                        queued_order.push(dest.clone());
+                    }
+                    queued_writes.insert(
+                        dest.clone(),
+                        QueuedWrite {
+                            deleted: false,
+                            data: final_bytes.clone(),
+                            symlink_target: if is_git_symlink {
+                                Some(
+                                    final_bytes
+                                        .strip_suffix(b"\n")
+                                        .unwrap_or(&final_bytes)
+                                        .to_vec(),
+                                )
+                            } else {
+                                None
+                            },
+                            mode: target_mode,
+                            mtime: target_mtime,
+                            clean_empty_dirs: remove_empty,
+                        },
+                    );
+                } else if should_delete && output_file.is_none() {
+                    let _ = sys.unlink(&dest);
+                    if remove_empty {
+                        remove_empty_parent_dirs(sys, &dest);
+                    }
+                } else if is_git_symlink && output_file.is_none() {
+                    if is_rename && in_target != dest {
+                        let _ = sys.unlink(&in_target);
+                    }
+                    ensure_parent_dirs(sys, &dest);
+                    let _ = sys.unlink(&dest);
+                    let lt = final_bytes.strip_suffix(b"\n").unwrap_or(&final_bytes);
+                    let _ = sys.symlink(lt, &dest);
+                } else {
+                    if is_rename && in_target != dest && output_file.is_none() {
+                        let _ = sys.unlink(&in_target);
+                    }
+                    ensure_parent_dirs(sys, &dest);
+                    let append_out = output_file.is_some() && dash_o_written;
+                    if !append_out {
+                        let _ = sys.unlink(&dest);
+                    }
+                    if let Ok(fd) = sys.open_write_target(&dest, append_out) {
+                        let _ = sys.write_fd(fd, &final_bytes);
                         let _ = sys.close_fd(fd);
                     }
-                }
-            }
-            let mut final_bytes = Vec::new();
-            for (li, ln) in lines.iter().enumerate() {
-                final_bytes.extend_from_slice(ln);
-                if li + 1 < lines.len() || out_trailing_nl {
-                    final_bytes.push(b'\n');
-                }
-            }
-            if remove_empty && final_bytes.is_empty() {
-                let _ = sys.unlink(dest);
-            } else {
-                if let Ok(fd) = sys.open_truncate_target(dest, false) {
-                    let _ = sys.ftruncate_fd(fd, 0);
-                    let _ = sys.write_fd(fd, &final_bytes);
-                    let _ = sys.close_fd(fd);
-                }
-                if set_time || set_utc {
-                    let target_ts = if reverse { fp.old_time } else { fp.new_time };
-                    if let Some(ts) = target_ts {
-                        let _ = sys.utimensat_path(None, Some(dest), Some([ts, ts]), false);
+                    if output_file.is_some() {
+                        dash_o_written = true;
+                    }
+                    if let Some(m) = target_mode {
+                        let _ = sys.chmod_path(&dest, m & 0o7777);
+                    }
+                    if let Some(ts) = target_mtime {
+                        let _ = sys.utimensat_path(None, Some(&dest), Some([ts, ts]), false);
                     }
                 }
             }
-            if !failed_hunks.is_empty() {
+        }
+
+        if !failed_hunks.is_empty() {
+            let nf = failed_hunks.len();
+            let tot = hunks.len();
+            let hunk_word = if tot == 1 { "hunk" } else { "hunks" };
+            stdout_msg.extend_from_slice(
+                format!("{nf} out of {tot} {hunk_word} FAILED").as_bytes(),
+            );
+            if !dry_run {
                 let rej_path = reject_file.clone().unwrap_or_else(|| {
-                    let mut p = target.clone();
+                    let mut p = dest.clone();
                     p.extend_from_slice(b".rej");
                     p
                 });
-                let rej_bytes = format_reject_file(fp, &failed_hunks, reject_format, &target);
-                if let Ok(fd) = sys.open_truncate_target(&rej_path, false) {
-                    let _ = sys.ftruncate_fd(fd, 0);
+                let rej_bytes = format_reject_file(fp, &failed_hunks, reject_format, &dest);
+                let append_rej = created_rejects.iter().any(|r| r == &rej_path);
+                if !append_rej {
+                    let _ = sys.unlink(&rej_path);
+                    created_rejects.push(rej_path.clone());
+                }
+                ensure_parent_dirs(sys, &rej_path);
+                if let Ok(fd) = sys.open_write_target(&rej_path, append_rej) {
                     let _ = sys.write_fd(fd, &rej_bytes);
                     let _ = sys.close_fd(fd);
                 }
-                let nf = failed_hunks.len();
-                let tot = hunks.len();
-                let hunk_word = if nf == 1 { "hunk" } else { "hunks" };
-                stdout_msg.extend_from_slice(
-                    format!("{nf} out of {tot} {hunk_word} FAILED -- saving rejects to file ")
-                        .as_bytes(),
-                );
+                stdout_msg.extend_from_slice(b" -- saving rejects to file ");
                 stdout_msg.extend_from_slice(&quote_patch_name(&rej_path, quoting_style, loc));
-                stdout_msg.push(b'\n');
             }
+            stdout_msg.push(b'\n');
         }
     }
 
-    if verbosity == Verbosity::Verbose {
+    if !dry_run {
+        flush_queued(sys, &mut queued_writes, &mut queued_order);
+    }
+
+    if verbose {
         stdout_msg.extend_from_slice(b"done\n");
     }
 
@@ -1926,4 +4256,103 @@ The text leading up to this was:\n\
         return c;
     }
     finish_stdout(sys, program_name, if any_failed { 1 } else { 0 }, 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    fn run_patch_mock(sys: &mut MockSys, args: &[&[u8]], stdin_data: &[u8]) -> i32 {
+        sys.stdin = stdin_data.to_vec();
+        sys.stdin_pos = 0;
+        run(b"patch", args, sys)
+    }
+
+    #[test]
+    fn test_bad_usage_fatal_format() {
+        let mut sys = MockSys::default();
+        let rc = run_patch_mock(&mut sys, &[b"-px"], b"");
+        assert_eq!(rc, 2);
+        assert_eq!(sys.stderr, b"patch: **** strip count x is not a number\n");
+    }
+
+    #[test]
+    fn test_asymmetric_hunks_and_fuzz() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"a".to_vec(), b"1\n2\n3\n4\n5\n".to_vec());
+        let diff = b"--- a\n+++ a\n@@ -2,3 +2,4 @@\n 2\n 3\n+3a\n 4\n";
+        let rc = run_patch_mock(&mut sys, &[], diff);
+        assert_eq!(rc, 0);
+        let out = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out.contains("Hunk #1 succeeded at 2 with fuzz 1.\n"));
+        assert_eq!(sys.files.get(b"a".as_slice()).unwrap(), b"1\n2\n3\n3a\n4\n5\n");
+    }
+
+    #[test]
+    fn test_backup_prefix_suffix() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"d/f".to_vec(), b"one\n".to_vec());
+        let diff = b"--- a/d/f\n+++ b/d/f\n@@ -1 +1 @@\n-one\n+two\n";
+        let rc = run_patch_mock(&mut sys, &[b"-b", b"-B", b"orig/", b"-z", b".orig", b"-p1"], diff);
+        assert_eq!(rc, 0);
+        assert_eq!(sys.files.get(b"orig/d/f.orig".as_slice()).unwrap(), b"one\n");
+        assert_eq!(sys.files.get(b"d/f".as_slice()).unwrap(), b"two\n");
+    }
+
+    #[test]
+    fn test_reject_format_conversion() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"f".to_vec(), b"a() {\n2\n3\n\n5a\n6\n}\n".to_vec());
+        let diff = b"*** f.orig\n--- f\n*************** a() {\n*** 2,7 ****\n  2\n  3\n  \n! 5\n  6\n  }\n--- 2,7 ----\n  2\n  3\n  \n! 5a\n  6\n  }\n";
+        let rc = run_patch_mock(&mut sys, &[b"-f", b"-F0", b"--no-backup-if-mismatch", b"--reject-format=unified", b"f"], diff);
+        assert_eq!(rc, 1);
+        let rej = core::str::from_utf8(sys.files.get(b"f.rej".as_slice()).unwrap()).unwrap();
+        assert_eq!(rej, "--- f.orig\n+++ f\n@@ -2,6 +2,6 @@ a() {\n 2\n 3\n \n-5\n+5a\n 6\n }\n");
+    }
+
+    #[test]
+    fn test_crlf_handling_binary_and_strip() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"c".to_vec(), b"1\n".to_vec());
+        let diff = b"--- a\r\n+++ b\r\n@@ -1 +1 @@\r\n-1\r\n+1b\r\n";
+        let rc_bin = run_patch_mock(&mut sys, &[b"--binary", b"c"], diff);
+        assert_eq!(rc_bin, 1);
+        assert!(core::str::from_utf8(&sys.stdout).unwrap().contains("(different line endings)"));
+
+        sys.stdout.clear();
+        let rc_strip = run_patch_mock(&mut sys, &[b"c"], diff);
+        assert_eq!(rc_strip, 0);
+        assert_eq!(sys.files.get(b"c".as_slice()).unwrap(), b"1b\n");
+    }
+
+    #[test]
+    fn test_ed_style_and_copy_rename() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"foo".to_vec(), b"".to_vec());
+        let rc = run_patch_mock(&mut sys, &[b"-e", b"foo"], b"0a\nfoo\n.\n");
+        assert_eq!(rc, 0);
+        assert!(sys.stdout.is_empty());
+        assert_eq!(sys.files.get(b"foo".as_slice()).unwrap(), b"foo\n");
+
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"f".to_vec(), b"old\n".to_vec());
+        let diff = b"diff --git a/f b/g\ncopy from f\ncopy to g\n--- a/f\n+++ b/g\n@@ -1 +1 @@\n-old\n+new\n";
+        let rc2 = run_patch_mock(&mut sys2, &[b"-p1"], diff);
+        assert_eq!(rc2, 0);
+        assert_eq!(sys2.files.get(b"f".as_slice()).unwrap(), b"old\n");
+        assert_eq!(sys2.files.get(b"g".as_slice()).unwrap(), b"new\n");
+        assert!(core::str::from_utf8(&sys2.stdout).unwrap().contains("patching file g (copied from f)\n"));
+    }
+
+    #[test]
+    fn test_merge_simultaneous_insert_terminates() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"c".to_vec(), b"1\nlocal\n2\n".to_vec());
+        let diff = b"--- a\n+++ b\n@@ -1,2 +1,3 @@\n 1\n+patch\n 2\n";
+        let rc = run_patch_mock(&mut sys, &[b"--merge", b"-f", b"c"], diff);
+        assert_eq!(rc, 1);
+        let merged = core::str::from_utf8(sys.files.get(b"c".as_slice()).unwrap()).unwrap();
+        assert!(merged.contains("<<<<<<<") && merged.contains("local") && merged.contains("patch") && merged.contains("2\n"));
+    }
 }

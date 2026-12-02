@@ -11,7 +11,7 @@ html_opt sed -n,--quiet,--silent reqarg "-n \u00b6 --quiet --silent" "By default
 html_opt sed --debug reqarg "--debug \u00b6" "Print the input sed program in canonical form, and annotate program execution. $ echo 1 | sed '\\%1%s21232' 3 $ echo 1 | sed --debug '\\%1%s21232' SED PROGRAM: /1/ s/1/3/ INPUT: 'STDIN' line 1 PATTERN: 1 COMMAND: /1/ s/1/3";
 html_opt sed -e,--expression reqarg "-e script \u00b6 --expression=script" "Add the commands in script to the set of commands to be run while processing the input.";
 html_opt sed -f,--file reqarg "-f script-file \u00b6 --file=script-file" "Add the commands contained in the file script-file to the set of commands to be run while processing the input.";
-html_opt sed -i,--in-place optarg "-i[SUFFIX] \u00b6 --in-place[=SUFFIX]" "This option specifies that files are to be edited in-place. GNU sed does this by creating a temporary file and sending output to this file rather than to the standard output.1. This option implies -s. When the end of the";
+html_opt sed -i,--in-place reqarg "-i[SUFFIX] \u00b6 --in-place[=SUFFIX]" "This option specifies that files are to be edited in-place. GNU sed does this by creating a temporary file and sending output to this file rather than to the standard output.1. This option implies -s. When the end of the";
 html_subcmd sed "sed -Ei '...' FILE" "Same as -E -i with no backup suffix - FILE will be edited in-place without creating a backup.";
 html_subcmd sed "sed -iE '...' FILE" "This is equivalent to --in-place=E, creating FILEE as backup of FILE";
 html_opt sed -l,--line-length reqarg "-l N \u00b6 --line-length=N" "Specify the default line-wrap length for the l command. A length of 0 (zero) means to never wrap long lines. If not specified, it is taken to be 70.";

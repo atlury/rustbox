@@ -1,0 +1,54 @@
+{
+  "applets_tested_count": 810,
+  "by_kind": {
+    "html_clause": {
+      "PASS": 3732,
+      "UNIMPLEMENTED_UTILITY": 162
+    },
+    "html_env": {
+      "PASS": 1230,
+      "UNIMPLEMENTED_UTILITY": 3
+    },
+    "html_example": {
+      "PASS": 2505,
+      "UNIMPLEMENTED_UTILITY": 80
+    },
+    "html_exit": {
+      "PASS": 460,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 32,
+      "UNIMPLEMENTED_UTILITY": 195
+    },
+    "html_file": {
+      "PASS": 159,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 8,
+      "UNIMPLEMENTED_UTILITY": 38
+    },
+    "html_opt": {
+      "PASS": 4833,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 950,
+      "UNIMPLEMENTED_UTILITY": 55
+    },
+    "html_subcmd": {
+      "PASS": 1864,
+      "UNIMPLEMENTED_UTILITY": 22
+    },
+    "html_synopsis": {
+      "PASS": 619,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 7,
+      "UNIMPLEMENTED_UTILITY": 338
+    },
+    "html_table": {
+      "PASS": 81
+    }
+  },
+  "denominator": "Universal HTML Specifications (POSIX.1-2024 XBD/XSH/XCU/XRAT + 31 Upstream HTML Manuals)",
+  "sample_failures": [],
+  "schema": 1,
+  "total_executed_items": 17373,
+  "verdict_counts": {
+    "PASS": 15483,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997,
+    "UNIMPLEMENTED_UTILITY": 893
+  },
+  "xbd_xsh_xrat_items_mapped_to_conformance": 15718
+}

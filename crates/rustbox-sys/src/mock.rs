@@ -67,6 +67,7 @@ pub struct MockSys {
     pub open_fds: BTreeMap<i32, MockFdState>,
     pub ifaces: Vec<IfaceInfo>,
     pub netlink_replies: Vec<Vec<u8>>,
+    pub live_pids: Option<Vec<i32>>,
 }
 
 impl MockSys {
@@ -155,6 +156,9 @@ impl Sys for MockSys {
         if let Some(err) = self.unlink_err {
             return Err(err);
         }
+        self.files.remove(path);
+        self.symlinks.remove(path);
+        self.stats.remove(path);
         self.unlinks.push(path.to_vec());
         Ok(())
     }
@@ -260,7 +264,10 @@ impl Sys for MockSys {
     }
 
     fn process_exists(&self, pid: i32) -> bool {
-        pid > 0
+        match &self.live_pids {
+            Some(pids) => pids.contains(&pid),
+            None => pid > 0,
+        }
     }
 
     fn get_umask(&mut self) -> u32 {
@@ -308,9 +315,14 @@ impl Sys for MockSys {
             return Ok(*st);
         }
         if let Some(data) = self.files.get(path) {
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            for &b in path {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
             return Ok(FileStat {
                 dev: 1,
-                ino: 2,
+                ino: (h & 0x7FFF_FFFF_FFFF_FFFF) | 2,
                 nlink: 1,
                 mode: 0o100644,
                 size: data.len() as i64,

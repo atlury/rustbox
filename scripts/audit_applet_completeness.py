@@ -73,9 +73,12 @@ def detect_stub_reason(applet: str, mod_name: str, fn_name: str, mod_txt: str) -
                 depth -= 1
             i += 1
         body = mod_txt[m.end() : i]
-        # Strip --help/-V early check if followed immediately by returning a bare constant
+        # Strip --help/-V early check if followed immediately by returning a bare constant or *_HELP
         if "lookup_" in body and not REAL_SYS_OR_ENGINE_RE.search(body):
             return f"Entrypoint {mod_name}::{fn_name} only performs catalog lookup without an engine."
+        tail_body = body.strip().rstrip("}").strip()
+        if re.search(r"(?:emit_out|write_stdout)\([^)]*HELP\)\s*$", tail_body) and not REAL_SYS_OR_ENGINE_RE.search(body):
+            return f"Entrypoint {mod_name}::{fn_name} falls through to printing help without executing an engine."
 
     # 3. Check if a match arm explicitly dispatches `b"<applet>" => 0` or `lookup_catalog` no-op
     arm_m = re.search(rf'b"{re.escape(applet)}"\s*=>\s*(\d+|return\s+\d+|Ok\(\d+\))', mod_txt)

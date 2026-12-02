@@ -5,7 +5,7 @@ html_opt delta -s noarg "-s" "Suppress the report to standard output of the acti
 html_opt delta -n noarg "-n" "Specify retention of the edited g-file (normally removed at completion of delta processing).";
 html_opt delta -g reqarg "-g list" "Specify a list (see get for the definition of list) of deltas that shall be ignored when the file is accessed at the change level (SID) created by this delta.";
 html_opt delta -m reqarg "-m mrlist" "Specify a modification request (MR) number that the application shall supply as the reason for creating the new delta. This shall be used if the SCCS file has the v flag set; see admin. If -m is not used and '-' is not specified as a file a";
-html_opt delta -y reqarg "-y[comment]" "Describe the reason for making the delta. The comment shall be an arbitrary group of lines that would meet the definition of a text file. Implementations shall support comments from zero to 512 bytes and may support longer values. A null st";
+html_opt delta -y noarg "-y[comment]" "Describe the reason for making the delta. The comment shall be an arbitrary group of lines that would meet the definition of a text file. Implementations shall support comments from zero to 512 bytes and may support longer values. A null st";
 html_opt delta -p noarg "-p" "Write (to standard output) the SCCS file differences before and after the delta is applied in diff format; see diff.";
 html_env delta "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
 html_env delta "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";

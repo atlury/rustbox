@@ -630,13 +630,20 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut show_limits = false;
     let mut i = 1usize;
 
-    let mut parse_err = |opt: &[u8]| -> i32 {
+    fn parse_err(sys: &mut dyn Sys, opt: &[u8]) -> i32 {
         let mut msg = b"xargs: unrecognized option '".to_vec();
         msg.extend_from_slice(opt);
         msg.extend_from_slice(b"'\nTry 'xargs --help' for more information.\n");
         emit_stderr(sys, &msg);
         1
-    };
+    }
+    fn missing_arg(sys: &mut dyn Sys, opt: &[u8]) -> i32 {
+        let mut msg = b"xargs: option '".to_vec();
+        msg.extend_from_slice(opt);
+        msg.extend_from_slice(b"' requires an argument\nTry 'xargs --help' for more information.\n");
+        emit_stderr(sys, &msg);
+        1
+    }
 
     while i < args.len() {
         let a = args[i];
@@ -674,6 +681,8 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         } else if a == b"--process-slot-var" {
             if i + 1 < args.len() {
                 i += 1;
+            } else {
+                return missing_arg(sys, a);
             }
         } else if a.starts_with(b"--process-slot-var=") {
             // accepted
@@ -684,7 +693,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                b""
+                return missing_arg(sys, a);
             };
             arg_file = Some(val.to_vec());
         } else if a == b"-E" {
@@ -692,7 +701,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 eof_str = Some(args[i].to_vec());
             } else {
-                return parse_err(a);
+                return missing_arg(sys, a);
             }
         } else if a.starts_with(b"-E") {
             eof_str = Some(a[2..].to_vec());
@@ -707,7 +716,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                b""
+                return missing_arg(sys, a);
             };
             if val == b"\\n" {
                 delim = Some(b'\n');
@@ -725,7 +734,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                return parse_err(a);
+                return missing_arg(sys, a);
             };
             let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
                 emit_stderr(sys, b"xargs: invalid number for -n\n");
@@ -736,7 +745,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             replace_str = None;
         } else if a == b"-L" {
             if i + 1 >= args.len() {
-                return parse_err(a);
+                return missing_arg(sys, a);
             }
             i += 1;
             let Some(n) = core::str::from_utf8(args[i]).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
@@ -770,7 +779,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                return parse_err(a);
+                return missing_arg(sys, a);
             };
             let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
                 emit_stderr(sys, b"xargs: value for -s option should be >= 1\n");
@@ -784,7 +793,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                return parse_err(a);
+                return missing_arg(sys, a);
             };
             if core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).is_none() {
                 emit_stderr(sys, b"xargs: invalid number for -P\n");
@@ -795,7 +804,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 replace_str = Some(args[i].to_vec());
             } else {
-                return parse_err(a);
+                return missing_arg(sys, a);
             }
             max_args = None;
             max_lines = None;
@@ -808,7 +817,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             max_args = None;
             max_lines = None;
         } else if a.starts_with(b"--") {
-            return parse_err(a);
+            return parse_err(sys, a);
         } else if a.starts_with(b"-") && a.len() > 1 {
             let mut k = 1usize;
             while k < a.len() {
@@ -852,7 +861,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             i += 1;
                             args[i]
                         } else {
-                            return parse_err(a);
+                            return missing_arg(sys, a);
                         };
                         match ch {
                             b'd' => {
@@ -901,7 +910,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         }
                         break;
                     }
-                    _ => return parse_err(a),
+                    _ => return parse_err(sys, a),
                 }
                 k += 1;
             }

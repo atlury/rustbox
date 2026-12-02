@@ -329,6 +329,7 @@
       "e2fsck"
     ],
     "e2fsprogs-fsck": [
+      "e2fsprogs-fsck",
       "e2fsck",
       "fsck"
     ],
@@ -632,9 +633,11 @@
       "inetd"
     ],
     "inetutils-hostname": [
+      "inetutils-hostname",
       "hostname"
     ],
     "inetutils-logger": [
+      "inetutils-logger",
       "logger"
     ],
     "infocmp": [
@@ -1088,9 +1091,11 @@
       "prlimit"
     ],
     "procps-kill": [
+      "procps-kill",
       "kill"
     ],
     "procps-uptime": [
+      "procps-uptime",
       "uptime"
     ],
     "prs": [
@@ -1300,27 +1305,34 @@
       "sha512sum"
     ],
     "shadow-chfn": [
+      "shadow-chfn",
       "chfn"
     ],
     "shadow-chsh": [
+      "shadow-chsh",
       "chsh"
     ],
     "shadow-login": [
+      "shadow-login",
       "login"
     ],
     "shadow-newgrp": [
+      "shadow-newgrp",
       "newgrp"
     ],
     "shadow-nologin": [
+      "shadow-nologin",
       "nologin"
     ],
     "shadow-su": [
+      "shadow-su",
       "su"
     ],
     "shadow-vigr": [
       "vipw"
     ],
     "shadow-vipw": [
+      "shadow-vipw",
       "vipw"
     ],
     "shift": [
@@ -1596,6 +1608,7 @@
       "users"
     ],
     "util-linux-kill": [
+      "util-linux-kill",
       "kill"
     ],
     "utmpdump": [
@@ -1810,12 +1823,12 @@
   },
   "item_counts": {
     "upstream_clause": 345,
-    "upstream_env": 338,
-    "upstream_example": 2472,
+    "upstream_env": 337,
+    "upstream_example": 2216,
     "upstream_exit": 348,
     "upstream_file": 205,
-    "upstream_opt": 5268,
-    "upstream_subcmd": 699,
+    "upstream_opt": 5206,
+    "upstream_subcmd": 689,
     "upstream_synopsis": 808,
     "xbd_clause": 1506,
     "xbd_symbol": 1084,
@@ -1837,7 +1850,7 @@
   "mapped_shipped_applets": 578,
   "schema": 1,
   "shipped_applets_count": 578,
-  "total_html_uapi_bytes": 5430137,
-  "total_html_uapi_items": 33420,
+  "total_html_uapi_bytes": 5388749,
+  "total_html_uapi_items": 33091,
   "unmapped_shipped_applets": []
 }

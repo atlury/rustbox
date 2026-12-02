@@ -148,7 +148,7 @@ html_opt less --max-forw-scroll reqarg "-yn or --max-forw-scroll=n" "Specifies a
 html_opt less --window,-n reqarg "-zn or --window=n or -n" "Changes the default scrolling window size to n lines. The default is one screenful. The z and w commands can also be used to change the window size. The \"z\" may be omitted for compatibility with some versions of more(1).";
 html_opt less --quotes reqarg "-\"cc or --quotes=cc" "Changes the filename quoting character. This may be necessary if you are trying to name a file which contains both spaces and quote characters. Followed by a single character, this changes the quote character to that cha";
 html_opt less --tilde reqarg "-~ or --tilde" "Normally, lines after end of file are displayed as a single tilde (~). This option causes lines after end of file to be displayed as blank lines.";
-html_opt less -#,--shift reqarg "-# or --shift" "Specifies the default number of positions to scroll horizontally in the RIGHTARROW and LEFTARROW commands. If the number specified is zero, it sets the default number of positions to one half of the screen width. Alterna";
+html_opt less --shift reqarg "-# or --shift" "Specifies the default number of positions to scroll horizontally in the RIGHTARROW and LEFTARROW commands. If the number specified is zero, it sets the default number of positions to one half of the screen width. Alterna";
 html_opt less --autosave reqarg "--autosave=actions" "Normally, the history file is saved only when less exits. This option specifies other actions which will cause the history file to be saved. Each action is defined by a single character in the actions string:";
 html_opt less --cmd reqarg "--cmd=commands" "The specified string is taken to be an initial command to less. This is similar to specifying \"+commands\", except that commands specified by --cmd are not executed if less exits immediately due to the use of the -E or -F";
 html_opt less --emouse reqarg "--emouse=features" "features is a comma-separated list of mouse features to be enabled, selected from this list:";
@@ -200,7 +200,7 @@ html_clause less "less:OPTIONS#3" "c must be an ASCII character; that is, one wi
 html_env less "COLUMNS" "Sets the number of columns on the screen. Takes precedence over the number of columns specified by the TERM variable. (But if you have a windowing system which supports TIOCGWINSZ or WIOCGETD, the win";
 html_env less "EDITOR" "The name of the editor (used for the v command).";
 html_env less "HOME" "Name of the user's home directory (used to find a lesskey file on Unix and OS/2 systems).";
-html_env less "HOMEDRIVE," "Concatenation of the HOMEDRIVE and HOMEPATH environment variables is the name of the user's home directory if the HOME variable is not set (only in the Windows version).";
+html_env less "HOMEDRIVE" "Concatenation of the HOMEDRIVE and HOMEPATH environment variables is the name of the user's home directory if the HOME variable is not set (only in the Windows version).";
 html_env less "INIT" "Name of the user's init directory (used to find a lesskey file on OS/2 systems).";
 html_env less "LANG" "Language for determining the character set.";
 html_env less "LC_CTYPE" "Language for determining the character set.";
@@ -219,7 +219,6 @@ html_env less "LESSGLOBALTAGS" "Name of the command used by the -t option to fin
 html_env less "LESSHISTFILE" "Name of the history file used to remember search commands and shell commands between invocations of less. If set to \"-\" or \"/dev/null\", a history file is not used. The default depends on the operating";
 html_env less "Linux" "\"$XDG_STATE_HOME/lesshst\" or \"$HOME/.local/state/lesshst\" or \"$XDG_DATA_HOME/lesshst\" or \"$HOME/.lesshst\".";
 html_env less "Windows" "\"$HOME/_lesshst\".";
-html_env less "OS/2" "\"$HOME/lesshst.ini\" or \"$INIT/lesshst.ini\".";
 html_env less "LESSHISTSIZE" "The maximum number of commands to save in the history file. The default is 100.";
 html_env less "LESSKEYIN" "Name of the default lesskey source file.";
 html_env less "LESSKEY" "Name of the default lesskey binary file. (Not used if \"$LESSKEYIN\" exists.)";

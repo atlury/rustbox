@@ -22,13 +22,17 @@ const FILTER_SPARC: u64 = 0x09;
 const FILTER_ARM64: u64 = 0x0A;
 const FILTER_RISCV: u64 = 0x0B;
 
+const XZ_VLI_MAX: u64 = (1u64 << 63) - 1;
+const XZ_UNPADDED_MIN: u64 = 5;
+const XZ_UNPADDED_MAX: u64 = XZ_VLI_MAX & !3;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 enum CheckType {
-    None = 0,
-    Crc32 = 1,
-    Crc64 = 4,
-    Sha256 = 10,
+    None,
+    Crc32,
+    Crc64,
+    Sha256,
+    Unsupported(u8),
 }
 
 impl CheckType {
@@ -38,16 +42,34 @@ impl CheckType {
             1 => Ok(Self::Crc32),
             4 => Ok(Self::Crc64),
             10 => Ok(Self::Sha256),
+            2 | 3 | 5..=9 | 11..=15 => Ok(Self::Unsupported(id)),
             _ => Err("Unsupported check type"),
         }
+    }
+
+    fn id(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Crc32 => 1,
+            Self::Crc64 => 4,
+            Self::Sha256 => 10,
+            Self::Unsupported(id) => id,
+        }
+    }
+
+    fn is_supported(self) -> bool {
+        !matches!(self, Self::Unsupported(_))
     }
 
     fn size(self) -> usize {
         match self {
             Self::None => 0,
-            Self::Crc32 => 4,
-            Self::Crc64 => 8,
-            Self::Sha256 => 32,
+            Self::Crc32 | Self::Unsupported(2 | 3) => 4,
+            Self::Crc64 | Self::Unsupported(5 | 6) => 8,
+            Self::Unsupported(7..=9) => 16,
+            Self::Sha256 | Self::Unsupported(11 | 12) => 32,
+            Self::Unsupported(13..=15) => 64,
+            Self::Unsupported(_) => 0,
         }
     }
 
@@ -57,6 +79,7 @@ impl CheckType {
             Self::Crc32 => "CRC32",
             Self::Crc64 => "CRC64",
             Self::Sha256 => "SHA-256",
+            Self::Unsupported(_) => "Unknown",
         }
     }
 }
@@ -102,7 +125,7 @@ fn crc64(data: &[u8]) -> u64 {
 
 fn compute_check(ck: CheckType, data: &[u8]) -> Vec<u8> {
     match ck {
-        CheckType::None => Vec::new(),
+        CheckType::None | CheckType::Unsupported(_) => Vec::new(),
         CheckType::Crc32 => crc32(data).to_le_bytes().to_vec(),
         CheckType::Crc64 => crc64(data).to_le_bytes().to_vec(),
         CheckType::Sha256 => sha256(data).to_vec(),
@@ -2077,7 +2100,7 @@ fn encode_xz_stream(
 
     let mut out = Vec::with_capacity(payload.len() + 128);
     // Stream Header (12 bytes)
-    let flags = [0u8, check as u8];
+    let flags = [0u8, check.id()];
     out.extend_from_slice(XZ_HEADER_MAGIC);
     out.extend_from_slice(&flags);
     out.extend_from_slice(&crc32(&flags).to_le_bytes());
@@ -2306,10 +2329,11 @@ fn bcj_transform(id: u64, start_off: u32, is_enc: bool, buf: &mut [u8]) {
             }
         }
         FILTER_ARM64 => {
+            let aligned_off = start_off & !3;
             let mut i = 0usize;
             while i + 4 <= n {
                 let mut instr = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
-                let pc = start_off.wrapping_add(i as u32);
+                let pc = aligned_off.wrapping_add(i as u32);
                 if (instr >> 26) == 0x25 {
                     let src = instr & 0x03FF_FFFF;
                     let pc_word = pc >> 2;
@@ -2317,8 +2341,8 @@ fn bcj_transform(id: u64, start_off: u32, is_enc: bool, buf: &mut [u8]) {
                     instr = 0x9400_0000 | (dest & 0x03FF_FFFF);
                     buf[i..i + 4].copy_from_slice(&instr.to_le_bytes());
                 } else if (instr & 0x9F00_0000) == 0x9000_0000 {
-                    let addr = (((instr >> 29) & 3) | ((instr >> 3) & 0x001F_FFFC)) & 0x003F_FFFF;
-                    if addr.wrapping_add(0x0002_0000) & 0x003C_0000 == 0 {
+                    let addr = ((instr >> 29) & 3) | ((instr >> 3) & 0x001F_FFFC);
+                    if addr.wrapping_add(0x0002_0000) & 0x001C_0000 == 0 {
                         let pc_page = pc >> 12;
                         let dest = if is_enc { addr.wrapping_add(pc_page) } else { addr.wrapping_sub(pc_page) };
                         instr &= 0x9000_001F;
@@ -2379,6 +2403,7 @@ struct RangeDecoder<'a> {
     pos: usize,
     range: u32,
     code: u32,
+    truncated: bool,
 }
 
 impl<'a> RangeDecoder<'a> {
@@ -2392,6 +2417,7 @@ impl<'a> RangeDecoder<'a> {
             pos: 5,
             range: u32::MAX,
             code,
+            truncated: false,
         })
     }
 
@@ -2399,10 +2425,18 @@ impl<'a> RangeDecoder<'a> {
     fn normalize(&mut self) {
         if self.range < RC_TOP_VALUE {
             self.range <<= 8;
-            let b = self.src.get(self.pos).copied().unwrap_or(0);
-            self.pos += 1;
-            self.code = (self.code << 8) | (b as u32);
+            if self.pos < self.src.len() {
+                self.code = (self.code << 8) | (self.src[self.pos] as u32);
+                self.pos += 1;
+            } else {
+                self.truncated = true;
+            }
         }
+    }
+
+    #[inline]
+    fn is_finished(&self) -> bool {
+        !self.truncated && self.code == 0
     }
 
     #[inline]
@@ -2461,6 +2495,7 @@ struct LzmaDecoderState {
     lp: u32,
     pb: u32,
     dict_size: usize,
+    dict_start: usize,
     probs_lit: Vec<u16>,
     is_match: [[u16; POS_STATES_MAX]; STATES],
     is_rep: [u16; STATES],
@@ -2494,6 +2529,7 @@ impl LzmaDecoderState {
             lp,
             pb,
             dict_size: dict_size.max(4096),
+            dict_start: 0,
             probs_lit: vec![RC_PROB_INIT; lit_size],
             is_match: [[RC_PROB_INIT; POS_STATES_MAX]; STATES],
             is_rep: [RC_PROB_INIT; STATES],
@@ -2548,6 +2584,10 @@ impl LzmaDecoderState {
         Ok(())
     }
 
+    fn reset_dict(&mut self, dict_start: usize) {
+        self.dict_start = dict_start;
+    }
+
     fn decode_len(rd: &mut RangeDecoder<'_>, choice: &mut [u16; 2], low: &mut [u16; LEN_LOW_SYMBOLS], mid: &mut [u16; LEN_MID_SYMBOLS], high: &mut [u16; LEN_HIGH_SYMBOLS]) -> usize {
         if rd.decode_bit(&mut choice[0]) == 0 {
             MATCH_LEN_MIN + rd.decode_bittree(low, LEN_LOW_BITS) as usize
@@ -2562,6 +2602,7 @@ impl LzmaDecoderState {
         &mut self,
         src: &[u8],
         expected_unc: Option<usize>,
+        allow_eopm: bool,
         out: &mut Vec<u8>,
     ) -> Result<usize, &'static str> {
         let mut rd = RangeDecoder::new(src)?;
@@ -2569,23 +2610,41 @@ impl LzmaDecoderState {
         let lp_mask = (1usize << self.lp) - 1;
         let start_out = out.len();
         let target_unc = expected_unc.map(|e| start_out + e);
+        let mut eopm_only = false;
 
         loop {
+            if rd.truncated {
+                return Err("truncated LZMA stream");
+            }
             if let Some(t) = target_unc {
-                if out.len() >= t {
-                    break;
+                if !eopm_only && out.len() >= t {
+                    rd.normalize();
+                    if rd.truncated {
+                        return Err("truncated LZMA stream");
+                    }
+                    if rd.is_finished() {
+                        return Ok(rd.pos);
+                    }
+                    if !allow_eopm {
+                        return Err("LZMA stream did not finish cleanly");
+                    }
+                    eopm_only = true;
                 }
             }
-            let pos = out.len();
-            let ps = pos & pos_mask;
+            let dict_pos = out.len().saturating_sub(self.dict_start);
+            let avail = dict_pos.min(self.dict_size);
+            let ps = dict_pos & pos_mask;
             if rd.decode_bit(&mut self.is_match[self.state][ps]) == 0 {
-                let prev_byte = out.last().copied().unwrap_or(0) as usize;
-                let sub_idx = (((pos & lp_mask) << self.lc) + (prev_byte >> (8 - self.lc))) * LITERAL_CODER_SIZE;
+                if eopm_only {
+                    return Err("unexpected literal after uncompressed size");
+                }
+                let prev_byte = if dict_pos == 0 { 0 } else { out[out.len() - 1] as usize };
+                let sub_idx = (((dict_pos & lp_mask) << self.lc) + (prev_byte >> (8 - self.lc))) * LITERAL_CODER_SIZE;
                 let probs = &mut self.probs_lit[sub_idx..sub_idx + LITERAL_CODER_SIZE];
                 let mut sym = 1usize;
                 if self.state >= 7 {
                     let back = self.reps[0] as usize + 1;
-                    if back > out.len() {
+                    if back > avail {
                         return Err("invalid literal match_byte offset");
                     }
                     let mut mb = out[out.len() - back] as usize;
@@ -2606,83 +2665,124 @@ impl LzmaDecoderState {
                     let bit = rd.decode_bit(&mut probs[sym]) as usize;
                     sym = (sym << 1) | bit;
                 }
+                if rd.truncated {
+                    return Err("truncated LZMA stream");
+                }
                 out.push((sym & 0xFF) as u8);
                 self.state = state_update_literal(self.state);
-            } else {
-                let len;
-                if rd.decode_bit(&mut self.is_rep[self.state]) == 1 {
-                    if rd.decode_bit(&mut self.is_rep0[self.state]) == 0 {
-                        if rd.decode_bit(&mut self.is_rep0_long[self.state][ps]) == 0 {
-                            self.state = state_update_short_rep(self.state);
-                            let back = self.reps[0] as usize + 1;
-                            if back > out.len() {
-                                return Err("rep0 offset out of bounds");
-                            }
-                            out.push(out[out.len() - back]);
-                            continue;
+            } else if rd.decode_bit(&mut self.is_rep[self.state]) == 1 {
+                if eopm_only {
+                    return Err("unexpected rep after uncompressed size");
+                }
+                if avail == 0 {
+                    return Err("rep match with empty dictionary");
+                }
+                if rd.decode_bit(&mut self.is_rep0[self.state]) == 0 {
+                    if rd.decode_bit(&mut self.is_rep0_long[self.state][ps]) == 0 {
+                        if rd.truncated {
+                            return Err("truncated LZMA stream");
                         }
-                    } else {
-                        let dist = if rd.decode_bit(&mut self.is_rep1[self.state]) == 0 {
-                            self.reps[1]
-                        } else if rd.decode_bit(&mut self.is_rep2[self.state]) == 0 {
-                            let d = self.reps[2];
-                            self.reps[2] = self.reps[1];
-                            d
-                        } else {
-                            let d = self.reps[3];
-                            self.reps[3] = self.reps[2];
-                            self.reps[2] = self.reps[1];
-                            d
-                        };
-                        self.reps[1] = self.reps[0];
-                        self.reps[0] = dist;
+                        self.state = state_update_short_rep(self.state);
+                        let back = self.reps[0] as usize + 1;
+                        if back > avail {
+                            return Err("rep0 offset out of bounds");
+                        }
+                        out.push(out[out.len() - back]);
+                        continue;
                     }
-                    len = Self::decode_len(
-                        &mut rd,
-                        &mut self.rep_len_choice,
-                        &mut self.rep_len_low[ps],
-                        &mut self.rep_len_mid[ps],
-                        &mut self.rep_len_high,
-                    );
-                    self.state = state_update_long_rep(self.state);
                 } else {
-                    self.reps[3] = self.reps[2];
-                    self.reps[2] = self.reps[1];
-                    self.reps[1] = self.reps[0];
-                    len = Self::decode_len(
-                        &mut rd,
-                        &mut self.match_len_choice,
-                        &mut self.match_len_low[ps],
-                        &mut self.match_len_mid[ps],
-                        &mut self.match_len_high,
-                    );
-                    self.state = state_update_match(self.state);
-                    let ds = get_dist_state(len as u32);
-                    let slot = rd.decode_bittree(&mut self.dist_slot[ds], DIST_SLOT_BITS);
-                    let mut dist = if slot < DIST_MODEL_START {
-                        slot
+                    let dist = if rd.decode_bit(&mut self.is_rep1[self.state]) == 0 {
+                        self.reps[1]
+                    } else if rd.decode_bit(&mut self.is_rep2[self.state]) == 0 {
+                        let d = self.reps[2];
+                        self.reps[2] = self.reps[1];
+                        d
                     } else {
-                        let footer_bits = (slot >> 1) - 1;
-                        let base = (2 | (slot & 1)) << footer_bits;
-                        if slot < DIST_MODEL_END {
-                            let sp_off = (base - slot) as usize;
-                            base + rd.decode_bittree_reverse(&mut self.dist_special[sp_off..], footer_bits)
-                        } else {
-                            let direct = rd.decode_direct(footer_bits - ALIGN_BITS) << ALIGN_BITS;
-                            let align = rd.decode_bittree_reverse(&mut self.dist_align, ALIGN_BITS);
-                            base + direct + align
-                        }
+                        let d = self.reps[3];
+                        self.reps[3] = self.reps[2];
+                        self.reps[2] = self.reps[1];
+                        d
                     };
-                    if dist == u32::MAX {
-                        // End of payload marker
-                        return Ok(rd.pos);
-                    }
-                    let _ = &mut dist;
+                    self.reps[1] = self.reps[0];
                     self.reps[0] = dist;
                 }
+                let len = Self::decode_len(
+                    &mut rd,
+                    &mut self.rep_len_choice,
+                    &mut self.rep_len_low[ps],
+                    &mut self.rep_len_mid[ps],
+                    &mut self.rep_len_high,
+                );
+                if rd.truncated {
+                    return Err("truncated LZMA stream");
+                }
+                self.state = state_update_long_rep(self.state);
                 let back = self.reps[0] as usize + 1;
-                if back > out.len() {
+                if back > avail {
                     return Err("LZMA distance exceeds output history");
+                }
+                if let Some(t) = target_unc {
+                    if out.len() + len > t {
+                        return Err("LZMA match exceeds uncompressed size");
+                    }
+                }
+                for _ in 0..len {
+                    let b = out[out.len() - back];
+                    out.push(b);
+                }
+            } else {
+                self.reps[3] = self.reps[2];
+                self.reps[2] = self.reps[1];
+                self.reps[1] = self.reps[0];
+                let len = Self::decode_len(
+                    &mut rd,
+                    &mut self.match_len_choice,
+                    &mut self.match_len_low[ps],
+                    &mut self.match_len_mid[ps],
+                    &mut self.match_len_high,
+                );
+                self.state = state_update_match(self.state);
+                let ds = get_dist_state(len as u32);
+                let slot = rd.decode_bittree(&mut self.dist_slot[ds], DIST_SLOT_BITS);
+                let dist = if slot < DIST_MODEL_START {
+                    slot
+                } else {
+                    let footer_bits = (slot >> 1) - 1;
+                    let base = (2 | (slot & 1)) << footer_bits;
+                    if slot < DIST_MODEL_END {
+                        let sp_off = (base - slot) as usize;
+                        base + rd.decode_bittree_reverse(&mut self.dist_special[sp_off..], footer_bits)
+                    } else {
+                        let direct = rd.decode_direct(footer_bits - ALIGN_BITS) << ALIGN_BITS;
+                        let align = rd.decode_bittree_reverse(&mut self.dist_align, ALIGN_BITS);
+                        base + direct + align
+                    }
+                };
+                if rd.truncated {
+                    return Err("truncated LZMA stream");
+                }
+                if dist == u32::MAX {
+                    if !allow_eopm || (target_unc.is_some() && !eopm_only) {
+                        return Err("unexpected end of payload marker");
+                    }
+                    rd.normalize();
+                    if !rd.is_finished() {
+                        return Err("corrupted LZMA stream at EOPM");
+                    }
+                    return Ok(rd.pos);
+                }
+                if eopm_only {
+                    return Err("unexpected match after uncompressed size");
+                }
+                self.reps[0] = dist;
+                let back = self.reps[0] as usize + 1;
+                if back > avail {
+                    return Err("LZMA distance exceeds output history");
+                }
+                if let Some(t) = target_unc {
+                    if out.len() + len > t {
+                        return Err("LZMA match exceeds uncompressed size");
+                    }
                 }
                 for _ in 0..len {
                     let b = out[out.len() - back];
@@ -2690,97 +2790,13 @@ impl LzmaDecoderState {
                 }
             }
         }
-        Ok(rd.pos)
     }
 }
 
 #[allow(dead_code)]
 fn decode_lzma2(src: &[u8], dict_prop: u8) -> Result<Vec<u8>, &'static str> {
-    let dict_size = if dict_prop > 40 {
-        return Err("invalid LZMA2 dictionary size property");
-    } else if dict_prop == 40 {
-        u32::MAX as usize
-    } else {
-        ((2 | ((dict_prop as usize) & 1)) << ((dict_prop as usize / 2) + 11)).min(128 * 1024 * 1024)
-    };
-    let mut dec = LzmaDecoderState::new(3, 0, 2, dict_size)?;
-    let mut out = Vec::new();
     let mut pos = 0usize;
-    let mut need_dict_reset = true;
-    let mut need_props = true;
-    while pos < src.len() {
-        let ctrl = src[pos];
-        pos += 1;
-        if ctrl == 0x00 {
-            return Ok(out);
-        }
-        if ctrl >= 0x80 {
-            let mode = (ctrl >> 5) & 3;
-            let reset_dict = mode == 3;
-            let reset_state = mode >= 1;
-            let has_props = mode >= 2;
-            if (need_dict_reset && !reset_dict) || (need_props && !has_props) {
-                return Err("LZMA2 chunk missing reset/props");
-            }
-            if pos + 4 > src.len() {
-                return Err("truncated LZMA2 chunk header");
-            }
-            let unc_sz = ((((ctrl & 0x1F) as usize) << 16)
-                | ((src[pos] as usize) << 8)
-                | (src[pos + 1] as usize))
-                + 1;
-            let comp_sz = (((src[pos + 2] as usize) << 8) | (src[pos + 3] as usize)) + 1;
-            pos += 4;
-            if has_props {
-                if pos >= src.len() {
-                    return Err("truncated LZMA2 props byte");
-                }
-                let prop = src[pos] as u32;
-                pos += 1;
-                if prop >= 225 {
-                    return Err("invalid LZMA2 properties");
-                }
-                let lc = prop % 9;
-                let rem = prop / 9;
-                let lp = rem % 5;
-                let pb = rem / 5;
-                dec.reset_state(lc, lp, pb)?;
-                need_props = false;
-            } else if reset_state {
-                dec.reset_state(dec.lc, dec.lp, dec.pb)?;
-            }
-            if reset_dict {
-                need_dict_reset = false;
-            }
-            if pos + comp_sz > src.len() {
-                return Err("truncated LZMA2 compressed payload");
-            }
-            dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), &mut out)?;
-            pos += comp_sz;
-        } else if ctrl <= 0x02 {
-            let reset_dict = ctrl == 0x01;
-            if !reset_dict && need_dict_reset {
-                return Err("uncompressed chunk before dict reset");
-            }
-            if pos + 2 > src.len() {
-                return Err("truncated uncompressed LZMA2 header");
-            }
-            let unc_sz = (((src[pos] as usize) << 8) | (src[pos + 1] as usize)) + 1;
-            pos += 2;
-            if pos + unc_sz > src.len() {
-                return Err("truncated uncompressed LZMA2 payload");
-            }
-            out.extend_from_slice(&src[pos..pos + unc_sz]);
-            pos += unc_sz;
-            if reset_dict {
-                need_dict_reset = false;
-                need_props = true;
-            }
-        } else {
-            return Err("invalid LZMA2 control byte");
-        }
-    }
-    Err("missing LZMA2 end marker")
+    decode_lzma2_with_len(src, dict_prop, &mut pos)
 }
 
 fn parse_lzma_alone_header(src: &[u8]) -> Result<(u32, u32, u32, u32, Option<u64>), &'static str> {
@@ -2803,32 +2819,75 @@ fn parse_lzma_alone_header(src: &[u8]) -> Result<(u32, u32, u32, u32, Option<u64
     Ok((lc, lp, pb, dict_size, unc))
 }
 
+fn is_auto_lzma_header(src: &[u8]) -> bool {
+    let Ok((_, _, _, dict_size, unc)) = parse_lzma_alone_header(src) else {
+        return false;
+    };
+    if dict_size != u32::MAX {
+        if dict_size == 0 {
+            return false;
+        }
+        let mut d = dict_size - 1;
+        d |= d >> 2;
+        d |= d >> 3;
+        d |= d >> 4;
+        d |= d >> 8;
+        d |= d >> 16;
+        d = d.wrapping_add(1);
+        if d != dict_size {
+            return false;
+        }
+    }
+    if let Some(u) = unc {
+        if u > (1u64 << 38) {
+            return false;
+        }
+    }
+    true
+}
+
 fn decode_lzma_alone(src: &[u8]) -> Result<Vec<u8>, &'static str> {
     let (lc, lp, pb, dict_size, unc) = parse_lzma_alone_header(src)?;
     let mut dec = LzmaDecoderState::new(lc, lp, pb, dict_size as usize)?;
     let mut out = Vec::new();
-    dec.decode_chunk(&src[13..], unc.map(|u| u as usize), &mut out)?;
+    let expected = match unc {
+        Some(u) => Some(usize::try_from(u).map_err(|_| "uncompressed size overflow")?),
+        None => None,
+    };
+    dec.decode_chunk(&src[13..], expected, true, &mut out)?;
     Ok(out)
 }
 
-fn decode_lzip(src: &[u8]) -> Result<Vec<u8>, &'static str> {
-    if src.len() < 26 || &src[0..4] != b"LZIP" || src[4] != 1 {
+fn decode_lzip_with_ignore(src: &[u8], ignore_check: bool) -> Result<Vec<u8>, &'static str> {
+    if src.len() < 18 || &src[0..4] != b"LZIP" {
         return Err("Not an lzip file");
     }
     let mut out = Vec::new();
     let mut pos = 0usize;
     while pos < src.len() {
-        if pos + 26 > src.len() || &src[pos..pos + 4] != b"LZIP" || src[pos + 4] != 1 {
+        if pos > 0 && !src[pos..].starts_with(b"LZIP") {
+            break;
+        }
+        if pos + 6 > src.len() || &src[pos..pos + 4] != b"LZIP" {
             return Err("corrupted lzip stream");
         }
+        let ver = src[pos + 4];
+        if ver > 1 {
+            return Err("Unsupported lzip format version");
+        }
+        let footer_size = if ver == 0 { 12usize } else { 20usize };
         let ds_byte = src[pos + 5];
-        let base_sz = 1usize << (ds_byte & 0x1F);
-        let dict_sz = base_sz - ((base_sz / 16) * ((ds_byte >> 5) as usize));
+        let b2log = (ds_byte & 0x1F) as u32;
+        let fracnum = (ds_byte >> 5) as u32;
+        if b2log < 12 || b2log > 29 || (b2log == 12 && fracnum > 0) {
+            return Err("invalid lzip dictionary size");
+        }
+        let dict_sz = (1usize << b2log) - ((fracnum as usize) << (b2log - 4));
         let mut dec = LzmaDecoderState::new(3, 0, 2, dict_sz)?;
         let member_out_start = out.len();
-        let used = dec.decode_chunk(&src[pos + 6..], None, &mut out)?;
+        let used = dec.decode_chunk(&src[pos + 6..], None, true, &mut out)?;
         let tr = pos + 6 + used;
-        if tr + 20 > src.len() {
+        if tr + footer_size > src.len() {
             return Err("truncated lzip trailer");
         }
         let exp_crc = u32::from_le_bytes([src[tr], src[tr + 1], src[tr + 2], src[tr + 3]]);
@@ -2836,19 +2895,28 @@ fn decode_lzip(src: &[u8]) -> Result<Vec<u8>, &'static str> {
             src[tr + 4], src[tr + 5], src[tr + 6], src[tr + 7],
             src[tr + 8], src[tr + 9], src[tr + 10], src[tr + 11],
         ]);
-        let exp_mem_sz = u64::from_le_bytes([
-            src[tr + 12], src[tr + 13], src[tr + 14], src[tr + 15],
-            src[tr + 16], src[tr + 17], src[tr + 18], src[tr + 19],
-        ]);
-        if crc32(&out[member_out_start..]) != exp_crc
-            || (out.len() - member_out_start) as u64 != exp_data_sz
-            || (26 + used) as u64 != exp_mem_sz
-        {
-            return Err("lzip checksum/size mismatch");
+        if !ignore_check && crc32(&out[member_out_start..]) != exp_crc {
+            return Err("lzip CRC32 mismatch");
         }
-        pos = tr + 20;
+        if (out.len() - member_out_start) as u64 != exp_data_sz {
+            return Err("lzip data size mismatch");
+        }
+        if ver > 0 {
+            let exp_mem_sz = u64::from_le_bytes([
+                src[tr + 12], src[tr + 13], src[tr + 14], src[tr + 15],
+                src[tr + 16], src[tr + 17], src[tr + 18], src[tr + 19],
+            ]);
+            if (6 + used + footer_size) as u64 != exp_mem_sz {
+                return Err("lzip member size mismatch");
+            }
+        }
+        pos = tr + footer_size;
     }
     Ok(out)
+}
+
+fn decode_lzip(src: &[u8]) -> Result<Vec<u8>, &'static str> {
+    decode_lzip_with_ignore(src, false)
 }
 
 // ---- `.xz` Multi-Stream Container Parser / Decoder ----
@@ -2871,20 +2939,45 @@ struct XzStreamInfo {
     blocks: Vec<XzBlockInfo>,
 }
 
-fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<&mut Vec<XzStreamInfo>>, mut dst: Option<&mut Vec<u8>>) -> Result<(), &'static str> {
+fn validate_nonlast_filter(fid: u64, props: &[u8]) -> Result<(), &'static str> {
+    match fid {
+        FILTER_DELTA => {
+            if props.len() != 1 {
+                return Err("Invalid Delta filter properties");
+            }
+            Ok(())
+        }
+        FILTER_X86
+        | FILTER_POWERPC
+        | FILTER_IA64
+        | FILTER_ARM
+        | FILTER_ARMTHUMB
+        | FILTER_SPARC
+        | FILTER_ARM64
+        | FILTER_RISCV => {
+            if !props.is_empty() && props.len() != 4 {
+                return Err("Invalid BCJ filter properties");
+            }
+            Ok(())
+        }
+        _ => Err("Unsupported filter in xz block"),
+    }
+}
+
+fn decode_xz_container(
+    src: &[u8],
+    ignore_check: bool,
+    mut collect_info: Option<&mut Vec<XzStreamInfo>>,
+    mut dst: Option<&mut Vec<u8>>,
+) -> Result<bool, &'static str> {
     if src.len() < 24 {
         return Err("File is too small to be an xz file");
     }
     let mut pos = 0usize;
     let mut total_uncomp = 0u64;
+    let mut saw_unsupported_check = false;
 
     while pos < src.len() {
-        while pos < src.len() && src[pos] == 0 {
-            pos += 1;
-        }
-        if pos == src.len() {
-            break;
-        }
         let stream_start = pos;
         let stream_unc_start = total_uncomp;
         if pos + 12 > src.len() || &src[pos..pos + 6] != XZ_HEADER_MAGIC {
@@ -2895,6 +2988,9 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
             return Err("Unsupported stream header flags");
         }
         let check = CheckType::from_id(flags[1])?;
+        if !check.is_supported() {
+            saw_unsupported_check = true;
+        }
         let hdr_crc = u32::from_le_bytes([src[pos + 8], src[pos + 9], src[pos + 10], src[pos + 11]]);
         if hdr_crc != crc32(&flags) {
             return Err("Stream header CRC mismatch");
@@ -2929,19 +3025,39 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
                 return Err("Block header CRC mismatch");
             }
             let bflags = bh_slice[1];
+            if (bflags & 0x3C) != 0 {
+                return Err("Unsupported block header flags");
+            }
             let n_filters = ((bflags & 3) + 1) as usize;
             let has_comp = (bflags & 0x40) != 0;
             let has_unc = (bflags & 0x80) != 0;
             let mut bp = 2usize;
-            if has_comp {
-                let _ = decode_vli(&bh_slice[..hdr_len - 4], &mut bp)?;
-            }
-            if has_unc {
-                let _ = decode_vli(&bh_slice[..hdr_len - 4], &mut bp)?;
-            }
+            let exp_comp_size = if has_comp {
+                let c = decode_vli(&bh_slice[..hdr_len - 4], &mut bp)?;
+                if c == 0 {
+                    return Err("Block compressed size cannot be zero");
+                }
+                let unpadded = c
+                    .checked_add(hdr_len as u64 + check.size() as u64)
+                    .ok_or("Block compressed size overflow")?;
+                if unpadded > XZ_UNPADDED_MAX {
+                    return Err("Block compressed size exceeds maximum");
+                }
+                Some(c)
+            } else {
+                None
+            };
+            let exp_unc_size = if has_unc {
+                Some(decode_vli(&bh_slice[..hdr_len - 4], &mut bp)?)
+            } else {
+                None
+            };
             let mut filters = Vec::with_capacity(n_filters);
             for _ in 0..n_filters {
                 let fid = decode_vli(&bh_slice[..hdr_len - 4], &mut bp)?;
+                if fid >= 0x4000_0000_0000_0000 {
+                    return Err("Reserved filter ID");
+                }
                 let plen = decode_vli(&bh_slice[..hdr_len - 4], &mut bp)? as usize;
                 if bp + plen > hdr_len - 4 {
                     return Err("Filter props exceed block header");
@@ -2950,19 +3066,44 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
                 bp += plen;
                 filters.push((fid, props.to_vec()));
             }
+            while bp < hdr_len - 4 {
+                if bh_slice[bp] != 0x00 {
+                    return Err("Unsupported block header padding");
+                }
+                bp += 1;
+            }
             pos += hdr_len;
 
-            // Last filter must be LZMA2
+            // Last filter must be LZMA2; all prior filters must be supported non-LZMA2 filters
             let (last_id, last_props) = filters.pop().ok_or("Empty filter chain")?;
             if last_id != FILTER_LZMA2 || last_props.len() != 1 {
                 return Err("Unsupported last filter in xz block");
+            }
+            for (fid, props) in &filters {
+                validate_nonlast_filter(*fid, props)?;
             }
             let dict_prop = last_props[0];
 
             // Decode LZMA2 tracking exact bytes consumed
             let payload_start = pos;
-            let decoded_raw = decode_lzma2_with_len(&src[pos..], dict_prop, &mut pos)?;
+            let comp_end = match exp_comp_size {
+                Some(c) => {
+                    let c_usize = usize::try_from(c).map_err(|_| "Block compressed size overflow")?;
+                    let end = payload_start.checked_add(c_usize).ok_or("Block compressed size overflow")?;
+                    if end > src.len() {
+                        return Err("Truncated block compressed data");
+                    }
+                    end
+                }
+                None => src.len(),
+            };
+            let decoded_raw = decode_lzma2_with_len(&src[pos..comp_end], dict_prop, &mut pos)?;
             let comp_len = pos - payload_start;
+            if let Some(c) = exp_comp_size {
+                if comp_len as u64 != c {
+                    return Err("Block compressed size mismatch");
+                }
+            }
             while (pos - payload_start) % 4 != 0 {
                 if pos >= src.len() || src[pos] != 0 {
                     return Err("Invalid block padding");
@@ -2989,7 +3130,12 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
                     }
                 }
             }
-            if !ignore_check && check != CheckType::None {
+            if let Some(u) = exp_unc_size {
+                if plain.len() as u64 != u {
+                    return Err("Block uncompressed size mismatch");
+                }
+            }
+            if !ignore_check && check.is_supported() && check != CheckType::None {
                 let expected = compute_check(check, &plain);
                 if &src[pos..pos + check.size()] != expected.as_slice() {
                     return Err("Compressed data check failed");
@@ -3007,7 +3153,10 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
                 uncomp_size: unc_sz,
                 check,
             });
-            total_uncomp += unc_sz;
+            total_uncomp = total_uncomp
+                .checked_add(unc_sz)
+                .filter(|&v| v <= XZ_VLI_MAX)
+                .ok_or("Uncompressed size overflow")?;
             if let Some(ref mut d) = dst {
                 d.extend_from_slice(&plain);
             }
@@ -3023,7 +3172,7 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
         for &(exp_u, exp_unc) in &records {
             let u = decode_vli(src, &mut ip)?;
             let unc = decode_vli(src, &mut ip)?;
-            if u != exp_u || unc != exp_unc {
+            if u < XZ_UNPADDED_MIN || u > XZ_UNPADDED_MAX || u != exp_u || unc != exp_unc {
                 return Err("Index record size mismatch");
             }
         }
@@ -3041,6 +3190,7 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
             return Err("Index CRC mismatch");
         }
         pos = ip + 4;
+        let idx_total_size = (pos - idx_start) as u64;
 
         // Parse & verify Stream Footer
         if pos + 12 > src.len() || &src[pos + 10..pos + 12] != XZ_FOOTER_MAGIC {
@@ -3049,6 +3199,10 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
         let fcrc = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
         if fcrc != crc32(&src[pos + 4..pos + 10]) {
             return Err("Stream footer CRC mismatch");
+        }
+        let bwd_size = u32::from_le_bytes([src[pos + 4], src[pos + 5], src[pos + 6], src[pos + 7]]) as u64;
+        if (bwd_size + 1) * 4 != idx_total_size {
+            return Err("Stream footer backward size mismatch");
         }
         if src[pos + 8] != flags[0] || src[pos + 9] != flags[1] {
             return Err("Stream footer flags mismatch");
@@ -3072,7 +3226,154 @@ fn decode_xz_container(src: &[u8], ignore_check: bool, mut collect_info: Option<
             });
         }
     }
-    Ok(())
+    Ok(saw_unsupported_check)
+}
+
+fn parse_xz_index_info(src: &[u8]) -> Result<(Vec<XzStreamInfo>, bool), &'static str> {
+    if src.len() < 24 {
+        return Err("File is too small to be an xz file");
+    }
+    let mut end = src.len();
+    let mut saw_unsupported_check = false;
+    let mut file_uncomp_total = 0u64;
+    let mut streams_rev: Vec<XzStreamInfo> = Vec::new();
+
+    while end > 0 {
+        let mut pad = 0u64;
+        while end >= 4 && src[end - 4..end] == [0, 0, 0, 0] {
+            end -= 4;
+            pad += 4;
+        }
+        if end == 0 {
+            return Err("File format not recognized");
+        }
+        if end < 24 {
+            return Err("Missing or invalid stream footer");
+        }
+        let f_off = end - 12;
+        if &src[f_off + 10..end] != XZ_FOOTER_MAGIC {
+            return Err("Missing or invalid stream footer");
+        }
+        let fcrc = u32::from_le_bytes([src[f_off], src[f_off + 1], src[f_off + 2], src[f_off + 3]]);
+        if fcrc != crc32(&src[f_off + 4..f_off + 10]) {
+            return Err("Stream footer CRC mismatch");
+        }
+        let f_flags = [src[f_off + 8], src[f_off + 9]];
+        if f_flags[0] != 0 {
+            return Err("Unsupported stream flags");
+        }
+        let check = CheckType::from_id(f_flags[1])?;
+        if !check.is_supported() {
+            saw_unsupported_check = true;
+        }
+        let bwd = u32::from_le_bytes([src[f_off + 4], src[f_off + 5], src[f_off + 6], src[f_off + 7]]) as u64;
+        let idx_size = (bwd + 1) * 4;
+        if idx_size < 8 || idx_size > (f_off as u64).saturating_sub(12) {
+            return Err("Invalid stream backward size");
+        }
+        let idx_start = f_off - (idx_size as usize);
+        if src[idx_start] != 0x00 {
+            return Err("Invalid index indicator");
+        }
+        let idx_crc = u32::from_le_bytes([
+            src[f_off - 4],
+            src[f_off - 3],
+            src[f_off - 2],
+            src[f_off - 1],
+        ]);
+        if idx_crc != crc32(&src[idx_start..f_off - 4]) {
+            return Err("Index CRC mismatch");
+        }
+        let idx_body = &src[..f_off - 4];
+        let mut ip = idx_start + 1;
+        let n_rec_u64 = decode_vli(idx_body, &mut ip)?;
+        let n_rec = usize::try_from(n_rec_u64).map_err(|_| "Index record count overflow")?;
+        if n_rec > (f_off - 4 - ip) / 2 {
+            return Err("Truncated index records");
+        }
+        let mut blocks = Vec::with_capacity(n_rec);
+        let mut blocks_comp_total = 0u64;
+        let mut stream_uncomp = 0u64;
+        for _ in 0..n_rec {
+            let unpadded = decode_vli(idx_body, &mut ip)?;
+            let uncomp = decode_vli(idx_body, &mut ip)?;
+            if unpadded < XZ_UNPADDED_MIN || unpadded > XZ_UNPADDED_MAX || uncomp > XZ_VLI_MAX {
+                return Err("Invalid index record");
+            }
+            stream_uncomp = stream_uncomp
+                .checked_add(uncomp)
+                .filter(|&v| v <= XZ_VLI_MAX)
+                .ok_or("Index uncompressed size overflow")?;
+            file_uncomp_total = file_uncomp_total
+                .checked_add(uncomp)
+                .filter(|&v| v <= XZ_VLI_MAX)
+                .ok_or("Index uncompressed size overflow")?;
+            let total_blk = (unpadded + 3) & !3;
+            blocks_comp_total = blocks_comp_total
+                .checked_add(total_blk)
+                .filter(|&v| v <= XZ_UNPADDED_MAX)
+                .ok_or("Index compressed size overflow")?;
+            blocks.push(XzBlockInfo {
+                comp_offset: 0,
+                uncomp_offset: 0,
+                total_size: total_blk,
+                uncomp_size: uncomp,
+                check,
+            });
+        }
+        while ip < f_off - 4 {
+            if src[ip] != 0x00 {
+                return Err("Invalid index padding");
+            }
+            ip += 1;
+        }
+        if idx_start < 12 || blocks_comp_total > (idx_start - 12) as u64 {
+            return Err("Index blocks exceed stream size");
+        }
+        let stream_start = idx_start - 12 - (blocks_comp_total as usize);
+        if &src[stream_start..stream_start + 6] != XZ_HEADER_MAGIC {
+            return Err("File format not recognized");
+        }
+        if src[stream_start + 6..stream_start + 8] != f_flags {
+            return Err("Stream header/footer flags mismatch");
+        }
+        let hcrc = u32::from_le_bytes([
+            src[stream_start + 8],
+            src[stream_start + 9],
+            src[stream_start + 10],
+            src[stream_start + 11],
+        ]);
+        if hcrc != crc32(&f_flags) {
+            return Err("Stream header CRC mismatch");
+        }
+
+        streams_rev.push(XzStreamInfo {
+            comp_offset: stream_start as u64,
+            uncomp_offset: 0,
+            comp_size: (end - stream_start) as u64 - pad,
+            uncomp_size: stream_uncomp,
+            check,
+            padding: pad,
+            blocks,
+        });
+        end = stream_start;
+    }
+
+    streams_rev.reverse();
+    let mut running_unc = 0u64;
+    for st in &mut streams_rev {
+        st.uncomp_offset = running_unc;
+        let mut blk_comp = st.comp_offset + 12;
+        let mut blk_unc = running_unc;
+        for bl in &mut st.blocks {
+            bl.comp_offset = blk_comp;
+            bl.uncomp_offset = blk_unc;
+            blk_comp += bl.total_size;
+            blk_unc += bl.uncomp_size;
+        }
+        running_unc += st.uncomp_size;
+    }
+    Ok((streams_rev, saw_unsupported_check))
 }
 
 fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> Result<Vec<u8>, &'static str> {
@@ -3131,12 +3432,17 @@ fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> R
                 dec.reset_state(dec.lc, dec.lp, dec.pb)?;
             }
             if reset_dict {
+                dec.reset_dict(out.len());
                 need_dict_reset = false;
             }
             if pos + comp_sz > src.len() {
                 return Err("truncated LZMA2 compressed payload");
             }
-            dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), &mut out)?;
+            let before_out = out.len();
+            let used = dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), false, &mut out)?;
+            if used != comp_sz || out.len() != before_out + unc_sz {
+                return Err("LZMA2 chunk size mismatch");
+            }
             pos += comp_sz;
         } else if ctrl <= 0x02 {
             let reset_dict = ctrl == 0x01;
@@ -3151,12 +3457,13 @@ fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> R
             if pos + unc_sz > src.len() {
                 return Err("truncated uncompressed LZMA2 payload");
             }
-            out.extend_from_slice(&src[pos..pos + unc_sz]);
-            pos += unc_sz;
             if reset_dict {
+                dec.reset_dict(out.len());
                 need_dict_reset = false;
                 need_props = true;
             }
+            out.extend_from_slice(&src[pos..pos + unc_sz]);
+            pos += unc_sz;
         } else {
             return Err("invalid LZMA2 control byte");
         }
@@ -3251,10 +3558,110 @@ fn emit_doc(prog: &[u8], applet: &[u8], flag: &[u8], sys: &mut dyn Sys) -> Optio
 
 // ---- `xz` / `unxz` / `xzcat` / `lzma` / `unlzma` / `lzcat` ----
 
+fn validate_suffix(s: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>, ()> {
+    if s.is_empty() || s.contains(&b'/') {
+        write_all_stderr(sys, b"xz: Invalid filename suffix\n");
+        return Err(());
+    }
+    Ok(s.to_vec())
+}
+
+fn strip_file_suffix<'a>(name: &'a [u8], suf: &[u8]) -> Option<&'a [u8]> {
+    if name.len() > suf.len() && name[name.len() - suf.len() - 1] != b'/' && name.ends_with(suf) {
+        Some(&name[..name.len() - suf.len()])
+    } else {
+        None
+    }
+}
+
+fn parse_size_arg(s: &[u8]) -> Option<u32> {
+    let (digits, mult) = if let Some(d) = s.strip_suffix(b"KiB") {
+        (d, 1024u64)
+    } else if let Some(d) = s.strip_suffix(b"MiB") {
+        (d, 1024u64 * 1024)
+    } else if let Some(d) = s.strip_suffix(b"GiB") {
+        (d, 1024u64 * 1024 * 1024)
+    } else if let Some(d) = s.strip_suffix(b"k").or_else(|| s.strip_suffix(b"K")) {
+        (d, 1024u64)
+    } else if let Some(d) = s.strip_suffix(b"m").or_else(|| s.strip_suffix(b"M")) {
+        (d, 1024u64 * 1024)
+    } else {
+        (s, 1u64)
+    };
+    let val = core::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
+    u32::try_from(val.checked_mul(mult)?).ok()
+}
+
+struct LzmaFilterOverrides {
+    lc: Option<u32>,
+    lp: Option<u32>,
+    pb: Option<u32>,
+    dict_size: Option<u32>,
+}
+
+fn parse_lzma_filter_spec(
+    spec: &[u8],
+    preset: &mut u32,
+    extreme: &mut bool,
+    ovr: &mut LzmaFilterOverrides,
+) {
+    if spec.is_empty() {
+        return;
+    }
+    for part in spec.split(|&b| b == b',') {
+        if let Some(val) = part.strip_prefix(b"preset=") {
+            if let Some(rest) = val.strip_suffix(b"e") {
+                if let Some(n) = core::str::from_utf8(rest).ok().and_then(|s| s.parse::<u32>().ok()) {
+                    *preset = n.min(9);
+                    *extreme = true;
+                }
+            } else if let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok()) {
+                *preset = n.min(9);
+                *extreme = false;
+            }
+        } else if let Some(val) = part.strip_prefix(b"lc=") {
+            ovr.lc = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
+        } else if let Some(val) = part.strip_prefix(b"lp=") {
+            ovr.lp = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
+        } else if let Some(val) = part.strip_prefix(b"pb=") {
+            ovr.pb = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
+        } else if let Some(val) = part.strip_prefix(b"dict=") {
+            ovr.dict_size = parse_size_arg(val);
+        }
+    }
+}
+
+fn read_files_list(
+    path: Option<&[u8]>,
+    sep: u8,
+    inputs: &mut Vec<Vec<u8>>,
+    sys: &mut dyn Sys,
+) -> Result<(), ()> {
+    let data = match path {
+        Some(p) if !p.is_empty() && p != b"-" => match sys.read_file(p) {
+            Ok(d) => d,
+            Err(_) => {
+                let mut msg = b"xz: ".to_vec();
+                msg.extend_from_slice(p);
+                msg.extend_from_slice(b": No such file or directory\n");
+                write_all_stderr(sys, &msg);
+                return Err(());
+            }
+        },
+        _ => read_all_stdin(sys).map_err(|_| ())?,
+    };
+    for line in data.split(|&b| b == sep) {
+        if !line.is_empty() {
+            inputs.push(line.to_vec());
+        }
+    }
+    Ok(())
+}
+
 fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let is_lzma_name = matches!(applet, b"lzma" | b"unlzma" | b"lzcat");
     let mut decompress = matches!(applet, b"unxz" | b"xzcat" | b"unlzma" | b"lzcat");
-    let mut to_stdout = matches!(applet, b"xzcat" | b"lzcat");
+    let mut explicit_stdout = matches!(applet, b"xzcat" | b"lzcat");
     let mut test_only = false;
     let mut list_only = false;
     let mut keep = false;
@@ -3263,9 +3670,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
     let mut no_warn = false;
     let mut verbose = 0u32;
     let mut ignore_check = false;
-    let mut format = if is_lzma_name && !decompress {
-        FormatMode::Lzma
-    } else if is_lzma_name {
+    let mut format = if is_lzma_name {
         FormatMode::Lzma
     } else {
         FormatMode::Auto
@@ -3276,7 +3681,15 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
     let mut single_thread = false;
     let mut custom_suffix: Option<Vec<u8>> = None;
     let mut prefilters: Vec<PreFilter> = Vec::new();
+    let mut raw_use_lzma1 = false;
+    let mut lzma_ovr = LzmaFilterOverrides {
+        lc: None,
+        lp: None,
+        pb: None,
+        dict_size: None,
+    };
     let mut inputs: Vec<Vec<u8>> = Vec::new();
+    let mut used_files_opt = false;
     let mut after_dd = false;
 
     let mut i = 0usize;
@@ -3314,7 +3727,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
             } else if a == b"--force" {
                 force = true;
             } else if a == b"--stdout" || a == b"--to-stdout" {
-                to_stdout = true;
+                explicit_stdout = true;
             } else if a == b"--quiet" {
                 quiet += 1;
             } else if a == b"--no-warn" {
@@ -3365,15 +3778,31 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                     _ => return 1,
                 };
             } else if let Some(rest) = a.strip_prefix(b"--suffix=") {
-                custom_suffix = Some(rest.to_vec());
+                let Ok(s) = validate_suffix(rest, sys) else {
+                    return 1;
+                };
+                custom_suffix = Some(s);
             } else if a == b"--suffix" && i + 1 < args.len() {
                 i += 1;
-                custom_suffix = Some(args[i].to_vec());
+                let Ok(s) = validate_suffix(args[i], sys) else {
+                    return 1;
+                };
+                custom_suffix = Some(s);
             } else if let Some(rest) = a.strip_prefix(b"--threads=") {
                 single_thread = rest == b"1";
             } else if a == b"--threads" && i + 1 < args.len() {
                 i += 1;
                 single_thread = args[i] == b"1";
+            } else if a == b"--lzma1" {
+                raw_use_lzma1 = true;
+            } else if let Some(rest) = a.strip_prefix(b"--lzma1=") {
+                raw_use_lzma1 = true;
+                parse_lzma_filter_spec(rest, &mut preset, &mut extreme, &mut lzma_ovr);
+            } else if a == b"--lzma2" {
+                raw_use_lzma1 = false;
+            } else if let Some(rest) = a.strip_prefix(b"--lzma2=") {
+                raw_use_lzma1 = false;
+                parse_lzma_filter_spec(rest, &mut preset, &mut extreme, &mut lzma_ovr);
             } else if a == b"--x86" {
                 prefilters.push(PreFilter::Bcj(FILTER_X86, 0));
             } else if a == b"--powerpc" {
@@ -3395,15 +3824,25 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
             } else if let Some(rest) = a.strip_prefix(b"--delta=dist=") {
                 let d = core::str::from_utf8(rest).unwrap_or("1").parse::<u8>().unwrap_or(1);
                 prefilters.push(PreFilter::Delta(d));
-            } else if a.starts_with(b"--files") && i + 1 < args.len() {
-                let sep = if a == b"--files0" { b'\0' } else { b'\n' };
-                i += 1;
-                if let Ok(fl) = sys.read_file(args[i]) {
-                    for line in fl.split(|&b| b == sep) {
-                        if !line.is_empty() {
-                            inputs.push(line.to_vec());
-                        }
-                    }
+            } else if let Some(rest) = a.strip_prefix(b"--files=") {
+                used_files_opt = true;
+                if read_files_list(Some(rest), b'\n', &mut inputs, sys).is_err() {
+                    return 1;
+                }
+            } else if let Some(rest) = a.strip_prefix(b"--files0=") {
+                used_files_opt = true;
+                if read_files_list(Some(rest), b'\0', &mut inputs, sys).is_err() {
+                    return 1;
+                }
+            } else if a == b"--files" {
+                used_files_opt = true;
+                if read_files_list(None, b'\n', &mut inputs, sys).is_err() {
+                    return 1;
+                }
+            } else if a == b"--files0" {
+                used_files_opt = true;
+                if read_files_list(None, b'\0', &mut inputs, sys).is_err() {
+                    return 1;
                 }
             }
             i += 1;
@@ -3422,7 +3861,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                     b'l' => list_only = true,
                     b'k' => keep = true,
                     b'f' => force = true,
-                    b'c' => to_stdout = true,
+                    b'c' => explicit_stdout = true,
                     b'q' => quiet += 1,
                     b'Q' => no_warn = true,
                     b'v' => verbose += 1,
@@ -3474,7 +3913,10 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                         } else {
                             return 1;
                         };
-                        custom_suffix = Some(rest.to_vec());
+                        let Ok(s) = validate_suffix(rest, sys) else {
+                            return 1;
+                        };
+                        custom_suffix = Some(s);
                         break;
                     }
                     b'T' => {
@@ -3506,7 +3948,19 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         i += 1;
     }
 
-    let _ = no_warn;
+    if format == FormatMode::Raw
+        && custom_suffix.is_none()
+        && !explicit_stdout
+        && !test_only
+        && !list_only
+        && (used_files_opt || inputs.iter().any(|p| p.as_slice() != b"-"))
+    {
+        write_all_stderr(
+            sys,
+            b"xz: With --format=raw, --suffix=.SUF is required unless writing to stdout\n",
+        );
+        return 1;
+    }
 
     if list_only {
         if inputs.is_empty() {
@@ -3517,24 +3971,72 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         if verbose == 0 {
             out.extend_from_slice(b"Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename\n");
         }
+        let mut tot_streams = 0u64;
+        let mut tot_blocks = 0u64;
+        let mut tot_comp = 0u64;
+        let mut tot_uncomp = 0u64;
+        let mut tot_pad = 0u64;
+        let mut saw_unsup = false;
+
         for (idx, p) in inputs.iter().enumerate() {
             let Ok(data) = sys.read_file(p) else {
                 write_all_stderr(sys, b"xz: cannot open file\n");
                 return 1;
             };
-            let mut streams = Vec::new();
-            if let Err(e) = decode_xz_container(&data, true, Some(&mut streams), None) {
-                if quiet < 2 {
-                    let msg = alloc::format!("xz: {}: {}\n", core::str::from_utf8(p).unwrap_or("?"), e);
-                    write_all_stderr(sys, msg.as_bytes());
+            let (streams, file_unsup) = match parse_xz_index_info(&data) {
+                Ok(r) => r,
+                Err(e) => {
+                    if quiet < 2 {
+                        let msg = alloc::format!("xz: {}: {}\n", core::str::from_utf8(p).unwrap_or("?"), e);
+                        write_all_stderr(sys, msg.as_bytes());
+                    }
+                    return 1;
                 }
-                return 1;
+            };
+            if file_unsup {
+                saw_unsup = true;
             }
             let strm_cnt = streams.len();
             let blk_cnt: usize = streams.iter().map(|s| s.blocks.len()).sum();
             let comp_tot = data.len() as u64;
-            let unc_tot: u64 = streams.iter().map(|s| s.uncomp_size).sum();
+            let mut unc_tot = 0u64;
+            for s in &streams {
+                unc_tot = match unc_tot.checked_add(s.uncomp_size) {
+                    Some(v) => v,
+                    None => {
+                        write_all_stderr(sys, b"xz: Uncompressed size overflow\n");
+                        return 1;
+                    }
+                };
+            }
             let pad_tot: u64 = streams.iter().map(|s| s.padding).sum();
+
+            let Some(ns) = tot_streams.checked_add(strm_cnt as u64) else {
+                write_all_stderr(sys, b"xz: Total stream count overflow\n");
+                return 1;
+            };
+            let Some(nb) = tot_blocks.checked_add(blk_cnt as u64) else {
+                write_all_stderr(sys, b"xz: Total block count overflow\n");
+                return 1;
+            };
+            let Some(nc) = tot_comp.checked_add(comp_tot) else {
+                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
+                return 1;
+            };
+            let Some(nu) = tot_uncomp.checked_add(unc_tot) else {
+                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
+                return 1;
+            };
+            let Some(np) = tot_pad.checked_add(pad_tot) else {
+                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
+                return 1;
+            };
+            tot_streams = ns;
+            tot_blocks = nb;
+            tot_comp = nc;
+            tot_uncomp = nu;
+            tot_pad = np;
+
             let ratio_s = format_ratio(comp_tot, unc_tot);
             let chk_s = streams.first().map_or("None", |s| s.check.name());
 
@@ -3618,18 +4120,42 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                 }
             }
         }
+        let _ = tot_pad;
+        if inputs.len() > 1 && verbose == 0 {
+            out.extend_from_slice(b"-------------------------------------------------------------------------------\n");
+            let tot_line = alloc::format!(
+                "{:>5} {:>7} {:>12} {:>12}  {:>5}  {:<7} {} files\n",
+                tot_streams,
+                tot_blocks,
+                xz_si_size(tot_comp),
+                xz_si_size(tot_uncomp),
+                format_ratio(tot_comp, tot_uncomp),
+                "---",
+                inputs.len()
+            );
+            out.extend_from_slice(tot_line.as_bytes());
+        }
         let _ = write_all_stdout(sys, &out);
-        return 0;
+        return if saw_unsup && !ignore_check && !no_warn { 2 } else { 0 };
     }
 
     if inputs.is_empty() {
         inputs.push(b"-".to_vec());
-        if !test_only {
-            to_stdout = true;
-        }
     }
 
-    let opt = lzma_preset(preset, extreme);
+    let mut opt = lzma_preset(preset, extreme);
+    if let Some(lc) = lzma_ovr.lc {
+        opt.lc = lc;
+    }
+    if let Some(lp) = lzma_ovr.lp {
+        opt.lp = lp;
+    }
+    if let Some(pb) = lzma_ovr.pb {
+        opt.pb = pb;
+    }
+    if let Some(ds) = lzma_ovr.dict_size {
+        opt.dict_size = ds.max(4096);
+    }
     let mut exit_code = 0i32;
 
     for inp in &inputs {
@@ -3658,30 +4184,53 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
             }
         };
 
+        let mut saw_unsup_check = false;
         let out_data = if decompress {
-            let dec_res = match format {
+            let dec_res: Result<Vec<u8>, &'static str> = match format {
                 FormatMode::Xz => {
                     let mut out = Vec::new();
-                    decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|_| out)
+                    decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|u| {
+                        saw_unsup_check = u;
+                        out
+                    })
                 }
                 FormatMode::Lzma => decode_lzma_alone(&in_data),
-                FormatMode::Lzip => decode_lzip(&in_data),
-                FormatMode::Raw => Ok(in_data.clone()),
+                FormatMode::Lzip => decode_lzip_with_ignore(&in_data, ignore_check),
+                FormatMode::Raw => decode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters),
                 FormatMode::Auto => {
                     if in_data.starts_with(XZ_HEADER_MAGIC) {
                         let mut out = Vec::new();
-                        decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|_| out)
+                        decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|u| {
+                            saw_unsup_check = u;
+                            out
+                        })
                     } else if in_data.starts_with(b"LZIP") {
-                        decode_lzip(&in_data)
-                    } else if in_data.len() >= 13 && parse_lzma_alone_header(&in_data).is_ok() {
+                        decode_lzip_with_ignore(&in_data, ignore_check)
+                    } else if in_data.len() >= 13 && is_auto_lzma_header(&in_data) {
                         decode_lzma_alone(&in_data)
+                    } else if !test_only && explicit_stdout && force {
+                        Ok(in_data.clone())
                     } else {
                         Err("File format not recognized")
                     }
                 }
             };
             match dec_res {
-                Ok(d) => d,
+                Ok(d) => {
+                    if saw_unsup_check && !ignore_check && !no_warn {
+                        if quiet == 0 {
+                            let msg = alloc::format!(
+                                "xz: {}: Unsupported type of integrity check; not verifying file integrity\n",
+                                core::str::from_utf8(inp).unwrap_or("(stdin)")
+                            );
+                            write_all_stderr(sys, msg.as_bytes());
+                        }
+                        if exit_code == 0 {
+                            exit_code = 2;
+                        }
+                    }
+                    d
+                }
                 Err(e) => {
                     if quiet < 2 {
                         let msg = alloc::format!("xz: {}: {}\n", core::str::from_utf8(inp).unwrap_or("(stdin)"), e);
@@ -3714,10 +4263,9 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                     }
                 },
                 FormatMode::Lzma => {
-                    let unknown = is_stdin || to_stdout || true; // upstream lzma --stdout writes unknown size
-                    encode_lzma_alone(&in_data, opt, unknown && (is_stdin || to_stdout))
+                    encode_lzma_alone(&in_data, opt, is_stdin || explicit_stdout)
                 }
-                FormatMode::Raw => apply_raw_filters_or_lzma2(&in_data, opt, &prefilters),
+                FormatMode::Raw => encode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters),
                 _ => {
                     write_all_stderr(sys, b"xz: format not supported for compression\n");
                     return 1;
@@ -3728,32 +4276,93 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         if test_only {
             continue;
         }
-        if to_stdout || is_stdin {
+        if explicit_stdout || is_stdin {
             if write_all_stdout(sys, &out_data).is_err() {
                 exit_code = 1;
                 continue;
             }
         } else {
-            let suffix = custom_suffix
-                .as_deref()
-                .unwrap_or(if is_lzma_name || format == FormatMode::Lzma { b".lzma" } else { b".xz" });
+            let eff_fmt = match format {
+                FormatMode::Auto => {
+                    if is_lzma_name {
+                        FormatMode::Lzma
+                    } else {
+                        FormatMode::Xz
+                    }
+                }
+                f => f,
+            };
             let dest = if decompress {
-                if let Some(s) = inp.strip_suffix(suffix) {
-                    s.to_vec()
-                } else if let Some(s) = inp.strip_suffix(b".txz") {
-                    let mut v = s.to_vec();
-                    v.extend_from_slice(b".tar");
-                    v
-                } else if let Some(s) = inp.strip_suffix(b".tlz") {
-                    let mut v = s.to_vec();
-                    v.extend_from_slice(b".tar");
-                    v
-                } else {
-                    write_all_stderr(sys, b"xz: unknown suffix\n");
-                    exit_code = 1;
-                    continue;
+                let mut found: Option<Vec<u8>> = None;
+                if format != FormatMode::Raw {
+                    if let Some(s) = strip_file_suffix(inp, b".xz") {
+                        found = Some(s.to_vec());
+                    } else if let Some(s) = strip_file_suffix(inp, b".txz") {
+                        let mut v = s.to_vec();
+                        v.extend_from_slice(b".tar");
+                        found = Some(v);
+                    } else if let Some(s) = strip_file_suffix(inp, b".lzma") {
+                        found = Some(s.to_vec());
+                    } else if let Some(s) = strip_file_suffix(inp, b".tlz") {
+                        let mut v = s.to_vec();
+                        v.extend_from_slice(b".tar");
+                        found = Some(v);
+                    } else if let Some(s) = strip_file_suffix(inp, b".lz") {
+                        found = Some(s.to_vec());
+                    }
+                }
+                if found.is_none() {
+                    if let Some(ref suf) = custom_suffix {
+                        if let Some(s) = strip_file_suffix(inp, suf) {
+                            found = Some(s.to_vec());
+                        }
+                    }
+                }
+                match found {
+                    Some(v) => v,
+                    None => {
+                        if !no_warn {
+                            if quiet == 0 {
+                                write_all_stderr(sys, b"xz: Filename has an unknown suffix, skipping\n");
+                            }
+                            if exit_code == 0 {
+                                exit_code = 2;
+                            }
+                        }
+                        continue;
+                    }
                 }
             } else {
+                let already_has = match eff_fmt {
+                    FormatMode::Xz => {
+                        strip_file_suffix(inp, b".xz").is_some()
+                            || strip_file_suffix(inp, b".txz").is_some()
+                    }
+                    FormatMode::Lzma => {
+                        strip_file_suffix(inp, b".lzma").is_some()
+                            || strip_file_suffix(inp, b".tlz").is_some()
+                    }
+                    _ => false,
+                } || custom_suffix
+                    .as_deref()
+                    .is_some_and(|s| strip_file_suffix(inp, s).is_some());
+                if already_has {
+                    if !no_warn {
+                        if quiet == 0 {
+                            write_all_stderr(sys, b"xz: File already has compressed suffix, skipping\n");
+                        }
+                        if exit_code == 0 {
+                            exit_code = 2;
+                        }
+                    }
+                    continue;
+                }
+                let default_suffix = if eff_fmt == FormatMode::Lzma {
+                    &b".lzma"[..]
+                } else {
+                    &b".xz"[..]
+                };
+                let suffix = custom_suffix.as_deref().unwrap_or(default_suffix);
                 let mut v = inp.clone();
                 v.extend_from_slice(suffix);
                 v
@@ -3775,12 +4384,71 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
     exit_code
 }
 
-fn apply_raw_filters_or_lzma2(input: &[u8], opt: LzmaOptions, prefilters: &[PreFilter]) -> Vec<u8> {
+fn encode_raw_stream(
+    input: &[u8],
+    opt: &LzmaOptions,
+    use_lzma1: bool,
+    prefilters: &[PreFilter],
+) -> Vec<u8> {
     let mut filtered = input.to_vec();
     for &pf in prefilters {
         filtered = apply_filter_encode(&filtered, pf);
     }
-    encode_lzma2_payload(&filtered, opt)
+    if use_lzma1 {
+        let o = LzmaOptions {
+            dict_size: opt.dict_size,
+            lc: opt.lc,
+            lp: opt.lp,
+            pb: opt.pb,
+            fast_mode: opt.fast_mode,
+            mf: opt.mf,
+            nice_len: opt.nice_len,
+            depth: opt.depth,
+        };
+        let mut mf = MatchFinder::new(o, filtered.len());
+        let mut enc = LzmaEncoder::new(o);
+        enc.encode_stream(&filtered, &mut mf, true, usize::MAX)
+    } else {
+        let o = LzmaOptions {
+            dict_size: opt.dict_size,
+            lc: opt.lc,
+            lp: opt.lp,
+            pb: opt.pb,
+            fast_mode: opt.fast_mode,
+            mf: opt.mf,
+            nice_len: opt.nice_len,
+            depth: opt.depth,
+        };
+        encode_lzma2_payload(&filtered, o)
+    }
+}
+
+fn decode_raw_stream(
+    input: &[u8],
+    opt: &LzmaOptions,
+    use_lzma1: bool,
+    prefilters: &[PreFilter],
+) -> Result<Vec<u8>, &'static str> {
+    let mut plain = if use_lzma1 {
+        let mut dec = LzmaDecoderState::new(opt.lc, opt.lp, opt.pb, opt.dict_size as usize)?;
+        let mut out = Vec::new();
+        let used = dec.decode_chunk(input, None, true, &mut out)?;
+        if used != input.len() {
+            return Err("Trailing data after raw LZMA1 stream");
+        }
+        out
+    } else {
+        let mut pos = 0usize;
+        let out = decode_lzma2_with_len(input, lzma2_dict_prop(opt.dict_size), &mut pos)?;
+        if pos != input.len() {
+            return Err("Trailing data after raw LZMA2 stream");
+        }
+        out
+    };
+    for &pf in prefilters.iter().rev() {
+        plain = apply_filter_decode(&plain, pf);
+    }
+    Ok(plain)
 }
 
 // ---- `xzdec` / `lzmadec` / `lzmainfo` ----
@@ -4429,4 +5097,275 @@ pub fn run_xzmore(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
 }
 pub fn run_lzmore(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
     run_xz_pager(false, b"lzmore", p, a, s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    fn build_empty_xz_stream(flags: [u8; 2], idx_records: &[(u64, u64)], pad_bytes: usize, bad_bwd: Option<u32>) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(XZ_HEADER_MAGIC);
+        out.extend_from_slice(&flags);
+        out.extend_from_slice(&crc32(&flags).to_le_bytes());
+
+        for &(u, _) in idx_records {
+            let total = ((u + 3) & !3) as usize;
+            out.resize(out.len() + total, 0);
+        }
+
+        let mut idx = Vec::new();
+        idx.push(0x00);
+        encode_vli(idx_records.len() as u64, &mut idx);
+        for &(u, unc) in idx_records {
+            encode_vli(u, &mut idx);
+            encode_vli(unc, &mut idx);
+        }
+        while idx.len() % 4 != 0 {
+            idx.push(0);
+        }
+        let idx_crc = crc32(&idx);
+        let idx_total = idx.len() + 4;
+        out.extend_from_slice(&idx);
+        out.extend_from_slice(&idx_crc.to_le_bytes());
+
+        let bwd = bad_bwd.unwrap_or(((idx_total / 4) - 1) as u32);
+        let mut f_body = Vec::new();
+        f_body.extend_from_slice(&bwd.to_le_bytes());
+        f_body.extend_from_slice(&flags);
+        out.extend_from_slice(&crc32(&f_body).to_le_bytes());
+        out.extend_from_slice(&f_body);
+        out.extend_from_slice(XZ_FOOTER_MAGIC);
+        out.resize(out.len() + pad_bytes, 0);
+        out
+    }
+
+    #[test]
+    fn test_arm64_bcj_roundtrip_and_negative_adrp() {
+        // Test BL + positive ADRP + negative ADRP (where bits 18..20 wrap around)
+        let bl: u32 = 0x9400_0010;
+        let adrp_pos: u32 = 0x9000_0020; // imm = +4 pages
+        let adrp_neg: u32 = 0xF0FF_FFE1; // negative imm = -4 pages (immhi=0x7FFFF, immlo=3)
+        let mut orig = Vec::new();
+        orig.extend_from_slice(&bl.to_le_bytes());
+        orig.extend_from_slice(&adrp_pos.to_le_bytes());
+        orig.extend_from_slice(&adrp_neg.to_le_bytes());
+
+        for &start_off in &[0x1000u32, 4294963200u32] {
+            let mut buf = orig.clone();
+            bcj_transform(FILTER_ARM64, start_off, true, &mut buf);
+            assert_ne!(buf[8..12], orig[8..12], "negative ADRP must be transformed");
+            bcj_transform(FILTER_ARM64, start_off, false, &mut buf);
+            assert_eq!(buf, orig, "ARM64 BCJ roundtrip failed for start_off={}", start_off);
+        }
+    }
+
+    #[test]
+    fn test_xz_unsupported_check_flag_q_and_no_warn() {
+        let mut stream = encode_xz_stream(b"hello", lzma_preset(0, false), CheckType::Crc32, &[], true).unwrap();
+        // Patch check ID from 1 (Crc32, 4 bytes) to 2 (Unsupported(2), 4 bytes) in header & footer
+        stream[7] = 2;
+        let hcrc = crc32(&stream[6..8]).to_le_bytes();
+        stream[8..12].copy_from_slice(&hcrc);
+        let flen = stream.len();
+        stream[flen - 3] = 2;
+        let fcrc = crc32(&stream[flen - 8..flen - 2]).to_le_bytes();
+        stream[flen - 12..flen - 8].copy_from_slice(&fcrc);
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"u.xz".to_vec(), stream.clone());
+        assert_eq!(run_xz(b"xz", &[b"-dc", b"u.xz"], &mut sys), 2);
+        assert_eq!(sys.stdout, b"hello");
+
+        let mut sys_q = MockSys::default();
+        sys_q.files.insert(b"u.xz".to_vec(), stream.clone());
+        assert_eq!(run_xz(b"xz", &[b"-dcqQ", b"u.xz"], &mut sys_q), 0);
+        assert_eq!(sys_q.stdout, b"hello");
+        assert!(sys_q.stderr.is_empty());
+
+        let mut sys_dec = MockSys::default();
+        sys_dec.files.insert(b"u.xz".to_vec(), stream);
+        assert_eq!(run_xzdec(b"xzdec", &[b"-qQ", b"u.xz"], &mut sys_dec), 0);
+        assert_eq!(sys_dec.stdout, b"hello");
+    }
+
+    #[test]
+    fn test_xz_bad_containers_rejected() {
+        // Bad backward size
+        let bad_bwd = build_empty_xz_stream([0, 1], &[], 0, Some(99));
+        assert!(decode_xz_container(&bad_bwd, false, None, None).is_err());
+
+        // 5-byte padding (not multiple of 4)
+        let bad_pad = build_empty_xz_stream([0, 1], &[], 5, None);
+        assert!(decode_xz_container(&bad_pad, false, None, None).is_err());
+
+        // Concatenated with 5-byte padding between streams
+        let mut bad_catpad = build_empty_xz_stream([0, 1], &[], 5, None);
+        bad_catpad.extend_from_slice(&build_empty_xz_stream([0, 1], &[], 0, None));
+        assert!(decode_xz_container(&bad_catpad, false, None, None).is_err());
+
+        // Good stream with 4-byte padding
+        let good_pad = build_empty_xz_stream([0, 1], &[], 4, None);
+        assert!(decode_xz_container(&good_pad, false, None, None).is_ok());
+
+        // Block header with non-zero padding byte
+        let mut s = encode_xz_stream(b"abc", lzma_preset(0, false), CheckType::None, &[], false).unwrap();
+        let enc_sz = s[12] as usize;
+        let hdr_len = (enc_sz + 1) * 4;
+        // Corrupt last padding byte before block header CRC (at 12 + hdr_len - 5)
+        s[12 + hdr_len - 5] = 0x01;
+        let bh_crc = crc32(&s[12..12 + hdr_len - 4]).to_le_bytes();
+        s[12 + hdr_len - 4..12 + hdr_len].copy_from_slice(&bh_crc);
+        assert!(decode_xz_container(&s, false, None, None).is_err());
+    }
+
+    #[test]
+    fn test_xz_list_index_overflow_and_totals() {
+        // Single-file uncompressed sum overflow (> 2^63 - 1): 2^62 + 2^62 = 2^63 > XZ_VLI_MAX
+        let half = 1u64 << 62;
+        let bad_single = build_empty_xz_stream([0, 0], &[(10, half), (10, half)], 0, None);
+        let mut sys1 = MockSys::default();
+        sys1.files.insert(b"ovf.xz".to_vec(), bad_single);
+        assert_eq!(run_xz(b"xz", &[b"-l", b"ovf.xz"], &mut sys1), 1);
+
+        // Huge uncompressed size (u64::MAX / 3 + 1): ok twice, fails thrice
+        let huge_unc = u64::MAX / 3 + 1;
+        let huge_xz = build_empty_xz_stream([0, 0], &[(10, huge_unc)], 0, None);
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"huge.xz".to_vec(), huge_xz);
+        assert_eq!(run_xz(b"xz", &[b"-l", b"huge.xz", b"huge.xz"], &mut sys2), 0);
+        assert_eq!(run_xz(b"xz", &[b"-l", b"huge.xz", b"huge.xz", b"huge.xz"], &mut sys2), 1);
+    }
+
+    #[test]
+    fn test_lzma1_and_lzip_edge_cases() {
+        // LZMA1 known and unknown size roundtrip
+        let data = b"The quick brown fox jumps over the lazy dog";
+        let opt = lzma_preset(0, false);
+        let known = encode_lzma_alone(data, opt, false);
+        assert_eq!(decode_lzma_alone(&known).unwrap(), data);
+        let unknown = encode_lzma_alone(data, opt, true);
+        assert_eq!(decode_lzma_alone(&unknown).unwrap(), data);
+
+        // Corrupt uncompressed size to be too big (expects more bytes before EOPM) -> error
+        let mut too_big = unknown.clone();
+        too_big[5..13].copy_from_slice(&((data.len() as u64) + 5).to_le_bytes());
+        assert!(decode_lzma_alone(&too_big).is_err());
+
+        // Corrupt uncompressed size to be too small -> error
+        let mut too_small = known.clone();
+        too_small[5..13].copy_from_slice(&5u64.to_le_bytes());
+        assert!(decode_lzma_alone(&too_small).is_err());
+
+        // Minimal valid lzip v0 & v1 member (compressing empty data via raw LZMA1 with EOPM)
+        let mut mf = MatchFinder::new(LzmaOptions { lc: 3, lp: 0, pb: 2, dict_size: 4096, ..opt }, 0);
+        let mut enc = LzmaEncoder::new(LzmaOptions { lc: 3, lp: 0, pb: 2, dict_size: 4096, ..opt });
+        let body = enc.encode_stream(b"", &mut mf, true, usize::MAX);
+        // ds_byte for 4096 (2^12, frac=0) = 12
+        let mut v0 = Vec::new();
+        v0.extend_from_slice(b"LZIP\x00\x0c");
+        v0.extend_from_slice(&body);
+        v0.extend_from_slice(&crc32(b"").to_le_bytes());
+        v0.extend_from_slice(&0u64.to_le_bytes());
+        assert_eq!(decode_lzip(&v0).unwrap(), b"");
+
+        // Trailing non-LZIP bytes (including "LZI") succeed; trailing "LZIP" fails
+        let mut v0_trail = v0.clone();
+        v0_trail.extend_from_slice(b"LZItrailing");
+        assert_eq!(decode_lzip(&v0_trail).unwrap(), b"");
+        let mut v0_bad_trail = v0;
+        v0_bad_trail.extend_from_slice(b"LZIP");
+        assert!(decode_lzip(&v0_bad_trail).is_err());
+    }
+
+    #[test]
+    fn test_suffix_raw_and_files_and_auto_passthru() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"suffix_temp".to_vec(), b"foobar\n".to_vec());
+
+        // 1. Raw compress with --suffix=.foo succeeds
+        assert_eq!(
+            run_xz(b"xz", &[b"-zfk", b"--suffix=.foo", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp"], &mut sys),
+            0
+        );
+        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
+
+        // 2. Raw compress without --suffix fails
+        assert_eq!(
+            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp"], &mut sys),
+            1
+        );
+
+        // 3. Raw decompress without --suffix fails
+        assert_eq!(
+            run_xz(b"xz", &[b"-df", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp.foo"], &mut sys),
+            1
+        );
+
+        // 4. Raw decompress with --suffix=.foo succeeds and unlinks .foo
+        assert_eq!(
+            run_xz(b"xz", &[b"-df", b"--suffix=.foo", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp.foo"], &mut sys),
+            0
+        );
+        assert!(sys.unlinks.contains(&b"suffix_temp.foo".to_vec()));
+        assert_eq!(sys.files.get(b"suffix_temp".as_slice()).unwrap(), b"foobar\n");
+
+        // 5. .xz compress & decompress with --suffix=.foo
+        sys.unlinks.clear();
+        assert_eq!(
+            run_xz(b"xz", &[b"-zfk", b"--suffix=.foo", b"--lzma2=preset=0", b"suffix_temp"], &mut sys),
+            0
+        );
+        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
+        assert_eq!(
+            run_xz(b"xz", &[b"-df", b"--suffix=.foo", b"suffix_temp.foo"], &mut sys),
+            0
+        );
+        assert!(sys.unlinks.contains(&b"suffix_temp.foo".to_vec()));
+        assert_eq!(sys.files.get(b"suffix_temp".as_slice()).unwrap(), b"foobar\n");
+
+        // 6. Implicit stdin->stdout in raw mode succeeds
+        let mut sys_in = MockSys::default();
+        sys_in.stdin = b"foo\n".to_vec();
+        assert_eq!(run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0"], &mut sys_in), 0);
+        assert!(!sys_in.stdout.is_empty());
+
+        // 7. --files and --files0 in raw mode without suffix fail, with suffix succeed
+        sys.files.insert(b"list_nl".to_vec(), b"suffix_temp\n".to_vec());
+        sys.files.insert(b"list_z".to_vec(), b"suffix_temp\0".to_vec());
+        assert_eq!(
+            run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0", b"--files=list_nl"], &mut sys),
+            1
+        );
+        assert_eq!(
+            run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0", b"--files0=list_z"], &mut sys),
+            1
+        );
+        assert_eq!(
+            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"--suffix=.foo", b"--files=list_nl"], &mut sys),
+            0
+        );
+        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
+        sys.files.remove(b"suffix_temp.foo".as_slice());
+        assert_eq!(
+            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"--suffix=.foo", b"--files0=list_z"], &mut sys),
+            0
+        );
+        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
+
+        // 8. Unknown file type with -df fails, with -dfc passes through to stdout
+        let mut sys_df = MockSys::default();
+        sys_df.stdin = b"foo\n".to_vec();
+        assert_eq!(run_xz(b"xz", &[b"-df"], &mut sys_df), 1);
+
+        let mut sys_dfc = MockSys::default();
+        sys_dfc.stdin = b"foo\n".to_vec();
+        assert_eq!(run_xz(b"xz", &[b"-dfc"], &mut sys_dfc), 0);
+        assert_eq!(sys_dfc.stdout, b"foo\n");
+
+        // 9. Invalid suffixes rejected
+        assert_eq!(run_xz(b"xz", &[b"--suffix="], &mut sys), 1);
+        assert_eq!(run_xz(b"xz", &[b"--suffix=a/b"], &mut sys), 1);
+    }
 }

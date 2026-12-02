@@ -49,7 +49,7 @@ html_env patch "PATCH_GET" "This specifies whether patch gets missing or read-on
 html_env patch "POSIXLY_CORRECT" "If set, patch conforms more strictly to the POSIX standard by default: see the --posix option.";
 html_env patch "QUOTING_STYLE" "Default value of the --quoting-style option.";
 html_env patch "SIMPLE_BACKUP_SUFFIX" "Extension to use for simple backup file names instead of .orig.";
-html_env patch "TMPDIR," "Directory to put temporary files in; patch uses the first environment variable in this list that is set. If none are set, the default is system-dependent; it is normally /tmp on Unix hosts.";
+html_env patch "TMPDIR" "Directory to put temporary files in; patch uses the first environment variable in this list that is set. If none are set, the default is system-dependent; it is normally /tmp on Unix hosts.";
 html_env patch "VERSION_CONTROL" "Selects version control style; see the -v or --version-control option.";
 html_file patch "$TMPDIR/p*" "temporary files";
 html_file patch "/dev/tty" "controlling terminal; used to get answers to questions asked of the user";
