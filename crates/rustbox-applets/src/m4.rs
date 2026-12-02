@@ -142,6 +142,8 @@ const DBG_Q: u16 = 1 << 2;
 const DBG_T: u16 = 1 << 3;
 const DBG_L: u16 = 1 << 4;
 const DBG_F: u16 = 1 << 5;
+const DBG_P: u16 = 1 << 6;
+const DBG_I: u16 = 1 << 7;
 const DBG_DEFAULT: u16 = DBG_A | DBG_E | DBG_Q;
 
 fn apply_debug_flags(cur: u16, spec: &[u8], empty_val: u16) -> u16 {
@@ -162,7 +164,9 @@ fn apply_debug_flags(cur: u16, spec: &[u8], empty_val: u16) -> u16 {
             b't' => mask |= DBG_T,
             b'l' => mask |= DBG_L,
             b'f' => mask |= DBG_F,
-            b'V' => mask |= DBG_A | DBG_E | DBG_Q | DBG_T | DBG_L | DBG_F,
+            b'p' => mask |= DBG_P,
+            b'i' => mask |= DBG_I,
+            b'V' => mask |= DBG_A | DBG_E | DBG_Q | DBG_T | DBG_L | DBG_F | DBG_P | DBG_I,
             _ => {}
         }
     }
@@ -199,11 +203,44 @@ pub struct M4Options {
     pub virtual_files: &'static [(&'static [u8], &'static [u8])],
 }
 
+#[derive(Clone)]
+struct M4Arg {
+    text: Vec<u8>,
+    func: Option<u8>,
+}
+
+impl M4Arg {
+    fn from_text(text: Vec<u8>) -> Self {
+        Self { text, func: None }
+    }
+}
+
 struct Chunk {
     bytes: Vec<u8>,
     pos: usize,
     file: Option<Vec<u8>>,
+    orig_file: Vec<u8>,
     line: usize,
+    pending_nl: bool,
+    dec_depth: bool,
+}
+
+fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) {
+    if consumed.is_empty() {
+        return;
+    }
+    if *pending_nl {
+        *line += 1;
+        *pending_nl = false;
+    }
+    let last_nl = consumed.last() == Some(&b'\n');
+    let nls = consumed.iter().filter(|&&c| c == b'\n').count();
+    if last_nl {
+        *line += nls.saturating_sub(1);
+        *pending_nl = true;
+    } else {
+        *line += nls;
+    }
 }
 
 struct M4State {
@@ -214,6 +251,7 @@ struct M4State {
     fatal_warnings: bool,
     fatal_warnings_stop: bool,
     suppress_warnings: bool,
+    traditional: bool,
     synclines: bool,
     arglength: usize,
     nesting_limit: usize,
@@ -222,6 +260,7 @@ struct M4State {
     regex_syntax: RegexSyntax,
     debug_file: Option<Option<Vec<u8>>>,
     debug_buf: Vec<u8>,
+    pending_debug: Vec<Vec<u8>>,
     program_name: Vec<u8>,
     include_dirs: Vec<Vec<u8>>,
     virtual_root: Vec<u8>,
@@ -235,9 +274,13 @@ struct M4State {
     depth: usize,
     warning_exit: Option<i32>,
     exit_requested: Option<i32>,
-    emitted_line1_sync: bool,
+    start_of_output_line: bool,
+    output_current_line: i32,
+    direct_stdout: bool,
+    substitute_warned: bool,
+    tmp_seq: u32,
     chunks: Vec<Chunk>,
-    wraps: Vec<Vec<u8>>,
+    wraps: Vec<(Vec<u8>, usize, Vec<u8>)>,
     fallback_file: Vec<u8>,
     fallback_line: usize,
     call_file: Option<Vec<u8>>,
@@ -275,6 +318,7 @@ impl M4State {
             fatal_warnings: opts.fatal_warnings,
             fatal_warnings_stop: opts.fatal_warnings_stop,
             suppress_warnings: opts.suppress_warnings,
+            traditional: opts.traditional,
             synclines: opts.synclines,
             arglength: opts.arglength,
             nesting_limit: opts.nesting_limit.unwrap_or(1024),
@@ -283,6 +327,7 @@ impl M4State {
             regex_syntax,
             debug_file: opts.debug_file.clone(),
             debug_buf: Vec::new(),
+            pending_debug: Vec::new(),
             program_name: if opts.program_name.is_empty() {
                 b"m4".to_vec()
             } else {
@@ -300,7 +345,11 @@ impl M4State {
             depth: 0,
             warning_exit: None,
             exit_requested: None,
-            emitted_line1_sync: false,
+            start_of_output_line: true,
+            output_current_line: -1,
+            direct_stdout: false,
+            substitute_warned: false,
+            tmp_seq: 0,
             chunks: Vec::new(),
             wraps: Vec::new(),
             fallback_file: b"stdin".to_vec(),
@@ -353,8 +402,8 @@ impl M4State {
             return f.as_slice();
         }
         for ch in self.chunks.iter().rev() {
-            if let Some(ref f) = ch.file {
-                return f.as_slice();
+            if ch.pos < ch.bytes.len() {
+                return ch.orig_file.as_slice();
             }
         }
         &self.fallback_file
@@ -365,7 +414,7 @@ impl M4State {
             return l;
         }
         for ch in self.chunks.iter().rev() {
-            if ch.file.is_some() {
+            if ch.pos < ch.bytes.len() {
                 return ch.line;
             }
         }
@@ -373,12 +422,7 @@ impl M4State {
     }
 
     fn current_file_line(&self) -> (Vec<u8>, usize) {
-        for ch in self.chunks.iter().rev() {
-            if let Some(ref f) = ch.file {
-                return (f.clone(), ch.line);
-            }
-        }
-        (self.fallback_file.clone(), self.fallback_line)
+        (self.current_file().to_vec(), self.current_line())
     }
 
     fn define(&mut self, name: Vec<u8>, def: MacroDef) {
@@ -404,12 +448,12 @@ impl M4State {
         }
     }
 
-    fn warn(&mut self, sys: &mut dyn Sys, msg: &[u8]) {
+    fn warn_at(&mut self, sys: &mut dyn Sys, file: &[u8], line_no: usize, msg: &[u8]) {
         let _ = self.suppress_warnings;
         let mut line = Vec::new();
         line.extend_from_slice(b"m4:");
-        line.extend_from_slice(self.current_file());
-        line.extend_from_slice(format!(":{}: ", self.current_line()).as_bytes());
+        line.extend_from_slice(file);
+        line.extend_from_slice(format!(":{line_no}: ").as_bytes());
         line.extend_from_slice(msg);
         line.push(b'\n');
         emit_stderr(sys, &line);
@@ -419,6 +463,11 @@ impl M4State {
         if self.fatal_warnings_stop && self.exit_requested.is_none() {
             self.exit_requested = Some(1);
         }
+    }
+
+    fn warn(&mut self, sys: &mut dyn Sys, msg: &[u8]) {
+        let (f, l) = self.current_file_line();
+        self.warn_at(sys, &f, l, msg);
     }
 
     fn check_macro_sequence(&mut self, sys: &mut dyn Sys, name: &[u8], text: &[u8]) {
@@ -443,6 +492,7 @@ impl M4State {
     }
 
     fn flush_debug_file(&mut self, sys: &mut dyn Sys) {
+        self.flush_pending_debug(sys);
         if self.debug_buf.is_empty() {
             return;
         }
@@ -455,6 +505,16 @@ impl M4State {
         self.debug_buf.clear();
     }
 
+    fn flush_pending_debug(&mut self, sys: &mut dyn Sys) {
+        if self.pending_debug.is_empty() {
+            return;
+        }
+        let msgs = core::mem::take(&mut self.pending_debug);
+        for m in msgs {
+            self.emit_debug(sys, &m);
+        }
+    }
+
     fn emit_debug(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
         match &self.debug_file {
             None => emit_stderr(sys, bytes),
@@ -463,17 +523,18 @@ impl M4State {
         }
     }
 
-    fn emit_bytes(&mut self, out: &mut Vec<u8>, bytes: &[u8]) {
+    fn debug_msg(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
+        let mut line = b"m4debug: ".to_vec();
+        line.extend_from_slice(bytes);
+        line.push(b'\n');
+        self.emit_debug(sys, &line);
+    }
+
+    fn emit_raw_bytes(&mut self, out: &mut Vec<u8>, bytes: &[u8]) {
         if self.cur_div < 0 || bytes.is_empty() {
             return;
         }
         if self.cur_div == 0 {
-            if self.synclines && !self.emitted_line1_sync {
-                out.extend_from_slice(b"#line 1 \"");
-                out.extend_from_slice(self.current_file());
-                out.extend_from_slice(b"\"\n");
-                self.emitted_line1_sync = true;
-            }
             out.extend_from_slice(bytes);
         } else {
             self.diversions
@@ -483,25 +544,94 @@ impl M4State {
         }
     }
 
-    fn push_text(&mut self, bytes: Vec<u8>) {
+    fn emit_bytes_at(&mut self, out: &mut Vec<u8>, bytes: &[u8], tok_file: &[u8], tok_line: usize) {
+        if self.cur_div < 0 || bytes.is_empty() {
+            return;
+        }
+        if !self.synclines {
+            self.emit_raw_bytes(out, bytes);
+            return;
+        }
+        let mut emitted = Vec::new();
+        if self.start_of_output_line {
+            self.start_of_output_line = false;
+            self.output_current_line += 1;
+            if self.output_current_line != tok_line as i32 {
+                emitted.extend_from_slice(format!("#line {tok_line}").as_bytes());
+                if self.output_current_line < 1 && !tok_file.is_empty() {
+                    emitted.extend_from_slice(b" \"");
+                    emitted.extend_from_slice(tok_file);
+                    emitted.push(b'"');
+                }
+                emitted.push(b'\n');
+                self.output_current_line = tok_line as i32;
+            }
+        }
+        for &ch in bytes {
+            if self.start_of_output_line {
+                self.start_of_output_line = false;
+                self.output_current_line += 1;
+            }
+            emitted.push(ch);
+            if ch == b'\n' {
+                self.start_of_output_line = true;
+            }
+        }
+        self.emit_raw_bytes(out, &emitted);
+    }
+
+    fn emit_bytes(&mut self, out: &mut Vec<u8>, bytes: &[u8]) {
+        let (f, l) = self.current_file_line();
+        self.emit_bytes_at(out, bytes, &f, l);
+    }
+
+    fn push_text_at(&mut self, bytes: Vec<u8>, file: Vec<u8>, line: usize, dec_depth: bool) {
         if !bytes.is_empty() {
             self.chunks.push(Chunk {
                 bytes,
                 pos: 0,
                 file: None,
-                line: 0,
+                orig_file: file,
+                line,
+                pending_nl: false,
+                dec_depth,
             });
+        } else if dec_depth {
+            self.depth = self.depth.saturating_sub(1);
         }
     }
 
     fn push_file(&mut self, file: Vec<u8>, bytes: Vec<u8>) {
+        if (self.debug_flags & DBG_I) != 0 {
+            let mut m = b"m4debug: input read from ".to_vec();
+            m.extend_from_slice(&file);
+            m.push(b'\n');
+            self.pending_debug.push(m);
+        }
+        self.output_current_line = -1;
+        self.fallback_file = file.clone();
+        self.fallback_line = 1;
         if !bytes.is_empty() {
             self.chunks.push(Chunk {
                 bytes,
                 pos: 0,
-                file: Some(file),
+                file: Some(file.clone()),
+                orig_file: file,
                 line: 1,
+                pending_nl: false,
+                dec_depth: false,
             });
+        } else if (self.debug_flags & DBG_I) != 0 {
+            let mut m = b"m4debug: ".to_vec();
+            if let Some(prev) = self.chunks.iter().rev().find(|c| c.pos < c.bytes.len()) {
+                m.extend_from_slice(b"input reverted to ");
+                m.extend_from_slice(&prev.orig_file);
+                m.extend_from_slice(format!(", line {}", prev.line).as_bytes());
+            } else {
+                m.extend_from_slice(b"input exhausted");
+            }
+            m.push(b'\n');
+            self.pending_debug.push(m);
         }
     }
 
@@ -509,9 +639,27 @@ impl M4State {
         while let Some(top) = self.chunks.last() {
             if top.pos >= top.bytes.len() {
                 if let Some(done) = self.chunks.pop() {
+                    if done.dec_depth {
+                        self.depth = self.depth.saturating_sub(1);
+                    }
                     if let Some(f) = done.file {
                         self.fallback_file = f;
                         self.fallback_line = done.line;
+                        self.output_current_line = -1;
+                        if (self.debug_flags & DBG_I) != 0 {
+                            let mut m = b"m4debug: ".to_vec();
+                            if let Some(prev) =
+                                self.chunks.iter().rev().find(|c| c.pos < c.bytes.len())
+                            {
+                                m.extend_from_slice(b"input reverted to ");
+                                m.extend_from_slice(&prev.orig_file);
+                                m.extend_from_slice(format!(", line {}", prev.line).as_bytes());
+                            } else {
+                                m.extend_from_slice(b"input exhausted");
+                            }
+                            m.push(b'\n');
+                            self.pending_debug.push(m);
+                        }
                     }
                 }
             } else {
@@ -530,8 +678,14 @@ impl M4State {
         let top = self.chunks.last_mut()?;
         let b = top.bytes[top.pos];
         top.pos += 1;
-        if top.file.is_some() && b == b'\n' {
-            top.line += 1;
+        if top.file.is_some() {
+            if top.pending_nl {
+                top.line += 1;
+                top.pending_nl = false;
+            }
+            if b == b'\n' {
+                top.pending_nl = true;
+            }
         }
         Some(b)
     }
@@ -658,12 +812,13 @@ fn is_ident_cont(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn scan_quoted_stream(state: &mut M4State) -> Vec<u8> {
+fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     if state.lquote.len() == 1 && state.rquote.len() == 1 && state.lquote[0] != state.rquote[0] {
         let lq0 = state.lquote[0];
         let rq0 = state.rquote[0];
         state.next_byte();
+        let (start_file, start_line) = state.current_file_line();
         let mut nest = 1usize;
         while nest > 0 {
             state.pop_finished();
@@ -672,20 +827,17 @@ fn scan_quoted_stream(state: &mut M4State) -> Vec<u8> {
             };
             let rem = &top.bytes[top.pos..];
             if let Some(rel) = rem.iter().position(|&c| c == lq0 || c == rq0) {
-                let prefix = &rem[..rel];
+                let take = &rem[..=rel];
                 let delim = rem[rel];
                 if top.file.is_some() {
-                    top.line += prefix.iter().filter(|&&c| c == b'\n').count();
-                    if delim == b'\n' {
-                        top.line += 1;
-                    }
+                    advance_file_slice(&mut top.line, &mut top.pending_nl, take);
                 }
-                out.extend_from_slice(prefix);
+                out.extend_from_slice(&rem[..rel]);
                 top.pos += rel + 1;
                 if delim == rq0 {
                     nest -= 1;
                     if nest == 0 {
-                        return out;
+                        return Some(out);
                     }
                     out.push(rq0);
                 } else {
@@ -694,24 +846,32 @@ fn scan_quoted_stream(state: &mut M4State) -> Vec<u8> {
                 }
             } else {
                 if top.file.is_some() {
-                    top.line += rem.iter().filter(|&&c| c == b'\n').count();
+                    advance_file_slice(&mut top.line, &mut top.pending_nl, rem);
                 }
                 out.extend_from_slice(rem);
                 top.pos = top.bytes.len();
             }
         }
-        return out;
+        let mut msg = b"m4:".to_vec();
+        msg.extend_from_slice(&start_file);
+        msg.extend_from_slice(
+            format!(":{start_line}: ERROR: end of file in string\n").as_bytes(),
+        );
+        emit_stderr(sys, &msg);
+        state.exit_requested = Some(1);
+        return None;
     }
     let lq = state.lquote.clone();
     let rq = state.rquote.clone();
     state.consume_n(lq.len(), None);
+    let (start_file, start_line) = state.current_file_line();
     let mut nest = 1usize;
     while state.peek_byte().is_some() {
         if state.starts_at(&rq) {
             nest -= 1;
             if nest == 0 {
                 state.consume_n(rq.len(), None);
-                return out;
+                return Some(out);
             }
             state.consume_n(rq.len(), Some(&mut out));
         } else if state.starts_at(&lq) {
@@ -721,13 +881,19 @@ fn scan_quoted_stream(state: &mut M4State) -> Vec<u8> {
             out.push(b);
         }
     }
-    out
+    let mut msg = b"m4:".to_vec();
+    msg.extend_from_slice(&start_file);
+    msg.extend_from_slice(format!(":{start_line}: ERROR: end of file in string\n").as_bytes());
+    emit_stderr(sys, &msg);
+    state.exit_requested = Some(1);
+    None
 }
 
 fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>> {
     let bcom = state.bcom.clone();
     let mut buf = Vec::new();
     state.consume_n(bcom.len(), Some(&mut buf));
+    let (start_file, start_line) = state.current_file_line();
     if state.ecom.len() == 1 {
         let ec0 = state.ecom[0];
         loop {
@@ -739,14 +905,14 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
             if let Some(rel) = rem.iter().position(|&c| c == ec0) {
                 let take = &rem[..=rel];
                 if top.file.is_some() {
-                    top.line += take.iter().filter(|&&c| c == b'\n').count();
+                    advance_file_slice(&mut top.line, &mut top.pending_nl, take);
                 }
                 buf.extend_from_slice(take);
                 top.pos += rel + 1;
                 return Some(buf);
             } else {
                 if top.file.is_some() {
-                    top.line += rem.iter().filter(|&&c| c == b'\n').count();
+                    advance_file_slice(&mut top.line, &mut top.pending_nl, rem);
                 }
                 buf.extend_from_slice(rem);
                 top.pos = top.bytes.len();
@@ -765,10 +931,8 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
         }
     }
     let mut msg = b"m4:".to_vec();
-    msg.extend_from_slice(state.current_file());
-    msg.extend_from_slice(
-        format!(":{}: ERROR: end of file in comment\n", state.current_line()).as_bytes(),
-    );
+    msg.extend_from_slice(&start_file);
+    msg.extend_from_slice(format!(":{start_line}: ERROR: end of file in comment\n").as_bytes());
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
     None
@@ -807,6 +971,13 @@ fn scan_ident_into(state: &mut M4State, ident: &mut Vec<u8>) {
             while end < top.bytes.len() && is_ident_cont(top.bytes[end]) {
                 end += 1;
             }
+            if top.file.is_some() {
+                advance_file_slice(
+                    &mut top.line,
+                    &mut top.pending_nl,
+                    &top.bytes[top.pos..end],
+                );
+            }
             ident.extend_from_slice(&top.bytes[top.pos..end]);
             top.pos = end;
             if end < top.bytes.len() {
@@ -833,40 +1004,34 @@ fn collect_args_stream(
     state: &mut M4State,
     sys: &mut dyn Sys,
     out: &mut Vec<u8>,
-) -> Option<Vec<Vec<u8>>> {
+    groks_macro: bool,
+) -> Option<Vec<M4Arg>> {
     if state.peek_byte() != Some(b'(') {
         return None;
     }
     state.next_byte();
+    let (open_file, open_line) = state.current_file_line();
     let mut args = Vec::new();
     let mut cur = Vec::new();
+    let mut arg_func: Option<u8> = None;
     let mut ident_buf = Vec::with_capacity(64);
     let mut paren_depth = 0usize;
     let mut leading_ws = true;
     while let Some(b) = state.peek_byte() {
         if state.exit_requested.is_some() {
-            break;
-        }
-        if state.starts_at_lquote() {
-            let q = scan_quoted_stream(state);
-            cur.extend_from_slice(&q);
-            leading_ws = false;
-            continue;
-        }
-        if state.starts_at_bcom() {
-            if let Some(c) = scan_comment_stream(state, sys) {
-                cur.extend_from_slice(&c);
-                leading_ws = false;
-                continue;
-            }
-            break;
+            return None;
         }
         if b == 0 {
-            if is_sentinel_at_top(state) {
-                if paren_depth == 0 {
-                    state.consume_n(4, Some(&mut cur));
-                } else {
-                    state.consume_n(4, None);
+            if let Some(bid) = peek_sentinel_at_top(state) {
+                state.consume_n(4, None);
+                if groks_macro {
+                    if cur.is_empty() && arg_func.is_none() && paren_depth == 0 {
+                        arg_func = Some(bid);
+                        leading_ws = false;
+                    } else {
+                        arg_func = None;
+                        state.warn(sys, b"Warning: cannot concatenate builtin tokens");
+                    }
                 }
             } else {
                 state.next_byte();
@@ -878,34 +1043,19 @@ fn collect_args_stream(
             continue;
         }
         leading_ws = false;
-        if paren_depth == 0 && b == b',' {
-            state.next_byte();
-            args.push(cur);
-            cur = Vec::new();
-            leading_ws = true;
-            continue;
-        }
-        if paren_depth == 0 && b == b')' {
-            state.next_byte();
-            args.push(cur);
-            return Some(args);
-        }
-        if b == b'(' {
-            paren_depth += 1;
-            cur.push(state.next_byte().unwrap_or(b));
-            continue;
-        }
-        if b == b')' {
-            paren_depth -= 1;
-            cur.push(state.next_byte().unwrap_or(b));
-            continue;
+        if state.starts_at_bcom() {
+            if let Some(c) = scan_comment_stream(state, sys) {
+                cur.extend_from_slice(&c);
+                continue;
+            }
+            return None;
         }
         if state.word_regexp.is_some() {
             if let Some((orig, key)) = try_scan_word_regexp(state) {
                 if state.macros.contains_key(key.as_slice()) {
                     expand_macro_invocation(state, sys, out, &key);
                     if state.exit_requested.is_some() {
-                        return Some(args);
+                        return None;
                     }
                 } else {
                     cur.extend_from_slice(&orig);
@@ -917,36 +1067,79 @@ fn collect_args_stream(
             if state.macros.contains_key(ident_buf.as_slice()) {
                 expand_macro_invocation(state, sys, out, &ident_buf);
                 if state.exit_requested.is_some() {
-                    return Some(args);
+                    return None;
                 }
             } else {
                 cur.extend_from_slice(&ident_buf);
             }
             continue;
         }
+        if state.starts_at_lquote() {
+            let Some(q) = scan_quoted_stream(state, sys) else {
+                return None;
+            };
+            cur.extend_from_slice(&q);
+            continue;
+        }
+        if paren_depth == 0 && (b == b',' || b == b')') {
+            let closing = b == b')';
+            state.next_byte();
+            if arg_func.is_some() && !cur.is_empty() {
+                state.warn(sys, b"Warning: cannot concatenate builtin tokens");
+                arg_func = None;
+            }
+            if let Some(bid) = arg_func.take() {
+                args.push(M4Arg {
+                    text: Vec::new(),
+                    func: Some(bid),
+                });
+            } else {
+                args.push(M4Arg::from_text(cur));
+            }
+            cur = Vec::new();
+            if closing {
+                return Some(args);
+            }
+            leading_ws = true;
+            continue;
+        }
+        if b == b'(' {
+            paren_depth += 1;
+            cur.push(state.next_byte().unwrap_or(b));
+            continue;
+        }
+        if b == b')' {
+            paren_depth -= 1;
+            cur.push(state.next_byte().unwrap_or(b));
+            continue;
+        }
         if let Some(ch) = state.next_byte() {
             cur.push(ch);
         }
     }
-    args.push(cur);
-    Some(args)
+    let mut msg = b"m4:".to_vec();
+    msg.extend_from_slice(&open_file);
+    msg.extend_from_slice(
+        format!(":{open_line}: ERROR: end of file in argument list\n").as_bytes(),
+    );
+    emit_stderr(sys, &msg);
+    state.exit_requested = Some(1);
+    None
 }
 
-fn is_sentinel_at_top(state: &mut M4State) -> bool {
+fn peek_sentinel_at_top(state: &mut M4State) -> Option<u8> {
     state.pop_finished();
-    let Some(top) = state.chunks.last() else {
-        return false;
-    };
+    let top = state.chunks.last()?;
     if top.pos + 4 <= top.bytes.len() {
-        return decode_builtin_token(&top.bytes[top.pos..top.pos + 4]).is_some();
+        return decode_builtin_token(&top.bytes[top.pos..top.pos + 4]);
     }
-    false
+    None
 }
 
 fn subst_user_macro(
     template: &[u8],
     name: &[u8],
-    args: &[Vec<u8>],
+    args: &[M4Arg],
     lquote: &[u8],
     rquote: &[u8],
 ) -> Vec<u8> {
@@ -965,7 +1158,7 @@ fn subst_user_macro(
                 if idx == 0 {
                     out.extend_from_slice(name);
                 } else if let Some(a) = args.get(idx - 1) {
-                    out.extend_from_slice(a);
+                    out.extend_from_slice(&a.text);
                 }
                 i = j;
                 continue;
@@ -981,7 +1174,7 @@ fn subst_user_macro(
                         if k > 0 {
                             out.push(b',');
                         }
-                        out.extend_from_slice(a);
+                        out.extend_from_slice(&a.text);
                     }
                     i += 2;
                     continue;
@@ -992,7 +1185,7 @@ fn subst_user_macro(
                             out.push(b',');
                         }
                         out.extend_from_slice(lquote);
-                        out.extend_from_slice(a);
+                        out.extend_from_slice(&a.text);
                         out.extend_from_slice(rquote);
                     }
                     i += 2;
@@ -1043,245 +1236,441 @@ fn parse_m4_i32(s: &[u8]) -> Option<i32> {
     Some(if neg { v.wrapping_neg() } else { v })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EvalErr {
+    Ok,
+    DivZero,
+    ModZero,
+    NegExp,
+    Syntax,
+    MissingRight,
+    UnknownInput,
+    ExcessInput,
+    InvalidNumber,
+    InvalidOperator,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EvalTok {
+    Eot,
+    Number(i32),
+    BadNum,
+    BadOp,
+    Err,
+    LeftP,
+    RightP,
+    LNot,
+    Not,
+    Plus,
+    Minus,
+    Times,
+    Divide,
+    Modulo,
+    Exponent,
+    LShift,
+    RShift,
+    Gt,
+    Gteq,
+    Ls,
+    Lseq,
+    Assign,
+    Eq,
+    NotEq,
+    And,
+    Xor,
+    Or,
+    LAnd,
+    LOr,
+}
+
+impl EvalTok {
+    fn prec(self) -> u8 {
+        match self {
+            EvalTok::LOr => 1,
+            EvalTok::LAnd => 2,
+            EvalTok::Or => 3,
+            EvalTok::Xor => 4,
+            EvalTok::And => 5,
+            EvalTok::Assign | EvalTok::Eq | EvalTok::NotEq => 6,
+            EvalTok::Gt | EvalTok::Gteq | EvalTok::Ls | EvalTok::Lseq => 7,
+            EvalTok::LShift | EvalTok::RShift => 8,
+            EvalTok::Plus | EvalTok::Minus => 9,
+            EvalTok::Times | EvalTok::Divide | EvalTok::Modulo => 10,
+            EvalTok::Exponent => 11,
+            _ => 0,
+        }
+    }
+}
+
 struct EvalParser<'a> {
     s: &'a [u8],
     i: usize,
+    last_i: usize,
+    warned_assign: bool,
 }
 
 impl<'a> EvalParser<'a> {
-    fn skip_ws(&mut self) {
+    fn new(s: &'a [u8]) -> Self {
+        Self {
+            s,
+            i: 0,
+            last_i: 0,
+            warned_assign: false,
+        }
+    }
+
+    fn lex(&mut self) -> EvalTok {
         while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
             self.i += 1;
         }
-    }
-    fn parse(&mut self) -> Option<i32> {
-        let v = self.lor()?;
-        self.skip_ws();
-        if self.i == self.s.len() {
-            Some(v)
-        } else {
-            None
+        self.last_i = self.i;
+        if self.i >= self.s.len() {
+            return EvalTok::Eot;
         }
-    }
-    fn lor(&mut self) -> Option<i32> {
-        let mut v = self.land()?;
-        loop {
-            self.skip_ws();
-            if self.s[self.i..].starts_with(b"||") {
-                self.i += 2;
-                let r = self.land()?;
-                v = i32::from(v != 0 || r != 0);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn land(&mut self) -> Option<i32> {
-        let mut v = self.bor()?;
-        loop {
-            self.skip_ws();
-            if self.s[self.i..].starts_with(b"&&") {
-                self.i += 2;
-                let r = self.bor()?;
-                v = i32::from(v != 0 && r != 0);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn bor(&mut self) -> Option<i32> {
-        let mut v = self.bxor()?;
-        loop {
-            self.skip_ws();
-            if self.i < self.s.len() && self.s[self.i] == b'|' && !self.s[self.i..].starts_with(b"||") {
+        if self.s[self.i].is_ascii_digit() {
+            let base: u32;
+            let mut seen_digit = false;
+            if self.s[self.i] == b'0' {
                 self.i += 1;
-                v |= self.bxor()?;
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn bxor(&mut self) -> Option<i32> {
-        let mut v = self.band()?;
-        loop {
-            self.skip_ws();
-            if self.i < self.s.len() && self.s[self.i] == b'^' {
-                self.i += 1;
-                v ^= self.band()?;
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn band(&mut self) -> Option<i32> {
-        let mut v = self.eq()?;
-        loop {
-            self.skip_ws();
-            if self.i < self.s.len() && self.s[self.i] == b'&' && !self.s[self.i..].starts_with(b"&&") {
-                self.i += 1;
-                v &= self.eq()?;
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn eq(&mut self) -> Option<i32> {
-        let mut v = self.rel()?;
-        loop {
-            self.skip_ws();
-            if self.s[self.i..].starts_with(b"==") {
-                self.i += 2;
-                v = i32::from(v == self.rel()?);
-            } else if self.s[self.i..].starts_with(b"!=") {
-                self.i += 2;
-                v = i32::from(v != self.rel()?);
-            } else if self.i < self.s.len()
-                && self.s[self.i] == b'='
-                && !self.s[self.i..].starts_with(b"==")
-            {
-                self.i += 1;
-                v = i32::from(v == self.rel()?);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn rel(&mut self) -> Option<i32> {
-        let mut v = self.shift()?;
-        loop {
-            self.skip_ws();
-            if self.s[self.i..].starts_with(b"<=") {
-                self.i += 2;
-                v = i32::from(v <= self.shift()?);
-            } else if self.s[self.i..].starts_with(b">=") {
-                self.i += 2;
-                v = i32::from(v >= self.shift()?);
-            } else if self.i < self.s.len() && self.s[self.i] == b'<' && !self.s[self.i..].starts_with(b"<<") {
-                self.i += 1;
-                v = i32::from(v < self.shift()?);
-            } else if self.i < self.s.len() && self.s[self.i] == b'>' && !self.s[self.i..].starts_with(b">>") {
-                self.i += 1;
-                v = i32::from(v > self.shift()?);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn shift(&mut self) -> Option<i32> {
-        let mut v = self.add()?;
-        loop {
-            self.skip_ws();
-            if self.s[self.i..].starts_with(b"<<") {
-                self.i += 2;
-                let sh = self.add()?;
-                v = v.wrapping_shl(sh as u32);
-            } else if self.s[self.i..].starts_with(b">>") {
-                self.i += 2;
-                let sh = self.add()?;
-                v = v.wrapping_shr(sh as u32);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn add(&mut self) -> Option<i32> {
-        let mut v = self.mul()?;
-        loop {
-            self.skip_ws();
-            if self.i < self.s.len() && self.s[self.i] == b'+' {
-                self.i += 1;
-                v = v.wrapping_add(self.mul()?);
-            } else if self.i < self.s.len() && self.s[self.i] == b'-' {
-                self.i += 1;
-                v = v.wrapping_sub(self.mul()?);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn mul(&mut self) -> Option<i32> {
-        let mut v = self.pow()?;
-        loop {
-            self.skip_ws();
-            if self.i < self.s.len() && self.s[self.i] == b'*' && !self.s[self.i..].starts_with(b"**") {
-                self.i += 1;
-                v = v.wrapping_mul(self.pow()?);
-            } else if self.i < self.s.len() && self.s[self.i] == b'/' {
-                self.i += 1;
-                let d = self.pow()?;
-                if d == 0 {
-                    return None;
-                }
-                v = v.wrapping_div(d);
-            } else if self.i < self.s.len() && self.s[self.i] == b'%' {
-                self.i += 1;
-                let d = self.pow()?;
-                if d == 0 {
-                    return None;
-                }
-                v = v.wrapping_rem(d);
-            } else {
-                return Some(v);
-            }
-        }
-    }
-    fn pow(&mut self) -> Option<i32> {
-        let base = self.unary()?;
-        self.skip_ws();
-        if self.s[self.i..].starts_with(b"**") {
-            self.i += 2;
-            let exp = self.pow()?;
-            if exp < 0 {
-                return Some(0);
-            }
-            Some(base.wrapping_pow(exp as u32))
-        } else {
-            Some(base)
-        }
-    }
-    fn unary(&mut self) -> Option<i32> {
-        self.skip_ws();
-        if self.i < self.s.len() {
-            match self.s[self.i] {
-                b'+' => {
-                    self.i += 1;
-                    return self.unary();
-                }
-                b'-' => {
-                    self.i += 1;
-                    return Some(self.unary()?.wrapping_neg());
-                }
-                b'~' => {
-                    self.i += 1;
-                    return Some(!self.unary()?);
-                }
-                b'!' => {
-                    self.i += 1;
-                    return Some(i32::from(self.unary()? == 0));
-                }
-                b'(' => {
-                    self.i += 1;
-                    let v = self.lor()?;
-                    self.skip_ws();
-                    if self.i < self.s.len() && self.s[self.i] == b')' {
+                match self.s.get(self.i).copied() {
+                    Some(b'x' | b'X') => {
+                        base = 16;
                         self.i += 1;
-                        return Some(v);
                     }
-                    return None;
+                    Some(b'b' | b'B') => {
+                        base = 2;
+                        self.i += 1;
+                    }
+                    Some(b'r' | b'R') => {
+                        self.i += 1;
+                        let mut b = 0u32;
+                        while self.i < self.s.len() && self.s[self.i].is_ascii_digit() && b <= 36 {
+                            b = b * 10 + (self.s[self.i] - b'0') as u32;
+                            self.i += 1;
+                        }
+                        if b == 0 || b > 36 || self.s.get(self.i) != Some(&b':') {
+                            return EvalTok::BadNum;
+                        }
+                        self.i += 1;
+                        base = b;
+                    }
+                    _ => {
+                        base = 8;
+                        seen_digit = true;
+                    }
                 }
-                _ => {}
+            } else {
+                base = 10;
+            }
+            let mut val: u32 = 0;
+            while self.i < self.s.len() {
+                let c = self.s[self.i];
+                let digit = if c.is_ascii_digit() {
+                    (c - b'0') as u32
+                } else if c.is_ascii_lowercase() {
+                    (c - b'a' + 10) as u32
+                } else if c.is_ascii_uppercase() {
+                    (c - b'A' + 10) as u32
+                } else {
+                    break;
+                };
+                if base == 1 {
+                    if digit == 1 {
+                        val = val.wrapping_add(1);
+                    } else if digit == 0 && val == 0 {
+                        // Ignore leading zeros in radix 1.
+                    } else {
+                        return EvalTok::BadNum;
+                    }
+                } else if digit >= base {
+                    return EvalTok::BadNum;
+                } else {
+                    val = val.wrapping_mul(base).wrapping_add(digit);
+                }
+                self.i += 1;
+                seen_digit = true;
+            }
+            if !seen_digit {
+                return EvalTok::BadNum;
+            }
+            return EvalTok::Number(val as i32);
+        }
+
+        let b = self.s[self.i];
+        self.i += 1;
+        let nxt = self.s.get(self.i).copied();
+        match b {
+            b'+' => {
+                if matches!(nxt, Some(b'+' | b'=')) {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Plus
+                }
+            }
+            b'-' => {
+                if matches!(nxt, Some(b'-' | b'=')) {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Minus
+                }
+            }
+            b'*' => {
+                if nxt == Some(b'*') {
+                    self.i += 1;
+                    EvalTok::Exponent
+                } else if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Times
+                }
+            }
+            b'/' => {
+                if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Divide
+                }
+            }
+            b'%' => {
+                if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Modulo
+                }
+            }
+            b'=' => {
+                if nxt == Some(b'=') {
+                    self.i += 1;
+                    EvalTok::Eq
+                } else {
+                    EvalTok::Assign
+                }
+            }
+            b'!' => {
+                if nxt == Some(b'=') {
+                    self.i += 1;
+                    EvalTok::NotEq
+                } else {
+                    EvalTok::LNot
+                }
+            }
+            b'>' => {
+                if nxt == Some(b'=') {
+                    self.i += 1;
+                    EvalTok::Gteq
+                } else if nxt == Some(b'>') {
+                    self.i += 1;
+                    if self.s.get(self.i) == Some(&b'=') {
+                        EvalTok::BadOp
+                    } else {
+                        EvalTok::RShift
+                    }
+                } else {
+                    EvalTok::Gt
+                }
+            }
+            b'<' => {
+                if nxt == Some(b'=') {
+                    self.i += 1;
+                    EvalTok::Lseq
+                } else if nxt == Some(b'<') {
+                    self.i += 1;
+                    if self.s.get(self.i) == Some(&b'=') {
+                        EvalTok::BadOp
+                    } else {
+                        EvalTok::LShift
+                    }
+                } else {
+                    EvalTok::Ls
+                }
+            }
+            b'^' => {
+                if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Xor
+                }
+            }
+            b'~' => EvalTok::Not,
+            b'&' => {
+                if nxt == Some(b'&') {
+                    self.i += 1;
+                    EvalTok::LAnd
+                } else if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::And
+                }
+            }
+            b'|' => {
+                if nxt == Some(b'|') {
+                    self.i += 1;
+                    EvalTok::LOr
+                } else if nxt == Some(b'=') {
+                    EvalTok::BadOp
+                } else {
+                    EvalTok::Or
+                }
+            }
+            b'(' => EvalTok::LeftP,
+            b')' => EvalTok::RightP,
+            _ => EvalTok::Err,
+        }
+    }
+
+    fn undo(&mut self) {
+        self.i = self.last_i;
+    }
+
+    fn primary(&mut self) -> (EvalErr, i32) {
+        match self.lex() {
+            EvalTok::Number(n) => (EvalErr::Ok, n),
+            EvalTok::LeftP => {
+                let (e0, mut v) = self.primary();
+                let e1 = self.parse_expr(&mut v, e0, 1);
+                if e1 >= EvalErr::Syntax {
+                    return (e1, v);
+                }
+                match self.lex() {
+                    EvalTok::Err => (EvalErr::UnknownInput, v),
+                    EvalTok::BadNum => (EvalErr::InvalidNumber, v),
+                    EvalTok::BadOp => (EvalErr::InvalidOperator, v),
+                    EvalTok::RightP => (e1, v),
+                    _ => (EvalErr::MissingRight, v),
+                }
+            }
+            EvalTok::Plus => self.primary(),
+            EvalTok::Minus => {
+                let (e, v) = self.primary();
+                (e, v.wrapping_neg())
+            }
+            EvalTok::Not => {
+                let (e, v) = self.primary();
+                (e, !v)
+            }
+            EvalTok::LNot => {
+                let (e, v) = self.primary();
+                (e, i32::from(v == 0))
+            }
+            EvalTok::Err => (EvalErr::UnknownInput, 0),
+            EvalTok::BadNum => (EvalErr::InvalidNumber, 0),
+            EvalTok::BadOp => (EvalErr::InvalidOperator, 0),
+            _ => (EvalErr::Syntax, 0),
+        }
+    }
+
+    fn parse_expr(&mut self, v1: &mut i32, mut er: EvalErr, min_prec: u8) -> EvalErr {
+        let mut et = self.lex();
+        while et.prec() >= min_prec {
+            let op = et;
+            let op_prec = op.prec();
+            let (mut er2, mut v2) = self.primary();
+            if er2 >= EvalErr::Syntax {
+                return er2;
+            }
+            let mut next_et = self.lex();
+            while next_et.prec() > op_prec || (next_et == EvalTok::Exponent && op == EvalTok::Exponent)
+            {
+                self.undo();
+                er2 = self.parse_expr(&mut v2, er2, next_et.prec());
+                if er2 >= EvalErr::Syntax {
+                    return er2;
+                }
+                next_et = self.lex();
+            }
+            et = next_et;
+            if er2 != EvalErr::Ok {
+                match op {
+                    EvalTok::LAnd if *v1 == 0 => {
+                        er2 = EvalErr::Ok;
+                    }
+                    EvalTok::LOr if *v1 != 0 => {
+                        er2 = EvalErr::Ok;
+                    }
+                    _ => {
+                        if er == EvalErr::Ok {
+                            er = er2;
+                        }
+                        continue;
+                    }
+                }
+            }
+            match op {
+                EvalTok::Exponent => {
+                    if v2 < 0 {
+                        if er == EvalErr::Ok {
+                            er = EvalErr::NegExp;
+                        }
+                    } else if *v1 == 0 && v2 == 0 {
+                        if er == EvalErr::Ok {
+                            er = EvalErr::DivZero;
+                        }
+                    } else {
+                        *v1 = v1.wrapping_pow(v2 as u32);
+                    }
+                }
+                EvalTok::Times => *v1 = v1.wrapping_mul(v2),
+                EvalTok::Divide => {
+                    if v2 == 0 {
+                        if er == EvalErr::Ok {
+                            er = EvalErr::DivZero;
+                        }
+                    } else {
+                        *v1 = v1.wrapping_div(v2);
+                    }
+                }
+                EvalTok::Modulo => {
+                    if v2 == 0 {
+                        if er == EvalErr::Ok {
+                            er = EvalErr::ModZero;
+                        }
+                    } else {
+                        *v1 = v1.wrapping_rem(v2);
+                    }
+                }
+                EvalTok::Plus => *v1 = v1.wrapping_add(v2),
+                EvalTok::Minus => *v1 = v1.wrapping_sub(v2),
+                EvalTok::LShift => *v1 = v1.wrapping_shl((v2 as u32) & 0x1f),
+                EvalTok::RShift => *v1 = v1.wrapping_shr((v2 as u32) & 0x1f),
+                EvalTok::Gt => *v1 = i32::from(*v1 > v2),
+                EvalTok::Gteq => *v1 = i32::from(*v1 >= v2),
+                EvalTok::Ls => *v1 = i32::from(*v1 < v2),
+                EvalTok::Lseq => *v1 = i32::from(*v1 <= v2),
+                EvalTok::Assign => {
+                    self.warned_assign = true;
+                    *v1 = i32::from(*v1 == v2);
+                }
+                EvalTok::Eq => *v1 = i32::from(*v1 == v2),
+                EvalTok::NotEq => *v1 = i32::from(*v1 != v2),
+                EvalTok::And => *v1 &= v2,
+                EvalTok::Xor => *v1 ^= v2,
+                EvalTok::Or => *v1 |= v2,
+                EvalTok::LAnd => *v1 = i32::from(*v1 != 0 && v2 != 0),
+                EvalTok::LOr => *v1 = i32::from(*v1 != 0 || v2 != 0),
+                _ => return EvalErr::Syntax,
+            }
+            if er == EvalErr::Ok {
+                er = er2;
             }
         }
-        let start = self.i;
-        while self.i < self.s.len()
-            && (self.s[self.i].is_ascii_alphanumeric() || self.s[self.i] == b':')
-        {
-            self.i += 1;
+        self.undo();
+        er
+    }
+
+    fn parse(&mut self) -> (EvalErr, i32) {
+        let (e0, mut val) = self.primary();
+        let mut err = self.parse_expr(&mut val, e0, 1);
+        if err == EvalErr::Ok {
+            let trail = self.lex();
+            if trail != EvalTok::Eot {
+                err = match trail {
+                    EvalTok::BadNum => EvalErr::InvalidNumber,
+                    EvalTok::BadOp => EvalErr::InvalidOperator,
+                    _ => EvalErr::ExcessInput,
+                };
+            }
         }
-        if self.i == start {
-            return None;
-        }
-        parse_m4_i32(&self.s[start..self.i])
+        (err, val)
     }
 }
 
@@ -1297,7 +1686,12 @@ fn format_radix_i32(v: i32, radix: u32, min_width: usize) -> Vec<u8> {
     };
     let mut digits = Vec::new();
     if radix == 1 {
-        digits.resize(mag.min(4096) as usize, b'1');
+        digits.resize(min_width.saturating_sub(mag as usize), b'0');
+        digits.resize(digits.len() + mag.min(4096) as usize, b'1');
+        if neg {
+            digits.insert(0, b'-');
+        }
+        return digits;
     } else if mag == 0 {
         digits.push(b'0');
     } else {
@@ -1320,57 +1714,89 @@ fn format_radix_i32(v: i32, radix: u32, min_width: usize) -> Vec<u8> {
 
 fn expand_translit_set(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
+    let mut from: Option<u8> = None;
     let mut i = 0usize;
     while i < s.len() {
-        if i + 2 < s.len() && s[i + 1] == b'-' {
-            let a = s[i];
-            let b = s[i + 2];
-            if a <= b {
-                for ch in a..=b {
-                    out.push(ch);
+        let ch = s[i];
+        if ch == b'-' {
+            if let Some(prev) = from {
+                if i + 1 >= s.len() {
+                    out.push(b'-');
+                    break;
                 }
-            } else {
-                let mut ch = a;
-                loop {
-                    out.push(ch);
-                    if ch == b {
-                        break;
+                i += 1;
+                let to = s[i];
+                if prev <= to {
+                    for c in prev.saturating_add(1)..=to {
+                        out.push(c);
                     }
-                    ch -= 1;
+                } else {
+                    let mut c = prev;
+                    while c > to {
+                        c -= 1;
+                        out.push(c);
+                    }
                 }
+                from = Some(to);
+                i += 1;
+                continue;
             }
-            i += 3;
-        } else {
-            out.push(s[i]);
-            i += 1;
         }
+        out.push(ch);
+        from = Some(ch);
+        i += 1;
     }
     out
 }
 
-fn expand_replacement(repl: &[u8], hay: &[u8], groups: &[Option<(usize, usize)>]) -> Vec<u8> {
+fn expand_replacement(
+    state: &mut M4State,
+    sys: &mut dyn Sys,
+    repl: &[u8],
+    hay: &[u8],
+    groups: &[Option<(usize, usize)>],
+) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < repl.len() {
-        if repl[i] == b'\\' && i + 1 < repl.len() {
+        if repl[i] == b'\\' {
+            if i + 1 >= repl.len() {
+                state.warn(sys, b"Warning: trailing \\ ignored in replacement");
+                break;
+            }
             let nxt = repl[i + 1];
-            if nxt.is_ascii_digit() {
-                let g = (nxt - b'0') as usize;
-                if let Some(Some((a, b))) = groups.get(g) {
-                    out.extend_from_slice(&hay[*a..*b]);
+            match nxt {
+                b'0' => {
+                    if !state.substitute_warned {
+                        state.warn(
+                            sys,
+                            b"Warning: \\0 will disappear, use \\& instead in replacements",
+                        );
+                        state.substitute_warned = true;
+                    }
+                    if let Some(Some((a, b))) = groups.first() {
+                        out.extend_from_slice(&hay[*a..*b]);
+                    }
                 }
-                i += 2;
-                continue;
-            } else if nxt == b'&' || nxt == b'\\' {
-                out.push(nxt);
-                i += 2;
-                continue;
+                b'&' => {
+                    if let Some(Some((a, b))) = groups.first() {
+                        out.extend_from_slice(&hay[*a..*b]);
+                    }
+                }
+                b'1'..=b'9' => {
+                    let g = (nxt - b'0') as usize;
+                    if g >= groups.len() {
+                        let msg = format!("Warning: sub-expression {g} not present");
+                        state.warn(sys, msg.as_bytes());
+                    } else if let Some(Some((a, b))) = groups.get(g) {
+                        out.extend_from_slice(&hay[*a..*b]);
+                    }
+                }
+                other => {
+                    out.push(other);
+                }
             }
-        } else if repl[i] == b'&' {
-            if let Some(Some((a, b))) = groups.first() {
-                out.extend_from_slice(&hay[*a..*b]);
-            }
-            i += 1;
+            i += 2;
             continue;
         }
         out.push(repl[i]);
@@ -1395,7 +1821,216 @@ fn read_m4_path(sys: &mut dyn Sys, state: &M4State, path: &[u8]) -> Result<Vec<u
     sys.read_file(path)
 }
 
-fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
+fn open_with_search(
+    sys: &mut dyn Sys,
+    state: &mut M4State,
+    req: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>), i32> {
+    match read_m4_path(sys, state, req) {
+        Ok(d) => Ok((req.to_vec(), d)),
+        Err(first_err) => {
+            if !req.starts_with(b"/") {
+                for dir in state.include_dirs.clone() {
+                    let mut p = dir;
+                    if !p.ends_with(b"/") {
+                        p.push(b'/');
+                    }
+                    p.extend_from_slice(req);
+                    if let Ok(d) = read_m4_path(sys, state, &p) {
+                        if (state.debug_flags & DBG_P) != 0 {
+                            let msg = format!(
+                                "path search for `{}' found `{}'",
+                                String::from_utf8_lossy(req),
+                                String::from_utf8_lossy(&p)
+                            );
+                            state.debug_msg(sys, msg.as_bytes());
+                        }
+                        return Ok((p, d));
+                    }
+                }
+            }
+            Err(first_err)
+        }
+    }
+}
+
+fn errno_msg(err: i32) -> &'static [u8] {
+    match err {
+        2 => b"No such file or directory",
+        13 => b"Permission denied",
+        17 => b"File exists",
+        20 => b"Not a directory",
+        21 => b"Is a directory",
+        22 => b"Invalid argument",
+        _ => b"Input/output error",
+    }
+}
+
+fn pow2_f64(exp: i32) -> f64 {
+    let mut res = 1.0_f64;
+    if exp >= 0 {
+        for _ in 0..exp.min(1024) {
+            res *= 2.0;
+        }
+    } else {
+        for _ in 0..(-exp).min(1080) {
+            res *= 0.5;
+        }
+    }
+    res
+}
+
+fn parse_m4_f64(s: &[u8]) -> Option<f64> {
+    let t = core::str::from_utf8(s).ok()?.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let (neg, rest) = if let Some(r) = t.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = t.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, t)
+    };
+    let lower = rest.to_ascii_lowercase();
+    if lower == "inf" || lower == "infinity" {
+        return Some(if neg { f64::NEG_INFINITY } else { f64::INFINITY });
+    }
+    if lower == "nan" {
+        return Some(f64::NAN);
+    }
+    if let Some(hex_body) = lower.strip_prefix("0x") {
+        let (mant_str, exp_part) = match hex_body.find('p') {
+            Some(p) => (&hex_body[..p], Some(&hex_body[p + 1..])),
+            None => (hex_body, None),
+        };
+        let mut mant: u64 = 0;
+        let mut frac_nibbles = 0i32;
+        let mut seen_dot = false;
+        let mut seen_digit = false;
+        for b in mant_str.bytes() {
+            if b == b'.' && !seen_dot {
+                seen_dot = true;
+                continue;
+            }
+            let d = match b {
+                b'0'..=b'9' => (b - b'0') as u64,
+                b'a'..=b'f' => (b - b'a' + 10) as u64,
+                _ => return None,
+            };
+            seen_digit = true;
+            if mant < (1u64 << 59) {
+                mant = (mant << 4) | d;
+                if seen_dot {
+                    frac_nibbles += 1;
+                }
+            } else if !seen_dot {
+                frac_nibbles -= 1;
+            }
+        }
+        if !seen_digit {
+            return None;
+        }
+        let exp2 = if let Some(ep) = exp_part {
+            ep.parse::<i32>().ok()?
+        } else {
+            0
+        };
+        let v = (mant as f64) * pow2_f64(exp2 - frac_nibbles * 4);
+        return Some(if neg { -v } else { v });
+    }
+    t.parse::<f64>().ok()
+}
+
+fn format_hex_float(ax: f64, prec: Option<usize>, alt_form: bool, upper: bool) -> Vec<u8> {
+    let bits = ax.to_bits();
+    let exp_bits = ((bits >> 52) & 0x7ff) as i32;
+    let frac = bits & ((1u64 << 52) - 1);
+    let (lead, exp2) = if exp_bits == 0 {
+        if frac == 0 {
+            (0u8, 0i32)
+        } else {
+            (0u8, -1022i32)
+        }
+    } else {
+        (1u8, exp_bits - 1023)
+    };
+    let mut nibs = [0u8; 13];
+    for idx in 0..13 {
+        nibs[idx] = ((frac >> (48 - idx * 4)) & 0xf) as u8;
+    }
+    let mut lead_val = lead;
+    let mut nib_len = if let Some(p) = prec {
+        let p_clamp = p.min(13);
+        if p_clamp < 13 && nibs[p_clamp] >= 8 {
+            let mut carry = 1u8;
+            let mut k = p_clamp;
+            while k > 0 && carry > 0 {
+                k -= 1;
+                let s = nibs[k] + carry;
+                nibs[k] = s & 0xf;
+                carry = s >> 4;
+            }
+            if carry > 0 {
+                lead_val += 1;
+            }
+        }
+        p
+    } else {
+        let mut last = 13usize;
+        while last > 0 && nibs[last - 1] == 0 {
+            last -= 1;
+        }
+        last
+    };
+    let mut out = Vec::new();
+    out.extend_from_slice(if upper { b"0X" } else { b"0x" });
+    out.push(b'0' + lead_val);
+    if nib_len > 0 || alt_form {
+        out.push(b'.');
+        let digits = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
+        for idx in 0..nib_len {
+            let d = if idx < 13 { nibs[idx] } else { 0 };
+            out.push(digits[d as usize]);
+        }
+        let _ = &mut nib_len;
+    }
+    out.push(if upper { b'P' } else { b'p' });
+    out.extend_from_slice(format!("{exp2:+}").as_bytes());
+    out
+}
+
+fn format_exp_float(ax: f64, prec: usize, alt_form: bool, upper: bool, trim_g: bool) -> Vec<u8> {
+    let raw = if upper {
+        format!("{ax:.prec$E}")
+    } else {
+        format!("{ax:.prec$e}")
+    };
+    let e_ch = if upper { 'E' } else { 'e' };
+    if let Some((mant, exp_s)) = raw.split_once(e_ch) {
+        let exp_val = exp_s.parse::<i32>().unwrap_or(0);
+        let mut m = mant.as_bytes().to_vec();
+        if trim_g && !alt_form && m.contains(&b'.') {
+            while m.last() == Some(&b'0') {
+                m.pop();
+            }
+            if m.last() == Some(&b'.') {
+                m.pop();
+            }
+        } else if alt_form && !m.contains(&b'.') {
+            m.push(b'.');
+        }
+        m.push(if upper { b'E' } else { b'e' });
+        let sign = if exp_val < 0 { b'-' } else { b'+' };
+        m.push(sign);
+        m.extend_from_slice(format!("{:02}", exp_val.abs()).as_bytes());
+        m
+    } else {
+        raw.into_bytes()
+    }
+}
+
+fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0usize;
     let mut arg_idx = 0usize;
@@ -1430,7 +2065,10 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
         let mut width: usize = 0;
         if j < fmt.len() && fmt[j] == b'*' {
             j += 1;
-            let wv = args.get(arg_idx).and_then(|v| parse_m4_i32(v)).unwrap_or(0);
+            let wv = args
+                .get(arg_idx)
+                .and_then(|v| parse_m4_i32(&v.text))
+                .unwrap_or(0);
             arg_idx += 1;
             if wv < 0 {
                 left_align = true;
@@ -1449,7 +2087,10 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
             j += 1;
             if j < fmt.len() && fmt[j] == b'*' {
                 j += 1;
-                let pv = args.get(arg_idx).and_then(|v| parse_m4_i32(v)).unwrap_or(0);
+                let pv = args
+                    .get(arg_idx)
+                    .and_then(|v| parse_m4_i32(&v.text))
+                    .unwrap_or(0);
                 arg_idx += 1;
                 if pv >= 0 {
                     prec = Some(pv as usize);
@@ -1463,13 +2104,50 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
                 prec = Some(p);
             }
         }
+        if j < fmt.len() && (fmt[j] == b'l' || fmt[j] == b'h') {
+            j += 1;
+            if j < fmt.len() && fmt[j] == b'h' && fmt[j - 1] == b'h' {
+                j += 1;
+            }
+        }
         if j >= fmt.len() {
-            out.extend_from_slice(&fmt[i..]);
+            let msg = format!(
+                "Warning: unrecognized specifier in `{}'",
+                String::from_utf8_lossy(fmt)
+            );
+            state.warn(sys, msg.as_bytes());
             break;
         }
         let spec = fmt[j];
-        let val = args.get(arg_idx).map(|v| v.as_slice()).unwrap_or(b"");
+        if !matches!(
+            spec,
+            b's' | b'c'
+                | b'd'
+                | b'i'
+                | b'u'
+                | b'x'
+                | b'X'
+                | b'o'
+                | b'f'
+                | b'F'
+                | b'e'
+                | b'E'
+                | b'g'
+                | b'G'
+                | b'a'
+                | b'A'
+        ) {
+            let msg = format!(
+                "Warning: unrecognized specifier in `{}'",
+                String::from_utf8_lossy(fmt)
+            );
+            state.warn(sys, msg.as_bytes());
+            i = j + 1;
+            continue;
+        }
+        let val = args.get(arg_idx).map(|v| v.text.as_slice()).unwrap_or(b"");
         arg_idx += 1;
+        let mut non_finite_float = false;
         let rendered: Vec<u8> = match spec {
             b's' => {
                 if let Some(p) = prec {
@@ -1544,11 +2222,76 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
                 }
                 s
             }
-            _ => vec![b'%', spec],
+            b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
+                let x = parse_m4_f64(val).unwrap_or(0.0);
+                let upper = matches!(spec, b'F' | b'E' | b'G' | b'A');
+                let neg = x.is_sign_negative() && !x.is_nan();
+                let ax = x.abs();
+                let mut s = if x.is_nan() {
+                    non_finite_float = true;
+                    if upper { b"NAN".to_vec() } else { b"nan".to_vec() }
+                } else if x.is_infinite() {
+                    non_finite_float = true;
+                    if upper { b"INF".to_vec() } else { b"inf".to_vec() }
+                } else {
+                    match spec {
+                        b'f' | b'F' => {
+                            let p = prec.unwrap_or(6);
+                            let mut body = format!("{ax:.p$}").into_bytes();
+                            if alt_form && !body.contains(&b'.') {
+                                body.push(b'.');
+                            }
+                            body
+                        }
+                        b'e' | b'E' => format_exp_float(ax, prec.unwrap_or(6), alt_form, upper, false),
+                        b'a' | b'A' => format_hex_float(ax, prec, alt_form, upper),
+                        b'g' | b'G' => {
+                            let p = prec.unwrap_or(6).max(1);
+                            let exp10 = if ax == 0.0 {
+                                0i32
+                            } else {
+                                let es = format!("{ax:.0e}");
+                                es.split_once('e')
+                                    .and_then(|(_, e)| e.parse::<i32>().ok())
+                                    .unwrap_or(0)
+                            };
+                            if exp10 >= -4 && exp10 < p as i32 {
+                                let fp = ((p as i32) - 1 - exp10).max(0) as usize;
+                                let mut body = format!("{ax:.fp$}").into_bytes();
+                                if !alt_form && body.contains(&b'.') {
+                                    while body.last() == Some(&b'0') {
+                                        body.pop();
+                                    }
+                                    if body.last() == Some(&b'.') {
+                                        body.pop();
+                                    }
+                                } else if alt_form && !body.contains(&b'.') {
+                                    body.push(b'.');
+                                }
+                                body
+                            } else {
+                                format_exp_float(ax, p - 1, alt_form, upper, true)
+                            }
+                        }
+                        _ => Vec::new(),
+                    }
+                };
+                if neg {
+                    s.insert(0, b'-');
+                } else if plus_sign {
+                    s.insert(0, b'+');
+                } else if space_sign {
+                    s.insert(0, b' ');
+                }
+                s
+            }
+            _ => Vec::new(),
         };
         if rendered.len() < width {
             let pad = width - rendered.len();
-            let pad_ch = if zero_pad && !left_align && prec.is_none() {
+            let int_or_float_no_prec = !matches!(spec, b's' | b'c')
+                && (!matches!(spec, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') || prec.is_none());
+            let pad_ch = if zero_pad && !left_align && int_or_float_no_prec && !non_finite_float {
                 b'0'
             } else {
                 b' '
@@ -1556,7 +2299,9 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
             if left_align {
                 out.extend_from_slice(&rendered);
                 out.resize(out.len() + pad, b' ');
-            } else if pad_ch == b'0' && rendered.first().is_some_and(|c| matches!(c, b'-' | b'+' | b' ')) {
+            } else if pad_ch == b'0'
+                && rendered.first().is_some_and(|c| matches!(c, b'-' | b'+' | b' '))
+            {
                 out.push(rendered[0]);
                 out.resize(out.len() + pad, b'0');
                 out.extend_from_slice(&rendered[1..]);
@@ -1572,158 +2317,481 @@ fn format_m4(fmt: &[u8], args: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
+fn builtin_groks_macro(id: u8) -> bool {
+    matches!(id, B_DEFINE | B_PUSHDEF | B_BUILTIN | B_INDIR)
+}
+
+fn bad_argc_check(
+    state: &mut M4State,
+    sys: &mut dyn Sys,
+    name: &[u8],
+    args_len: usize,
+    min_args: usize,
+    max_args: Option<usize>,
+) -> bool {
+    if min_args > 0 && args_len < min_args {
+        if !state.suppress_warnings {
+            let msg = format!(
+                "Warning: too few arguments to builtin `{}'",
+                String::from_utf8_lossy(name)
+            );
+            state.warn(sys, msg.as_bytes());
+        }
+        return true;
+    }
+    if let Some(mx) = max_args {
+        if args_len > mx && !state.suppress_warnings {
+            let msg = format!(
+                "Warning: excess arguments to builtin `{}' ignored",
+                String::from_utf8_lossy(name)
+            );
+            state.warn(sys, msg.as_bytes());
+        }
+    }
+    false
+}
+
+fn parse_numeric_arg(state: &mut M4State, sys: &mut dyn Sys, macro_name: &[u8], arg: &[u8]) -> Option<i32> {
+    if arg.is_empty() {
+        let msg = format!(
+            "empty string treated as 0 in builtin `{}'",
+            String::from_utf8_lossy(macro_name)
+        );
+        state.warn(sys, msg.as_bytes());
+        return Some(0);
+    }
+    let has_lead_ws = arg.first().is_some_and(|c| c.is_ascii_whitespace());
+    let mut i = 0usize;
+    while i < arg.len() && arg[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let neg = match arg.get(i).copied() {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let d_start = i;
+    let mut u: u64 = 0;
+    let mut overflow = false;
+    while i < arg.len() && arg[i].is_ascii_digit() {
+        let d = (arg[i] - b'0') as u64;
+        if let Some(next) = u.checked_mul(10).and_then(|v| v.checked_add(d)) {
+            if next > (i64::MAX as u64) {
+                overflow = true;
+            }
+            u = next;
+        } else {
+            overflow = true;
+        }
+        i += 1;
+    }
+    if i == d_start || i != arg.len() {
+        let msg = format!(
+            "non-numeric argument to builtin `{}'",
+            String::from_utf8_lossy(macro_name)
+        );
+        state.warn(sys, msg.as_bytes());
+        return None;
+    }
+    if has_lead_ws {
+        let msg = format!(
+            "leading whitespace ignored in builtin `{}'",
+            String::from_utf8_lossy(macro_name)
+        );
+        state.warn(sys, msg.as_bytes());
+    } else if overflow {
+        let msg = format!(
+            "numeric overflow detected in builtin `{}'",
+            String::from_utf8_lossy(macro_name)
+        );
+        state.warn(sys, msg.as_bytes());
+    }
+    let v = if neg {
+        (u as i64).wrapping_neg() as i32
+    } else {
+        (u as i64) as i32
+    };
+    Some(v)
+}
+
+fn parse_strict_dec_i32(arg: &[u8]) -> Option<i32> {
+    if arg.is_empty() || arg.first().is_some_and(|c| c.is_ascii_whitespace()) {
+        return None;
+    }
+    let mut i = 0usize;
+    let neg = match arg.get(i).copied() {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    if i >= arg.len() {
+        return None;
+    }
+    let mut v: i64 = 0;
+    while i < arg.len() {
+        let c = arg[i];
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        v = v.saturating_mul(10).saturating_add((c - b'0') as i64);
+        i += 1;
+    }
+    Some(if neg { (-v) as i32 } else { v as i32 })
+}
+
+fn mkstemp_m4(
+    state: &mut M4State,
+    sys: &mut dyn Sys,
+    me: &[u8],
+    pattern: &[u8],
+) -> Vec<u8> {
+    let mut tmpl = pattern.to_vec();
+    let mut xcount = 0usize;
+    while xcount < 6 && xcount < tmpl.len() && tmpl[tmpl.len() - 1 - xcount] == b'X' {
+        xcount += 1;
+    }
+    for _ in xcount..6 {
+        tmpl.push(b'X');
+    }
+    let mut total_x = 0usize;
+    while total_x < tmpl.len() && tmpl[tmpl.len() - 1 - total_x] == b'X' {
+        total_x += 1;
+    }
+    let x_start = tmpl.len() - total_x;
+    const ALPH: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let pid = (sys.getpid() as u32) as u64;
+    let seq = state.tmp_seq as u64;
+    state.tmp_seq = state.tmp_seq.wrapping_add(1);
+    for attempt in 0u64..1024 {
+        let mut seed = pid.wrapping_mul(1315423911) ^ seq.wrapping_mul(2654435761) ^ attempt;
+        for pos in x_start..tmpl.len() {
+            tmpl[pos] = ALPH[(seed % 62) as usize];
+            seed = seed.wrapping_div(62).wrapping_add(attempt.wrapping_mul(17) + (pos as u64));
+        }
+        match sys.open_create_mode(&tmpl, 0o600, false, true) {
+            Ok(fd) => {
+                let _ = sys.close_fd(fd);
+                let mut res = state.lquote.clone();
+                res.extend_from_slice(&tmpl);
+                res.extend_from_slice(&state.rquote);
+                return res;
+            }
+            Err(17) => continue,
+            Err(e) => {
+                let msg = format!(
+                    "{}: cannot create tempfile `{}': {}",
+                    String::from_utf8_lossy(me),
+                    String::from_utf8_lossy(pattern),
+                    String::from_utf8_lossy(errno_msg(e))
+                );
+                state.warn(sys, msg.as_bytes());
+                return Vec::new();
+            }
+        }
+    }
+    Vec::new()
+}
+
 fn eval_builtin(
     state: &mut M4State,
     sys: &mut dyn Sys,
     out: &mut Vec<u8>,
     id: u8,
-    args: &[Vec<u8>],
+    call_name: &[u8],
+    args: &[M4Arg],
+    has_paren: bool,
 ) -> (Vec<u8>, Option<(Vec<u8>, Vec<u8>)>) {
-    let a0 = args.first().map(|v| v.as_slice()).unwrap_or(b"");
-    let a1 = args.get(1).map(|v| v.as_slice()).unwrap_or(b"");
-    let a2 = args.get(2).map(|v| v.as_slice()).unwrap_or(b"");
+    let a0 = args.first().map(|v| v.text.as_slice()).unwrap_or(b"");
+    let a1 = args.get(1).map(|v| v.text.as_slice()).unwrap_or(b"");
+    let a2 = args.get(2).map(|v| v.text.as_slice()).unwrap_or(b"");
     match id {
-        B_DEFINE => {
-            let def = match decode_builtin_token(a1) {
-                Some(bid) => MacroDef::Builtin(bid),
-                None => {
-                    state.check_macro_sequence(sys, a0, a1);
-                    MacroDef::User(a1.to_vec())
-                }
+        B_DEFINE | B_PUSHDEF => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(2)) {
+                return (Vec::new(), None);
+            }
+            if args.first().is_some_and(|a| a.func.is_some()) {
+                let msg = format!(
+                    "Warning: {}: invalid macro name ignored",
+                    String::from_utf8_lossy(call_name)
+                );
+                state.warn(sys, msg.as_bytes());
+                return (Vec::new(), None);
+            }
+            let def = if args.len() < 2 {
+                MacroDef::User(Vec::new())
+            } else if let Some(bid) = args[1].func {
+                MacroDef::Builtin(bid)
+            } else {
+                state.check_macro_sequence(sys, a0, a1);
+                MacroDef::User(a1.to_vec())
             };
-            state.define(a0.to_vec(), def);
-            (Vec::new(), None)
-        }
-        B_PUSHDEF => {
-            let def = match decode_builtin_token(a1) {
-                Some(bid) => MacroDef::Builtin(bid),
-                None => {
-                    state.check_macro_sequence(sys, a0, a1);
-                    MacroDef::User(a1.to_vec())
-                }
-            };
-            state.pushdef(a0.to_vec(), def);
+            if id == B_DEFINE {
+                state.define(a0.to_vec(), def);
+            } else {
+                state.pushdef(a0.to_vec(), def);
+            }
             (Vec::new(), None)
         }
         B_POPDEF => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
             for a in args {
-                state.popdef(a);
+                state.popdef(&a.text);
             }
             (Vec::new(), None)
         }
         B_UNDEFINE => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
             for a in args {
-                state.macros.remove(a);
+                state.macros.remove(&a.text);
             }
             (Vec::new(), None)
         }
         B_DEFN => {
-            let mut out = Vec::new();
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
+            let mut res = Vec::new();
             for a in args {
-                if let Some(top) = state.macros.get(a).and_then(|v| v.last()) {
+                if let Some(top) = state.macros.get(&a.text).and_then(|v| v.last()).cloned() {
                     match top {
                         MacroDef::User(u) => {
-                            out.extend_from_slice(&state.lquote);
-                            out.extend_from_slice(u);
-                            out.extend_from_slice(&state.rquote);
+                            res.extend_from_slice(&state.lquote);
+                            res.extend_from_slice(&u);
+                            res.extend_from_slice(&state.rquote);
                         }
                         MacroDef::Builtin(bid) => {
-                            out.extend_from_slice(&state.lquote);
-                            out.extend_from_slice(&encode_builtin_token(*bid));
-                            out.extend_from_slice(&state.rquote);
+                            if args.len() != 1 {
+                                let msg = format!(
+                                    "Warning: cannot concatenate builtin `{}'",
+                                    String::from_utf8_lossy(&a.text)
+                                );
+                                state.warn(sys, msg.as_bytes());
+                            } else {
+                                res.extend_from_slice(&encode_builtin_token(bid));
+                            }
                         }
                     }
                 }
             }
-            (out, None)
+            (res, None)
         }
         B_IFDEF => {
-            if state.macros.contains_key(a0) {
-                (a1.to_vec(), None)
-            } else {
-                (a2.to_vec(), None)
-            }
-        }
-        B_IFELSE => {
-            if args.len() <= 1 {
+            if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return (Vec::new(), None);
             }
-            let mut idx = 0usize;
-            while idx + 2 < args.len() {
-                if args[idx] == args[idx + 1] {
-                    return (args[idx + 2].clone(), None);
-                }
-                idx += 3;
-            }
-            if idx < args.len() {
-                (args[idx].clone(), None)
+            if state.macros.contains_key(a0) {
+                (a1.to_vec(), None)
+            } else if args.len() >= 3 {
+                (a2.to_vec(), None)
             } else {
                 (Vec::new(), None)
             }
         }
-        B_DNL => (Vec::new(), None),
-        B_EVAL => {
-            let mut p = EvalParser { s: a0, i: 0 };
-            match p.parse() {
-                Some(v) => {
-                    let radix = if args.len() >= 2 && !a1.is_empty() {
-                        parse_m4_i32(a1).unwrap_or(10).clamp(1, 36) as u32
-                    } else {
-                        10
-                    };
-                    let width = if args.len() >= 3 && !a2.is_empty() {
-                        parse_m4_i32(a2).unwrap_or(0).max(0) as usize
-                    } else {
-                        0
-                    };
-                    (format_radix_i32(v, radix, width), None)
+        B_IFELSE => {
+            if args.len() == 1 {
+                return (Vec::new(), None);
+            }
+            if bad_argc_check(state, sys, call_name, args.len(), 3, None) {
+                return (Vec::new(), None);
+            }
+            if args.len() % 3 == 2 && !state.suppress_warnings {
+                let msg = format!(
+                    "Warning: excess arguments to builtin `{}' ignored",
+                    String::from_utf8_lossy(call_name)
+                );
+                state.warn(sys, msg.as_bytes());
+            }
+            let mut idx = 0usize;
+            loop {
+                if args[idx].text == args[idx + 1].text {
+                    return (args[idx + 2].text.clone(), None);
                 }
-                None => {
-                    state.warn(sys, b"bad expression in eval");
+                let rem = args.len() - idx;
+                match rem {
+                    3 => return (Vec::new(), None),
+                    4 | 5 => return (args[idx + 3].text.clone(), None),
+                    _ => idx += 3,
+                }
+            }
+        }
+        B_DNL => {
+            if has_paren && bad_argc_check(state, sys, call_name, args.len(), 0, Some(0)) {
+                return (Vec::new(), None);
+            }
+            eat_to_newline(state, sys);
+            (Vec::new(), None)
+        }
+        B_EVAL => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(3)) {
+                return (Vec::new(), None);
+            }
+            let radix = if args.len() >= 2 && !a1.is_empty() {
+                let Some(r) = parse_numeric_arg(state, sys, call_name, a1) else {
+                    return (Vec::new(), None);
+                };
+                if !(1..=36).contains(&r) {
+                    let msg = format!(
+                        "radix {r} in builtin `{}' out of range",
+                        String::from_utf8_lossy(call_name)
+                    );
+                    state.warn(sys, msg.as_bytes());
+                    return (Vec::new(), None);
+                }
+                r as u32
+            } else {
+                10
+            };
+            let width = if args.len() >= 3 {
+                let Some(w) = parse_numeric_arg(state, sys, call_name, a2) else {
+                    return (Vec::new(), None);
+                };
+                if w < 0 {
+                    let msg = format!(
+                        "negative width to builtin `{}'",
+                        String::from_utf8_lossy(call_name)
+                    );
+                    state.warn(sys, msg.as_bytes());
+                    return (Vec::new(), None);
+                }
+                w as usize
+            } else {
+                0
+            };
+            if a0.is_empty() {
+                let msg = format!(
+                    "empty string treated as 0 in builtin `{}'",
+                    String::from_utf8_lossy(call_name)
+                );
+                state.warn(sys, msg.as_bytes());
+                return (format_radix_i32(0, radix, width), None);
+            }
+            let mut p = EvalParser::new(a0);
+            let (err, v) = p.parse();
+            if p.warned_assign {
+                state.warn(
+                    sys,
+                    b"Warning: recommend ==, not =, for equality operator",
+                );
+            }
+            match err {
+                EvalErr::Ok => (format_radix_i32(v, radix, width), None),
+                other => {
+                    let expr_s = String::from_utf8_lossy(a0);
+                    let msg = match other {
+                        EvalErr::MissingRight => format!(
+                            "bad expression in eval (missing right parenthesis): {expr_s}"
+                        ),
+                        EvalErr::Syntax => format!("bad expression in eval: {expr_s}"),
+                        EvalErr::UnknownInput => {
+                            format!("bad expression in eval (bad input): {expr_s}")
+                        }
+                        EvalErr::ExcessInput => {
+                            format!("bad expression in eval (excess input): {expr_s}")
+                        }
+                        EvalErr::InvalidNumber => format!("invalid number in eval: {expr_s}"),
+                        EvalErr::InvalidOperator => {
+                            if state.warning_exit.is_none() {
+                                state.warning_exit = Some(1);
+                            }
+                            format!("invalid operator in eval: {expr_s}")
+                        }
+                        EvalErr::DivZero => format!("divide by zero in eval: {expr_s}"),
+                        EvalErr::ModZero => format!("modulo by zero in eval: {expr_s}"),
+                        EvalErr::NegExp => format!("negative exponent in eval: {expr_s}"),
+                        EvalErr::Ok => String::new(),
+                    };
+                    state.warn(sys, msg.as_bytes());
                     (Vec::new(), None)
                 }
             }
         }
         B_SUBSTR => {
-            let start_i = parse_m4_i32(a1).unwrap_or(0);
-            if start_i < 0 || (start_i as usize) >= a0.len() {
+            if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
+                return if args.len() == 1 {
+                    (a0.to_vec(), None)
+                } else {
+                    (Vec::new(), None)
+                };
+            }
+            let Some(start_i) = parse_numeric_arg(state, sys, call_name, a1) else {
+                return (Vec::new(), None);
+            };
+            let len_i = if args.len() >= 3 {
+                let Some(l) = parse_numeric_arg(state, sys, call_name, a2) else {
+                    return (Vec::new(), None);
+                };
+                l
+            } else {
+                a0.len() as i32
+            };
+            if start_i < 0 || len_i <= 0 || (start_i as usize) >= a0.len() {
                 return (Vec::new(), None);
             }
             let start = start_i as usize;
-            let len = if args.len() >= 3 {
-                let l = parse_m4_i32(a2).unwrap_or(0);
-                if l <= 0 {
-                    return (Vec::new(), None);
-                }
-                (l as usize).min(a0.len() - start)
-            } else {
-                a0.len() - start
-            };
-            (a0[start..start + len].to_vec(), None)
+            let take = (len_i as usize).min(a0.len() - start);
+            (a0[start..start + take].to_vec(), None)
         }
         B_TRANSLIT => {
+            if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
+                return if args.len() == 1 {
+                    (a0.to_vec(), None)
+                } else {
+                    (Vec::new(), None)
+                };
+            }
+            if a0.is_empty() || a1.is_empty() {
+                return (a0.to_vec(), None);
+            }
             let from = expand_translit_set(a1);
             let to = expand_translit_set(a2);
-            let mut out = Vec::with_capacity(a0.len());
+            let mut out_v = Vec::with_capacity(a0.len());
             for &b in a0 {
                 if let Some(pos) = from.iter().position(|&c| c == b) {
                     if let Some(&rep) = to.get(pos) {
-                        out.push(rep);
+                        out_v.push(rep);
                     }
                 } else {
-                    out.push(b);
+                    out_v.push(b);
                 }
             }
-            (out, None)
+            (out_v, None)
         }
         B_REGEXP => {
+            if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
+                return if args.len() == 1 {
+                    (b"0".to_vec(), None)
+                } else {
+                    (Vec::new(), None)
+                };
+            }
             if !state.regex_cache.contains_key(a1) {
                 let Ok(compiled) = compile_regex(a1, state.regex_syntax) else {
+                    let msg = format!(
+                        "bad regular expression: `{}'",
+                        String::from_utf8_lossy(a1)
+                    );
+                    state.warn(sys, msg.as_bytes());
                     return (Vec::new(), None);
                 };
                 state.regex_cache.insert(a1.to_vec(), compiled);
             }
-            let Some(re) = state.regex_cache.get(a1) else {
+            let Some(re) = state.regex_cache.get(a1).cloned() else {
                 return (Vec::new(), None);
             };
             if let Some((start, end, caps)) = re.find_next_captures(a0, 0, true) {
@@ -1731,7 +2799,7 @@ fn eval_builtin(
                     let mut groups = Vec::with_capacity(caps.len() + 1);
                     groups.push(Some((start, end)));
                     groups.extend(caps);
-                    (expand_replacement(a2, a0, &groups), None)
+                    (expand_replacement(state, sys, a2, a0, &groups), None)
                 } else if args.len() >= 3 {
                     (Vec::new(), None)
                 } else {
@@ -1744,72 +2812,93 @@ fn eval_builtin(
             }
         }
         B_PATSUBST => {
+            if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
+                return if args.len() == 1 {
+                    (a0.to_vec(), None)
+                } else {
+                    (Vec::new(), None)
+                };
+            }
             if !state.regex_cache.contains_key(a1) {
                 let Ok(compiled) = compile_regex(a1, state.regex_syntax) else {
-                    return (a0.to_vec(), None);
+                    let msg = format!(
+                        "bad regular expression: `{}'",
+                        String::from_utf8_lossy(a1)
+                    );
+                    state.warn(sys, msg.as_bytes());
+                    return (Vec::new(), None);
                 };
                 state.regex_cache.insert(a1.to_vec(), compiled);
             }
-            let Some(re) = state.regex_cache.get(a1) else {
+            let Some(re) = state.regex_cache.get(a1).cloned() else {
                 return (a0.to_vec(), None);
             };
-            let mut out = Vec::new();
+            let mut out_v = Vec::new();
             let mut idx = 0usize;
             while idx <= a0.len() {
                 if let Some((abs_s, abs_e, caps)) = re.find_next_captures(a0, idx, true) {
-                    out.extend_from_slice(&a0[idx..abs_s]);
+                    out_v.extend_from_slice(&a0[idx..abs_s]);
                     let mut groups = Vec::with_capacity(caps.len() + 1);
                     groups.push(Some((abs_s, abs_e)));
                     groups.extend(caps);
-                    out.extend_from_slice(&expand_replacement(a2, a0, &groups));
+                    out_v.extend_from_slice(&expand_replacement(state, sys, a2, a0, &groups));
                     if abs_e == abs_s {
                         if abs_e < a0.len() {
-                            out.push(a0[abs_e]);
+                            out_v.push(a0[abs_e]);
                         }
                         idx = abs_e + 1;
                     } else {
                         idx = abs_e;
                     }
                 } else {
-                    out.extend_from_slice(&a0[idx..]);
+                    out_v.extend_from_slice(&a0[idx..]);
                     break;
                 }
             }
-            (out, None)
+            (out_v, None)
         }
-        B_FORMAT => (
-            format_m4(a0, if args.len() > 1 { &args[1..] } else { &[] }),
-            None,
-        ),
-        B_INCLUDE | B_SINCLUDE => {
-            let mut chosen = a0.to_vec();
-            let mut data = read_m4_path(sys, state, a0);
-            if data.is_err() && !a0.starts_with(b"/") {
-                for dir in &state.include_dirs {
-                    let mut p = dir.clone();
-                    if !p.ends_with(b"/") {
-                        p.push(b'/');
-                    }
-                    p.extend_from_slice(a0);
-                    if let Ok(d) = read_m4_path(sys, state, &p) {
-                        chosen = p;
-                        data = Ok(d);
-                        break;
-                    }
-                }
+        B_FORMAT => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
             }
-            match data {
-                Ok(d) => (Vec::new(), Some((chosen, d))),
-                Err(_) => {
+            (
+                format_m4(state, sys, a0, if args.len() > 1 { &args[1..] } else { &[] }),
+                None,
+            )
+        }
+        B_INCLUDE | B_SINCLUDE => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            match open_with_search(sys, state, a0) {
+                Ok((chosen, d)) => (Vec::new(), Some((chosen, d))),
+                Err(e) => {
                     if id == B_INCLUDE {
-                        state.warn(sys, b"cannot open file");
+                        let msg = format!(
+                            "cannot open `{}': {}",
+                            String::from_utf8_lossy(a0),
+                            String::from_utf8_lossy(errno_msg(e))
+                        );
+                        state.warn(sys, msg.as_bytes());
+                        if state.warning_exit.is_none() {
+                            state.warning_exit = Some(1);
+                        }
                     }
                     (Vec::new(), None)
                 }
             }
         }
-        B_LEN => (format!("{}", a0.len()).into_bytes(), None),
+        B_LEN => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            (format!("{}", a0.len()).into_bytes(), None)
+        }
         B_INDEX => {
+            let _ = bad_argc_check(state, sys, call_name, args.len(), 2, Some(2));
+            if args.is_empty() {
+                return (Vec::new(), None);
+            }
             let res = if a1.is_empty() {
                 0isize
             } else {
@@ -1821,43 +2910,74 @@ fn eval_builtin(
             (format!("{res}").into_bytes(), None)
         }
         B_INCR => {
-            let v = parse_m4_i32(a0).unwrap_or(0).wrapping_add(1);
-            (format!("{v}").into_bytes(), None)
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            let Some(v) = parse_numeric_arg(state, sys, call_name, a0) else {
+                return (Vec::new(), None);
+            };
+            (format!("{}", v.wrapping_add(1)).into_bytes(), None)
         }
         B_DECR => {
-            let v = parse_m4_i32(a0).unwrap_or(0).wrapping_sub(1);
-            (format!("{v}").into_bytes(), None)
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            let Some(v) = parse_numeric_arg(state, sys, call_name, a0) else {
+                return (Vec::new(), None);
+            };
+            (format!("{}", v.wrapping_sub(1)).into_bytes(), None)
         }
         B_SHIFT => {
-            let mut out = Vec::new();
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
+            let mut out_v = Vec::new();
             for (k, a) in args.iter().skip(1).enumerate() {
                 if k > 0 {
-                    out.push(b',');
+                    out_v.push(b',');
                 }
-                out.extend_from_slice(&state.lquote);
-                out.extend_from_slice(a);
-                out.extend_from_slice(&state.rquote);
+                out_v.extend_from_slice(&state.lquote);
+                out_v.extend_from_slice(&a.text);
+                out_v.extend_from_slice(&state.rquote);
             }
-            (out, None)
+            (out_v, None)
         }
         B_ERRPRINT => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
             let mut msg = Vec::new();
             for (k, a) in args.iter().enumerate() {
                 if k > 0 {
                     msg.push(b' ');
                 }
-                msg.extend_from_slice(a);
+                msg.extend_from_slice(&a.text);
             }
+            state.flush_debug_file(sys);
             emit_stderr(sys, &msg);
             (Vec::new(), None)
         }
         B_DIVERT => {
-            state.cur_div = parse_m4_i32(a0).unwrap_or(0);
+            if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
+                return (Vec::new(), None);
+            }
+            let new_div = if args.is_empty() {
+                0
+            } else {
+                let Some(d) = parse_numeric_arg(state, sys, call_name, a0) else {
+                    return (Vec::new(), None);
+                };
+                d
+            };
+            if new_div != state.cur_div {
+                state.cur_div = new_div;
+                state.output_current_line = -1;
+            }
             (Vec::new(), None)
         }
         B_UNDIVERT => {
-            let mut out = Vec::new();
-            if args.is_empty() || (args.len() == 1 && a0.is_empty()) {
+            let (cur_f, cur_l) = state.current_file_line();
+            if args.is_empty() {
                 let keys: Vec<i32> = state
                     .diversions
                     .keys()
@@ -1866,30 +2986,64 @@ fn eval_builtin(
                     .collect();
                 for k in keys {
                     if let Some(d) = state.diversions.remove(&k) {
-                        out.extend_from_slice(&d);
+                        if !d.is_empty() {
+                            state.output_current_line = -1;
+                            state.emit_raw_bytes(out, &d);
+                        }
                     }
                 }
             } else {
                 for a in args {
-                    if let Some(k) = parse_m4_i32(a) {
+                    if a.text.is_empty() {
+                        continue;
+                    } else if let Some(k) = parse_strict_dec_i32(&a.text) {
                         if k > 0 && k != state.cur_div {
                             if let Some(d) = state.diversions.remove(&k) {
-                                out.extend_from_slice(&d);
+                                if !d.is_empty() {
+                                    state.output_current_line = -1;
+                                    state.emit_raw_bytes(out, &d);
+                                }
                             }
                         }
-                    } else if let Ok(d) = read_m4_path(sys, state, a) {
-                        out.extend_from_slice(&d);
+                    } else if state.traditional {
+                        let msg = format!(
+                            "non-numeric argument to builtin `{}'",
+                            String::from_utf8_lossy(call_name)
+                        );
+                        state.warn(sys, msg.as_bytes());
+                    } else {
+                        match open_with_search(sys, state, &a.text) {
+                            Ok((_, d)) => {
+                                state.emit_bytes_at(out, &d, &cur_f, cur_l);
+                            }
+                            Err(e) => {
+                                let msg = format!(
+                                    "cannot undivert `{}': {}",
+                                    String::from_utf8_lossy(&a.text),
+                                    String::from_utf8_lossy(errno_msg(e))
+                                );
+                                state.warn(sys, msg.as_bytes());
+                            }
+                        }
                     }
                 }
             }
-            (out, None)
+            (Vec::new(), None)
         }
-        B_DIVNUM => (format!("{}", state.cur_div).into_bytes(), None),
+        B_DIVNUM => {
+            if has_paren {
+                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
+            }
+            (format!("{}", state.cur_div).into_bytes(), None)
+        }
         B_CHANGEQUOTE => {
-            if args.is_empty() || (args.len() == 1 && a0.is_empty()) {
+            if bad_argc_check(state, sys, call_name, args.len(), 0, Some(2)) {
+                return (Vec::new(), None);
+            }
+            if args.is_empty() {
                 state.lquote = b"`".to_vec();
                 state.rquote = b"'".to_vec();
-            } else if args.len() == 1 {
+            } else if args.len() == 1 || (!a0.is_empty() && a1.is_empty()) {
                 state.lquote = a0.to_vec();
                 state.rquote = b"'".to_vec();
             } else {
@@ -1899,100 +3053,232 @@ fn eval_builtin(
             (Vec::new(), None)
         }
         B_CHANGECOM => {
-            if args.is_empty() || (args.len() == 1 && a0.is_empty()) {
+            if bad_argc_check(state, sys, call_name, args.len(), 0, Some(2)) {
+                return (Vec::new(), None);
+            }
+            if args.is_empty() {
                 state.bcom.clear();
                 state.ecom.clear();
+            } else if args.len() == 1 || (!a0.is_empty() && a1.is_empty()) {
+                state.bcom = a0.to_vec();
+                state.ecom = b"\n".to_vec();
             } else {
                 state.bcom = a0.to_vec();
-                state.ecom = if args.len() >= 2 {
-                    a1.to_vec()
-                } else {
-                    b"\n".to_vec()
-                };
+                state.ecom = a1.to_vec();
             }
             (Vec::new(), None)
         }
         B_M4EXIT => {
-            if args.is_empty() || a0.is_empty() {
-                state.exit_requested = Some(0);
-            } else if let Some(code) = parse_m4_i32(a0) {
-                state.exit_requested = Some(code);
+            let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(1));
+            let mut code = if args.is_empty() {
+                0
             } else {
-                state.warn(sys, b"non-numeric argument to builtin `m4exit'");
-                state.exit_requested = Some(state.warning_exit.unwrap_or(0));
+                parse_numeric_arg(state, sys, call_name, a0).unwrap_or(1)
+            };
+            if !(0..=255).contains(&code) {
+                let msg = format!("exit status out of range: `{code}'");
+                state.warn(sys, msg.as_bytes());
+                code = 1;
+            }
+            if code == 0 {
+                code = state.warning_exit.unwrap_or(0);
+            }
+            state.exit_requested = Some(code);
+            (Vec::new(), None)
+        }
+        B_DUMPDEF => {
+            let mut list: Vec<(Vec<u8>, MacroDef)> = Vec::new();
+            if args.is_empty() {
+                for (name, stack) in &state.macros {
+                    if let Some(top) = stack.last() {
+                        list.push((name.clone(), top.clone()));
+                    }
+                }
+            } else {
+                for a in args {
+                    if let Some(top) = state.macros.get(&a.text).and_then(|s| s.last()) {
+                        list.push((a.text.clone(), top.clone()));
+                    } else {
+                        let msg = format!(
+                            "undefined macro `{}'",
+                            String::from_utf8_lossy(&a.text)
+                        );
+                        state.warn(sys, msg.as_bytes());
+                    }
+                }
+            }
+            list.sort_by(|x, y| x.0.cmp(&y.0));
+            for (name, def) in list {
+                let mut line = Vec::new();
+                line.extend_from_slice(&name);
+                line.extend_from_slice(b":\t");
+                match def {
+                    MacroDef::User(u) => {
+                        if (state.debug_flags & DBG_Q) != 0 {
+                            line.extend_from_slice(&state.lquote);
+                            line.extend_from_slice(&u);
+                            line.extend_from_slice(&state.rquote);
+                        } else {
+                            line.extend_from_slice(&u);
+                        }
+                    }
+                    MacroDef::Builtin(bid) => {
+                        line.push(b'<');
+                        line.extend_from_slice(builtin_name_by_id(bid).unwrap_or(b"builtin"));
+                        line.push(b'>');
+                    }
+                }
+                line.push(b'\n');
+                state.emit_debug(sys, &line);
             }
             (Vec::new(), None)
         }
-        B_DUMPDEF => (Vec::new(), None),
         B_BUILTIN => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
+            if args[0].func.is_some() {
+                let msg = format!(
+                    "Warning: {}: invalid macro name ignored",
+                    String::from_utf8_lossy(call_name)
+                );
+                state.warn(sys, msg.as_bytes());
+                return (Vec::new(), None);
+            }
             let Some(bid) = builtin_id_by_name(a0) else {
                 let msg = format!("undefined builtin `{}'", String::from_utf8_lossy(a0));
                 state.warn(sys, msg.as_bytes());
                 return (Vec::new(), None);
             };
+            let groks = builtin_groks_macro(bid);
+            let sub_args: Vec<M4Arg> = args[1..]
+                .iter()
+                .map(|arg| {
+                    if !groks && arg.func.is_some() {
+                        M4Arg::from_text(Vec::new())
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect();
+            let sub_has_paren = !sub_args.is_empty();
             if bid == B_DNL {
-                eat_to_newline(state);
+                if sub_has_paren {
+                    let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
+                }
+                eat_to_newline(state, sys);
                 return (Vec::new(), None);
             }
-            eval_builtin(
-                state,
-                sys,
-                out,
-                bid,
-                if args.len() > 1 { &args[1..] } else { &[] },
-            )
+            eval_builtin(state, sys, out, bid, a0, &sub_args, sub_has_paren)
         }
         B_INDIR => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
+            if args[0].func.is_some() {
+                let msg = format!(
+                    "Warning: {}: invalid macro name ignored",
+                    String::from_utf8_lossy(call_name)
+                );
+                state.warn(sys, msg.as_bytes());
+                return (Vec::new(), None);
+            }
             let Some(def) = state.macros.get(a0).and_then(|s| s.last()).cloned() else {
                 let msg = format!("undefined macro `{}'", String::from_utf8_lossy(a0));
                 state.warn(sys, msg.as_bytes());
                 return (Vec::new(), None);
             };
-            let sub_args = if args.len() > 1 { &args[1..] } else { &[] };
+            let groks = matches!(def, MacroDef::Builtin(bid) if builtin_groks_macro(bid));
+            let sub_args: Vec<M4Arg> = args[1..]
+                .iter()
+                .map(|arg| {
+                    if !groks && arg.func.is_some() {
+                        M4Arg::from_text(Vec::new())
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect();
+            let sub_has_paren = !sub_args.is_empty();
             match def {
                 MacroDef::Builtin(bid) => {
                     if bid == B_DNL {
-                        eat_to_newline(state);
+                        if sub_has_paren {
+                            let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
+                        }
+                        eat_to_newline(state, sys);
                         (Vec::new(), None)
                     } else {
-                        eval_builtin(state, sys, out, bid, sub_args)
+                        eval_builtin(state, sys, out, bid, a0, &sub_args, sub_has_paren)
                     }
                 }
                 MacroDef::User(tmpl) => {
                     let expanded =
-                        subst_user_macro(&tmpl, a0, sub_args, &state.lquote, &state.rquote);
+                        subst_user_macro(&tmpl, a0, &sub_args, &state.lquote, &state.rquote);
                     (expanded, None)
                 }
             }
         }
         B_M4WRAP => {
-            state.wraps.push(a0.to_vec());
+            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
+                return (Vec::new(), None);
+            }
+            let mut text = Vec::new();
+            if state.traditional {
+                text.extend_from_slice(a0);
+            } else {
+                for (k, a) in args.iter().enumerate() {
+                    if k > 0 {
+                        text.push(b' ');
+                    }
+                    text.extend_from_slice(&a.text);
+                }
+            }
+            let (wf, wl) = state.current_file_line();
+            state.wraps.push((wf, wl, text));
             (Vec::new(), None)
         }
         B_FILE => {
-            let mut out = state.lquote.clone();
-            out.extend_from_slice(state.current_file());
-            out.extend_from_slice(&state.rquote);
-            (out, None)
+            if has_paren {
+                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
+            }
+            let mut out_v = state.lquote.clone();
+            out_v.extend_from_slice(state.current_file());
+            out_v.extend_from_slice(&state.rquote);
+            (out_v, None)
         }
-        B_LINE => (format!("{}", state.current_line()).into_bytes(), None),
+        B_LINE => {
+            if has_paren {
+                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
+            }
+            (format!("{}", state.current_line()).into_bytes(), None)
+        }
         B_PROGRAM => {
-            let mut out = state.lquote.clone();
-            out.extend_from_slice(&state.program_name);
-            out.extend_from_slice(&state.rquote);
-            (out, None)
+            if has_paren {
+                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
+            }
+            let mut out_v = state.lquote.clone();
+            out_v.extend_from_slice(&state.program_name);
+            out_v.extend_from_slice(&state.rquote);
+            (out_v, None)
         }
         B_DEBUGMODE => {
+            if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
+                return (Vec::new(), None);
+            }
             if args.is_empty() {
                 state.debug_flags = 0;
                 state.trace_all = false;
             } else {
-                state.debug_flags = apply_debug_flags(state.debug_flags, a0, 0);
+                state.debug_flags = apply_debug_flags(state.debug_flags, a0, DBG_DEFAULT);
                 state.trace_all = (state.debug_flags & DBG_T) != 0;
             }
             (Vec::new(), None)
         }
         B_DEBUGFILE => {
+            if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
+                return (Vec::new(), None);
+            }
             state.flush_debug_file(sys);
             if args.is_empty() {
                 state.debug_file = None;
@@ -2005,7 +3291,8 @@ fn eval_builtin(
                         state.debug_file = Some(Some(a0.to_vec()));
                     }
                     Err(_) => {
-                        let msg = format!("cannot set debug file `{}'", String::from_utf8_lossy(a0));
+                        let msg =
+                            format!("cannot set debug file `{}'", String::from_utf8_lossy(a0));
                         state.warn(sys, msg.as_bytes());
                     }
                 }
@@ -2018,8 +3305,8 @@ fn eval_builtin(
             } else {
                 let mut had_nonempty = false;
                 for a in args {
-                    if !a.is_empty() {
-                        state.traced.insert(a.clone(), true);
+                    if !a.text.is_empty() {
+                        state.traced.insert(a.text.clone(), true);
                         had_nonempty = true;
                     }
                 }
@@ -2033,43 +3320,145 @@ fn eval_builtin(
             if args.is_empty() {
                 state.trace_all = false;
                 state.debug_flags &= !DBG_T;
+                state.traced.clear();
             } else {
                 for a in args {
-                    if a.is_empty() {
+                    if a.text.is_empty() {
                         state.trace_all = false;
                         state.debug_flags &= !DBG_T;
+                        state.traced.clear();
                     } else {
-                        state.traced.remove(a.as_slice());
+                        state.traced.remove(a.text.as_slice());
                     }
                 }
             }
             (Vec::new(), None)
         }
         B_SYSCMD => {
-            if a0.starts_with(b"cat <<'_m4eof'\n")
-                && a0.ends_with(b"_m4eof\n")
-                && a0.len() >= 22
-                && (a0.len() == 22 || a0[a0.len() - 8] == b'\n')
-            {
-                out.extend_from_slice(&a0[15..a0.len() - 7]);
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                state.sysval = 0;
+                return (Vec::new(), None);
             }
-            state.sysval = 0;
+            if a0.is_empty() {
+                state.sysval = 0;
+                return (Vec::new(), None);
+            }
+            state.flush_debug_file(sys);
+            let capture = !state.direct_stdout;
+            if state.direct_stdout && !out.is_empty() {
+                let _ = write_stdout_checked(sys, &state.program_name, out, 1);
+                out.clear();
+            }
+            let mut xcmd = b" ".to_vec();
+            xcmd.extend_from_slice(a0);
+            match sys.fork_exec_capture(b"/bin/sh", &[b"sh", b"-c", &xcmd], &[], capture, false) {
+                Ok((code, captured)) => {
+                    state.sysval = if (129..192).contains(&code) {
+                        (code - 128) << 8
+                    } else {
+                        code
+                    };
+                    if capture && !captured.is_empty() {
+                        out.extend_from_slice(&captured);
+                    }
+                }
+                Err(e) => {
+                    state.sysval = 127;
+                    let msg = format!(
+                        "cannot run command `{}': {}",
+                        String::from_utf8_lossy(a0),
+                        String::from_utf8_lossy(errno_msg(e))
+                    );
+                    state.warn(sys, msg.as_bytes());
+                }
+            }
             (Vec::new(), None)
         }
         B_ESYSCMD => {
-            state.sysval = 0;
-            (Vec::new(), None)
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                state.sysval = 0;
+                return (Vec::new(), None);
+            }
+            if a0.is_empty() {
+                state.sysval = 0;
+                return (Vec::new(), None);
+            }
+            state.flush_debug_file(sys);
+            let mut xcmd = b" ".to_vec();
+            xcmd.extend_from_slice(a0);
+            match sys.fork_exec_capture(b"/bin/sh", &[b"sh", b"-c", &xcmd], &[], true, false) {
+                Ok((code, captured)) => {
+                    state.sysval = if (129..192).contains(&code) {
+                        (code - 128) << 8
+                    } else {
+                        code
+                    };
+                    (captured, None)
+                }
+                Err(e) => {
+                    state.sysval = 127;
+                    let msg = format!(
+                        "cannot run command `{}': {}",
+                        String::from_utf8_lossy(a0),
+                        String::from_utf8_lossy(errno_msg(e))
+                    );
+                    state.warn(sys, msg.as_bytes());
+                    (Vec::new(), None)
+                }
+            }
         }
-        B_SYSVAL => (format!("{}", state.sysval).into_bytes(), None),
-        B_MAKETEMP | B_MKSTEMP => (a0.to_vec(), None),
+        B_SYSVAL => {
+            if has_paren {
+                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
+            }
+            (format!("{}", state.sysval).into_bytes(), None)
+        }
+        B_MAKETEMP => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            if state.traditional {
+                state.warn(sys, b"recommend using mkstemp instead");
+                let mut idx = a0.len();
+                while idx > 1 && a0[idx - 1] == b'X' {
+                    idx -= 1;
+                }
+                let xlen = a0.len() - idx;
+                let mut res = a0[..idx].to_vec();
+                if xlen > 0 {
+                    let pid_s = format!("{}", sys.getpid()).into_bytes();
+                    if pid_s.len() >= xlen {
+                        res.extend_from_slice(&pid_s[pid_s.len() - xlen..]);
+                    } else {
+                        res.resize(res.len() + (xlen - pid_s.len()), b'0');
+                        res.extend_from_slice(&pid_s);
+                    }
+                }
+                (res, None)
+            } else {
+                (mkstemp_m4(state, sys, call_name, a0), None)
+            }
+        }
+        B_MKSTEMP => {
+            if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
+                return (Vec::new(), None);
+            }
+            (mkstemp_m4(state, sys, call_name, a0), None)
+        }
         _ => (Vec::new(), None),
     }
 }
 
-fn eat_to_newline(state: &mut M4State) {
-    while let Some(b) = state.next_byte() {
-        if b == b'\n' {
-            break;
+fn eat_to_newline(state: &mut M4State, sys: &mut dyn Sys) {
+    let (f, l) = state.current_file_line();
+    loop {
+        match state.next_byte() {
+            Some(b'\n') => break,
+            Some(_) => {}
+            None => {
+                state.warn_at(sys, &f, l, b"Warning: end of file treated as newline");
+                break;
+            }
         }
     }
 }
@@ -2088,7 +3477,7 @@ fn emit_trace(
     sys: &mut dyn Sys,
     depth: usize,
     ident: &[u8],
-    args: Option<&[Vec<u8>]>,
+    args: Option<&[M4Arg]>,
     expansion: Option<&[u8]>,
 ) {
     let mut tr = b"m4trace:".to_vec();
@@ -2108,12 +3497,16 @@ fn emit_trace(
                 if idx > 0 {
                     tr.extend_from_slice(b", ");
                 }
-                if (state.debug_flags & DBG_Q) != 0 {
+                if let Some(bid) = arg.func {
+                    tr.push(b'<');
+                    tr.extend_from_slice(builtin_name_by_id(bid).unwrap_or(b"builtin"));
+                    tr.push(b'>');
+                } else if (state.debug_flags & DBG_Q) != 0 {
                     tr.extend_from_slice(&state.lquote);
-                    push_trace_slice(&mut tr, arg, state.arglength);
+                    push_trace_slice(&mut tr, &arg.text, state.arglength);
                     tr.extend_from_slice(&state.rquote);
                 } else {
-                    push_trace_slice(&mut tr, arg, state.arglength);
+                    push_trace_slice(&mut tr, &arg.text, state.arglength);
                 }
             }
             tr.push(b')');
@@ -2145,12 +3538,15 @@ fn expand_macro_invocation(
         state.emit_bytes(out, ident);
         return;
     };
-    let has_paren = state.peek_byte() == Some(b'(');
+    let (loc_open_file, loc_open_line) = state.current_file_line();
+    let has_paren = state.peek_byte() == Some(b'(')
+        && !state.starts_at_bcom()
+        && !state.starts_at_lquote();
     if matches!(def, MacroDef::Builtin(B_DNL)) && !has_paren {
         if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident) {
             emit_trace(state, sys, state.depth + 1, ident, None, None);
         }
-        eat_to_newline(state);
+        eat_to_newline(state, sys);
         return;
     }
     if matches!(def, MacroDef::Builtin(_)) && !has_paren {
@@ -2173,27 +3569,18 @@ fn expand_macro_invocation(
                 | MacroDef::Builtin(B_DEBUGFILE)
         );
         if needs_args {
-            state.emit_bytes(out, ident);
+            state.emit_bytes_at(out, ident, &loc_open_file, loc_open_line);
             return;
         }
     }
-    let prev_call = if state.depth == 0 {
-        let (cf, cl) = state.current_file_line();
-        state.call_file = Some(cf);
-        state.call_line = Some(cl);
-        None
-    } else {
-        Some((state.call_file.clone(), state.call_line))
-    };
     state.depth += 1;
     if state.nesting_limit > 0 && state.depth > state.nesting_limit {
         let mut msg = b"m4:".to_vec();
-        msg.extend_from_slice(state.current_file());
+        msg.extend_from_slice(&loc_open_file);
         msg.extend_from_slice(
             format!(
                 ":{}: recursion limit of {} exceeded, use -L<N> to change it\n",
-                state.current_line(),
-                state.nesting_limit
+                loc_open_line, state.nesting_limit
             )
             .as_bytes(),
         );
@@ -2202,11 +3589,25 @@ fn expand_macro_invocation(
         state.depth -= 1;
         return;
     }
+    let groks = matches!(def, MacroDef::Builtin(bid) if builtin_groks_macro(bid));
     let args = if has_paren {
-        collect_args_stream(state, sys, out).unwrap_or_default()
+        match collect_args_stream(state, sys, out, groks) {
+            Some(a) => a,
+            None => {
+                state.depth -= 1;
+                return;
+            }
+        }
     } else {
         Vec::new()
     };
+    if state.exit_requested.is_some() {
+        state.depth -= 1;
+        return;
+    }
+    let saved_call = (state.call_file.take(), state.call_line.take());
+    state.call_file = Some(loc_open_file.clone());
+    state.call_line = Some(loc_open_line);
     let is_traced =
         state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident);
     let trace_args = if has_paren {
@@ -2214,35 +3615,33 @@ fn expand_macro_invocation(
     } else {
         None
     };
+    let mut pushed_expansion = false;
     match def {
         MacroDef::Builtin(id) => {
             if id == B_DNL {
                 if is_traced {
                     emit_trace(state, sys, state.depth, ident, trace_args, None);
                 }
-                eat_to_newline(state);
+                eval_builtin(state, sys, out, id, ident, &args, has_paren);
             } else {
-                let (rescan, file_inc) = eval_builtin(state, sys, out, id, &args);
+                let (rescan, file_inc) = eval_builtin(state, sys, out, id, ident, &args, has_paren);
+                let trace_exp = if rescan.is_empty()
+                    || (rescan.len() == 4 && decode_builtin_token(&rescan).is_some())
+                {
+                    None
+                } else {
+                    Some(rescan.as_slice())
+                };
                 if is_traced {
-                    emit_trace(
-                        state,
-                        sys,
-                        state.depth,
-                        ident,
-                        trace_args,
-                        if rescan.is_empty() {
-                            None
-                        } else {
-                            Some(rescan.as_slice())
-                        },
-                    );
+                    emit_trace(state, sys, state.depth, ident, trace_args, trace_exp);
                 }
                 if state.exit_requested.is_none() {
                     if let Some((path, data)) = file_inc {
                         state.push_file(path, data);
                     }
                     if !rescan.is_empty() {
-                        state.push_text(rescan);
+                        pushed_expansion = true;
+                        state.push_text_at(rescan, loc_open_file, loc_open_line, true);
                     }
                 }
             }
@@ -2263,18 +3662,16 @@ fn expand_macro_invocation(
                     },
                 );
             }
-            if !expanded.is_empty() {
-                state.push_text(expanded);
+            if !expanded.is_empty() && state.exit_requested.is_none() {
+                pushed_expansion = true;
+                state.push_text_at(expanded, loc_open_file, loc_open_line, true);
             }
         }
     }
-    state.depth -= 1;
-    if state.depth == 0 {
-        state.call_file = None;
-        state.call_line = None;
-    } else if let Some((pf, pl)) = prev_call {
-        state.call_file = pf;
-        state.call_line = pl;
+    state.call_file = saved_call.0;
+    state.call_line = saved_call.1;
+    if !pushed_expansion {
+        state.depth = state.depth.saturating_sub(1);
     }
 }
 
@@ -2282,28 +3679,37 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
     let mut ident_buf = Vec::with_capacity(64);
     let mut lit_buf = Vec::with_capacity(256);
     loop {
+        state.flush_pending_debug(sys);
         if state.exit_requested.is_some() {
             break;
         }
         let Some(b) = state.peek_byte() else {
             break;
         };
-        if state.starts_at_lquote() {
-            let q = scan_quoted_stream(state);
-            state.emit_bytes(out, &q);
-            continue;
-        }
-        if state.starts_at_bcom() {
-            if let Some(c) = scan_comment_stream(state, sys) {
-                state.emit_bytes(out, &c);
-            }
-            continue;
-        }
         if b == 0 {
-            if is_sentinel_at_top(state) {
+            if peek_sentinel_at_top(state).is_some() {
                 state.consume_n(4, None);
             } else {
                 state.next_byte();
+            }
+            continue;
+        }
+        if state.starts_at_bcom() {
+            let (cf, cl) = {
+                let mut peek_f = state.current_file().to_vec();
+                let mut peek_l = state.current_line();
+                if let Some(top) = state.chunks.last() {
+                    peek_f = top.orig_file.clone();
+                    peek_l = if top.file.is_some() && top.pending_nl {
+                        top.line + 1
+                    } else {
+                        top.line
+                    };
+                }
+                (peek_f, peek_l)
+            };
+            if let Some(c) = scan_comment_stream(state, sys) {
+                state.emit_bytes_at(out, &c, &cf, cl);
             }
             continue;
         }
@@ -2323,52 +3729,109 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             continue;
         }
         if is_ident_start(b) {
+            let mut tok_f = Vec::new();
+            let mut tok_l = 1usize;
+            if let Some(top) = state.chunks.last() {
+                tok_f = top.orig_file.clone();
+                tok_l = if top.file.is_some() && top.pending_nl {
+                    top.line + 1
+                } else {
+                    top.line
+                };
+            }
             scan_ident_into(state, &mut ident_buf);
             if state.macros.contains_key(ident_buf.as_slice()) {
                 expand_macro_invocation(state, sys, out, &ident_buf);
             } else {
-                state.emit_bytes(out, &ident_buf);
+                state.emit_bytes_at(out, &ident_buf, &tok_f, tok_l);
+            }
+            continue;
+        }
+        if state.starts_at_lquote() {
+            let (tok_f, tok_l) = if let Some(top) = state.chunks.last() {
+                (
+                    top.orig_file.clone(),
+                    if top.file.is_some() && top.pending_nl {
+                        top.line + 1
+                    } else {
+                        top.line
+                    },
+                )
+            } else {
+                state.current_file_line()
+            };
+            if let Some(q) = scan_quoted_stream(state, sys) {
+                state.emit_bytes_at(out, &q, &tok_f, tok_l);
             }
             continue;
         }
         let lq_first = state.lquote.first().copied();
         let bc_first = state.bcom.first().copied();
+        let stop_nl = state.synclines;
         if let Some(top) = state.chunks.last_mut() {
             let rem = &top.bytes[top.pos..];
             let mut n = 1usize;
-            while n < rem.len() {
-                let c = rem[n];
-                if c == 0
-                    || is_ident_start(c)
-                    || Some(c) == lq_first
-                    || Some(c) == bc_first
-                {
-                    break;
+            if !stop_nl || rem[0] != b'\n' {
+                while n < rem.len() {
+                    let c = rem[n];
+                    if c == 0
+                        || is_ident_start(c)
+                        || Some(c) == lq_first
+                        || Some(c) == bc_first
+                    {
+                        break;
+                    }
+                    if stop_nl && c == b'\n' {
+                        n += 1;
+                        break;
+                    }
+                    n += 1;
                 }
-                n += 1;
             }
             lit_buf.clear();
             lit_buf.extend_from_slice(&rem[..n]);
-            if top.file.is_some() {
-                top.line += lit_buf.iter().filter(|&&c| c == b'\n').count();
-            }
+            let tok_file = top.orig_file.clone();
+            let tok_line = if top.file.is_some() {
+                if top.pending_nl {
+                    top.line += 1;
+                    top.pending_nl = false;
+                }
+                let l = top.line;
+                if lit_buf[0] == b'\n' {
+                    top.pending_nl = true;
+                }
+                advance_file_slice(&mut top.line, &mut top.pending_nl, &lit_buf[1..]);
+                l
+            } else {
+                top.line
+            };
             top.pos += n;
-            state.emit_bytes(out, &lit_buf);
+            state.emit_bytes_at(out, &lit_buf, &tok_file, tok_line);
         } else if let Some(ch) = state.next_byte() {
             let one = [ch];
             state.emit_bytes(out, &one);
         }
     }
+    state.flush_pending_debug(sys);
 }
 
 fn drain_m4_wraps(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
-    while state.exit_requested.is_none() {
-        if let Some(wrapped) = state.wraps.pop() {
-            state.push_text(wrapped);
-            process_stream(state, sys, out);
-        } else {
-            break;
+    while state.exit_requested.is_none() && !state.wraps.is_empty() {
+        let wave = core::mem::take(&mut state.wraps);
+        for (wf, wl, wrapped) in wave {
+            if !wrapped.is_empty() {
+                state.chunks.push(Chunk {
+                    bytes: wrapped,
+                    pos: 0,
+                    file: None,
+                    orig_file: wf,
+                    line: wl,
+                    pending_nl: false,
+                    dec_depth: false,
+                });
+            }
         }
+        process_stream(state, sys, out);
     }
 }
 
@@ -2379,9 +3842,6 @@ pub fn eval_m4_files(
 ) -> Result<(Vec<u8>, i32), i32> {
     let mut state = M4State::new(opts);
     let mut out = Vec::new();
-    // Push files in reverse order onto stack or process sequentially?
-    // GNU m4 reads files sequentially in a single stream (macro definitions/changes/evals persist,
-    // and m4wrap runs at EOF of the LAST file, and diversions drain after all files).
     for (name, data) in inputs.iter().rev() {
         state.push_file(name.clone(), data.clone());
     }
@@ -3015,6 +4475,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     let mut state = M4State::new(&opts);
+    state.direct_stdout = true;
     if let Some(ref rf) = opts.reload_state {
         if let Err(rc) = reload_frozen_state(&mut state, sys, rf) {
             return rc;
@@ -3070,31 +4531,20 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     state.push_file(b"stdin".to_vec(), data);
                     process_stream(&mut state, sys, &mut out);
                 } else {
-                    let mut chosen = f.clone();
-                    let mut data = sys.read_file(&f);
-                    if data.is_err() && !f.starts_with(b"/") {
-                        for dir in &state.include_dirs {
-                            let mut cand = dir.clone();
-                            if !cand.ends_with(b"/") {
-                                cand.push(b'/');
-                            }
-                            cand.extend_from_slice(&f);
-                            if let Ok(d) = sys.read_file(&cand) {
-                                chosen = cand;
-                                data = Ok(d);
-                                break;
-                            }
-                        }
-                    }
-                    match data {
-                        Ok(d) => {
+                    match open_with_search(sys, &mut state, &f) {
+                        Ok((chosen, d)) => {
                             state.push_file(chosen, d);
                             process_stream(&mut state, sys, &mut out);
                         }
-                        Err(_) => {
-                            state.fallback_file = f;
+                        Err(e) => {
+                            state.fallback_file = f.clone();
                             state.fallback_line = 1;
-                            state.warn(sys, b"cannot open file");
+                            let msg = format!(
+                                "cannot open `{}': {}",
+                                String::from_utf8_lossy(&f),
+                                String::from_utf8_lossy(errno_msg(e))
+                            );
+                            state.warn(sys, msg.as_bytes());
                             if state.warning_exit.is_none() {
                                 state.warning_exit = Some(1);
                             }
@@ -3144,4 +4594,151 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     argv.push(program_name);
     argv.extend_from_slice(args);
     run_m4(sys, &argv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    fn run_mock(args: &[&[u8]], stdin_data: &[u8], files: &[(&[u8], &[u8])]) -> (i32, Vec<u8>, Vec<u8>, MockSys) {
+        let mut sys = MockSys::default();
+        sys.stdin = stdin_data.to_vec();
+        for (p, data) in files {
+            sys.files.insert(p.to_vec(), data.to_vec());
+        }
+        let rc = run(b"m4", args, &mut sys);
+        let out = sys.stdout.clone();
+        let err = sys.stderr.clone();
+        (rc, out, err, sys)
+    }
+
+    #[test]
+    fn test_m4_location_synclines_and_diversions() {
+        // 211.location
+        let loc_in = b"define(`echo', `$@')\ndefine(`foo', `echo(__line__\n__line__)')\necho(__line__\n__line__)\nm4wrap(`foo\n')\nfoo(errprint(__line__\n__line__\n))\n__line__\nm4wrap(`__line__\n')\n";
+        let (rc, out, err, _) = run_mock(&[], loc_in, &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(String::from_utf8_lossy(&err), "8\n9\n");
+        assert_eq!(String::from_utf8_lossy(&out), "\n\n4\n5\n\n8\n8\n11\n\n12\n6\n6\n");
+
+        // 001.preprocess (-s)
+        let pre_in = b"define(`twoline', `1\n2')\nchangecom(`/*', `*/')\ndefine(`comment', `/*1\n2*/')\ndnl no line\nhello\ntwoline\ncomment\none comment `two\nthree'\ngoodbye\n";
+        let (rc, out, err, _) = run_mock(&[b"-s"], pre_in, &[]);
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "#line 2 \"stdin\"\n\n\n#line 5\n\n#line 7\nhello\n1\n#line 8\n2\n/*1\n2*/\n#line 10\none /*1\n2*/ two\nthree\n#line 12\ngoodbye\n"
+        );
+
+        // 218.other_inco (-s with diversions)
+        let div_in = b"divert(2)2\ndivert(1)1\ndivert`'0\n";
+        let (rc, out, _, _) = run_mock(&[b"-s"], div_in, &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "#line 3 \"stdin\"\n0\n#line 2 \"stdin\"\n1\n#line 1 \"stdin\"\n2\n"
+        );
+    }
+
+    #[test]
+    fn test_m4_frozen_file_and_undivert_search() {
+        // 215.using_froz (-F and -R)
+        let (_, _, _, fsys) = run_mock(
+            &[b"-F", b"/tmp/in.m4f"],
+            b"changequote([,])pushdef([divnum],[hi])dnl\n",
+            &[],
+        );
+        let frozen = fsys.files.get(b"/tmp/in.m4f".as_slice()).expect("frozen written").clone();
+        let (rc, out, err, _) = run_mock(
+            &[b"-R", b"/tmp/in.m4f"],
+            b"divnum popdef([divnum])divnum\n",
+            &[(b"/tmp/in.m4f", &frozen)],
+        );
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(out, b"hi 0\n");
+
+        // 157, 160, 161.undivert with -I include search and unrescanned files
+        let (rc, out, err, _) = run_mock(
+            &[b"-I", b"/inc"],
+            b"define(`bar', `BAR')\nundivert(`foo')dnl\ninclude(`foo')dnl\ndivert(`1')div1\ndivert`'undivert()dnl\nundivert(`1')dnl\n",
+            &[(b"/inc/foo", b"bar\n")],
+        );
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(out, b"\nbar\nBAR\ndiv1\n");
+    }
+
+    #[test]
+    fn test_m4_recursion_limit_and_double_forloop() {
+        // 098.trace: -dp -L3 -tifelse must stop cleanly at recursion limit 3 without trailing traces
+        let trace_in = b"ifelse(`one level')\nifelse(ifelse(ifelse(`three levels')))\nifelse(ifelse(ifelse(ifelse(`four levels'))))\n";
+        let (rc, _, err, _) = run_mock(&[b"-dp", b"-L3", b"-tifelse"], trace_in, &[]);
+        assert_eq!(rc, 1);
+        let err_s = String::from_utf8_lossy(&err);
+        assert!(err_s.contains("m4trace: -3- ifelse\nm4trace: -2- ifelse\nm4trace: -1- ifelse\n"));
+        assert!(err_s.ends_with("m4:stdin:3: recursion limit of 3 exceeded, use -L<N> to change it\n"));
+
+        // 222.improved_f tail-recursive loop hits -L9 instead of hanging
+        let loop_in = b"define(`arg1', `$1')include(`forloop.m4')include(`quote.m4')\n\
+define(`double', `define(`$1'`2', arg1(patsubst(dquote(defn(`$1')), `[`']', `\\&\\&')))')\n\
+double(`forloop')double(`_forloop')\n\
+changequote(`[', `]')changequote([``], [''])\n\
+forloop2(i, 1, 5, ``ifelse('')forloop2(i, 1, 5, ``)'')\n";
+        let forloop_m4 = b"divert(`-1')\n\
+define(`forloop', `pushdef(`$1', `$2')_forloop($@)popdef(`$1')')\n\
+define(`_forloop', `$4`'ifelse($1, `$3', `', `define(`$1', incr($1))$0($@)')')\n\
+divert`'dnl\n";
+        let quote_m4 = b"divert(`-1')\ndefine(`dquote', ``$@'')\ndivert`'dnl\n";
+        let (rc, _, err, _) = run_mock(
+            &[b"-L9", b"-I", b"/ex"],
+            loop_in,
+            &[(b"/ex/forloop.m4", forloop_m4), (b"/ex/quote.m4", quote_m4)],
+        );
+        assert_eq!(rc, 1);
+        let err_s = String::from_utf8_lossy(&err);
+        assert!(err_s.contains("recursion limit of 9 exceeded, use -L<N> to change it"));
+    }
+
+    #[test]
+    fn test_m4_builtins_tokens_eval_regexp_translit_format() {
+        // 054/055.defn + 060.indir + 103.debug_leve
+        let defn_in = b"defn(`defn')\ndefine(defn(`divnum'), `bad')\ndivnum len(defn(`divnum')) eval(`1'defn(`divnum'))\nifelse(defn(`divnum'), defn(`define'), `same')\ndefine(`a', `A')\ndefn(`a', `divnum', `a')\n";
+        let (rc, out, err, _) = run_mock(&[], defn_in, &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(String::from_utf8_lossy(&out), "\n\n0 0 1\nsame\n\nAA\n");
+        let err_s = String::from_utf8_lossy(&err);
+        assert!(err_s.contains("Warning: define: invalid macro name ignored"));
+        assert!(err_s.contains("Warning: cannot concatenate builtin `divnum'"));
+
+        // 112/114/115.changequote + 123/126.changecom + 139.m4wrap
+        let qc_in = b"define(`hi', `HI')define(`echo', `$#:$@:')\nchangequote(`q', `Q')q hi Q\nchangequote`'changequote(`(',`)')echo(hi)\nchangequote`'changecom(`#', `')\n# ok\nchangecom`'define(`aa', `AA')m4wrap(`a')m4wrap(`a')dnl\n";
+        let (rc, out, _, _) = run_mock(&[], qc_in, &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(String::from_utf8_lossy(&out), "\nq HI Q\n0::hi\n\n# ok\nAA");
+
+        // 170/175/179.regexp/translit/patsubst + 184/186.format + 190/191/192/194.eval
+        let str_in = b"regexp(`GNUs not Unix', `\\w\\(\\w+\\)$', `*** \\& *** \\1 ***')\n\
+translit(`+,-12345', `+--1-5', `<;>a-c-a')\n\
+patsubst(`GNUs not Unix', `\\w+', `(\\&)')\n\
+format(`%.0f', `56789.9876') format(`%g', `0xa.P+1') format(`%p', `0')\n\
+eval(`2 || 1 / 0') eval(`0 && (1 % 0)') eval(`0r1:0111')\n";
+        let (rc, out, err, _) = run_mock(&[], str_in, &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "*** Unix *** nix ***\n<;>abcba\n(GNUs) (not) (Unix)\n56790 20 \n1 0 3\n"
+        );
+        let err_s = String::from_utf8_lossy(&err);
+        assert!(err_s.contains("Warning: unrecognized specifier in `%p'"));
+
+        // 190.eval invalid operator sets exit code 1; 207.mkstemp -G warns + pid
+        let (rc, _, err, _) = run_mock(&[], b"eval(`++0')\n", &[]);
+        assert_eq!(rc, 1);
+        assert!(String::from_utf8_lossy(&err).contains("invalid operator in eval: ++0"));
+
+        let (rc, out, err, _) = run_mock(&[b"-G"], b"define(`abc', `def')maketemp(`foo-abc')\n", &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"foo-def\n");
+        assert!(String::from_utf8_lossy(&err).contains("recommend using mkstemp instead"));
+    }
 }

@@ -37,6 +37,13 @@ fn emit_catalog(sys: &mut dyn Sys, prog: &[u8], rep: CatalogReply) -> i32 {
     finish_stdout(sys, prog, rep.status, 1)
 }
 
+fn emit_usage_error(sys: &mut dyn Sys, prog: &[u8]) -> i32 {
+    if let Some(rep) = lookup_help(prog) {
+        emit_stderr(sys, rep.stdout);
+    }
+    1
+}
+
 fn check_help_or_version(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> Option<i32> {
     for &arg in args {
         if arg == b"--" {
@@ -256,6 +263,7 @@ struct ProcStatInfo {
     starttime: u64,
     vsize: u64,
     rss_pages: u64,
+    policy: i32,
 }
 
 fn parse_proc_stat_bytes(pid: u32, raw: &[u8]) -> Option<ProcStatInfo> {
@@ -286,6 +294,7 @@ fn parse_proc_stat_bytes(pid: u32, raw: &[u8]) -> Option<ProcStatInfo> {
     let starttime = fields.get(19).and_then(|f| parse_u64_ascii(f)).unwrap_or(0);
     let vsize = fields.get(20).and_then(|f| parse_u64_ascii(f)).unwrap_or(0);
     let rss_pages = fields.get(21).and_then(|f| parse_u64_ascii(f)).unwrap_or(0);
+    let policy = fields.get(38).and_then(|f| parse_i32_ascii(f)).unwrap_or(0);
     Some(ProcStatInfo {
         pid,
         comm,
@@ -305,6 +314,7 @@ fn parse_proc_stat_bytes(pid: u32, raw: &[u8]) -> Option<ProcStatInfo> {
         starttime,
         vsize,
         rss_pages,
+        policy,
     })
 }
 
@@ -332,6 +342,11 @@ struct ProcStatusInfo {
     rgid: u32,
     egid: u32,
     tgid: u32,
+    sig_blk: Vec<u8>,
+    sig_cgt: Vec<u8>,
+    sig_ign: Vec<u8>,
+    sig_pnd: Vec<u8>,
+    shd_pnd: Vec<u8>,
 }
 
 fn read_proc_status(sys: &dyn Sys, pid: u32) -> Option<ProcStatusInfo> {
@@ -345,6 +360,11 @@ fn read_proc_status(sys: &dyn Sys, pid: u32) -> Option<ProcStatusInfo> {
         rgid: 0,
         egid: 0,
         tgid: pid,
+        sig_blk: b"0000000000000000".to_vec(),
+        sig_cgt: b"0000000000000000".to_vec(),
+        sig_ign: b"0000000000000000".to_vec(),
+        sig_pnd: b"0000000000000000".to_vec(),
+        shd_pnd: b"0000000000000000".to_vec(),
     };
     for line in raw.split(|&b| b == b'\n') {
         if let Some(rest) = line.strip_prefix(b"Uid:") {
@@ -373,6 +393,16 @@ fn read_proc_status(sys: &dyn Sys, pid: u32) -> Option<ProcStatusInfo> {
             if let Some(t) = trim_ascii(rest).split(|&b| b.is_ascii_whitespace()).next().and_then(parse_u32_ascii) {
                 info.tgid = t;
             }
+        } else if let Some(rest) = line.strip_prefix(b"SigBlk:") {
+            info.sig_blk = trim_ascii(rest).to_vec();
+        } else if let Some(rest) = line.strip_prefix(b"SigCgt:") {
+            info.sig_cgt = trim_ascii(rest).to_vec();
+        } else if let Some(rest) = line.strip_prefix(b"SigIgn:") {
+            info.sig_ign = trim_ascii(rest).to_vec();
+        } else if let Some(rest) = line.strip_prefix(b"SigPnd:") {
+            info.sig_pnd = trim_ascii(rest).to_vec();
+        } else if let Some(rest) = line.strip_prefix(b"ShdPnd:") {
+            info.shd_pnd = trim_ascii(rest).to_vec();
         }
     }
     Some(info)
@@ -524,6 +554,19 @@ fn resolve_uid_name(passwd: &[u8], uid: u32) -> Vec<u8> {
     } else {
         format!("{uid}").into_bytes()
     }
+}
+
+fn resolve_gid_name(group_data: &[u8], gid: u32) -> Vec<u8> {
+    for line in group_data.split(|&b| b == b'\n') {
+        let mut parts = line.split(|&b| b == b':');
+        let Some(name) = parts.next() else { continue };
+        let _pw = parts.next();
+        let Some(id_tok) = parts.next() else { continue };
+        if parse_u32_ascii(id_tok) == Some(gid) && !name.is_empty() {
+            return name.to_vec();
+        }
+    }
+    format!("{gid}").into_bytes()
 }
 
 fn resolve_user_spec(passwd: &[u8], spec: &[u8]) -> Option<u32> {
@@ -782,6 +825,9 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(rc) = check_help_or_version(prog, args, sys) {
         return rc;
     }
+    if args.is_empty() {
+        return emit_usage_error(sys, prog);
+    }
     let mut list_mode = false;
     let mut table_mode = false;
     let mut sig: i32 = 15;
@@ -796,6 +842,11 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if a == b"-l" || a == b"--list" {
             list_mode = true;
+        } else if let Some(rest) = a.strip_prefix(b"-l") {
+            list_mode = true;
+            if !rest.is_empty() {
+                operands.push(rest);
+            }
         } else if let Some(rest) = a.strip_prefix(b"--list=") {
             list_mode = true;
             if !rest.is_empty() {
@@ -854,8 +905,7 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if operands.is_empty() {
-        emit_stderr(sys, b"kill: not enough arguments\n");
-        return 1;
+        return emit_usage_error(sys, prog);
     }
     let mut rc = 0;
     for op in operands {
@@ -895,6 +945,78 @@ fn parse_u32_list(s: &[u8], out: &mut Vec<u32>) {
     }
 }
 
+fn split_pgrep_list<'a>(sys: &mut dyn Sys, prog: &[u8], raw: &'a [u8]) -> Result<Vec<&'a [u8]>, i32> {
+    if raw.is_empty() || raw == b"," {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": invalid empty list\n");
+        emit_stderr(sys, &msg);
+        return Err(2);
+    }
+    let items: Vec<&[u8]> = raw
+        .split(|&b| b == b',' || b == b' ')
+        .filter(|t| !t.is_empty())
+        .collect();
+    if items.is_empty() {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": invalid empty list\n");
+        emit_stderr(sys, &msg);
+        return Err(2);
+    }
+    Ok(items)
+}
+
+fn is_shell_token_safe(token: &[u8]) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    token.iter().all(|&b| {
+        b.is_ascii_alphanumeric()
+            || matches!(b, b'_' | b'@' | b'%' | b'+' | b':' | b',' | b'.' | b'/' | b'-')
+    })
+}
+
+fn append_shell_quoted_token(out: &mut Vec<u8>, token: &[u8]) {
+    if is_shell_token_safe(token) {
+        out.extend_from_slice(token);
+        return;
+    }
+    out.push(b'\'');
+    for &b in token {
+        if b == b'\'' {
+            out.extend_from_slice(b"'\\''");
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(b'\'');
+}
+
+fn read_proc_cmdline_quoted(sys: &dyn Sys, pid: u32, fallback_comm: &[u8]) -> Vec<u8> {
+    let path = format!("/proc/{pid}/cmdline");
+    let Ok(raw) = sys.read_file(path.as_bytes()) else {
+        let mut out = Vec::new();
+        append_shell_quoted_token(&mut out, fallback_comm);
+        return out;
+    };
+    let mut end = raw.len();
+    while end > 0 && raw[end - 1] == 0 {
+        end -= 1;
+    }
+    if end == 0 {
+        let mut out = Vec::new();
+        append_shell_quoted_token(&mut out, fallback_comm);
+        return out;
+    }
+    let mut out = Vec::new();
+    for (idx, tok) in raw[..end].split(|&b| b == 0).enumerate() {
+        if idx > 0 {
+            out.push(b' ');
+        }
+        append_shell_quoted_token(&mut out, tok);
+    }
+    out
+}
+
 fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(rc) = check_help_or_version(prog, args, sys) {
         return rc;
@@ -914,8 +1036,10 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ignore_ancestors = false;
     let mut shell_quote = false;
     let mut sig: i32 = 15;
+    let mut sig_arg_idx: Option<usize> = None;
     let mut queue_val: Option<i32> = None;
     let mut delim = b"\n".to_vec();
+    let mut has_pid_opt = false;
     let mut pids_filter: Vec<u32> = Vec::new();
     let mut ppids_filter: Vec<u32> = Vec::new();
     let mut pgids_filter: Vec<u32> = Vec::new();
@@ -925,115 +1049,373 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut gids_filter: Vec<u32> = Vec::new();
     let mut ttys_filter: Vec<Vec<u8>> = Vec::new();
     let mut runstates_filter: Vec<u8> = Vec::new();
+    let mut env_filter: Vec<Vec<u8>> = Vec::new();
     let mut pidfile: Option<Vec<u8>> = None;
     let mut operands = Vec::new();
     let passwd = sys.read_file(b"/etc/passwd").unwrap_or_default();
 
+    if prog == b"pkill" {
+        for (idx, &a) in args.iter().enumerate() {
+            if a == b"--" {
+                break;
+            }
+            if a.starts_with(b"-") && a.len() > 1 && !a.starts_with(b"--") {
+                if let Some(n) = operand2sig(&a[1..]) {
+                    sig = n;
+                    sig_arg_idx = Some(idx);
+                    break;
+                }
+            }
+        }
+    }
+
+    let apply_opt_with_val = |ch: u8,
+                              val: &[u8],
+                              sys: &mut dyn Sys,
+                              delim: &mut Vec<u8>,
+                              queue_val: &mut Option<i32>,
+                              has_pid_opt: &mut bool,
+                              pids_filter: &mut Vec<u32>,
+                              ppids_filter: &mut Vec<u32>,
+                              pgids_filter: &mut Vec<u32>,
+                              sids_filter: &mut Vec<u32>,
+                              euids_filter: &mut Vec<u32>,
+                              uids_filter: &mut Vec<u32>,
+                              gids_filter: &mut Vec<u32>,
+                              ttys_filter: &mut Vec<Vec<u8>>,
+                              runstates_filter: &mut Vec<u8>,
+                              pidfile: &mut Option<Vec<u8>>|
+     -> Result<(), i32> {
+        match ch {
+            b'd' => *delim = val.to_vec(),
+            b'q' => *queue_val = parse_i32_ascii(val),
+            b'p' => {
+                *has_pid_opt = true;
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(v) = parse_u32_ascii(tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid process id\n");
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    pids_filter.push(v);
+                }
+            }
+            b'P' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(v) = parse_u32_ascii(tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid process id\n");
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    ppids_filter.push(v);
+                }
+            }
+            b'g' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(v) = parse_u32_ascii(tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid process group\n");
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    pgids_filter.push(v);
+                }
+            }
+            b's' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(v) = parse_u32_ascii(tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid session id\n");
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    sids_filter.push(v);
+                }
+            }
+            b'u' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(u) = resolve_user_spec(&passwd, tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid user name: ");
+                        msg.extend_from_slice(tok);
+                        msg.push(b'\n');
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    euids_filter.push(u);
+                }
+            }
+            b'U' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(u) = resolve_user_spec(&passwd, tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid user name: ");
+                        msg.extend_from_slice(tok);
+                        msg.push(b'\n');
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    uids_filter.push(u);
+                }
+            }
+            b'G' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    let Some(v) = parse_u32_ascii(tok) else {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid group name\n");
+                        emit_stderr(sys, &msg);
+                        return Err(2);
+                    };
+                    gids_filter.push(v);
+                }
+            }
+            b't' => {
+                for tok in split_pgrep_list(sys, prog, val)? {
+                    ttys_filter.push(tok.to_vec());
+                }
+            }
+            b'r' => {
+                for &b in val {
+                    if b != b',' && b != b' ' {
+                        runstates_filter.push(b);
+                    }
+                }
+            }
+            b'F' => *pidfile = Some(val.to_vec()),
+            b'O' => {}
+            _ => {}
+        }
+        Ok(())
+    };
+
     let mut i = 0usize;
     while i < args.len() {
+        if sig_arg_idx == Some(i) {
+            i += 1;
+            continue;
+        }
         let a = args[i];
         if a == b"--" {
             operands.extend_from_slice(&args[i + 1..]);
             break;
         }
-        if a == b"-f" || a == b"--full" {
-            full = true;
-        } else if a == b"-x" || a == b"--exact" {
-            exact = true;
-        } else if a == b"-i" || a == b"--ignore-case" {
-            ignore_case = true;
-        } else if a == b"-c" || a == b"--count" {
-            count_only = true;
-        } else if a == b"-l" || a == b"--list-name" {
-            list_name = true;
-        } else if a == b"-a" || a == b"--list-full" {
-            list_full = true;
-        } else if (a == b"-v" && prog != b"pkill") || a == b"--inverse" {
-            inverse = true;
-        } else if a == b"--quiet" {
-            quiet = true;
-        } else if a == b"-e" || a == b"--echo" {
-            echo = true;
-        } else if a == b"-n" || a == b"--newest" {
-            newest = true;
-        } else if a == b"-o" || a == b"--oldest" {
-            oldest = true;
-        } else if (a == b"-w" && prog != b"pkill") || a == b"--lightweight" {
-            lightweight = true;
-        } else if a == b"-A" || a == b"--ignore-ancestors" {
-            ignore_ancestors = true;
-        } else if a == b"-Q" || a == b"--shell-quote" {
-            shell_quote = true;
-        } else if a == b"-d" || a == b"--delimiter" {
-            i += 1;
-            if i < args.len() {
-                delim = args[i].to_vec();
-            }
-        } else if a == b"--signal" && i + 1 < args.len() {
-            i += 1;
-            if let Some(n) = operand2sig(args[i]) {
-                sig = n;
-            }
-        } else if (a == b"-q" || a == b"--queue") && i + 1 < args.len() {
-            i += 1;
-            queue_val = parse_i32_ascii(args[i]);
-        } else if (a == b"-p" || a == b"--pid") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut pids_filter);
-        } else if (a == b"-P" || a == b"--parent") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut ppids_filter);
-        } else if (a == b"-g" || a == b"--pgroup") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut pgids_filter);
-        } else if (a == b"-s" || a == b"--session") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut sids_filter);
-        } else if (a == b"-u" || a == b"--euid") && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',' || b == b' ') {
-                if let Some(u) = resolve_user_spec(&passwd, tok) {
-                    euids_filter.push(u);
+        if a.starts_with(b"--") {
+            let (opt_name, eq_val) = if let Some(eq) = a.iter().position(|&b| b == b'=') {
+                (&a[..eq], Some(&a[eq + 1..]))
+            } else {
+                (a, None)
+            };
+            let take_val = |i: &mut usize, sys: &mut dyn Sys| -> Result<&[u8], i32> {
+                if let Some(v) = eq_val {
+                    Ok(v)
+                } else if *i + 1 < args.len() {
+                    *i += 1;
+                    Ok(args[*i])
+                } else {
+                    let mut msg = prog.to_vec();
+                    msg.extend_from_slice(b": option '");
+                    msg.extend_from_slice(opt_name);
+                    msg.extend_from_slice(b"' requires an argument\n");
+                    emit_stderr(sys, &msg);
+                    Err(2)
+                }
+            };
+            match opt_name {
+                b"--full" => full = true,
+                b"--exact" => exact = true,
+                b"--ignore-case" => ignore_case = true,
+                b"--count" => count_only = true,
+                b"--list-name" => list_name = true,
+                b"--list-full" => list_full = true,
+                b"--inverse" => inverse = true,
+                b"--quiet" => quiet = true,
+                b"--echo" => echo = true,
+                b"--newest" => newest = true,
+                b"--oldest" => oldest = true,
+                b"--lightweight" => lightweight = true,
+                b"--ignore-ancestors" => ignore_ancestors = true,
+                b"--shell-quote" => shell_quote = true,
+                b"--logpidfile" | b"--require-handler" | b"--mrelease" => {}
+                b"--signal" => {
+                    let v = match take_val(&mut i, sys) {
+                        Ok(v) => v,
+                        Err(rc) => return rc,
+                    };
+                    if let Some(n) = operand2sig(v) {
+                        sig = n;
+                    } else {
+                        let mut msg = b"Unknown signal \"".to_vec();
+                        msg.extend_from_slice(v);
+                        msg.extend_from_slice(b"\".\n");
+                        emit_stderr(sys, &msg);
+                        return 2;
+                    }
+                }
+                b"--env" => {
+                    let v = match take_val(&mut i, sys) {
+                        Ok(v) => v,
+                        Err(rc) => return rc,
+                    };
+                    let items = match split_pgrep_list(sys, prog, v) {
+                        Ok(it) => it,
+                        Err(rc) => return rc,
+                    };
+                    for tok in items {
+                        env_filter.push(tok.to_vec());
+                    }
+                }
+                b"--delimiter" | b"--queue" | b"--pid" | b"--parent" | b"--pgroup"
+                | b"--session" | b"--euid" | b"--uid" | b"--group" | b"--terminal"
+                | b"--runstates" | b"--pidfile" | b"--older" => {
+                    let short = match opt_name {
+                        b"--delimiter" => b'd',
+                        b"--queue" => b'q',
+                        b"--pid" => b'p',
+                        b"--parent" => b'P',
+                        b"--pgroup" => b'g',
+                        b"--session" => b's',
+                        b"--euid" => b'u',
+                        b"--uid" => b'U',
+                        b"--group" => b'G',
+                        b"--terminal" => b't',
+                        b"--runstates" => b'r',
+                        b"--pidfile" => b'F',
+                        _ => b'O',
+                    };
+                    let v = match take_val(&mut i, sys) {
+                        Ok(v) => v,
+                        Err(rc) => return rc,
+                    };
+                    if let Err(rc) = apply_opt_with_val(
+                        short,
+                        v,
+                        sys,
+                        &mut delim,
+                        &mut queue_val,
+                        &mut has_pid_opt,
+                        &mut pids_filter,
+                        &mut ppids_filter,
+                        &mut pgids_filter,
+                        &mut sids_filter,
+                        &mut euids_filter,
+                        &mut uids_filter,
+                        &mut gids_filter,
+                        &mut ttys_filter,
+                        &mut runstates_filter,
+                        &mut pidfile,
+                    ) {
+                        return rc;
+                    }
+                }
+                b"--cgroup" | b"--ns" | b"--nslist" => {
+                    if take_val(&mut i, sys).is_err() {
+                        return 2;
+                    }
+                }
+                _ => {
+                    let mut msg = prog.to_vec();
+                    msg.extend_from_slice(b": unrecognized option '");
+                    msg.extend_from_slice(a);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 2;
                 }
             }
-        } else if (a == b"-U" || a == b"--uid") && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',' || b == b' ') {
-                if let Some(u) = resolve_user_spec(&passwd, tok) {
-                    uids_filter.push(u);
+        } else if a.starts_with(b"-") && a.len() > 1 {
+            let mut j = 1usize;
+            while j < a.len() {
+                let ch = a[j];
+                match ch {
+                    b'f' => full = true,
+                    b'x' => exact = true,
+                    b'i' => ignore_case = true,
+                    b'c' => count_only = true,
+                    b'l' if prog != b"pkill" => list_name = true,
+                    b'a' if prog != b"pkill" => list_full = true,
+                    b'v' if prog != b"pkill" => inverse = true,
+                    b'w' if prog != b"pkill" => lightweight = true,
+                    b'e' => echo = true,
+                    b'n' => newest = true,
+                    b'o' => oldest = true,
+                    b'A' => ignore_ancestors = true,
+                    b'Q' => shell_quote = true,
+                    b'L' => {}
+                    b'H' | b'm' if prog == b"pkill" => {}
+                    b'd' | b'q' | b'p' | b'P' | b'g' | b's' | b'u' | b'U' | b'G' | b't' | b'r'
+                    | b'F' | b'O' => {
+                        if ch == b'd' && prog == b"pkill" {
+                            let mut msg = prog.to_vec();
+                            msg.extend_from_slice(b": invalid option -- 'd'\n");
+                            emit_stderr(sys, &msg);
+                            return 2;
+                        }
+                        if ch == b'q' && prog != b"pkill" {
+                            let mut msg = prog.to_vec();
+                            msg.extend_from_slice(b": invalid option -- 'q'\n");
+                            emit_stderr(sys, &msg);
+                            return 2;
+                        }
+                        let val = if j + 1 < a.len() {
+                            &a[j + 1..]
+                        } else if i + 1 < args.len() {
+                            i += 1;
+                            args[i]
+                        } else {
+                            let mut msg = prog.to_vec();
+                            msg.extend_from_slice(b": option requires an argument -- '");
+                            msg.push(ch);
+                            msg.extend_from_slice(b"'\n");
+                            emit_stderr(sys, &msg);
+                            return 2;
+                        };
+                        if let Err(rc) = apply_opt_with_val(
+                            ch,
+                            val,
+                            sys,
+                            &mut delim,
+                            &mut queue_val,
+                            &mut has_pid_opt,
+                            &mut pids_filter,
+                            &mut ppids_filter,
+                            &mut pgids_filter,
+                            &mut sids_filter,
+                            &mut euids_filter,
+                            &mut uids_filter,
+                            &mut gids_filter,
+                            &mut ttys_filter,
+                            &mut runstates_filter,
+                            &mut pidfile,
+                        ) {
+                            return rc;
+                        }
+                        break;
+                    }
+                    _ => {
+                        let mut msg = prog.to_vec();
+                        msg.extend_from_slice(b": invalid option -- '");
+                        msg.push(ch);
+                        msg.extend_from_slice(b"'\n");
+                        emit_stderr(sys, &msg);
+                        return 2;
+                    }
                 }
+                j += 1;
             }
-        } else if (a == b"-G" || a == b"--group") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut gids_filter);
-        } else if (a == b"-t" || a == b"--terminal") && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',' || b == b' ') {
-                if !tok.is_empty() {
-                    ttys_filter.push(tok.to_vec());
-                }
-            }
-        } else if (a == b"-r" || a == b"--runstates") && i + 1 < args.len() {
-            i += 1;
-            for &b in args[i] {
-                if b != b',' && b != b' ' {
-                    runstates_filter.push(b);
-                }
-            }
-        } else if (a == b"-F" || a == b"--pidfile") && i + 1 < args.len() {
-            i += 1;
-            pidfile = Some(args[i].to_vec());
-        } else if prog == b"pkill" && a.starts_with(b"-") && a.len() > 1 && operands.is_empty() {
-            if let Some(n) = operand2sig(&a[1..]) {
-                sig = n;
-            }
-        } else if !a.starts_with(b"-") {
+        } else {
             operands.push(a);
         }
         i += 1;
     }
 
     if let Some(pf) = pidfile {
+        if has_pid_opt {
+            let mut msg = prog.to_vec();
+            msg.extend_from_slice(b": Cannot use pidfile and pid option together\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        }
         if let Ok(data) = sys.read_file(&pf) {
             for tok in data.split(|&b| b.is_ascii_whitespace()) {
                 if let Some(p) = parse_u32_ascii(tok) {
@@ -1053,7 +1435,8 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         || !uids_filter.is_empty()
         || !gids_filter.is_empty()
         || !ttys_filter.is_empty()
-        || !runstates_filter.is_empty();
+        || !runstates_filter.is_empty()
+        || !env_filter.is_empty();
 
     if operands.is_empty() && !has_filters {
         let mut msg = Vec::new();
@@ -1161,6 +1544,25 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
             }
+            if !env_filter.is_empty() {
+                let env_path = format!("/proc/{pid}/environ");
+                let Ok(raw_env) = sys.read_file(env_path.as_bytes()) else {
+                    continue;
+                };
+                let env_match = env_filter.iter().any(|pat| {
+                    let has_eq = pat.contains(&b'=');
+                    raw_env.split(|&b| b == 0).filter(|e| !e.is_empty()).any(|entry| {
+                        if has_eq {
+                            entry == pat.as_slice()
+                        } else {
+                            entry.starts_with(pat) && entry.get(pat.len()) == Some(&b'=')
+                        }
+                    })
+                });
+                if !env_match {
+                    continue;
+                }
+            }
             let hay = if full {
                 let cmd = read_proc_cmdline(sys, pid);
                 if cmd.is_empty() { st.comm.clone() } else { cmd }
@@ -1257,21 +1659,17 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if list_full {
             out.push(b' ');
             if shell_quote {
-                out.push(b'\'');
-                for &b in hay {
-                    if b == b'\'' {
-                        out.extend_from_slice(b"'\\''");
-                    } else {
-                        out.push(b);
-                    }
-                }
-                out.push(b'\'');
+                out.extend_from_slice(&read_proc_cmdline_quoted(sys, st.pid, &st.comm));
             } else {
                 out.extend_from_slice(hay);
             }
-        } else if list_name {
+        } else if list_name || shell_quote {
             out.push(b' ');
-            out.extend_from_slice(&st.comm);
+            if shell_quote {
+                append_shell_quoted_token(&mut out, &st.comm);
+            } else {
+                out.extend_from_slice(&st.comm);
+            }
         }
     }
     out.push(b'\n');
@@ -1464,18 +1862,45 @@ fn format_mode5(perms: &[u8]) -> [u8; 5] {
     mode5
 }
 
-fn pmap_mapping_display<'a>(mapping: &'a [u8], show_path: bool, use_kernel: bool) -> &'a [u8] {
-    if mapping.is_empty() {
-        if use_kernel {
-            return b"  [ anon ]";
+fn pmap_mapping_display(e: &SmapEntry, show_path: bool, _use_kernel: bool) -> Vec<u8> {
+    let dev_major = e
+        .device
+        .split(|&b| b == b':')
+        .next()
+        .and_then(parse_hex_u64)
+        .unwrap_or(1);
+    if dev_major == 0
+        && e.perms.get(3) == Some(&b's')
+        && e.mapping.windows(5).any(|w| w == b"/SYSV")
+    {
+        if let Some(ino) = parse_u64_ascii(&e.inode) {
+            return format!("  [ shmid=0x{ino:x} ]").into_bytes();
         }
-        return b"  [ anon ]";
     }
-    if show_path || mapping.starts_with(b"[") {
-        mapping
+    if e.mapping.is_empty() {
+        return b"  [ anon ]".to_vec();
+    }
+    if show_path || e.mapping.starts_with(b"[") {
+        e.mapping.clone()
     } else {
-        mapping.rsplit(|&b| b == b'/').next().unwrap_or(mapping)
+        e.mapping.rsplit(|&b| b == b'/').next().unwrap_or(&e.mapping).to_vec()
     }
+}
+
+fn parse_pmap_range(spec: &[u8]) -> (Option<u64>, Option<u64>) {
+    if let Some(comma) = spec.iter().position(|&b| b == b',') {
+        (parse_hex_u64(&spec[..comma]), parse_hex_u64(&spec[comma + 1..]))
+    } else {
+        let addr = parse_hex_u64(spec);
+        (addr, addr)
+    }
+}
+
+fn format_pmap_device(dev: &[u8]) -> Vec<u8> {
+    let mut parts = dev.splitn(2, |&b| b == b':');
+    let maj = parts.next().and_then(parse_hex_u64).unwrap_or(0);
+    let min = parts.next().and_then(parse_hex_u64).unwrap_or(0);
+    format!("{maj:03x}:{min:05x}").into_bytes()
 }
 
 fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -1494,7 +1919,8 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let a = args[i];
         if a == b"--" {
             for &op in &args[i + 1..] {
-                if let Some(p) = parse_u32_ascii(op) {
+                let p_part = op.strip_prefix(b"/proc/").unwrap_or(op);
+                if let Some(p) = parse_u32_ascii(p_part).filter(|&p| p >= 1) {
                     pids.push(p);
                 } else {
                     emit_stderr(sys, b"pmap: invalid process id\n");
@@ -1527,13 +1953,9 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 emit_stderr(sys, b"pmap: option requires an argument -- 'A'\n");
                 return 1;
             }
-            let mut parts = args[i].splitn(2, |&b| b == b',');
-            range_low = parts.next().and_then(parse_hex_u64);
-            range_high = parts.next().and_then(parse_hex_u64);
+            (range_low, range_high) = parse_pmap_range(args[i]);
         } else if let Some(rest) = a.strip_prefix(b"--range=").or_else(|| a.strip_prefix(b"-A")) {
-            let mut parts = rest.splitn(2, |&b| b == b',');
-            range_low = parts.next().and_then(parse_hex_u64);
-            range_high = parts.next().and_then(parse_hex_u64);
+            (range_low, range_high) = parse_pmap_range(rest);
         } else if a.starts_with(b"-") && a.len() > 1 && !a.starts_with(b"--") {
             for &ch in &a[1..] {
                 match ch {
@@ -1550,7 +1972,8 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         } else if !a.starts_with(b"-") {
-            if let Some(p) = parse_u32_ascii(a) {
+            let p_part = a.strip_prefix(b"/proc/").unwrap_or(a);
+            if let Some(p) = parse_u32_ascii(p_part).filter(|&p| p >= 1) {
                 pids.push(p);
             } else {
                 emit_stderr(sys, b"pmap: invalid process id\n");
@@ -1560,7 +1983,7 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
     if pids.is_empty() {
-        return 1;
+        return emit_usage_error(sys, prog);
     }
 
     let mut found_any = false;
@@ -1592,17 +2015,15 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .iter()
             .filter(|e| {
                 let low_ok = range_low.is_none_or(|lo| e.end > lo);
-                let high_ok = range_high.is_none_or(|hi| e.start < hi);
+                let high_ok = range_high.is_none_or(|hi| e.start <= hi);
                 low_ok && high_ok
             })
             .collect();
 
-        if !quiet {
-            let cmd = read_proc_cmdline(sys, pid);
-            out.extend_from_slice(format!("{pid}:   ").as_bytes());
-            out.extend_from_slice(&cmd);
-            out.push(b'\n');
-        }
+        let cmd = read_proc_cmdline(sys, pid);
+        out.extend_from_slice(format!("{pid}:   ").as_bytes());
+        out.extend_from_slice(&cmd);
+        out.push(b'\n');
 
         match mode {
             PmapMode::Default => {
@@ -1611,11 +2032,11 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let kb = (e.end.saturating_sub(e.start)) / 1024;
                     total_k += kb;
                     let mode5 = format_mode5(&e.perms);
-                    let map = pmap_mapping_display(&e.mapping, show_path, use_kernel);
+                    let map = pmap_mapping_display(e, show_path, use_kernel);
                     out.extend_from_slice(format!("{:016x} {kb:>6}K ", e.start).as_bytes());
                     out.extend_from_slice(&mode5);
                     out.push(b' ');
-                    out.extend_from_slice(map);
+                    out.extend_from_slice(&map);
                     out.push(b'\n');
                 }
                 if !quiet {
@@ -1638,11 +2059,11 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     tot_rss += rss;
                     tot_dirty += dirty;
                     let mode5 = format_mode5(&e.perms);
-                    let map = pmap_mapping_display(&e.mapping, show_path, use_kernel);
+                    let map = pmap_mapping_display(e, show_path, use_kernel);
                     out.extend_from_slice(format!("{:016x} {kb:>7} {rss:>7} {dirty:>7} ", e.start).as_bytes());
                     out.extend_from_slice(&mode5);
                     out.push(b' ');
-                    out.extend_from_slice(map);
+                    out.extend_from_slice(&map);
                     out.push(b'\n');
                 }
                 if !quiet {
@@ -1666,13 +2087,14 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         priv_kb += kb;
                     }
                     let mode5 = format_mode5(&e.perms);
-                    let map = pmap_mapping_display(&e.mapping, show_path, use_kernel);
-                    let off_s = core::str::from_utf8(&e.offset).unwrap_or("0");
-                    let dev_s = core::str::from_utf8(&e.device).unwrap_or("00:00");
+                    let map = pmap_mapping_display(e, show_path, use_kernel);
+                    let off_val = parse_hex_u64(&e.offset).unwrap_or(0);
+                    let dev_fmt = format_pmap_device(&e.device);
+                    let dev_s = core::str::from_utf8(&dev_fmt).unwrap_or("000:00000");
                     out.extend_from_slice(format!("{:016x} {kb:>7} ", e.start).as_bytes());
                     out.extend_from_slice(&mode5);
-                    out.extend_from_slice(format!(" {off_s:>016} {dev_s:<9} ").as_bytes());
-                    out.extend_from_slice(map);
+                    out.extend_from_slice(format!(" {off_val:016x} {dev_s:<9} ").as_bytes());
+                    out.extend_from_slice(&map);
                     out.push(b'\n');
                 }
                 if !quiet {
@@ -1730,13 +2152,7 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             .iter()
                             .find(|(fk, _)| fk == k)
                             .map(|(_, v)| v.as_slice())
-                            .unwrap_or_else(|| {
-                                if k.as_slice() == b"Size" {
-                                    b"0"
-                                } else {
-                                    b"0"
-                                }
-                            });
+                            .unwrap_or(b"0");
                         let computed_kb;
                         let disp = if k.as_slice() == b"Size" && e.fields.iter().all(|(fk, _)| fk.as_slice() != b"Size") {
                             computed_kb = format!("{}", (e.end.saturating_sub(e.start)) / 1024).into_bytes();
@@ -1752,8 +2168,8 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         append_padded_bytes(&mut out, disp, widths[idx], true);
                     }
                     out.push(b' ');
-                    let map = pmap_mapping_display(&e.mapping, show_path, use_kernel);
-                    out.extend_from_slice(map);
+                    let map = pmap_mapping_display(e, show_path, use_kernel);
+                    out.extend_from_slice(&map);
                     out.push(b'\n');
                 }
                 if !quiet {
@@ -1794,179 +2210,905 @@ fn run_pmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 fn format_ps_time(ticks: u64) -> Vec<u8> {
     let secs = ticks / 100;
-    let h = secs / 3600;
+    let d = secs / 86400;
+    let h = (secs % 86400) / 3600;
     let m = (secs % 3600) / 60;
     let s = secs % 60;
-    format!("{h:02}:{m:02}:{s:02}").into_bytes()
+    if d > 0 {
+        format!("{d}-{h:02}:{m:02}:{s:02}").into_bytes()
+    } else {
+        format!("{h:02}:{m:02}:{s:02}").into_bytes()
+    }
+}
+
+fn format_ps_bsdtime(ticks: u64) -> Vec<u8> {
+    let secs = ticks / 100;
+    format!("{:>3}:{:02}", secs / 60, secs % 60).into_bytes()
+}
+
+fn format_ps_etime(elapsed_secs: u64) -> Vec<u8> {
+    let dd = elapsed_secs / 86400;
+    let hh = (elapsed_secs % 86400) / 3600;
+    let mm = (elapsed_secs % 3600) / 60;
+    let ss = elapsed_secs % 60;
+    if dd > 0 {
+        format!("{dd}-{hh:02}:{mm:02}:{ss:02}").into_bytes()
+    } else if hh > 0 {
+        format!("{hh:02}:{mm:02}:{ss:02}").into_bytes()
+    } else {
+        format!("{mm:02}:{ss:02}").into_bytes()
+    }
+}
+
+const PS_MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const PS_WDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+
+fn format_ps_bsdstart(start_sec: i64, now_sec: i64) -> Vec<u8> {
+    let (sy, sm, sd, sh, smin, _) = unix_to_ymd_hms_utc(start_sec);
+    let (ny, nm, nd, _, _, _) = unix_to_ymd_hms_utc(now_sec);
+    if sy != ny {
+        format!("  {sy:04}").into_bytes()
+    } else if sm != nm || sd != nd {
+        let m_str = PS_MONTHS.get((sm.saturating_sub(1)) as usize).copied().unwrap_or("Jan");
+        format!("{m_str} {sd:>2}").into_bytes()
+    } else {
+        format!(" {sh:02}:{smin:02}").into_bytes()
+    }
+}
+
+fn format_ps_start(start_sec: i64, now_sec: i64) -> Vec<u8> {
+    let (_, sm, sd, sh, smin, ssec) = unix_to_ymd_hms_utc(start_sec);
+    if now_sec - start_sec < 86400 {
+        format!("{sh:02}:{smin:02}:{ssec:02}").into_bytes()
+    } else {
+        let m_str = PS_MONTHS.get((sm.saturating_sub(1)) as usize).copied().unwrap_or("Jan");
+        format!("  {m_str} {sd:02}").into_bytes()
+    }
+}
+
+fn format_ps_lstart(start_sec: i64) -> Vec<u8> {
+    let (sy, sm, sd, sh, smin, ssec) = unix_to_ymd_hms_utc(start_sec);
+    let days = start_sec.div_euclid(86400);
+    let w_str = PS_WDAYS[days.rem_euclid(7) as usize];
+    let m_str = PS_MONTHS.get((sm.saturating_sub(1)) as usize).copied().unwrap_or("Jan");
+    format!("{w_str} {m_str} {sd:>2} {sh:02}:{smin:02}:{ssec:02} {sy:04}").into_bytes()
+}
+
+fn format_ps_sig(hex: &[u8]) -> Vec<u8> {
+    let trimmed = trim_ascii(hex);
+    let leading_zeros = trimmed.iter().take_while(|&&b| b == b'0').count();
+    if trimmed.len().saturating_sub(leading_zeros) > 8 {
+        let mut out = Vec::with_capacity(9);
+        out.push(b'<');
+        out.extend_from_slice(&trimmed[trimmed.len() - 8..]);
+        out
+    } else if trimmed.len() < 8 {
+        let mut out = alloc::vec![b'0'; 8 - trimmed.len()];
+        out.extend_from_slice(trimmed);
+        out
+    } else {
+        trimmed[trimmed.len() - 8..].to_vec()
+    }
+}
+
+fn ps_sched_class(policy: i32) -> &'static [u8] {
+    match policy {
+        -1 => b"-",
+        0 => b"TS",
+        1 => b"FF",
+        2 => b"RR",
+        3 => b"B",
+        4 => b"ISO",
+        5 => b"IDL",
+        6 => b"DLN",
+        7 => b"#7",
+        8 => b"#8",
+        9 => b"#9",
+        _ => b"?",
+    }
+}
+
+#[derive(Clone)]
+enum PsColKind {
+    Field {
+        spec: Vec<u8>,
+        header: Vec<u8>,
+    },
+    Literal(Vec<u8>),
+}
+
+fn ps_spec_default_header(spec: &[u8]) -> Option<&'static [u8]> {
+    match spec {
+        b"pid" => Some(b"PID"),
+        b"ppid" => Some(b"PPID"),
+        b"pgid" | b"pgrp" => Some(b"PGID"),
+        b"sid" | b"sess" | b"session" => Some(b"SID"),
+        b"tpgid" => Some(b"TPGID"),
+        b"uid" | b"euid" => Some(b"UID"),
+        b"ruid" => Some(b"RUID"),
+        b"suid" => Some(b"SUID"),
+        b"fuid" | b"fsuid" => Some(b"FUID"),
+        b"gid" | b"egid" => Some(b"GID"),
+        b"rgid" => Some(b"RGID"),
+        b"user" | b"euser" | b"uname" => Some(b"USER"),
+        b"ruser" => Some(b"RUSER"),
+        b"group" | b"egroup" => Some(b"GROUP"),
+        b"rgroup" => Some(b"RGROUP"),
+        b"tty" | b"tt" => Some(b"TT"),
+        b"tname" => Some(b"TTY"),
+        b"time" | b"cputime" | b"bsdtime" | b"cputimes" | b"times" => Some(b"TIME"),
+        b"etime" | b"etimes" => Some(b"ELAPSED"),
+        b"bsdstart" | b"start_time" => Some(b"START"),
+        b"start" | b"lstart" => Some(b"STARTED"),
+        b"stime" => Some(b"STIME"),
+        b"vsz" | b"vsize" => Some(b"VSZ"),
+        b"rss" | b"rssize" | b"rsz" => Some(b"RSS"),
+        b"sz" => Some(b"SZ"),
+        b"ni" | b"nice" => Some(b"NI"),
+        b"pri" | b"priority" | b"opri" => Some(b"PRI"),
+        b"c" => Some(b"C"),
+        b"%cpu" | b"pcpu" => Some(b"%CPU"),
+        b"%mem" | b"pmem" => Some(b"%MEM"),
+        b"s" | b"state" => Some(b"S"),
+        b"stat" => Some(b"STAT"),
+        b"comm" | b"ucomm" | b"args" | b"command" => Some(b"COMMAND"),
+        b"cmd" | b"ucmd" => Some(b"CMD"),
+        b"blocked" | b"sig_block" | b"sigmask" => Some(b"BLOCKED"),
+        b"caught" | b"sigcatch" => Some(b"CAUGHT"),
+        b"sig_catch" => Some(b"CATCHED"),
+        b"ignored" | b"sigignore" | b"sig_ignore" => Some(b"IGNORED"),
+        b"pending" | b"sig" => Some(b"PENDING"),
+        b"cls" | b"class" => Some(b"CLS"),
+        b"policy" => Some(b"POL"),
+        b"fds" => Some(b"FDS"),
+        b"nlwp" | b"thcount" => Some(b"NLWP"),
+        b"tid" | b"spid" => Some(b"TID"),
+        b"htprv" => Some(b"HTPRV"),
+        b"htshr" => Some(b"HTSHR"),
+        b"f" | b"flag" | b"flags" => Some(b"F"),
+        b"psr" => Some(b"PSR"),
+        b"wchan" => Some(b"WCHAN"),
+        _ => None,
+    }
+}
+
+fn ps_aix_lookup(ch: u8) -> Option<(&'static [u8], &'static [u8])> {
+    match ch {
+        b'C' => Some((b"pcpu", b"%CPU")),
+        b'G' => Some((b"group", b"GROUP")),
+        b'P' => Some((b"ppid", b"PPID")),
+        b'U' => Some((b"user", b"USER")),
+        b'a' => Some((b"args", b"COMMAND")),
+        b'c' => Some((b"comm", b"COMMAND")),
+        b'g' => Some((b"rgroup", b"RGROUP")),
+        b'n' => Some((b"nice", b"NI")),
+        b'p' => Some((b"pid", b"PID")),
+        b'r' => Some((b"pgid", b"PGID")),
+        b't' => Some((b"etime", b"ELAPSED")),
+        b'u' => Some((b"ruser", b"RUSER")),
+        b'x' => Some((b"time", b"TIME")),
+        b'y' => Some((b"tty", b"TTY")),
+        b'z' => Some((b"vsz", b"VSZ")),
+        _ => None,
+    }
+}
+
+fn parse_ps_aix_format(sf: &[u8]) -> Result<Vec<PsColKind>, Vec<u8>> {
+    // State machine matching procps-ng sortformat.c aix_format_parse
+    let mut idx = 0usize;
+    let first = sf.first().copied().unwrap_or(0);
+    if first != b'%' && first != b' ' {
+        return Err(b"improper AIX field descriptor".to_vec());
+    }
+    enum State {
+        Initial,
+        GetMore,
+        GetDesc,
+    }
+    let mut st = State::Initial;
+    loop {
+        match st {
+            State::Initial => {
+                let c = sf.get(idx).copied().unwrap_or(0);
+                idx += 1;
+                if c == b'%' {
+                    st = State::GetDesc;
+                } else if c == 0 {
+                    break;
+                } else {
+                    st = State::GetMore;
+                }
+            }
+            State::GetMore => {
+                let c = sf.get(idx).copied().unwrap_or(0);
+                idx += 1;
+                if c == b'%' {
+                    st = State::GetDesc;
+                } else if c == 0 {
+                    break;
+                } else {
+                    st = State::GetMore;
+                }
+            }
+            State::GetDesc => {
+                let c = sf.get(idx).copied().unwrap_or(0);
+                idx += 1;
+                if c != 0 && c != b' ' {
+                    st = State::Initial;
+                } else {
+                    return Err(b"missing AIX field descriptor".to_vec());
+                }
+            }
+        }
+    }
+
+    let mut cols = Vec::new();
+    let mut walk = sf;
+    while !walk.is_empty() {
+        if walk[0] == b'%' {
+            walk = &walk[1..];
+            if walk.is_empty() || walk[0] == b'%' {
+                return Err(b"missing AIX field descriptor".to_vec());
+            }
+            let ch = walk[0];
+            walk = &walk[1..];
+            let Some((spec, head)) = ps_aix_lookup(ch) else {
+                return Err(b"unknown AIX field descriptor".to_vec());
+            };
+            cols.push(PsColKind::Field {
+                spec: spec.to_vec(),
+                header: head.to_vec(),
+            });
+        } else {
+            let len = walk.iter().position(|&b| b == b'%').unwrap_or(walk.len());
+            cols.push(PsColKind::Literal(walk[..len].to_vec()));
+            walk = &walk[len..];
+        }
+    }
+    Ok(cols)
+}
+
+fn parse_ps_format_spec(sf: &[u8]) -> Result<Vec<PsColKind>, Vec<u8>> {
+    let mut cols = Vec::new();
+    let mut normal_err: Option<Vec<u8>> = None;
+
+    let mut need_item = true;
+    let mut items = 0usize;
+    for &b in sf {
+        match b {
+            b' ' | b',' | b'\t' | b'\n' => {
+                if need_item {
+                    normal_err = Some(b"improper format list".to_vec());
+                    break;
+                }
+                need_item = true;
+            }
+            _ => {
+                if need_item {
+                    items += 1;
+                }
+                need_item = false;
+            }
+        }
+    }
+    if normal_err.is_none() && items == 0 {
+        normal_err = Some(b"empty format list".to_vec());
+    }
+
+    if normal_err.is_none() {
+        let mut rest = sf;
+        while !rest.is_empty() && items > 0 {
+            items -= 1;
+            let sep_pos = rest.iter().position(|&b| matches!(b, b' ' | b',' | b'\t' | b'\n'));
+            let (tok, next_rest) = if items > 0 {
+                if let Some(p) = sep_pos {
+                    (&rest[..p], &rest[p + 1..])
+                } else {
+                    (rest, b"".as_slice())
+                }
+            } else {
+                let mut t = rest;
+                while t.last().is_some_and(|&b| matches!(b, b' ' | b',' | b'\t' | b'\n')) {
+                    t = &t[..t.len() - 1];
+                }
+                (t, b"".as_slice())
+            };
+            rest = next_rest;
+
+            let (spec_part, override_head) = if let Some(eq) = tok.iter().position(|&b| b == b'=') {
+                (&tok[..eq], Some(&tok[eq + 1..]))
+            } else {
+                (tok, None)
+            };
+            let spec_name = if let Some(colon) = spec_part.iter().position(|&b| b == b':') {
+                let w_bytes = &spec_part[colon + 1..];
+                if w_bytes.is_empty()
+                    || w_bytes[0] == b'0'
+                    || !w_bytes.iter().all(|b| b.is_ascii_digit())
+                {
+                    normal_err = Some(b"column widths must be unsigned decimal numbers".to_vec());
+                    break;
+                }
+                &spec_part[..colon]
+            } else {
+                spec_part
+            };
+            if let Some(def_head) = ps_spec_default_header(spec_name) {
+                cols.push(PsColKind::Field {
+                    spec: spec_name.to_vec(),
+                    header: override_head.unwrap_or(def_head).to_vec(),
+                });
+            } else {
+                let name_s = core::str::from_utf8(spec_name).unwrap_or("?");
+                normal_err = Some(format!("unknown user-defined format specifier \"{name_s}\"").into_bytes());
+                break;
+            }
+        }
+    }
+
+    if let Some(err) = normal_err {
+        if sf.contains(&b'%')
+            && sf != b"%cpu"
+            && !sf.starts_with(b"%cpu ")
+            && !sf.starts_with(b"%cpu,")
+            && !sf.starts_with(b"%m")
+        {
+            return parse_ps_aix_format(sf);
+        }
+        return Err(err);
+    }
+    Ok(cols)
+}
+
+#[derive(Default)]
+struct PsParsedOpts {
+    filter_pids: Vec<u32>,
+    filter_ppids: Vec<u32>,
+    filter_sids: Vec<u32>,
+    filter_euids: Vec<u32>,
+    filter_comms: Vec<Vec<u8>>,
+    filter_ttys: Vec<Vec<u8>>,
+    format_spec: Option<Vec<u8>>,
+    simple_select: u32,
+    all_processes: bool,
+    deselect: bool,
+    full_fmt: bool,
+    long_fmt: bool,
+    no_headers: bool,
+    show_threads: bool,
+    bsd_c_option: bool,
+    unix_f_option: bool,
+    prefer_bsd_defaults: bool,
+    delim: Option<u8>,
+}
+
+const SS_U_A: u32 = 1 << 0;
+const SS_U_D: u32 = 1 << 1;
+const SS_B_A: u32 = 1 << 2;
+const SS_B_G: u32 = 1 << 3;
+const SS_B_X: u32 = 1 << 4;
+
+fn parse_ps_pass(
+    args: &[&[u8]],
+    passwd: &[u8],
+    force_bsd: bool,
+    per_force_bsd: bool,
+    init_prefer_bsd: bool,
+) -> Result<PsParsedOpts, Vec<u8>> {
+    let mut opts = PsParsedOpts {
+        prefer_bsd_defaults: init_prefer_bsd,
+        ..Default::default()
+    };
+
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i];
+        if a.is_empty() {
+            return Err(b"garbage option".to_vec());
+        }
+        let is_gnu = a.starts_with(b"--") && a.len() > 2;
+        let is_bsd_alpha = a[0].is_ascii_alphabetic();
+        let is_pid_trailing = a[0].is_ascii_digit() || a[0] == b'+';
+        let is_sysv = a.starts_with(b"-") && a.len() > 1 && a[1].is_ascii_alphabetic();
+
+        if is_gnu {
+            let (opt_name, eq_val) = if let Some(eq) = a.iter().position(|&b| b == b'=') {
+                (&a[..eq], Some(&a[eq + 1..]))
+            } else {
+                (a, None)
+            };
+            let take_arg = |i: &mut usize| -> Option<&[u8]> {
+                if let Some(v) = eq_val {
+                    Some(v)
+                } else if *i + 1 < args.len() {
+                    *i += 1;
+                    Some(args[*i])
+                } else {
+                    None
+                }
+            };
+            match opt_name {
+                b"--deselect" => opts.deselect = true,
+                b"--no-headers" | b"--no-heading" | b"--no-header" | b"--no-headings" => {
+                    opts.no_headers = true;
+                }
+                b"--headers" | b"--header" | b"--heading" | b"--headings"
+                | b"--cumulative" | b"--forest" | b"--signames" | b"--context" => {}
+                b"--delimiter" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"delimiter character must follow --delimiter".to_vec());
+                    };
+                    if v.len() != 1 {
+                        return Err(b"delimiter must be a single character".to_vec());
+                    }
+                    opts.delim = Some(v[0]);
+                }
+                b"--pid" | b"--quick-pid" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"list of process IDs must follow --pid".to_vec());
+                    };
+                    let before = opts.filter_pids.len();
+                    parse_u32_list(v, &mut opts.filter_pids);
+                    if opts.filter_pids.len() == before {
+                        return Err(b"process ID list syntax error".to_vec());
+                    }
+                }
+                b"--ppid" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"list of process IDs must follow --ppid".to_vec());
+                    };
+                    parse_u32_list(v, &mut opts.filter_ppids);
+                }
+                b"--sid" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"some sid thing(s) must follow --sid".to_vec());
+                    };
+                    parse_u32_list(v, &mut opts.filter_sids);
+                }
+                b"--user" | b"--User" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"list of effective users must follow --user".to_vec());
+                    };
+                    for tok in v.split(|&b| b == b',' || b == b' ') {
+                        if let Some(u) = resolve_user_spec(passwd, tok) {
+                            opts.filter_euids.push(u);
+                        }
+                    }
+                }
+                b"--tty" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"list of ttys must follow --tty".to_vec());
+                    };
+                    for tok in v.split(|&b| b == b',') {
+                        if !tok.is_empty() {
+                            opts.filter_ttys.push(tok.to_vec());
+                        }
+                    }
+                }
+                b"--format" => {
+                    let Some(v) = take_arg(&mut i) else {
+                        return Err(b"format specification must follow --format".to_vec());
+                    };
+                    opts.format_spec = Some(v.to_vec());
+                }
+                b"--cols" | b"--columns" | b"--rows" | b"--lines" | b"--date-format" | b"--sort" => {
+                    if take_arg(&mut i).is_none() {
+                        return Err(b"missing option argument".to_vec());
+                    }
+                }
+                _ => {
+                    let s = core::str::from_utf8(a).unwrap_or("");
+                    return Err(format!("unsupported option '{s}'").into_bytes());
+                }
+            }
+        } else if is_sysv && !force_bsd {
+            let mut j = 1usize;
+            while j < a.len() {
+                let ch = a[j];
+                let take_sysv_arg = |j: usize, i: &mut usize| -> Option<&[u8]> {
+                    if j + 1 < a.len() {
+                        Some(&a[j + 1..])
+                    } else if *i + 1 < args.len() && !args[*i + 1].is_empty() {
+                        *i += 1;
+                        Some(args[*i])
+                    } else {
+                        None
+                    }
+                };
+                match ch {
+                    b'e' | b'A' => opts.all_processes = true,
+                    b'a' => opts.simple_select |= SS_U_A,
+                    b'd' => opts.simple_select |= SS_U_D,
+                    b'N' => opts.deselect = true,
+                    b'f' | b'F' => {
+                        opts.full_fmt = true;
+                        opts.unix_f_option = true;
+                    }
+                    b'l' => opts.long_fmt = true,
+                    b'L' | b'T' => opts.show_threads = true,
+                    b'm' => opts.show_threads = true,
+                    b'H' | b'w' | b'y' | b'c' | b'j' => {}
+                    b'p' | b'q' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"list of process IDs must follow -p".to_vec());
+                        };
+                        let before = opts.filter_pids.len();
+                        parse_u32_list(v, &mut opts.filter_pids);
+                        if opts.filter_pids.len() == before {
+                            return Err(b"process ID list syntax error".to_vec());
+                        }
+                        break;
+                    }
+                    b's' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"some sid thing(s) must follow -s".to_vec());
+                        };
+                        parse_u32_list(v, &mut opts.filter_sids);
+                        break;
+                    }
+                    b'u' | b'U' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"list of users must follow -u".to_vec());
+                        };
+                        for tok in v.split(|&b| b == b',' || b == b' ') {
+                            if let Some(u) = resolve_user_spec(passwd, tok) {
+                                opts.filter_euids.push(u);
+                            }
+                        }
+                        break;
+                    }
+                    b'C' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"list of command names must follow -C".to_vec());
+                        };
+                        for tok in v.split(|&b| b == b',') {
+                            if !tok.is_empty() {
+                                opts.filter_comms.push(tok.to_vec());
+                            }
+                        }
+                        break;
+                    }
+                    b't' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"list of ttys must follow -t".to_vec());
+                        };
+                        for tok in v.split(|&b| b == b',') {
+                            if !tok.is_empty() {
+                                opts.filter_ttys.push(tok.to_vec());
+                            }
+                        }
+                        break;
+                    }
+                    b'o' => {
+                        let Some(v) = take_sysv_arg(j, &mut i) else {
+                            return Err(b"format specification must follow -o".to_vec());
+                        };
+                        opts.format_spec = Some(v.to_vec());
+                        break;
+                    }
+                    _ => {
+                        return Err(b"unsupported option (SysV syntax)".to_vec());
+                    }
+                }
+                j += 1;
+            }
+        } else if is_bsd_alpha || (is_sysv && force_bsd) {
+            if is_bsd_alpha && force_bsd && !per_force_bsd {
+                return Err(b"way bad".to_vec());
+            }
+            opts.prefer_bsd_defaults = true;
+            let start_j = if a.starts_with(b"-") { 1 } else { 0 };
+            let mut j = start_j;
+            while j < a.len() {
+                let ch = a[j];
+                let take_bsd_arg = |j: usize, i: &mut usize| -> Option<&[u8]> {
+                    if j + 1 < a.len() {
+                        Some(&a[j + 1..])
+                    } else if *i + 1 < args.len() && !args[*i + 1].is_empty() {
+                        *i += 1;
+                        Some(args[*i])
+                    } else {
+                        None
+                    }
+                };
+                match ch {
+                    b'a' => opts.simple_select |= SS_B_A,
+                    b'g' => opts.simple_select |= SS_B_G,
+                    b'x' => opts.simple_select |= SS_B_X,
+                    b'c' => opts.bsd_c_option = true,
+                    b'e' | b'f' | b'w' | b'n' | b'S' => {}
+                    b'h' => opts.no_headers = true,
+                    b'l' => opts.long_fmt = true,
+                    b'u' => {
+                        opts.format_spec = Some(
+                            b"user,pid,%cpu,%mem,vsz,rss,tty,stat,start,time,command".to_vec(),
+                        );
+                    }
+                    b'H' | b'm' | b'T' => opts.show_threads = true,
+                    b'o' => {
+                        let Some(v) = take_bsd_arg(j, &mut i) else {
+                            return Err(b"format specification must follow o".to_vec());
+                        };
+                        opts.format_spec = Some(v.to_vec());
+                        break;
+                    }
+                    b'p' => {
+                        let Some(v) = take_bsd_arg(j, &mut i) else {
+                            return Err(b"process ID list must follow p".to_vec());
+                        };
+                        let before = opts.filter_pids.len();
+                        parse_u32_list(v, &mut opts.filter_pids);
+                        if opts.filter_pids.len() == before {
+                            return Err(b"process ID list syntax error".to_vec());
+                        }
+                        break;
+                    }
+                    b'U' => {
+                        let Some(v) = take_bsd_arg(j, &mut i) else {
+                            return Err(b"user list must follow U".to_vec());
+                        };
+                        for tok in v.split(|&b| b == b',' || b == b' ') {
+                            if let Some(u) = resolve_user_spec(passwd, tok) {
+                                opts.filter_euids.push(u);
+                            }
+                        }
+                        break;
+                    }
+                    b't' => {
+                        let Some(v) = take_bsd_arg(j, &mut i) else {
+                            return Err(b"tty list must follow t".to_vec());
+                        };
+                        for tok in v.split(|&b| b == b',') {
+                            if !tok.is_empty() {
+                                opts.filter_ttys.push(tok.to_vec());
+                            }
+                        }
+                        break;
+                    }
+                    _ => {
+                        return Err(b"unsupported option (BSD syntax)".to_vec());
+                    }
+                }
+                j += 1;
+            }
+        } else if is_pid_trailing {
+            opts.prefer_bsd_defaults = true;
+            for &op in &args[i..] {
+                if let Some(sid_s) = op.strip_prefix(b"+") {
+                    if let Some(v) = parse_u32_ascii(sid_s).filter(|&v| v >= 1) {
+                        opts.filter_sids.push(v);
+                    } else {
+                        return Err(b"process ID list syntax error".to_vec());
+                    }
+                } else if let Some(v) = parse_u32_ascii(op).filter(|&v| v >= 1) {
+                    opts.filter_pids.push(v);
+                } else {
+                    return Err(b"process ID list syntax error".to_vec());
+                }
+            }
+            break;
+        } else {
+            return Err(b"garbage option".to_vec());
+        }
+        i += 1;
+    }
+
+    if !opts.all_processes && opts.simple_select != 0 {
+        match opts.simple_select {
+            SS_U_A | SS_U_D | 3 /* SS_U_A | SS_U_D */ => {}
+            SS_B_A | 12 /* SS_B_A | SS_B_G */ => {}
+            SS_B_X | 24 /* SS_B_X | SS_B_G */ => {}
+            20 /* SS_B_A | SS_B_X */ | 28 /* SS_B_A | SS_B_X | SS_B_G */ => {
+                opts.all_processes = true;
+            }
+            _ => return Err(b"process selection options conflict".to_vec()),
+        }
+    }
+    Ok(opts)
 }
 
 fn run_ps(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(rc) = check_help_or_version(prog, args, sys) {
         return rc;
     }
-    let mut filter_pids: Vec<u32> = Vec::new();
-    let mut filter_ppids: Vec<u32> = Vec::new();
-    let mut filter_sids: Vec<u32> = Vec::new();
-    let mut filter_euids: Vec<u32> = Vec::new();
-    let mut filter_comms: Vec<Vec<u8>> = Vec::new();
-    let mut filter_ttys: Vec<Vec<u8>> = Vec::new();
-    let mut format_spec: Option<Vec<u8>> = None;
-    let mut show_all = false;
-    let mut deselect = false;
-    let mut full_fmt = false;
-    let mut long_fmt = false;
-    let mut no_headers = false;
-    let mut show_threads = false;
     let passwd = sys.read_file(b"/etc/passwd").unwrap_or_default();
+    let group_data = sys.read_file(b"/etc/group").unwrap_or_default();
 
-    let mut i = 0usize;
-    while i < args.len() {
-        let a = args[i];
-        if a == b"-e" || a == b"-A" || a == b"-a" || a == b"-d" {
-            show_all = true;
-        } else if a == b"-N" || a == b"--deselect" {
-            deselect = true;
-        } else if a == b"-f" || a == b"-F" {
-            full_fmt = true;
-        } else if a == b"-l" {
-            long_fmt = true;
-        } else if a == b"-L" || a == b"-T" {
-            show_threads = true;
-        } else if a == b"--no-headers" || a == b"--no-heading" {
-            no_headers = true;
-        } else if a == b"-p" || a == b"--pid" || a == b"-q" || a == b"--quick-pid" {
-            i += 1;
-            if i >= args.len() {
-                emit_stderr(sys, b"error: list of process IDs must follow -p\n");
+    let personality = sys.env_var(b"PS_PERSONALITY").unwrap_or_default();
+    let (per_force_bsd, init_prefer_bsd) = if personality.eq_ignore_ascii_case(b"bsd")
+        || personality.eq_ignore_ascii_case(b"old")
+        || personality.eq_ignore_ascii_case(b"gnu")
+        || personality.eq_ignore_ascii_case(b"debian")
+    {
+        (personality.eq_ignore_ascii_case(b"bsd") || personality.eq_ignore_ascii_case(b"old"), true)
+    } else {
+        (false, false)
+    };
+
+    let opts = if per_force_bsd {
+        match parse_ps_pass(args, &passwd, true, true, init_prefer_bsd) {
+            Ok(o) => o,
+            Err(err) => {
+                let mut msg = b"error: ".to_vec();
+                msg.extend_from_slice(&err);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
                 return 1;
             }
-            let before = filter_pids.len();
-            parse_u32_list(args[i], &mut filter_pids);
-            if filter_pids.len() == before {
-                emit_stderr(sys, b"error: process ID list syntax error\n");
-                return 1;
-            }
-        } else if let Some(rest) = a.strip_prefix(b"-p") {
-            let before = filter_pids.len();
-            parse_u32_list(rest, &mut filter_pids);
-            if filter_pids.len() == before {
-                emit_stderr(sys, b"error: process ID list syntax error\n");
-                return 1;
-            }
-        } else if a == b"--ppid" && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut filter_ppids);
-        } else if (a == b"-s" || a == b"--sid") && i + 1 < args.len() {
-            i += 1;
-            parse_u32_list(args[i], &mut filter_sids);
-        } else if (a == b"-u" || a == b"--user" || a == b"-U" || a == b"--User") && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',' || b == b' ') {
-                if let Some(u) = resolve_user_spec(&passwd, tok) {
-                    filter_euids.push(u);
+        }
+    } else {
+        match parse_ps_pass(args, &passwd, false, false, init_prefer_bsd) {
+            Ok(o) => o,
+            Err(err1) => match parse_ps_pass(args, &passwd, true, false, true) {
+                Ok(o) => o,
+                Err(_) => {
+                    let mut msg = b"error: ".to_vec();
+                    msg.extend_from_slice(&err1);
+                    msg.push(b'\n');
+                    emit_stderr(sys, &msg);
+                    return 1;
                 }
-            }
-        } else if a == b"-C" && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',') {
-                if !tok.is_empty() {
-                    filter_comms.push(tok.to_vec());
-                }
-            }
-        } else if (a == b"-t" || a == b"--tty") && i + 1 < args.len() {
-            i += 1;
-            for tok in args[i].split(|&b| b == b',') {
-                if !tok.is_empty() {
-                    filter_ttys.push(tok.to_vec());
-                }
-            }
-        } else if a == b"-o" || a == b"--format" {
-            i += 1;
-            if i < args.len() {
-                format_spec = Some(args[i].to_vec());
-            }
-        } else if let Some(rest) = a.strip_prefix(b"-o") {
-            format_spec = Some(rest.to_vec());
-        } else if a == b"aux" {
-            show_all = true;
-            format_spec = Some(b"user,pid,%cpu,%mem,vsz,rss,tty,stat,time,command".to_vec());
-        } else if a == b"ef" || a == b"-ef" {
-            show_all = true;
-            full_fmt = true;
-        } else if a.starts_with(b"--") {
-            let mut msg = b"error: unsupported option '".to_vec();
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"'\n");
+            },
+        }
+    };
+
+    let default_fmt = if opts.full_fmt {
+        b"uid,pid,ppid,c,stime,tname,time,cmd".as_slice()
+    } else if opts.long_fmt {
+        b"f,s,uid,pid,ppid,c,pri,ni,sz,wchan,tname,time,ucmd".as_slice()
+    } else if opts.prefer_bsd_defaults {
+        b"pid,tname,stat,time,command".as_slice()
+    } else {
+        b"pid,tname,time,ucmd".as_slice()
+    };
+
+    let cols = match parse_ps_format_spec(opts.format_spec.as_deref().unwrap_or(default_fmt)) {
+        Ok(c) => c,
+        Err(err) => {
+            let mut msg = b"error: ".to_vec();
+            msg.extend_from_slice(&err);
+            msg.push(b'\n');
             emit_stderr(sys, &msg);
             return 1;
         }
-        i += 1;
+    };
+
+    let has_list_selection = !opts.filter_pids.is_empty()
+        || !opts.filter_ppids.is_empty()
+        || !opts.filter_sids.is_empty()
+        || !opts.filter_euids.is_empty()
+        || !opts.filter_comms.is_empty()
+        || !opts.filter_ttys.is_empty();
+
+    let mut select_my_euid = false;
+    let mut select_my_tty = false;
+    let mut select_no_leader = false;
+    let mut select_has_tty = false;
+
+    if !opts.all_processes && !has_list_selection {
+        match opts.simple_select {
+            0 => {
+                select_my_euid = true;
+                if opts.prefer_bsd_defaults {
+                    select_has_tty = true;
+                } else {
+                    select_my_tty = true;
+                }
+            }
+            SS_U_A => {
+                select_no_leader = true;
+                select_has_tty = true;
+            }
+            SS_U_D | 3 => {
+                select_no_leader = true;
+            }
+            SS_B_A | 12 => {
+                select_has_tty = true;
+            }
+            SS_B_X | 24 => {
+                select_my_euid = true;
+            }
+            _ => {}
+        }
     }
 
-    let has_selection = !filter_pids.is_empty()
-        || !filter_ppids.is_empty()
-        || !filter_sids.is_empty()
-        || !filter_euids.is_empty()
-        || !filter_comms.is_empty()
-        || !filter_ttys.is_empty();
+    let my_pid = sys.getpid() as u32;
+    let my_euid = sys.geteuid();
+    let my_tty_nr = read_proc_stat(sys, my_pid).map(|s| s.tty_nr).unwrap_or(0);
 
-    let candidate_pids = if show_all || has_selection {
-        read_proc_pids(sys)
-    } else {
-        alloc::vec![sys.getpid() as u32]
-    };
+    let show_header = !opts.no_headers
+        && !cols.is_empty()
+        && !cols.iter().all(|c| match c {
+            PsColKind::Field { header, .. } => header.is_empty(),
+            PsColKind::Literal(_) => false,
+        });
 
-    let default_fmt = if full_fmt {
-        b"uid,pid,ppid,tty,time,cmd".as_slice()
-    } else if long_fmt {
-        b"s,uid,pid,ppid,ni,vsz,rss,tty,time,comm".as_slice()
-    } else {
-        b"pid,tty,time,comm".as_slice()
-    };
-    let cols: Vec<&[u8]> = format_spec
-        .as_deref()
-        .unwrap_or(default_fmt)
-        .split(|&b| b == b',' || b == b' ')
-        .filter(|s| !s.is_empty())
-        .collect();
-    let show_header = !no_headers && !cols.is_empty() && !cols.iter().all(|c| c.ends_with(b"="));
+    let sep_byte = opts.delim.unwrap_or(b' ');
+    let unpadded = opts.delim.is_some();
+
     let mut out = Vec::new();
     if show_header {
         for (ci, col) in cols.iter().enumerate() {
             if ci > 0 {
-                out.push(b' ');
+                out.push(sep_byte);
             }
-            let base = col.split(|&b| b == b'=').next().unwrap_or(col);
-            match base {
-                b"pid" => out.extend_from_slice(b"    PID"),
-                b"ppid" => out.extend_from_slice(b"   PPID"),
-                b"pgid" => out.extend_from_slice(b"   PGID"),
-                b"sid" => out.extend_from_slice(b"    SID"),
-                b"uid" | b"euid" => out.extend_from_slice(b"  UID"),
-                b"user" => out.extend_from_slice(b"USER    "),
-                b"tty" | b"tname" | b"tt" => out.extend_from_slice(b"TTY     "),
-                b"time" => out.extend_from_slice(b"    TIME"),
-                b"vsz" => out.extend_from_slice(b"    VSZ"),
-                b"rss" => out.extend_from_slice(b"    RSS"),
-                b"ni" | b"nice" => out.extend_from_slice(b" NI"),
-                b"pri" => out.extend_from_slice(b"PRI"),
-                b"%cpu" => out.extend_from_slice(b"%CPU"),
-                b"%mem" => out.extend_from_slice(b"%MEM"),
-                b"s" | b"state" | b"stat" => out.extend_from_slice(b"STAT"),
-                b"comm" | b"cmd" | b"args" | b"command" => out.extend_from_slice(b"CMD"),
-                _ => out.extend_from_slice(base),
+            match col {
+                PsColKind::Literal(lit) => out.extend_from_slice(lit),
+                PsColKind::Field { spec, header } => {
+                    if unpadded || opts.format_spec.is_some() && header != ps_spec_default_header(spec).unwrap_or(header) {
+                        out.extend_from_slice(header);
+                    } else {
+                        match spec.as_slice() {
+                            b"pid" | b"ppid" | b"pgid" | b"pgrp" | b"sid" | b"sess" | b"session"
+                            | b"tpgid" | b"tid" | b"spid" => {
+                                append_padded_bytes(&mut out, header, 7, true);
+                            }
+                            b"uid" | b"euid" | b"ruid" | b"suid" | b"fuid" | b"fsuid"
+                            | b"gid" | b"egid" | b"rgid" | b"sz" | b"htprv" | b"htshr" => {
+                                append_padded_bytes(&mut out, header, 5, true);
+                            }
+                            b"user" | b"euser" | b"uname" | b"ruser" | b"group" | b"egroup"
+                            | b"rgroup" | b"tty" | b"tname" | b"tt" => {
+                                append_padded_bytes(&mut out, header, 8, false);
+                            }
+                            b"time" | b"cputime" | b"cputimes" | b"times" => {
+                                append_padded_bytes(&mut out, header, 8, true);
+                            }
+                            b"bsdtime" => append_padded_bytes(&mut out, header, 6, true),
+                            b"etime" => append_padded_bytes(&mut out, header, 11, true),
+                            b"etimes" => append_padded_bytes(&mut out, header, 7, true),
+                            b"bsdstart" => append_padded_bytes(&mut out, header, 6, true),
+                            b"start" => append_padded_bytes(&mut out, header, 8, true),
+                            b"lstart" => append_padded_bytes(&mut out, header, 24, true),
+                            b"stime" => append_padded_bytes(&mut out, header, 5, true),
+                            b"vsz" | b"vsize" | b"rss" | b"rssize" | b"rsz" => {
+                                append_padded_bytes(&mut out, header, 7, true);
+                            }
+                            b"ni" | b"nice" | b"pri" | b"priority" | b"opri" | b"fds"
+                            | b"psr" => {
+                                append_padded_bytes(&mut out, header, 3, true);
+                            }
+                            b"c" => append_padded_bytes(&mut out, header, 2, true),
+                            b"%cpu" | b"pcpu" | b"%mem" | b"pmem" => {
+                                append_padded_bytes(&mut out, header, 4, true);
+                            }
+                            b"stat" => append_padded_bytes(&mut out, header, 4, false),
+                            b"blocked" | b"sig_block" | b"sigmask" | b"caught" | b"sigcatch"
+                            | b"sig_catch" | b"ignored" | b"sigignore" | b"sig_ignore"
+                            | b"pending" | b"sig" => {
+                                append_padded_bytes(&mut out, header, 9, false);
+                            }
+                            b"cls" | b"class" | b"policy" => {
+                                append_padded_bytes(&mut out, header, 3, false);
+                            }
+                            b"nlwp" | b"thcount" => append_padded_bytes(&mut out, header, 5, true),
+                            _ => out.extend_from_slice(header),
+                        }
+                    }
+                }
             }
         }
         out.push(b'\n');
     }
 
+    let candidate_pids = read_proc_pids(sys);
     let page_kb = (sys.page_size().max(4096) / 1024) as u64;
     let meminfo = sys.read_file(b"/proc/meminfo").unwrap_or_default();
     let mem_total_kb = parse_meminfo_kb(&meminfo, b"MemTotal:");
+    let btime = read_btime_unix(sys).unwrap_or(0);
+    let now_sec = sys.clock_realtime_sec().unwrap_or(btime);
+    let uptime_secs = sys
+        .read_file(b"/proc/uptime")
+        .ok()
+        .and_then(|u| parse_proc_uptime_secs(&u))
+        .map(|s| s as u64)
+        .unwrap_or_else(|| (now_sec - btime).max(0) as u64);
 
     let mut matched_any = false;
     for pid in candidate_pids {
-        let tids = if show_threads {
+        let tids = if opts.show_threads {
             read_proc_threads(sys, pid)
         } else {
             alloc::vec![pid]
@@ -1980,94 +3122,338 @@ fn run_ps(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             };
             let ust = read_proc_status(sys, pid);
-            if has_selection {
-                let mut ok = true;
-                if !filter_pids.is_empty() {
-                    ok &= filter_pids.contains(&st.pid);
+            let euid = ust.as_ref().map(|u| u.euid).unwrap_or(0);
+
+            let mut ok = true;
+            if opts.all_processes {
+                ok = true;
+            } else if has_list_selection {
+                if !opts.filter_pids.is_empty() {
+                    ok &= opts.filter_pids.contains(&st.pid);
                 }
-                if !filter_ppids.is_empty() {
-                    ok &= filter_ppids.contains(&st.ppid);
+                if !opts.filter_ppids.is_empty() {
+                    ok &= opts.filter_ppids.contains(&st.ppid);
                 }
-                if !filter_sids.is_empty() {
-                    ok &= filter_sids.contains(&st.session);
+                if !opts.filter_sids.is_empty() {
+                    ok &= opts.filter_sids.contains(&st.session);
                 }
-                if !filter_comms.is_empty() {
-                    ok &= filter_comms.iter().any(|c| c.as_slice() == st.comm.as_slice());
+                if !opts.filter_comms.is_empty() {
+                    ok &= opts.filter_comms.iter().any(|c| c.as_slice() == st.comm.as_slice());
                 }
-                if !filter_ttys.is_empty() {
-                    ok &= filter_ttys.iter().any(|t| tty_name_matches_nr(t, st.tty_nr, sys));
+                if !opts.filter_ttys.is_empty() {
+                    ok &= opts.filter_ttys.iter().any(|t| tty_name_matches_nr(t, st.tty_nr, sys));
                 }
-                if !filter_euids.is_empty() {
-                    ok &= ust.as_ref().is_some_and(|u| filter_euids.contains(&u.euid));
+                if !opts.filter_euids.is_empty() {
+                    ok &= opts.filter_euids.contains(&euid);
                 }
-                if deselect {
-                    ok = !ok;
+            } else {
+                if select_my_euid && euid != my_euid {
+                    ok = false;
                 }
-                if !ok {
-                    continue;
+                if select_my_tty && st.tty_nr != my_tty_nr {
+                    ok = false;
+                }
+                if select_no_leader && st.session == st.pid {
+                    ok = false;
+                }
+                if select_has_tty && st.tty_nr == 0 {
+                    ok = false;
                 }
             }
+            if opts.deselect {
+                ok = !ok;
+            }
+            if !ok {
+                continue;
+            }
+
             matched_any = true;
             for (ci, col) in cols.iter().enumerate() {
                 if ci > 0 {
-                    out.push(b' ');
+                    out.push(sep_byte);
                 }
-                let key = col.split(|&b| b == b'=').next().unwrap_or(col);
-                match key {
-                    b"pid" => out.extend_from_slice(format!("{:>7}", st.pid).as_bytes()),
-                    b"ppid" => out.extend_from_slice(format!("{:>7}", st.ppid).as_bytes()),
-                    b"pgid" => out.extend_from_slice(format!("{:>7}", st.pgrp).as_bytes()),
-                    b"sid" => out.extend_from_slice(format!("{:>7}", st.session).as_bytes()),
-                    b"uid" | b"euid" => {
-                        let uid = ust.as_ref().map(|u| u.euid).unwrap_or(0);
-                        out.extend_from_slice(format!("{uid:>5}").as_bytes());
+                let PsColKind::Field { spec, .. } = col else {
+                    if let PsColKind::Literal(lit) = col {
+                        out.extend_from_slice(lit);
                     }
-                    b"user" => {
-                        let uid = ust.as_ref().map(|u| u.euid).unwrap_or(0);
-                        let name = resolve_uid_name(&passwd, uid);
-                        let trunc = &name[..name.len().min(8)];
-                        append_padded_bytes(&mut out, trunc, 8, false);
+                    continue;
+                };
+                let mut cell = Vec::new();
+                let mut pad_width: Option<(usize, bool)> = None;
+                match spec.as_slice() {
+                    b"pid" => {
+                        cell.extend_from_slice(format!("{}", st.pid).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"ppid" => {
+                        cell.extend_from_slice(format!("{}", st.ppid).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"pgid" | b"pgrp" => {
+                        cell.extend_from_slice(format!("{}", st.pgrp).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"sid" | b"sess" | b"session" => {
+                        cell.extend_from_slice(format!("{}", st.session).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"tpgid" => {
+                        cell.extend_from_slice(format!("{}", st.tpgid).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"tid" | b"spid" => {
+                        cell.extend_from_slice(format!("{tid}").as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"uid" | b"euid" => {
+                        cell.extend_from_slice(format!("{euid}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"ruid" => {
+                        let v = ust.as_ref().map(|u| u.ruid).unwrap_or(0);
+                        cell.extend_from_slice(format!("{v}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"suid" => {
+                        let v = ust.as_ref().map(|u| u.suid).unwrap_or(0);
+                        cell.extend_from_slice(format!("{v}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"fuid" | b"fsuid" => {
+                        let v = ust.as_ref().map(|u| u.fsuid).unwrap_or(0);
+                        cell.extend_from_slice(format!("{v}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"gid" | b"egid" => {
+                        let v = ust.as_ref().map(|u| u.egid).unwrap_or(0);
+                        cell.extend_from_slice(format!("{v}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"rgid" => {
+                        let v = ust.as_ref().map(|u| u.rgid).unwrap_or(0);
+                        cell.extend_from_slice(format!("{v}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"user" | b"euser" | b"uname" => {
+                        let name = resolve_uid_name(&passwd, euid);
+                        cell.extend_from_slice(&name[..name.len().min(8)]);
+                        pad_width = Some((8, false));
+                    }
+                    b"ruser" => {
+                        let ruid = ust.as_ref().map(|u| u.ruid).unwrap_or(0);
+                        let name = resolve_uid_name(&passwd, ruid);
+                        cell.extend_from_slice(&name[..name.len().min(8)]);
+                        pad_width = Some((8, false));
+                    }
+                    b"group" | b"egroup" => {
+                        let egid = ust.as_ref().map(|u| u.egid).unwrap_or(0);
+                        let name = resolve_gid_name(&group_data, egid);
+                        cell.extend_from_slice(&name[..name.len().min(8)]);
+                        pad_width = Some((8, false));
+                    }
+                    b"rgroup" => {
+                        let rgid = ust.as_ref().map(|u| u.rgid).unwrap_or(0);
+                        let name = resolve_gid_name(&group_data, rgid);
+                        cell.extend_from_slice(&name[..name.len().min(8)]);
+                        pad_width = Some((8, false));
                     }
                     b"tty" | b"tname" | b"tt" => {
-                        let tname = tty_nr_to_name(st.tty_nr);
-                        append_padded_bytes(&mut out, &tname, 8, false);
+                        cell.extend_from_slice(&tty_nr_to_name(st.tty_nr));
+                        pad_width = Some((8, false));
                     }
-                    b"time" => out.extend_from_slice(&format_ps_time(st.utime + st.stime)),
-                    b"vsz" => out.extend_from_slice(format!("{:>7}", st.vsize / 1024).as_bytes()),
-                    b"rss" => out.extend_from_slice(format!("{:>7}", st.rss_pages * page_kb).as_bytes()),
-                    b"ni" | b"nice" => out.extend_from_slice(format!("{:>3}", st.nice).as_bytes()),
-                    b"pri" => out.extend_from_slice(format!("{:>3}", st.priority).as_bytes()),
-                    b"%cpu" => out.extend_from_slice(b" 0.0"),
-                    b"%mem" => {
+                    b"time" | b"cputime" => {
+                        cell.extend_from_slice(&format_ps_time(st.utime + st.stime));
+                        pad_width = Some((8, true));
+                    }
+                    b"bsdtime" => {
+                        cell.extend_from_slice(&format_ps_bsdtime(st.utime + st.stime));
+                        pad_width = Some((6, true));
+                    }
+                    b"cputimes" | b"times" => {
+                        let secs = (st.utime + st.stime) / 100;
+                        cell.extend_from_slice(format!("{secs}").as_bytes());
+                        pad_width = Some((8, true));
+                    }
+                    b"etime" => {
+                        let elapsed = uptime_secs.saturating_sub(st.starttime / 100);
+                        cell.extend_from_slice(&format_ps_etime(elapsed));
+                        pad_width = Some((11, true));
+                    }
+                    b"etimes" => {
+                        let elapsed = uptime_secs.saturating_sub(st.starttime / 100);
+                        cell.extend_from_slice(format!("{elapsed}").as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"bsdstart" | b"start_time" => {
+                        let start_sec = btime + (st.starttime / 100) as i64;
+                        cell.extend_from_slice(&format_ps_bsdstart(start_sec, now_sec));
+                        pad_width = Some((6, true));
+                    }
+                    b"start" | b"stime" => {
+                        let start_sec = btime + (st.starttime / 100) as i64;
+                        cell.extend_from_slice(&format_ps_start(start_sec, now_sec));
+                        pad_width = Some((8, true));
+                    }
+                    b"lstart" => {
+                        let start_sec = btime + (st.starttime / 100) as i64;
+                        cell.extend_from_slice(&format_ps_lstart(start_sec));
+                    }
+                    b"vsz" | b"vsize" => {
+                        cell.extend_from_slice(format!("{}", st.vsize / 1024).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"rss" | b"rssize" | b"rsz" => {
+                        cell.extend_from_slice(format!("{}", st.rss_pages * page_kb).as_bytes());
+                        pad_width = Some((7, true));
+                    }
+                    b"sz" => {
+                        cell.extend_from_slice(format!("{}", (st.vsize / 1024) / page_kb.max(1)).as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"ni" | b"nice" => {
+                        if st.policy != 0 && st.policy != 3 && st.policy != -1 {
+                            cell.push(b'-');
+                        } else {
+                            cell.extend_from_slice(format!("{}", st.nice).as_bytes());
+                        }
+                        pad_width = Some((3, true));
+                    }
+                    b"pri" | b"priority" | b"opri" => {
+                        cell.extend_from_slice(format!("{}", st.priority).as_bytes());
+                        pad_width = Some((3, true));
+                    }
+                    b"c" => {
+                        cell.extend_from_slice(b"0");
+                        pad_width = Some((2, true));
+                    }
+                    b"%cpu" | b"pcpu" => {
+                        cell.extend_from_slice(b"0.0");
+                        pad_width = Some((4, true));
+                    }
+                    b"%mem" | b"pmem" => {
                         let rss_kb = st.rss_pages * page_kb;
                         let (w, t) = format_tenths(rss_kb, mem_total_kb);
-                        out.extend_from_slice(format!("{w:>2}.{t}").as_bytes());
+                        cell.extend_from_slice(format!("{w}.{t}").as_bytes());
+                        pad_width = Some((4, true));
                     }
-                    b"s" | b"state" | b"stat" => {
-                        out.push(st.state);
+                    b"s" | b"state" => {
+                        cell.push(st.state);
+                    }
+                    b"stat" => {
+                        cell.push(st.state);
                         if st.nice < 0 {
-                            out.push(b'<');
+                            cell.push(b'<');
                         } else if st.nice > 0 {
-                            out.push(b'N');
+                            cell.push(b'N');
                         }
                         if st.session == st.pid {
-                            out.push(b's');
+                            cell.push(b's');
                         }
                         if st.num_threads > 1 {
-                            out.push(b'l');
+                            cell.push(b'l');
                         }
+                        if st.tpgid > 0 && st.pgrp as i32 == st.tpgid {
+                            cell.push(b'+');
+                        }
+                        pad_width = Some((4, false));
                     }
-                    b"comm" => out.extend_from_slice(&st.comm),
-                    b"cmd" | b"args" | b"command" => {
-                        let c = read_proc_cmdline(sys, pid);
-                        if c.is_empty() {
-                            out.extend_from_slice(&st.comm);
+                    b"blocked" | b"sig_block" | b"sigmask" => {
+                        let hex = ust.as_ref().map(|u| u.sig_blk.as_slice()).unwrap_or(b"0");
+                        cell.extend_from_slice(&format_ps_sig(hex));
+                        pad_width = Some((9, true));
+                    }
+                    b"caught" | b"sigcatch" | b"sig_catch" => {
+                        let hex = ust.as_ref().map(|u| u.sig_cgt.as_slice()).unwrap_or(b"0");
+                        cell.extend_from_slice(&format_ps_sig(hex));
+                        pad_width = Some((9, true));
+                    }
+                    b"ignored" | b"sigignore" | b"sig_ignore" => {
+                        let hex = ust.as_ref().map(|u| u.sig_ign.as_slice()).unwrap_or(b"0");
+                        cell.extend_from_slice(&format_ps_sig(hex));
+                        pad_width = Some((9, true));
+                    }
+                    b"pending" | b"sig" => {
+                        let hex = ust.as_ref().map(|u| u.shd_pnd.as_slice()).unwrap_or(b"0");
+                        cell.extend_from_slice(&format_ps_sig(hex));
+                        pad_width = Some((9, true));
+                    }
+                    b"cls" | b"class" | b"policy" => {
+                        cell.extend_from_slice(ps_sched_class(st.policy));
+                        pad_width = Some((3, false));
+                    }
+                    b"fds" => {
+                        let fd_dir = format!("/proc/{pid}/fd");
+                        let count = sys
+                            .read_dir(fd_dir.as_bytes())
+                            .map(|entries| {
+                                entries
+                                    .into_iter()
+                                    .filter(|(n, _)| n.as_slice() != b"." && n.as_slice() != b"..")
+                                    .count()
+                            })
+                            .unwrap_or(0);
+                        cell.extend_from_slice(format!("{count}").as_bytes());
+                        pad_width = Some((3, true));
+                    }
+                    b"nlwp" | b"thcount" => {
+                        cell.extend_from_slice(format!("{}", st.num_threads).as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"htprv" | b"htshr" => {
+                        let sr_path = format!("/proc/{pid}/smaps_rollup");
+                        let kb = sys
+                            .read_file(sr_path.as_bytes())
+                            .map(|raw| {
+                                let key = if spec.as_slice() == b"htprv" {
+                                    b"Private_Hugetlb:".as_slice()
+                                } else {
+                                    b"Shared_Hugetlb:".as_slice()
+                                };
+                                parse_meminfo_kb(&raw, key)
+                            })
+                            .unwrap_or(0);
+                        cell.extend_from_slice(format!("{kb}").as_bytes());
+                        pad_width = Some((5, true));
+                    }
+                    b"f" | b"flag" | b"flags" => cell.push(b'0'),
+                    b"psr" => {
+                        cell.push(b'0');
+                        pad_width = Some((3, true));
+                    }
+                    b"wchan" => cell.push(b'-'),
+                    b"comm" | b"ucmd" | b"ucomm" => {
+                        if opts.unix_f_option {
+                            let c = read_proc_cmdline(sys, pid);
+                            if c.is_empty() {
+                                cell.extend_from_slice(&st.comm);
+                            } else {
+                                cell.extend_from_slice(&c);
+                            }
                         } else {
-                            out.extend_from_slice(&c);
+                            cell.extend_from_slice(&st.comm);
                         }
                     }
-                    _ => out.extend_from_slice(&st.comm),
+                    b"cmd" | b"args" | b"command" => {
+                        if opts.bsd_c_option {
+                            cell.extend_from_slice(&st.comm);
+                        } else {
+                            let c = read_proc_cmdline(sys, pid);
+                            if c.is_empty() {
+                                cell.extend_from_slice(&st.comm);
+                            } else {
+                                cell.extend_from_slice(&c);
+                            }
+                        }
+                    }
+                    _ => cell.extend_from_slice(&st.comm),
                 }
+                if !unpadded {
+                    if let Some((w, right)) = pad_width {
+                        append_padded_bytes(&mut out, &cell, w, right);
+                        continue;
+                    }
+                }
+                out.extend_from_slice(&cell);
             }
             out.push(b'\n');
         }
@@ -2089,13 +3475,13 @@ fn run_pwdx(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let pids: Vec<&[u8]> = args.iter().copied().filter(|a| !a.starts_with(b"-")).collect();
     if pids.is_empty() {
-        emit_stderr(sys, b"pwdx: invalid argument\n");
-        return 1;
+        return emit_usage_error(sys, prog);
     }
     let mut rc = 0;
     let mut out = Vec::new();
     for op in pids {
-        let Some(pid) = parse_u32_ascii(op) else {
+        let num_part = op.strip_prefix(b"/proc/").unwrap_or(op);
+        let Some(pid) = parse_u32_ascii(num_part).filter(|&p| p >= 1) else {
             let mut msg = b"pwdx: invalid process id: ".to_vec();
             msg.extend_from_slice(op);
             msg.push(b'\n');
@@ -2155,17 +3541,53 @@ fn collect_proc_sys_keys(sys: &dyn Sys, dir: &[u8], prefix: &[u8], out: &mut Vec
     }
 }
 
+fn sysctl_slashdot(s: &[u8], old: u8, new: u8) -> Vec<u8> {
+    let mut out = s.to_vec();
+    let Some(first) = out.iter().position(|&b| b == b'/' || b == b'.') else {
+        return out;
+    };
+    if out[first] == new {
+        return out;
+    }
+    for b in &mut out[first..] {
+        if *b == old {
+            *b = new;
+        } else if *b == new {
+            *b = old;
+        }
+    }
+    out
+}
+
 fn sysctl_key_to_path(key: &[u8]) -> Vec<u8> {
     let mut path = b"/proc/sys/".to_vec();
-    for &b in key {
-        path.push(if b == b'.' || b == b'/' { b'/' } else { b });
-    }
+    path.extend_from_slice(&sysctl_slashdot(key, b'.', b'/'));
     path
+}
+
+fn sysctl_is_proc_path(path: &[u8]) -> bool {
+    let mut stack: Vec<&[u8]> = Vec::new();
+    for comp in path.split(|&b| b == b'/') {
+        if comp.is_empty() || comp == b"." {
+            continue;
+        }
+        if comp == b".." {
+            if stack.pop().is_none() {
+                return false;
+            }
+        } else {
+            stack.push(comp);
+        }
+    }
+    stack.len() >= 2 && stack[0] == b"proc" && stack[1] == b"sys"
 }
 
 fn run_sysctl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(rc) = check_help_or_version(prog, args, sys) {
         return rc;
+    }
+    if args.is_empty() {
+        return emit_usage_error(sys, prog);
     }
     let mut values_only = false;
     let mut names_only = false;
@@ -2247,6 +3669,14 @@ fn run_sysctl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let apply_setting = |sys: &mut dyn Sys, k: &[u8], v: &[u8], out: &mut Vec<u8>, rc: &mut i32| {
         let path = sysctl_key_to_path(k);
+        if !sysctl_is_proc_path(&path) {
+            let mut msg = b"sysctl: Path is not under /proc/sys/: ".to_vec();
+            msg.extend_from_slice(&path);
+            msg.push(b'\n');
+            emit_stderr(sys, &msg);
+            *rc = 1;
+            return;
+        }
         if !dry_run {
             match sys.open_write_target(&path, false) {
                 Ok(fd) => {
@@ -2375,10 +3805,58 @@ fn run_sysctl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             continue;
         }
         let path = sysctl_key_to_path(key);
+        if !sysctl_is_proc_path(&path) {
+            let mut msg = b"sysctl: Path is not under /proc/sys/: ".to_vec();
+            msg.extend_from_slice(&path);
+            msg.push(b'\n');
+            emit_stderr(sys, &msg);
+            rc = 1;
+            continue;
+        }
+        let outname = sysctl_slashdot(key, b'/', b'.');
+        if sys.read_dir(&path).is_ok() {
+            let mut sub_entries = Vec::new();
+            collect_proc_sys_keys(sys, &path, &outname, &mut sub_entries);
+            for (sk, spath) in sub_entries {
+                if regex.as_ref().is_some_and(|r| !r.has_match(&sk)) {
+                    continue;
+                }
+                match sys.read_file(&spath) {
+                    Ok(data) => {
+                        if !values_only {
+                            out.extend_from_slice(&sk);
+                            if !names_only {
+                                out.extend_from_slice(b" = ");
+                            }
+                        }
+                        if !names_only {
+                            let mut trimmed = data.as_slice();
+                            while trimmed.last() == Some(&b'\n') {
+                                trimmed = &trimmed[..trimmed.len() - 1];
+                            }
+                            out.extend_from_slice(trimmed);
+                        }
+                        if !binary_mode {
+                            out.push(b'\n');
+                        }
+                    }
+                    Err(e) => {
+                        if e == 13 {
+                            let mut msg = b"sysctl: permission denied on key '".to_vec();
+                            msg.extend_from_slice(&sk);
+                            msg.extend_from_slice(b"'\n");
+                            emit_stderr(sys, &msg);
+                            rc = 1;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         match sys.read_file(&path) {
             Ok(data) => {
                 if !values_only {
-                    out.extend_from_slice(key);
+                    out.extend_from_slice(&outname);
                     if !names_only {
                         out.extend_from_slice(b" = ");
                     }
@@ -2395,7 +3873,13 @@ fn run_sysctl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             Err(e) => {
-                if !ignore_err {
+                if e == 13 {
+                    let mut msg = b"sysctl: permission denied on key '".to_vec();
+                    msg.extend_from_slice(&outname);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    rc = 1;
+                } else if !ignore_err {
                     let mut msg = b"sysctl: cannot stat ".to_vec();
                     msg.extend_from_slice(&path);
                     msg.extend_from_slice(b": ");
@@ -2619,9 +4103,44 @@ fn run_free(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             b"-c" | b"--count" => {
                 i += 1;
-                if i < args.len() {
-                    count = parse_u64_ascii(args[i]);
+                if i >= args.len() {
+                    emit_stderr(sys, b"free: option requires an argument -- 'c'\n");
+                    return 1;
                 }
+                let raw_c = args[i];
+                let Some(n) = parse_i64_ascii(raw_c) else {
+                    let mut msg = b"free: failed to parse count argument: '".to_vec();
+                    msg.extend_from_slice(raw_c);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if n < 1 {
+                    let mut msg = b"free: failed to parse count argument: '".to_vec();
+                    msg.extend_from_slice(raw_c);
+                    msg.extend_from_slice(b"': Numerical result out of range\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                }
+                count = Some(n as u64);
+            }
+            _ if a.starts_with(b"--count=") || (a.starts_with(b"-c") && a.len() > 2) => {
+                let raw_c = a.strip_prefix(b"--count=").unwrap_or(&a[2..]);
+                let Some(n) = parse_i64_ascii(raw_c) else {
+                    let mut msg = b"free: failed to parse count argument: '".to_vec();
+                    msg.extend_from_slice(raw_c);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if n < 1 {
+                    let mut msg = b"free: failed to parse count argument: '".to_vec();
+                    msg.extend_from_slice(raw_c);
+                    msg.extend_from_slice(b"': Numerical result out of range\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                }
+                count = Some(n as u64);
             }
             _ => {}
         }
@@ -2654,14 +4173,14 @@ fn run_free(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut out = Vec::new();
         if one_line {
             out.extend_from_slice(b"SwapUse ");
-            out.extend_from_slice(&fmt(sw_used));
-            out.extend_from_slice(b"/");
-            out.extend_from_slice(&fmt(sw_total));
-            out.extend_from_slice(b" RamUse ");
-            out.extend_from_slice(&fmt(used));
-            out.extend_from_slice(b"/");
-            out.extend_from_slice(&fmt(total));
-            out.push(b'\n');
+            append_padded_bytes(&mut out, &fmt(sw_used), 11, true);
+            out.extend_from_slice(b" CachUse ");
+            append_padded_bytes(&mut out, &fmt(buff_cache), 11, true);
+            out.extend_from_slice(b"  MemUse ");
+            append_padded_bytes(&mut out, &fmt(used), 11, true);
+            out.extend_from_slice(b" MemFree ");
+            append_padded_bytes(&mut out, &fmt(free), 11, true);
+            out.extend_from_slice(b" \n");
         } else {
             if wide {
                 out.extend_from_slice(
@@ -4344,8 +5863,13 @@ fn format_slab_size(kb: u64, human: bool) -> Vec<u8> {
     if human {
         format_human_bytes(kb.saturating_mul(1024), false)
     } else {
-        format!("{kb}K").into_bytes()
+        format!("{kb}").into_bytes()
     }
+}
+
+fn format_slab_obj_kb(bytes: u64) -> Vec<u8> {
+    let hundredths = ((bytes as u128) * 100 + 512) / 1024;
+    format!("{}.{:02}K", hundredths / 100, hundredths % 100).into_bytes()
 }
 
 fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -4353,6 +5877,7 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return rc;
     }
     let mut once = false;
+    let mut saw_delay = false;
     let mut human = false;
     let mut delay: (u64, u32) = (3, 0);
     let mut sort_key: u8 = b'o';
@@ -4361,15 +5886,38 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     while i < args.len() {
         let a = args[i];
         match a {
-            b"-o" | b"--once" => once = true,
+            b"-o" | b"--once" => {
+                if saw_delay {
+                    emit_stderr(sys, b"slabtop: Cannot combine -d and -o options\n");
+                    return 1;
+                }
+                once = true;
+            }
             b"--human" => human = true,
             b"-d" | b"--delay" => {
-                i += 1;
-                if i < args.len() {
-                    if let Some(d) = parse_delay_secs_nsecs(args[i]) {
-                        delay = d;
-                    }
+                if once {
+                    emit_stderr(sys, b"slabtop: Cannot combine -d and -o options\n");
+                    return 1;
                 }
+                i += 1;
+                if i >= args.len() {
+                    emit_stderr(sys, b"slabtop: option requires an argument -- 'd'\n");
+                    return 1;
+                }
+                let raw_d = args[i];
+                let Some(d) = parse_i64_ascii(raw_d) else {
+                    let mut msg = b"slabtop: illegal delay: '".to_vec();
+                    msg.extend_from_slice(raw_d);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if d < 1 {
+                    emit_stderr(sys, b"slabtop: delay must be positive integer\n");
+                    return 1;
+                }
+                delay = (d as u64, 0);
+                saw_delay = true;
             }
             b"-s" | b"--sort" => {
                 i += 1;
@@ -4379,10 +5927,25 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 sort_key = args[i][0];
             }
-            _ if a.starts_with(b"--delay=") => {
-                if let Some(d) = parse_delay_secs_nsecs(&a[8..]) {
-                    delay = d;
+            _ if a.starts_with(b"--delay=") || (a.starts_with(b"-d") && a.len() >= 3) => {
+                if once {
+                    emit_stderr(sys, b"slabtop: Cannot combine -d and -o options\n");
+                    return 1;
                 }
+                let raw_d = a.strip_prefix(b"--delay=").unwrap_or(&a[2..]);
+                let Some(d) = parse_i64_ascii(raw_d) else {
+                    let mut msg = b"slabtop: illegal delay: '".to_vec();
+                    msg.extend_from_slice(raw_d);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if d < 1 {
+                    emit_stderr(sys, b"slabtop: delay must be positive integer\n");
+                    return 1;
+                }
+                delay = (d as u64, 0);
+                saw_delay = true;
             }
             _ if a.starts_with(b"--sort=") => {
                 if let Some(&ch) = a[7..].first() {
@@ -4391,11 +5954,6 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             _ if a.starts_with(b"-s") && a.len() >= 3 => {
                 sort_key = a[2];
-            }
-            _ if a.starts_with(b"-d") && a.len() >= 3 => {
-                if let Some(d) = parse_delay_secs_nsecs(&a[2..]) {
-                    delay = d;
-                }
             }
             _ => {}
         }
@@ -4479,15 +6037,21 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let (zp_w, zp_t) = format_tenths(act_size_kb, tot_size_kb);
         let act_sz_s = format_slab_size(act_size_kb, human);
         let tot_sz_s = format_slab_size(tot_size_kb, human);
-        let act_sz_str = core::str::from_utf8(&act_sz_s).unwrap_or("0K");
-        let tot_sz_str = core::str::from_utf8(&tot_sz_s).unwrap_or("0K");
+        let act_sz_str = core::str::from_utf8(&act_sz_s).unwrap_or("0");
+        let tot_sz_str = core::str::from_utf8(&tot_sz_s).unwrap_or("0");
+        let min_obj_s = format_slab_obj_kb(min_obj);
+        let avg_obj_s = format_slab_obj_kb(avg_obj);
+        let max_obj_s = format_slab_obj_kb(max_obj);
+        let min_obj_str = core::str::from_utf8(&min_obj_s).unwrap_or("0.00K");
+        let avg_obj_str = core::str::from_utf8(&avg_obj_s).unwrap_or("0.00K");
+        let max_obj_str = core::str::from_utf8(&max_obj_s).unwrap_or("0.00K");
 
         let mut out = format!(
             " Active / Total Objects (% used)    : {act_objs} / {tot_objs} ({op_w}.{op_t}%)\n\
              Active / Total Slabs (% used)      : {act_slabs} / {tot_slabs} ({sp_w}.{sp_t}%)\n\
              Active / Total Caches (% used)     : {act_caches} / {tot_caches} ({cp_w}.{cp_t}%)\n\
              Active / Total Size (% used)       : {act_sz_str} / {tot_sz_str} ({zp_w}.{zp_t}%)\n\
-             Minimum / Average / Maximum Object : {min_obj}B / {avg_obj}B / {max_obj}B\n\n\
+             Minimum / Average / Maximum Object : {min_obj_str} / {avg_obj_str} / {max_obj_str}\n\n\
              \x20 OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE NAME\n"
         )
         .into_bytes();
@@ -4496,7 +6060,7 @@ fn run_slabtop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let obj_sz = if human {
                 format_human_bytes(s.objsize, false)
             } else {
-                format!("{}B", s.objsize).into_bytes()
+                format_slab_obj_kb(s.objsize)
             };
             let cache_sz = format_slab_size(s.cache_size_kb, human);
             out.extend_from_slice(
@@ -4638,16 +6202,38 @@ fn run_hugetop(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             b"-l" => {}
             b"-d" | b"--delay" => {
                 i += 1;
-                if i < args.len() {
-                    if let Some(d) = parse_delay_secs_nsecs(args[i]) {
-                        delay = d;
-                    }
+                if i >= args.len() {
+                    emit_stderr(sys, b"hugetop: option requires an argument -- 'd'\n");
+                    return 1;
                 }
+                let raw_d = args[i];
+                let Some(d) = parse_i64_ascii(raw_d) else {
+                    let mut msg = b"hugetop: illegal delay: '".to_vec();
+                    msg.extend_from_slice(raw_d);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if d < 1 {
+                    emit_stderr(sys, b"hugetop: delay must be positive integer\n");
+                    return 1;
+                }
+                delay = (d as u64, 0);
             }
-            _ if a.starts_with(b"--delay=") => {
-                if let Some(d) = parse_delay_secs_nsecs(&a[8..]) {
-                    delay = d;
+            _ if a.starts_with(b"--delay=") || (a.starts_with(b"-d") && a.len() > 2) => {
+                let raw_d = a.strip_prefix(b"--delay=").unwrap_or(&a[2..]);
+                let Some(d) = parse_i64_ascii(raw_d) else {
+                    let mut msg = b"hugetop: illegal delay: '".to_vec();
+                    msg.extend_from_slice(raw_d);
+                    msg.extend_from_slice(b"'\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
+                };
+                if d < 1 {
+                    emit_stderr(sys, b"hugetop: delay must be positive integer\n");
+                    return 1;
                 }
+                delay = (d as u64, 0);
             }
             _ => {}
         }
@@ -5496,5 +7082,428 @@ mod tests {
         let out_xx = core::str::from_utf8(&sys2.stdout).unwrap();
         assert!(out_xx.contains("Address Perm   Offset Device   Inode"));
         assert!(out_xx.contains("Private_Dirty"));
+    }
+
+    #[test]
+    fn test_pmap_fixes() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pmap", &[], &mut sys), 1);
+        let err = core::str::from_utf8(&sys.stderr).unwrap();
+        assert!(err.contains("Usage:"));
+        assert!(err.contains("pmap [options] PID"));
+
+        let mut sys = setup_proc_sys();
+        let maps = b"0000555555554000-0000555555558000 r-xp 00000000 08:01 12345 /usr/bin/worker\n\
+                     0000758d5a4f2000-0000758d5a4f3000 rw-s 00000000 00:05 99999 /SYSV00000000 (deleted)\n\
+                     00007ffffffde000-00007ffffffff000 rw-p 00000000 00:00 0 [stack]\n";
+        sys.files.insert(b"/proc/200/maps".to_vec(), maps.to_vec());
+        sys.files.insert(
+            b"/proc/200/smaps".to_vec(),
+            b"0000555555554000-0000555555558000 r-xp 00000000 08:01 12345 /usr/bin/worker\n\
+              Size:                 16 kB\nRss:                  12 kB\n\
+              Shared_Dirty:          0 kB\nPrivate_Dirty:         0 kB\n\
+              0000758d5a4f2000-0000758d5a4f3000 rw-s 00000000 00:05 99999 /SYSV00000000 (deleted)\n\
+              Size:                  4 kB\nRss:                   4 kB\n\
+              Shared_Dirty:          0 kB\nPrivate_Dirty:         0 kB\n\
+              00007ffffffde000-00007ffffffff000 rw-p 00000000 00:00 0 [stack]\n\
+              Size:                132 kB\nRss:                   8 kB\n\
+              Shared_Dirty:          0 kB\nPrivate_Dirty:         8 kB\n"
+                .to_vec(),
+        );
+
+        assert_eq!(run(b"pmap", &[b"-q", b"200"], &mut sys), 0);
+        let out_q = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out_q.starts_with("200:   /usr/bin/worker --run\n"));
+        assert!(!out_q.contains("total"));
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/200/maps".to_vec(), maps.to_vec());
+        assert_eq!(run(b"pmap", &[b"-d", b"200"], &mut sys), 0);
+        let out_d = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out_d.contains("Address           Kbytes Mode  Offset           Device    Mapping"));
+        assert!(out_d.contains("008:00001"));
+        assert!(out_d.contains("mapped:"));
+
+        for combo in [b"-dq".as_slice(), b"-qd".as_slice()] {
+            let mut sys = setup_proc_sys();
+            sys.files.insert(b"/proc/200/maps".to_vec(), maps.to_vec());
+            assert_eq!(run(b"pmap", &[combo, b"200"], &mut sys), 0);
+            let out_dq = core::str::from_utf8(&sys.stdout).unwrap();
+            assert!(out_dq.starts_with("200:   /usr/bin/worker --run\n"));
+            assert!(!out_dq.contains("Address           Kbytes"));
+            assert!(out_dq.contains("008:00001"));
+            assert!(!out_dq.contains("mapped:"));
+        }
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/200/maps".to_vec(), maps.to_vec());
+        assert_eq!(run(b"pmap", &[b"-A", b"758d5a4f2000", b"200"], &mut sys), 0);
+        let out_a = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out_a.contains("[ shmid=0x1869f ]"));
+        assert!(!out_a.contains("worker\n"));
+        assert!(!out_a.contains("[stack]"));
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/200/smaps".to_vec(), sys.files.get(b"/proc/200/smaps".as_slice()).cloned().unwrap_or_else(|| {
+            b"0000758d5a4f2000-0000758d5a4f3000 rw-s 00000000 00:05 99999 /SYSV00000000 (deleted)\n\
+              Size: 4 kB\nRss: 4 kB\nShared_Dirty: 0 kB\nPrivate_Dirty: 0 kB\n".to_vec()
+        }));
+        assert_eq!(run(b"pmap", &[b"-x", b"-A", b"758d5a4f2000", b"200"], &mut sys), 0);
+        let out_xa = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out_xa.contains("[ shmid=0x1869f ]"));
+        assert!(out_xa.contains("total kB"));
+    }
+
+    #[test]
+    fn test_slabtop_fixes() {
+        for pair in [[b"-o".as_slice(), b"-d", b"10"], [b"-d", b"10", b"-o"]] {
+            let mut sys = setup_proc_sys();
+            assert_eq!(run(b"slabtop", &pair, &mut sys), 1);
+            assert!(core::str::from_utf8(&sys.stderr)
+                .unwrap()
+                .contains("Cannot combine -d and -o options"));
+        }
+
+        for flag in [b"a", b"b", b"c", b"l", b"n", b"o", b"s", b"u"] {
+            let mut sys = setup_proc_sys();
+            assert_eq!(run(b"slabtop", &[b"-o", b"-s", flag], &mut sys), 0);
+            let out = core::str::from_utf8(&sys.stdout).unwrap();
+            assert!(out.contains("Minimum / Average / Maximum Object : 0.19K / "));
+            assert!(out.contains("0.19K"));
+            assert!(!out.contains("192B"));
+            assert!(!out.contains("Active / Total Size (% used)       : 32K"));
+        }
+    }
+
+    #[test]
+    fn test_hugetop_delay_validation() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"hugetop", &[b"-d", b"0"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("hugetop: delay must be positive integer"));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"hugetop", &[b"-d", b"a"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("hugetop: illegal delay: 'a'"));
+    }
+
+    #[test]
+    fn test_sysctl_fixes() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"sysctl", &[], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("Usage:\n sysctl [options] [variable[=value] ...]"));
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/etc/passwd".to_vec(), b"root:x:0:0::/root:/bin/sh\n".to_vec());
+        assert_eq!(run(b"sysctl", &[b"/../../etc/passwd"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("sysctl: Path is not under /proc/sys/: /proc/sys//../../etc/passwd"));
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/sys/kernel/hostname".to_vec(), b"rustbox\n".to_vec());
+        assert_eq!(run(b"sysctl", &[b"kernel/hostname"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "kernel.hostname = rustbox\n");
+    }
+
+    #[test]
+    fn test_kill_and_pwdx_fixes() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"kill", &[], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("Usage:\n kill [options] <pid>"));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"kill", &[b"-lHUP"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "1\n");
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"kill", &[b"-lSIGHUP"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "1\n");
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"kill", &[b"-l1"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "HUP\n");
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pwdx", &[], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("Usage:\n pwdx [options] pid..."));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pwdx", &[b"0"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("pwdx: invalid process id: 0"));
+    }
+
+    #[test]
+    fn test_free_fixes() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"free", &[b"-c", b"-2"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("free: failed to parse count argument: '-2': Numerical result out of range"));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"free", &[b"-c", b"0"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("free: failed to parse count argument: '0': Numerical result out of range"));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"free", &[b"-L"], &mut sys), 0);
+        let out = core::str::from_utf8(&sys.stdout).unwrap();
+        assert!(out.starts_with("SwapUse "));
+        assert!(out.contains("CachUse "));
+        assert!(out.contains("MemUse "));
+        assert!(out.contains("MemFree "));
+        assert_eq!(out.lines().count(), 1);
+    }
+
+    #[test]
+    fn test_pgrep_pkill_fixes() {
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pgrep", &[b"-af", b"^/usr/bin/worker --run$"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "200 /usr/bin/worker --run\n");
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pgrep", &[b"-p", b"42", b"-F", b"/dev/null"], &mut sys), 1);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("pgrep: Cannot use pidfile and pid option together"));
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pgrep", &[b"-U", b","], &mut sys), 2);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("pgrep: invalid empty list"));
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/100/environ".to_vec(), b"PGREP_ENV_MATCH_SUFFIX=one\0".to_vec());
+        sys.files.insert(b"/proc/200/environ".to_vec(), b"PGREP_ENV_MATCH=one\0".to_vec());
+        assert_eq!(run(b"pgrep", &[b"--env", b"PGREP_ENV_MATCH"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "200\n");
+
+        let mut sys = setup_proc_sys();
+        sys.files.insert(b"/proc/100/environ".to_vec(), b"PGREP_ENV_MATCH=two\0".to_vec());
+        sys.files.insert(b"/proc/200/environ".to_vec(), b"PGREP_ENV_MATCH=one\0".to_vec());
+        assert_eq!(run(b"pgrep", &[b"--env", b"PGREP_ENV_MATCH=one"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "200\n");
+
+        let mut sys = setup_proc_sys();
+        sys.dirs.push(b"/proc/300".to_vec());
+        sys.files.insert(b"/proc/300/stat".to_vec(), b"300 (foo bar) S 1 300 300 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 300 100 10 0\n".to_vec());
+        sys.dirs.push(b"/proc/301".to_vec());
+        sys.files.insert(b"/proc/301/stat".to_vec(), b"301 (foobar) S 1 301 301 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 301 100 10 0\n".to_vec());
+        sys.dirs.push(b"/proc/302".to_vec());
+        sys.files.insert(b"/proc/302/stat".to_vec(), b"302 () S 1 302 302 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 302 100 10 0\n".to_vec());
+        sys.files.insert(b"/tmp/p302".to_vec(), b"302\n".to_vec());
+
+        assert_eq!(run(b"pgrep", &[b"-Ql", b"foo bar"], &mut sys), 0);
+        assert_eq!(core::str::from_utf8(&sys.stdout).unwrap(), "300 'foo bar'\n");
+
+        let mut sys2 = setup_proc_sys();
+        sys2.dirs = sys.dirs.clone();
+        sys2.files = sys.files.clone();
+        assert_eq!(run(b"pgrep", &[b"-Ql", b"foobar"], &mut sys2), 0);
+        assert_eq!(core::str::from_utf8(&sys2.stdout).unwrap(), "301 foobar\n");
+
+        let mut sys3 = setup_proc_sys();
+        sys3.dirs = sys.dirs.clone();
+        sys3.files = sys.files.clone();
+        assert_eq!(run(b"pgrep", &[b"-QlF", b"/tmp/p302"], &mut sys3), 0);
+        assert_eq!(core::str::from_utf8(&sys3.stdout).unwrap(), "302 ''\n");
+
+        let mut sys = setup_proc_sys();
+        assert_eq!(run(b"pkill", &[b"-0garbage", b"worker"], &mut sys), 2);
+        assert!(core::str::from_utf8(&sys.stderr)
+            .unwrap()
+            .contains("invalid option -- '0'"));
+    }
+
+    #[test]
+    fn test_ps_fixes() {
+        let mut sys = setup_proc_sys();
+        sys.euid = 1000;
+        sys.files.insert(
+            b"/etc/group".to_vec(),
+            b"root:x:0:\nstaff:x:1000:\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/proc/100/status".to_vec(),
+            b"Name:\tbash\nTgid:\t100\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nSigBlk:\t0000000000010000\nSigCgt:\t0000000000000002\n".to_vec(),
+        );
+        sys.dirs.push(b"/proc/200/fd".to_vec());
+        sys.files.insert(b"/proc/200/fd/0".to_vec(), Vec::new());
+        sys.files.insert(b"/proc/200/fd/1".to_vec(), Vec::new());
+        sys.files.insert(b"/proc/200/fd/2".to_vec(), Vec::new());
+        // Process 202 with SCHED_BATCH (policy 3) and nice 18
+        sys.dirs.push(b"/proc/202".to_vec());
+        sys.files.insert(
+            b"/proc/202/stat".to_vec(),
+            b"202 (test-schedbatch) R 100 202 100 0 0 0 0 0 0 0 10 5 0 0 38 18 1 0 300 102400 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/proc/202/status".to_vec(),
+            b"Name:\ttest-schedbatch\nTgid:\t202\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n".to_vec(),
+        );
+
+        // Output columns
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        s.euid = 1000;
+        assert_eq!(run(b"ps", &[b"-o", b"%cpu,pcpu,%mem,pmem", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("%CPU %CPU %MEM %MEM"));
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(
+            run(b"ps", &[b"-o", b"blocked,sig_block,sigmask,caught,sigcatch,sig_catch", b"100"], &mut s),
+            0
+        );
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("BLOCKED   BLOCKED   BLOCKED   CAUGHT    CAUGHT    CATCHED"));
+        assert!(out.contains("00010000"));
+        assert!(out.contains("00000002"));
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        s.now_sec = 1_700_000_000;
+        assert_eq!(run(b"ps", &[b"-o", b"bsdstart,start,lstart", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("START"));
+        assert!(out.contains("STARTED"));
+        assert!(out.contains("2023"));
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(run(b"ps", &[b"-o", b"bsdtime,cputime,etime,etimes", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("TIME"));
+        assert!(out.contains("ELAPSED"));
+        assert!(out.contains("00:00:06"));
+        assert!(out.contains("3658"));
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(run(b"ps", &[b"-o", b"user,ruser,group,rgroup,uid,ruid,gid,rgid", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("USER     RUSER    GROUP    RGROUP"));
+        assert!(out.contains("alice    alice    staff    staff"));
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(run(b"ps", &[b"-o", b"cputimes,times", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("TIME     TIME"));
+        assert!(out.contains("6"));
+
+        // AIX format tests
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-o", b"%p", b"200"], &mut s), 0);
+        assert!(core::str::from_utf8(&s.stdout).unwrap().contains("PID"));
+
+        for (spec, expected_err) in [
+            (b"%p %%a".as_slice(), "error: missing AIX field descriptor"),
+            (b"%p %Z", "error: unknown AIX field descriptor"),
+            (b"a%a", "error: improper AIX field descriptor"),
+        ] {
+            let mut s = setup_proc_sys();
+            assert_eq!(run(b"ps", &[b"-o", spec], &mut s), 1);
+            assert!(core::str::from_utf8(&s.stderr).unwrap().contains(expected_err));
+        }
+
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-o", b"%cpu,c", b"200"], &mut s), 0);
+        assert!(core::str::from_utf8(&s.stdout).unwrap().contains("%CPU  C"));
+
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-o", b"%cpu c", b"200"], &mut s), 0);
+        assert!(core::str::from_utf8(&s.stdout).unwrap().contains("%CPU  C"));
+
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-o", b"%cpuc", b"200"], &mut s), 0);
+        let out = core::str::from_utf8(&s.stdout).unwrap();
+        assert!(out.contains("COMMAND puc"));
+        assert!(out.contains("worker puc"));
+
+        // Conflicts and session leaders
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-a", b"g"], &mut s), 1);
+        assert!(core::str::from_utf8(&s.stderr)
+            .unwrap()
+            .contains("error: process selection options conflict"));
+
+        for flag in [b"-a".as_slice(), b"-d", b"-ad"] {
+            let mut s = setup_proc_sys();
+            s.files = sys.files.clone();
+            s.dirs = sys.dirs.clone();
+            assert_eq!(run(b"ps", &[flag, b"-o", b"pid,sid"], &mut s), 0);
+            let out = core::str::from_utf8(&s.stdout).unwrap();
+            assert!(!out.contains("100     100")); // 100 is session leader
+            assert!(out.contains("200     100"));
+        }
+
+        // c option, fds, --delimiter
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"co", b"command", b"200"], &mut s), 0);
+        assert_eq!(core::str::from_utf8(&s.stdout).unwrap(), "COMMAND\nworker\n");
+
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(run(b"ps", &[b"-o", b"fds", b"200"], &mut s), 0);
+        assert_eq!(core::str::from_utf8(&s.stdout).unwrap(), "FDS\n  3\n");
+
+        let mut s = setup_proc_sys();
+        assert_eq!(run(b"ps", &[b"-o", b"pid,ucmd", b"--delimiter", b":", b"200"], &mut s), 0);
+        assert_eq!(core::str::from_utf8(&s.stdout).unwrap(), "PID:CMD\n200:worker\n");
+
+        // Personalities
+        for (pers, expected_hdr) in [
+            (b"bsd".as_slice(), "PID TTY      STAT     TIME COMMAND"),
+            (b"old", "PID TTY      STAT     TIME COMMAND"),
+            (b"linux", "PID TTY          TIME CMD"),
+        ] {
+            let mut s = setup_proc_sys();
+            s.euid = 1000;
+            s.env.push((b"PS_PERSONALITY".to_vec(), pers.to_vec()));
+            // Make mock pid 1 match euid 1000 and tty 34816
+            s.dirs.push(b"/proc/1".to_vec());
+            s.files.insert(
+                b"/proc/1/stat".to_vec(),
+                b"1 (init) S 0 1 1 34816 1 0 0 0 0 0 10 0 0 0 20 0 1 0 1 100 10 0\n".to_vec(),
+            );
+            s.files.insert(
+                b"/proc/1/status".to_vec(),
+                b"Name:\tinit\nTgid:\t1\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n".to_vec(),
+            );
+            assert_eq!(run(b"ps", &[], &mut s), 0);
+            assert!(core::str::from_utf8(&s.stdout).unwrap().contains(expected_hdr));
+        }
+
+        // SCHED_BATCH
+        let mut s = setup_proc_sys();
+        s.files = sys.files.clone();
+        s.dirs = sys.dirs.clone();
+        assert_eq!(run(b"ps", &[b"--no-header", b"-o", b"comm,cls,nice", b"-ax"], &mut s), 0);
+        assert!(core::str::from_utf8(&s.stdout)
+            .unwrap()
+            .contains("test-schedbatch B    18"));
     }
 }

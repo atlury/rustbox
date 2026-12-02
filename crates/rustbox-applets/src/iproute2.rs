@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
@@ -913,7 +914,36 @@ fn genl_resolve_family(
 
 // --- Interface Lookup Helpers (net_list_ifaces + /sys/class/net) ---
 
-fn ifname_to_index(sys: &dyn Sys, name: &[u8]) -> Option<i32> {
+fn nl_dump_link_names(sys: &mut dyn Sys) -> Vec<(i32, Vec<u8>)> {
+    let mut b = NlBuilder::new(RTM_GETLINK, NLM_F_REQUEST | NLM_F_DUMP, 1);
+    b.push_u8(AF_UNSPEC);
+    b.push_u8(0);
+    b.push_u16(0);
+    b.push_i32(0);
+    b.push_u32(0);
+    b.push_u32(0);
+    let mut out = Vec::new();
+    if let Ok(raw) = nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
+        if let Ok(msgs) = parse_nlmsgs(&raw) {
+            for msg in msgs {
+                if msg.payload.len() < 16 {
+                    continue;
+                }
+                let p = msg.payload;
+                let idx = i32::from_ne_bytes([p[4], p[5], p[6], p[7]]);
+                for (at, av) in parse_nlattrs(&p[16..]) {
+                    if at == 3 {
+                        out.push((idx, attr_cstr(av).to_vec()));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn ifname_to_index(sys: &mut dyn Sys, name: &[u8]) -> Option<i32> {
     if let Ok(ifaces) = sys.net_list_ifaces() {
         for iface in ifaces {
             if iface.name.as_slice() == name {
@@ -929,10 +959,15 @@ fn ifname_to_index(sys: &dyn Sys, name: &[u8]) -> Option<i32> {
             return Some(idx as i32);
         }
     }
+    for (idx, nm) in nl_dump_link_names(sys) {
+        if nm.as_slice() == name {
+            return Some(idx);
+        }
+    }
     None
 }
 
-fn ifindex_to_name(sys: &dyn Sys, idx: i32) -> Option<Vec<u8>> {
+fn ifindex_to_name(sys: &mut dyn Sys, idx: i32) -> Option<Vec<u8>> {
     if idx <= 0 {
         return None;
     }
@@ -956,6 +991,11 @@ fn ifindex_to_name(sys: &dyn Sys, idx: i32) -> Option<Vec<u8>> {
                     return Some(name);
                 }
             }
+        }
+    }
+    for (i, nm) in nl_dump_link_names(sys) {
+        if i == idx {
+            return Some(nm);
         }
     }
     None
@@ -2015,90 +2055,235 @@ fn render_ss_summary(sys: &dyn Sys) -> String {
     out
 }
 
+#[derive(Clone, Copy)]
+enum SsCmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
 #[derive(Clone)]
 enum SsExpr {
-    PortCmp { is_sport: bool, eq: bool, port: u16 },
-    AddrMatch { is_src: bool, addr: String },
+    PortCmp { is_sport: bool, op: SsCmpOp, port: u16 },
+    AddrMatch { is_src: bool, op: SsCmpOp, addr: String },
+    And(Box<SsExpr>, Box<SsExpr>),
+    Or(Box<SsExpr>, Box<SsExpr>),
+    Not(Box<SsExpr>),
 }
 
-fn parse_ss_filter_expr(tokens: &[&[u8]]) -> (u32, Vec<SsExpr>, bool) {
-    let mut state_mask = 0u32;
-    let mut has_state = false;
-    let mut exprs = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        let t = tokens[i];
-        if t == b"state" && i + 1 < tokens.len() {
-            if let Some(m) = ss_state_from_name(tokens[i + 1]) {
-                state_mask |= m;
-                has_state = true;
-            }
-            i += 2;
-            continue;
-        }
-        if t == b"exclude" && i + 1 < tokens.len() {
-            if let Some(m) = ss_state_from_name(tokens[i + 1]) {
-                if !has_state {
-                    state_mask = 0xFFF;
-                    has_state = true;
+fn tokenize_ss_filter(tokens: &[&[u8]]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for &t in tokens {
+        for part in split_ws(t) {
+            let mut cur = Vec::new();
+            for &b in part {
+                if b == b'(' || b == b')' {
+                    if !cur.is_empty() {
+                        out.push(core::mem::take(&mut cur));
+                    }
+                    out.push(vec![b]);
+                } else {
+                    cur.push(b);
                 }
-                state_mask &= !m;
             }
-            i += 2;
-            continue;
+            if !cur.is_empty() {
+                out.push(cur);
+            }
         }
-        if (t == b"sport" || t == b"dport") && i + 2 < tokens.len() {
-            let is_sport = t == b"sport";
-            let op = tokens[i + 1];
-            let eq = op == b"=" || op == b"==" || op == b"eq";
-            let neq = op == b"!=" || op == b"ne";
-            if eq || neq {
-                let ptok = tokens[i + 2].strip_prefix(b":").unwrap_or(tokens[i + 2]);
-                if let Some(port) = parse_u64_ascii(ptok).and_then(|v| u16::try_from(v).ok()) {
-                    exprs.push(SsExpr::PortCmp {
-                        is_sport,
-                        eq,
-                        port,
-                    });
+    }
+    out
+}
+
+fn parse_ss_cmp_op(tok: &[u8]) -> Option<SsCmpOp> {
+    match tok {
+        b"=" | b"==" | b"eq" => Some(SsCmpOp::Eq),
+        b"!=" | b"ne" => Some(SsCmpOp::Ne),
+        b"<" | b"lt" => Some(SsCmpOp::Lt),
+        b"<=" | b"le" => Some(SsCmpOp::Le),
+        b">" | b"gt" => Some(SsCmpOp::Gt),
+        b">=" | b"ge" => Some(SsCmpOp::Ge),
+        _ => None,
+    }
+}
+
+struct SsFilterParser<'a> {
+    toks: &'a [Vec<u8>],
+    pos: usize,
+    state_mask: u32,
+    has_state: bool,
+}
+
+impl<'a> SsFilterParser<'a> {
+    fn peek(&self) -> Option<&[u8]> {
+        self.toks.get(self.pos).map(|v| v.as_slice())
+    }
+
+    fn parse_or(&mut self) -> Option<SsExpr> {
+        let mut lhs = self.parse_and()?;
+        while self.peek() == Some(b"or".as_slice()) {
+            self.pos += 1;
+            if let Some(rhs) = self.parse_and() {
+                lhs = SsExpr::Or(Box::new(lhs), Box::new(rhs));
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_and(&mut self) -> Option<SsExpr> {
+        let mut lhs = self.parse_not()?;
+        loop {
+            match self.peek() {
+                None | Some(b")") | Some(b"or") => break,
+                Some(b"and") => {
+                    self.pos += 1;
+                    if let Some(rhs) = self.parse_not() {
+                        lhs = SsExpr::And(Box::new(lhs), Box::new(rhs));
+                    }
                 }
-                i += 3;
+                Some(_) => {
+                    if let Some(rhs) = self.parse_not() {
+                        lhs = SsExpr::And(Box::new(lhs), Box::new(rhs));
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_not(&mut self) -> Option<SsExpr> {
+        if self.peek() == Some(b"not".as_slice()) || self.peek() == Some(b"!".as_slice()) {
+            self.pos += 1;
+            let inner = self.parse_not()?;
+            return Some(SsExpr::Not(Box::new(inner)));
+        }
+        self.parse_primary()
+    }
+
+    fn parse_primary(&mut self) -> Option<SsExpr> {
+        while let Some(t) = self.peek() {
+            if t == b"(" {
+                self.pos += 1;
+                let e = self.parse_or();
+                if self.peek() == Some(b")".as_slice()) {
+                    self.pos += 1;
+                }
+                return e;
+            }
+            if t == b")" || t == b"or" || t == b"and" {
+                return None;
+            }
+            if t == b"state" && self.pos + 1 < self.toks.len() {
+                if let Some(m) = ss_state_from_name(&self.toks[self.pos + 1]) {
+                    self.state_mask |= m;
+                    self.has_state = true;
+                }
+                self.pos += 2;
                 continue;
             }
+            if t == b"exclude" && self.pos + 1 < self.toks.len() {
+                if let Some(m) = ss_state_from_name(&self.toks[self.pos + 1]) {
+                    if !self.has_state {
+                        self.state_mask = 0xFFF;
+                        self.has_state = true;
+                    }
+                    self.state_mask &= !m;
+                }
+                self.pos += 2;
+                continue;
+            }
+            if (t == b"sport" || t == b"dport") && self.pos + 1 < self.toks.len() {
+                let is_sport = t == b"sport";
+                self.pos += 1;
+                let op = if let Some(o) = self.peek().and_then(parse_ss_cmp_op) {
+                    self.pos += 1;
+                    o
+                } else {
+                    SsCmpOp::Eq
+                };
+                if let Some(ptok_raw) = self.peek() {
+                    let ptok = ptok_raw.strip_prefix(b":").unwrap_or(ptok_raw);
+                    if let Some(port) = parse_u64_ascii(ptok).and_then(|v| u16::try_from(v).ok()) {
+                        self.pos += 1;
+                        return Some(SsExpr::PortCmp { is_sport, op, port });
+                    }
+                }
+                continue;
+            }
+            if (t == b"src" || t == b"dst") && self.pos + 1 < self.toks.len() {
+                let is_src = t == b"src";
+                self.pos += 1;
+                let op = if let Some(o) = self.peek().and_then(parse_ss_cmp_op) {
+                    self.pos += 1;
+                    o
+                } else {
+                    SsCmpOp::Eq
+                };
+                if let Some(atok) = self.peek() {
+                    let addr = String::from_utf8_lossy(atok).into_owned();
+                    self.pos += 1;
+                    return Some(SsExpr::AddrMatch { is_src, op, addr });
+                }
+                continue;
+            }
+            self.pos += 1;
         }
-        if (t == b"src" || t == b"dst") && i + 1 < tokens.len() {
-            let is_src = t == b"src";
-            let addr = String::from_utf8_lossy(tokens[i + 1]).into_owned();
-            exprs.push(SsExpr::AddrMatch { is_src, addr });
-            i += 2;
-            continue;
-        }
-        i += 1;
+        None
     }
-    (if has_state { state_mask } else { 0 }, exprs, has_state)
 }
 
-fn ss_matches_expr(sock: &SsSocket, exprs: &[SsExpr]) -> bool {
-    for e in exprs {
-        match e {
-            SsExpr::PortCmp { is_sport, eq, port } => {
-                let p = if *is_sport { sock.local_port } else { sock.peer_port };
-                if *eq && p != *port {
-                    return false;
-                }
-                if !*eq && p == *port {
-                    return false;
-                }
-            }
-            SsExpr::AddrMatch { is_src, addr } => {
-                let target = if *is_src { &sock.local_addr } else { &sock.peer_addr };
-                let clean = addr.split('/').next().unwrap_or(addr);
-                if target != clean {
-                    return false;
-                }
-            }
+fn parse_ss_filter_expr(tokens: &[&[u8]]) -> (u32, Option<SsExpr>, bool) {
+    let toks = tokenize_ss_filter(tokens);
+    let mut parser = SsFilterParser {
+        toks: &toks,
+        pos: 0,
+        state_mask: 0,
+        has_state: false,
+    };
+    let mut expr: Option<SsExpr> = None;
+    while parser.pos < parser.toks.len() {
+        if let Some(e) = parser.parse_or() {
+            expr = Some(match expr {
+                Some(prev) => SsExpr::And(Box::new(prev), Box::new(e)),
+                None => e,
+            });
+        } else if parser.pos < parser.toks.len() {
+            parser.pos += 1;
         }
     }
-    true
+    (if parser.has_state { parser.state_mask } else { 0 }, expr, parser.has_state)
+}
+
+fn ss_matches_expr(sock: &SsSocket, expr: &SsExpr) -> bool {
+    match expr {
+        SsExpr::PortCmp { is_sport, op, port } => {
+            let p = if *is_sport { sock.local_port } else { sock.peer_port };
+            match op {
+                SsCmpOp::Eq => p == *port,
+                SsCmpOp::Ne => p != *port,
+                SsCmpOp::Lt => p < *port,
+                SsCmpOp::Le => p <= *port,
+                SsCmpOp::Gt => p > *port,
+                SsCmpOp::Ge => p >= *port,
+            }
+        }
+        SsExpr::AddrMatch { is_src, op, addr } => {
+            let target = if *is_src { &sock.local_addr } else { &sock.peer_addr };
+            let clean = addr.split('/').next().unwrap_or(addr);
+            let eq = target == clean;
+            match op {
+                SsCmpOp::Ne => !eq,
+                _ => eq,
+            }
+        }
+        SsExpr::And(a, b) => ss_matches_expr(sock, a) && ss_matches_expr(sock, b),
+        SsExpr::Or(a, b) => ss_matches_expr(sock, a) || ss_matches_expr(sock, b),
+        SsExpr::Not(a) => !ss_matches_expr(sock, a),
+    }
 }
 
 fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -2406,7 +2591,19 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         _ => &[AF_INET, AF_INET6],
     };
 
+    let tcpdiag_file = sys.env_var(b"TCPDIAG_FILE");
     let mut query_inet = |proto_num: u8, ss_proto: SsProto, proc4: &[u8], proc6: &[u8]| {
+        if ss_proto == SsProto::Tcp {
+            if let Some(ref tf) = tcpdiag_file {
+                if let Ok(raw_bytes) = sys.read_file(tf) {
+                    if let Ok(mut decoded) = decode_inet_diag_msgs(&raw_bytes, ss_proto) {
+                        decoded.retain(|s| families.contains(&s.family));
+                        sockets.append(&mut decoded);
+                        return;
+                    }
+                }
+            }
+        }
         for &fam in families {
             let req = build_inet_diag_req(fam, proto_num, state_mask, ext);
             match nl_talk_parsed(sys, NETLINK_SOCK_DIAG, &req) {
@@ -2531,7 +2728,11 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return false;
             }
         }
-        ss_matches_expr(s, &exprs)
+        if let Some(ref e) = exprs {
+            ss_matches_expr(s, e)
+        } else {
+            true
+        }
     });
 
     let proc_map = if processes {
@@ -2541,40 +2742,68 @@ fn run_ss_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let show_netid = !explicit_proto || (tcp as u8 + udp as u8 + raw as u8 + unix as u8 + packet as u8 + dccp as u8 + sctp as u8 + netlink as u8) > 1;
+    let disp_rows: Vec<(&'static str, String, String)> = sockets
+        .iter()
+        .map(|s| {
+            let st_str = ss_tcp_state_name(s.state, s.proto);
+            let (local_disp, peer_disp) = if matches!(s.proto, SsProto::Unix | SsProto::Netlink | SsProto::Packet) {
+                (s.local_addr.clone(), s.peer_addr.clone())
+            } else {
+                (
+                    format_ss_endpoint(s.family, &s.local_addr, s.local_port, numeric),
+                    format_ss_endpoint(s.family, &s.peer_addr, s.peer_port, numeric),
+                )
+            };
+            (st_str, local_disp, peer_disp)
+        })
+        .collect();
+
+    let mut w_netid = if !no_header { 5usize } else { 0usize };
+    let mut w_state = if !no_header { 5usize } else { 0usize };
+    let mut w_recv = 6usize;
+    let mut w_send = 6usize;
+    let mut w_local = if !no_header { 18usize } else { 0usize };
+    let mut w_peer = if !no_header { 17usize } else { 0usize };
+    for (idx, s) in sockets.iter().enumerate() {
+        let (st_str, ref local_disp, ref peer_disp) = disp_rows[idx];
+        w_netid = w_netid.max(s.netid.len());
+        w_state = w_state.max(st_str.len());
+        w_recv = w_recv.max(format!("{}", s.recv_q).len());
+        w_send = w_send.max(format!("{}", s.send_q).len());
+        w_local = w_local.max(local_disp.len());
+        w_peer = w_peer.max(peer_disp.len());
+    }
+
     let mut out = String::new();
     if !no_header {
         if show_netid {
-            out.push_str("Netid  ");
+            let _ = write!(out, "{:<w_netid$} ", "Netid");
         }
-        out.push_str("State      ");
+        let _ = write!(out, "{:<w_state$} ", "State");
         if !no_queues {
-            out.push_str("Recv-Q Send-Q ");
+            let _ = write!(out, "{:<w_recv$} {:<w_send$} ", "Recv-Q", "Send-Q");
         }
-        out.push_str("Local Address:Port               Peer Address:Port");
+        let _ = write!(out, "{:<w_local$} {:<w_peer$}", "Local Address:Port", "Peer Address:Port");
         if processes {
-            out.push_str("  Process");
+            out.push_str(" Process");
         }
         out.push('\n');
     }
 
-    for s in &sockets {
-        let st_str = ss_tcp_state_name(s.state, s.proto);
-        let (local_disp, peer_disp) = if matches!(s.proto, SsProto::Unix | SsProto::Netlink | SsProto::Packet) {
-            (s.local_addr.clone(), s.peer_addr.clone())
-        } else {
-            (
-                format_ss_endpoint(s.family, &s.local_addr, s.local_port, numeric),
-                format_ss_endpoint(s.family, &s.peer_addr, s.peer_port, numeric),
-            )
-        };
+    for (idx, s) in sockets.iter().enumerate() {
+        let (st_str, ref local_disp, ref peer_disp) = disp_rows[idx];
         if show_netid {
-            let _ = write!(out, "{:<6} ", s.netid);
+            let _ = write!(out, "{:<w_netid$} ", s.netid);
         }
-        let _ = write!(out, "{st_str:<10} ");
+        let _ = write!(out, "{st_str:<w_state$} ");
         if !no_queues {
-            let _ = write!(out, "{:<6} {:<6} ", s.recv_q, s.send_q);
+            let _ = write!(out, "{:<w_recv$} {:<w_send$} ", s.recv_q, s.send_q);
         }
-        let _ = write!(out, "{local_disp:<32} {peer_disp:<32}");
+        if processes {
+            let _ = write!(out, "{local_disp:<w_local$} {peer_disp:<w_peer$}");
+        } else {
+            let _ = write!(out, "{local_disp:<w_local$} {peer_disp}");
+        }
 
         if processes {
             if let Some(entries) = proc_map.get(&s.inode) {
@@ -2873,6 +3102,9 @@ struct LinkEntry {
     broadcast: Vec<u8>,
     master: Option<i32>,
     kind: Vec<u8>,
+    link_details: Option<String>,
+    slave_kind: Vec<u8>,
+    slave_details: Option<String>,
     tx_packets: u64,
     tx_bytes: u64,
     tx_errors: u64,
@@ -2883,6 +3115,7 @@ struct LinkEntry {
     rx_dropped: u64,
     has_stats: bool,
     vlans: Vec<(u16, u16)>, // (flags, vid)
+    vlan_tunnels: Vec<(u16, u32, u16)>, // (flags, tun_id, vid)
 }
 
 fn link_flags_list(flags: u32) -> Vec<&'static str> {
@@ -2925,6 +3158,188 @@ fn link_type_name(ifi_type: u16) -> &'static str {
     }
 }
 
+fn format_lacp_state_str(state: u16) -> String {
+    let mut parts = Vec::new();
+    if (state & 0x01) != 0 { parts.push("active"); }
+    if (state & 0x02) != 0 { parts.push("short_timeout"); }
+    if (state & 0x04) != 0 { parts.push("aggregating"); }
+    if (state & 0x08) != 0 { parts.push("in_sync"); }
+    if (state & 0x10) != 0 { parts.push("collecting"); }
+    if (state & 0x20) != 0 { parts.push("distributing"); }
+    if (state & 0x40) != 0 { parts.push("defaulted"); }
+    if (state & 0x80) != 0 { parts.push("expired"); }
+    format!("<{}>", parts.join(","))
+}
+
+fn decode_single_link_nlmsg(p: &[u8], sys: &mut dyn Sys) -> Option<LinkEntry> {
+    if p.len() < 16 {
+        return None;
+    }
+    let mut le = LinkEntry {
+        ifi_type: u16::from_ne_bytes([p[2], p[3]]),
+        index: i32::from_ne_bytes([p[4], p[5], p[6], p[7]]),
+        flags: u32::from_ne_bytes([p[8], p[9], p[10], p[11]]),
+        ..Default::default()
+    };
+    let mut info_data: Option<&[u8]> = None;
+    let mut slave_data: Option<&[u8]> = None;
+    for (at, av) in parse_nlattrs(&p[16..]) {
+        match at {
+            1 => le.addr = av.to_vec(),
+            2 => le.broadcast = av.to_vec(),
+            3 => le.name = attr_cstr(av).to_vec(),
+            4 => le.mtu = attr_u32(av).unwrap_or(0),
+            6 => le.qdisc = attr_cstr(av).to_vec(),
+            10 => le.master = attr_u32(av).map(|v| v as i32),
+            16 => le.operstate = attr_u8(av).unwrap_or(0),
+            18 => {
+                for (lt, lv) in parse_nlattrs(av) {
+                    match lt {
+                        1 => le.kind = attr_cstr(lv).to_vec(),
+                        2 => info_data = Some(lv),
+                        4 => le.slave_kind = attr_cstr(lv).to_vec(),
+                        5 => slave_data = Some(lv),
+                        _ => {}
+                    }
+                }
+            }
+            23 if av.len() >= 64 => {
+                le.has_stats = true;
+                le.rx_packets = u64::from_ne_bytes(av[0..8].try_into().unwrap_or([0; 8]));
+                le.tx_packets = u64::from_ne_bytes(av[8..16].try_into().unwrap_or([0; 8]));
+                le.rx_bytes = u64::from_ne_bytes(av[16..24].try_into().unwrap_or([0; 8]));
+                le.tx_bytes = u64::from_ne_bytes(av[24..32].try_into().unwrap_or([0; 8]));
+                le.rx_errors = u64::from_ne_bytes(av[32..40].try_into().unwrap_or([0; 8]));
+                le.tx_errors = u64::from_ne_bytes(av[40..48].try_into().unwrap_or([0; 8]));
+                le.rx_dropped = u64::from_ne_bytes(av[48..56].try_into().unwrap_or([0; 8]));
+                le.tx_dropped = u64::from_ne_bytes(av[56..64].try_into().unwrap_or([0; 8]));
+            }
+            26 => {
+                for (bt, bv) in parse_nlattrs(av) {
+                    if bt == 2 && bv.len() >= 4 {
+                        let vf = u16::from_ne_bytes([bv[0], bv[1]]);
+                        let vid = u16::from_ne_bytes([bv[2], bv[3]]);
+                        le.vlans.push((vf, vid));
+                    } else if bt == 3 {
+                        let mut tid = 0u32;
+                        let mut tvid = 0u16;
+                        let mut tflags = 0u16;
+                        let mut has_vid = false;
+                        for (tt, tv) in parse_nlattrs(bv) {
+                            match tt {
+                                1 => tid = attr_u32(tv).unwrap_or(0),
+                                2 => {
+                                    if let Some(v) = attr_u16(tv) {
+                                        tvid = v;
+                                        has_vid = true;
+                                    }
+                                }
+                                3 => tflags = attr_u16(tv).unwrap_or(0),
+                                _ => {}
+                            }
+                        }
+                        if has_vid {
+                            le.vlan_tunnels.push((tflags, tid, tvid));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(id) = info_data {
+        match le.kind.as_slice() {
+            b"bareudp" => {
+                let mut port = 0u16;
+                let mut ethertype = 0u16;
+                let mut multiproto = false;
+                for (dt, dv) in parse_nlattrs(id) {
+                    match dt {
+                        1 if dv.len() >= 2 => port = u16::from_be_bytes([dv[0], dv[1]]),
+                        2 if dv.len() >= 2 => ethertype = u16::from_be_bytes([dv[0], dv[1]]),
+                        4 => multiproto = true,
+                        _ => {}
+                    }
+                }
+                let et_s = match ethertype {
+                    0x8847 => String::from("mpls_uc"),
+                    0x8848 => String::from("mpls_mc"),
+                    0x0800 => String::from("ip"),
+                    0x86dd => String::from("ipv6"),
+                    other => format!("0x{other:04x}"),
+                };
+                let mp_s = if multiproto { "multiproto" } else { "nomultiproto" };
+                le.link_details = Some(format!("bareudp dstport {port} ethertype {et_s} {mp_s}"));
+            }
+            b"xfrm" => {
+                let mut link_dev: Option<Vec<u8>> = None;
+                let mut if_id: Option<u32> = None;
+                for (dt, dv) in parse_nlattrs(id) {
+                    match dt {
+                        1 => {
+                            if let Some(li) = attr_u32(dv) {
+                                link_dev = ifindex_to_name(sys, li as i32);
+                            }
+                        }
+                        2 => if_id = attr_u32(dv),
+                        _ => {}
+                    }
+                }
+                let mut s = String::from("xfrm");
+                if let Some(ref ld) = link_dev {
+                    let _ = write!(s, " dev {}", String::from_utf8_lossy(ld));
+                }
+                if let Some(id_val) = if_id {
+                    let _ = write!(s, " if_id 0x{id_val:x}");
+                }
+                le.link_details = Some(s);
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(sd) = slave_data {
+        if le.slave_kind.as_slice() == b"bond" {
+            let mut actor: Option<u16> = None;
+            let mut partner: Option<u16> = None;
+            for (st, sv) in parse_nlattrs(sd) {
+                match st {
+                    7 => {
+                        actor = attr_u16(sv).or_else(|| attr_u8(sv).map(|v| v as u16));
+                    }
+                    8 => {
+                        partner = attr_u16(sv).or_else(|| attr_u8(sv).map(|v| v as u16));
+                    }
+                    _ => {}
+                }
+            }
+            let mut s = String::from("bond_slave");
+            if let Some(a) = actor {
+                let _ = write!(
+                    s,
+                    " ad_actor_oper_port_state {a} ad_actor_oper_port_state_str {}",
+                    format_lacp_state_str(a)
+                );
+            }
+            if let Some(pt) = partner {
+                let _ = write!(
+                    s,
+                    " ad_partner_oper_port_state {pt} ad_partner_oper_port_state_str {}",
+                    format_lacp_state_str(pt)
+                );
+            }
+            le.slave_details = Some(s);
+        }
+    }
+
+    if !le.name.is_empty() || le.index != 0 {
+        Some(le)
+    } else {
+        None
+    }
+}
+
 fn dump_links_nl_or_sys(sys: &mut dyn Sys, family: u8, ext_mask: Option<u32>) -> Result<Vec<LinkEntry>, i32> {
     let mut b = NlBuilder::new(RTM_GETLINK, NLM_F_REQUEST | NLM_F_DUMP, 1);
     b.push_u8(family);
@@ -2941,57 +3356,7 @@ fn dump_links_nl_or_sys(sys: &mut dyn Sys, family: u8, ext_mask: Option<u32>) ->
         let msgs = parse_nlmsgs(&raw)?;
         let mut links = Vec::new();
         for msg in msgs {
-            if msg.payload.len() < 16 {
-                continue;
-            }
-            let p = msg.payload;
-            let mut le = LinkEntry {
-                ifi_type: u16::from_ne_bytes([p[2], p[3]]),
-                index: i32::from_ne_bytes([p[4], p[5], p[6], p[7]]),
-                flags: u32::from_ne_bytes([p[8], p[9], p[10], p[11]]),
-                ..Default::default()
-            };
-            for (at, av) in parse_nlattrs(&p[16..]) {
-                match at {
-                    1 => le.addr = av.to_vec(),
-                    2 => le.broadcast = av.to_vec(),
-                    3 => le.name = attr_cstr(av).to_vec(),
-                    4 => le.mtu = attr_u32(av).unwrap_or(0),
-                    6 => le.qdisc = attr_cstr(av).to_vec(),
-                    10 => le.master = attr_u32(av).map(|v| v as i32),
-                    16 => le.operstate = attr_u8(av).unwrap_or(0),
-                    18 => {
-                        for (lt, lv) in parse_nlattrs(av) {
-                            if lt == 1 {
-                                le.kind = attr_cstr(lv).to_vec();
-                            }
-                        }
-                    }
-                    23 if av.len() >= 64 => {
-                        le.has_stats = true;
-                        le.rx_packets = u64::from_ne_bytes(av[0..8].try_into().unwrap_or([0; 8]));
-                        le.tx_packets = u64::from_ne_bytes(av[8..16].try_into().unwrap_or([0; 8]));
-                        le.rx_bytes = u64::from_ne_bytes(av[16..24].try_into().unwrap_or([0; 8]));
-                        le.tx_bytes = u64::from_ne_bytes(av[24..32].try_into().unwrap_or([0; 8]));
-                        le.rx_errors = u64::from_ne_bytes(av[32..40].try_into().unwrap_or([0; 8]));
-                        le.tx_errors = u64::from_ne_bytes(av[40..48].try_into().unwrap_or([0; 8]));
-                        le.rx_dropped = u64::from_ne_bytes(av[48..56].try_into().unwrap_or([0; 8]));
-                        le.tx_dropped = u64::from_ne_bytes(av[56..64].try_into().unwrap_or([0; 8]));
-                    }
-                    26 => {
-                        // IFLA_AF_SPEC -> IFLA_BRIDGE_VLAN_INFO = 2
-                        for (bt, bv) in parse_nlattrs(av) {
-                            if bt == 2 && bv.len() >= 4 {
-                                let vf = u16::from_ne_bytes([bv[0], bv[1]]);
-                                let vid = u16::from_ne_bytes([bv[2], bv[3]]);
-                                le.vlans.push((vf, vid));
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if !le.name.is_empty() || le.index != 0 {
+            if let Some(le) = decode_single_link_nlmsg(msg.payload, sys) {
                 links.push(le);
             }
         }
@@ -3311,7 +3676,7 @@ struct IpOpts {
     timestamp: bool,
 }
 
-fn render_ip_links(links: &[LinkEntry], addrs: &[AddrEntry], opts: &IpOpts, sys: &dyn Sys) -> String {
+fn render_ip_links(links: &[LinkEntry], addrs: &[AddrEntry], opts: &IpOpts, sys: &mut dyn Sys) -> String {
     if opts.json {
         let mut j = JsonOut::new(opts.pretty);
         j.start_array();
@@ -3437,8 +3802,15 @@ fn render_ip_links(links: &[LinkEntry], addrs: &[AddrEntry], opts: &IpOpts, sys:
                 let _ = write!(out, " brd {}", format_mac(&l.broadcast));
             }
         }
-        if opts.details && !l.kind.is_empty() {
-            let _ = write!(out, "{sep}{}", String::from_utf8_lossy(&l.kind));
+        if opts.details {
+            if let Some(ref ld) = l.link_details {
+                let _ = write!(out, "{sep}{ld}");
+            } else if !l.kind.is_empty() {
+                let _ = write!(out, "{sep}{}", String::from_utf8_lossy(&l.kind));
+            }
+            if let Some(ref sd) = l.slave_details {
+                let _ = write!(out, "{sep}{sd}");
+            }
         }
         for a in addrs.iter().filter(|a| a.index == l.index) {
             let fam_s = if a.family == AF_INET6 { "inet6" } else { "inet" };
@@ -3580,6 +3952,8 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             let mut mac: Option<[u8; 6]> = None;
             let mut new_name: Option<&[u8]> = None;
             let mut master: Option<i32> = None;
+            let mut slave_kind: Option<&[u8]> = None;
+            let mut vlan_tunnel: Option<u8> = None;
             let mut i = 1;
             while i < args.len() {
                 match args[i] {
@@ -3616,6 +3990,14 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                         i += 2;
                     }
                     b"nomaster" => { master = Some(0); i += 1; }
+                    b"type" if i + 1 < args.len() => {
+                        slave_kind = Some(args[i + 1]);
+                        i += 2;
+                    }
+                    b"vlan_tunnel" if i + 1 < args.len() => {
+                        vlan_tunnel = Some(if args[i + 1] == b"on" || args[i + 1] == b"1" { 1 } else { 0 });
+                        i += 2;
+                    }
                     other => {
                         if dev.is_none() {
                             dev = Some(other);
@@ -3651,6 +4033,18 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             if let Some(ms) = master {
                 b.push_attr_u32(10, ms as u32);
             }
+            if let Some(sk) = slave_kind {
+                if sk == b"bridge_slave" {
+                    let li = b.start_nested(18);
+                    b.push_attr_str(4, b"bridge"); // IFLA_INFO_SLAVE_KIND
+                    if let Some(vt) = vlan_tunnel {
+                        let sd = b.start_nested(5); // IFLA_INFO_SLAVE_DATA
+                        b.push_attr_u8(29, vt); // IFLA_BRPORT_VLAN_TUNNEL
+                        b.end_nested(sd);
+                    }
+                    b.end_nested(li);
+                }
+            }
             match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
                 Ok(_) => 0,
                 Err(38) => {
@@ -3683,12 +4077,17 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             let mut name: Option<&[u8]> = None;
             let mut kind: Option<&[u8]> = None;
             let mut link_dev: Option<&[u8]> = None;
+            let mut type_args: &[&[u8]] = &[];
             let mut i = 1;
             while i < args.len() {
                 match args[i] {
                     b"name" | b"dev" if i + 1 < args.len() => { name = Some(args[i + 1]); i += 2; }
-                    b"type" if i + 1 < args.len() => { kind = Some(args[i + 1]); i += 2; }
                     b"link" if i + 1 < args.len() => { link_dev = Some(args[i + 1]); i += 2; }
+                    b"type" if i + 1 < args.len() => {
+                        kind = Some(args[i + 1]);
+                        type_args = &args[i + 2..];
+                        break;
+                    }
                     other => {
                         if name.is_none() { name = Some(other); }
                         i += 1;
@@ -3721,6 +4120,111 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             if let Some(k) = kind {
                 let nest = b.start_nested(18);
                 b.push_attr_str(1, k);
+                if !type_args.is_empty() {
+                    match k {
+                        b"bareudp" => {
+                            let info_data = b.start_nested(2);
+                            let mut j = 0;
+                            while j < type_args.len() {
+                                match type_args[j] {
+                                    b"dstport" if j + 1 < type_args.len() => {
+                                        if let Some(p) = parse_u64_ascii(type_args[j + 1]) {
+                                            b.push_attr(1, &(p as u16).to_be_bytes());
+                                        }
+                                        j += 2;
+                                    }
+                                    b"ethertype" if j + 1 < type_args.len() => {
+                                        let et: u16 = match type_args[j + 1] {
+                                            b"mpls_uc" => 0x8847,
+                                            b"mpls_mc" => 0x8848,
+                                            b"ipv4" | b"ip" => u16::from_be_bytes([0x08, 0x00]),
+                                            b"ipv6" => 0x86dd,
+                                            other => parse_hex_u32(other).or_else(|| parse_u64_ascii(other).map(|v| v as u32)).unwrap_or(0) as u16,
+                                        };
+                                        b.push_attr(2, &et.to_be_bytes());
+                                        j += 2;
+                                    }
+                                    b"srcport_min" if j + 1 < type_args.len() => {
+                                        if let Some(p) = parse_u64_ascii(type_args[j + 1]) {
+                                            b.push_attr(3, &(p as u16).to_be_bytes());
+                                        }
+                                        j += 2;
+                                    }
+                                    b"multiproto" => {
+                                        b.push_attr(4, &[]);
+                                        j += 1;
+                                    }
+                                    _ => j += 1,
+                                }
+                            }
+                            b.end_nested(info_data);
+                        }
+                        b"xfrm" => {
+                            let info_data = b.start_nested(2);
+                            let mut j = 0;
+                            while j < type_args.len() {
+                                match type_args[j] {
+                                    b"dev" if j + 1 < type_args.len() => {
+                                        if let Some(li) = ifname_to_index(sys, type_args[j + 1]) {
+                                            b.push_attr_u32(1, li as u32);
+                                        }
+                                        j += 2;
+                                    }
+                                    b"if_id" if j + 1 < type_args.len() => {
+                                        let v = if type_args[j + 1].starts_with(b"0x") || type_args[j + 1].starts_with(b"0X") {
+                                            parse_hex_u32(type_args[j + 1])
+                                        } else {
+                                            parse_u64_ascii(type_args[j + 1]).map(|x| x as u32)
+                                        };
+                                        if let Some(id_val) = v {
+                                            b.push_attr_u32(2, id_val);
+                                        }
+                                        j += 2;
+                                    }
+                                    b"external" => {
+                                        b.push_attr(3, &[]);
+                                        j += 1;
+                                    }
+                                    _ => j += 1,
+                                }
+                            }
+                            b.end_nested(info_data);
+                        }
+                        b"vxlan" => {
+                            let info_data = b.start_nested(2);
+                            let mut j = 0;
+                            while j < type_args.len() {
+                                match type_args[j] {
+                                    b"id" | b"vni" if j + 1 < type_args.len() => {
+                                        if let Some(v) = parse_u64_ascii(type_args[j + 1]) {
+                                            b.push_attr_u32(1, v as u32);
+                                        }
+                                        j += 2;
+                                    }
+                                    b"dev" if j + 1 < type_args.len() => {
+                                        if let Some(li) = ifname_to_index(sys, type_args[j + 1]) {
+                                            b.push_attr_u32(3, li as u32);
+                                        }
+                                        j += 2;
+                                    }
+                                    b"dstport" if j + 1 < type_args.len() => {
+                                        if let Some(p) = parse_u64_ascii(type_args[j + 1]) {
+                                            b.push_attr(15, &(p as u16).to_be_bytes());
+                                        }
+                                        j += 2;
+                                    }
+                                    b"external" => {
+                                        b.push_attr_u8(25, 1);
+                                        j += 1;
+                                    }
+                                    _ => j += 1,
+                                }
+                            }
+                            b.end_nested(info_data);
+                        }
+                        _ => {}
+                    }
+                }
                 b.end_nested(nest);
             }
             match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
@@ -3834,6 +4338,7 @@ fn run_ip_route(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
         b"add" | b"replace" | b"change" | b"del" | b"delete" | b"append" => {
             let is_del = matches!(sub, b"del" | b"delete");
             let mut dst: Option<(u8, Vec<u8>, u8)> = None;
+            let mut dst_is_default = false;
             let mut via: Option<(u8, Vec<u8>)> = None;
             let mut dev: Option<&[u8]> = None;
             let mut table = 254u32;
@@ -3869,15 +4374,23 @@ fn run_ip_route(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                         i += 2;
                     }
                     other => {
-                        if dst.is_none() {
-                            dst = parse_prefix(other);
+                        if dst.is_none() && !dst_is_default {
+                            if other == b"default" || other == b"all" || other == b"any" {
+                                dst_is_default = true;
+                            } else {
+                                dst = parse_prefix(other);
+                            }
                         }
                         i += 1;
                     }
                 }
             }
             let (fam, dst_bytes, dst_len) = dst.unwrap_or_else(|| {
-                let f = if opts.family != 0 { opts.family } else { via.as_ref().map(|v| v.0).unwrap_or(AF_INET) };
+                let f = if opts.family != 0 {
+                    opts.family
+                } else {
+                    via.as_ref().map(|v| v.0).unwrap_or(AF_INET)
+                };
                 (f, Vec::new(), 0)
             });
             let (msg_type, flags) = if is_del {
@@ -3932,6 +4445,8 @@ fn run_ip_route(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
         _ => {
             let mut table_id = 254u32;
             let mut dev_filter: Option<&[u8]> = None;
+            let mut only_default = false;
+            let mut pfx_filter: Option<(u8, Vec<u8>, u8)> = None;
             let mut j = if matches!(sub, b"list" | b"show" | b"ls" | b"get") { 1 } else { 0 };
             while j < args.len() {
                 if args[j] == b"table" && j + 1 < args.len() {
@@ -3942,7 +4457,13 @@ fn run_ip_route(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                 } else if args[j] == b"dev" && j + 1 < args.len() {
                     dev_filter = Some(args[j + 1]);
                     j += 2;
+                } else if args[j] == b"default" {
+                    only_default = true;
+                    j += 1;
                 } else {
+                    if pfx_filter.is_none() {
+                        pfx_filter = parse_prefix(args[j]);
+                    }
                     j += 1;
                 }
             }
@@ -3954,6 +4475,14 @@ fn run_ip_route(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                     return 2;
                 }
             };
+            if opts.family != 0 {
+                routes.retain(|r| r.family == opts.family);
+            }
+            if only_default {
+                routes.retain(|r| r.dst_len == 0);
+            } else if let Some((ff, fa, fl)) = pfx_filter {
+                routes.retain(|r| r.family == ff && r.dst_len == fl && r.dst == fa);
+            }
             if let Some(df) = dev_filter {
                 routes.retain(|r| r.dev.as_slice() == df);
             }
@@ -4038,12 +4567,23 @@ fn run_ip_neigh(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
         b"flush" => 0,
         _ => {
             let mut dev_filter: Option<&[u8]> = None;
-            let mut i = if matches!(sub, b"show" | b"list" | b"ls") { 1 } else { 0 };
+            let mut dst_filter: Option<(u8, Vec<u8>)> = None;
+            let mut i = if matches!(sub, b"show" | b"list" | b"ls" | b"get") { 1 } else { 0 };
             while i < args.len() {
                 if args[i] == b"dev" && i + 1 < args.len() {
                     dev_filter = Some(args[i + 1]);
                     i += 2;
+                } else if args[i] == b"to" && i + 1 < args.len() {
+                    if let Some((f, a, _)) = parse_prefix(args[i + 1]) {
+                        dst_filter = Some((f, a));
+                    }
+                    i += 2;
                 } else {
+                    if dst_filter.is_none() {
+                        if let Some((f, a, _)) = parse_prefix(args[i]) {
+                            dst_filter = Some((f, a));
+                        }
+                    }
                     i += 1;
                 }
             }
@@ -4051,6 +4591,9 @@ fn run_ip_neigh(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             if let Some(df) = dev_filter {
                 let target_idx = ifname_to_index(sys, df).unwrap_or(-1);
                 entries.retain(|e| e.ifindex == target_idx);
+            }
+            if let Some((ff, ref fa)) = dst_filter {
+                entries.retain(|e| e.family == ff && e.dst == *fa);
             }
             if opts.json {
                 let mut j = JsonOut::new(opts.pretty);
@@ -4098,6 +4641,22 @@ fn run_ip_neigh(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
     }
 }
 
+fn parse_tos_val(b: &[u8]) -> Option<u8> {
+    if let Some(rest) = b.strip_prefix(b"0x").or_else(|| b.strip_prefix(b"0X")) {
+        parse_hex_u32(rest).map(|v| v as u8)
+    } else if let Some(v) = parse_u64_ascii(b) {
+        Some(v as u8)
+    } else {
+        match b {
+            b"mincost" => Some(0x02),
+            b"reliability" => Some(0x04),
+            b"throughput" => Some(0x08),
+            b"lowdelay" | b"minimize-delay" => Some(0x10),
+            _ => None,
+        }
+    }
+}
+
 fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
     let sub = args.first().copied().unwrap_or(b"show");
     match sub {
@@ -4109,33 +4668,44 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                 (RTM_NEWRULE, NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL)
             };
             let fam = if opts.family != 0 { opts.family } else { AF_INET };
-            let mut b = NlBuilder::new(msg_type, flags, 1);
-            b.push_u8(fam);
-            b.push_u8(0);
-            b.push_u8(0);
-            b.push_u8(0);
-            b.push_u8(254); // main
-            b.push_u8(0);
-            b.push_u8(0);
-            b.push_u8(1); // FR_ACT_TO_TBL
-            b.push_u32(0);
+            let mut tos: u8 = 0;
+            let mut table_attr: Option<u32> = None;
+            let mut pref_attr: Option<u32> = None;
             let mut i = 1;
             while i < args.len() {
                 match args[i] {
                     b"lookup" | b"table" if i + 1 < args.len() => {
-                        if let Some(tid) = parse_table_spec(args[i + 1]) {
-                            b.push_attr_u32(15, tid);
-                        }
+                        table_attr = parse_table_spec(args[i + 1]);
                         i += 2;
                     }
                     b"priority" | b"pref" if i + 1 < args.len() => {
-                        if let Some(p) = parse_u64_ascii(args[i + 1]) {
-                            b.push_attr_u32(6, p as u32);
+                        pref_attr = parse_u64_ascii(args[i + 1]).map(|p| p as u32);
+                        i += 2;
+                    }
+                    b"tos" | b"dsfield" if i + 1 < args.len() => {
+                        if let Some(t) = parse_tos_val(args[i + 1]) {
+                            tos = t;
                         }
                         i += 2;
                     }
                     _ => i += 1,
                 }
+            }
+            let mut b = NlBuilder::new(msg_type, flags, 1);
+            b.push_u8(fam);
+            b.push_u8(0);
+            b.push_u8(0);
+            b.push_u8(tos);
+            b.push_u8(254); // main
+            b.push_u8(0);
+            b.push_u8(0);
+            b.push_u8(1); // FR_ACT_TO_TBL
+            b.push_u32(0);
+            if let Some(tid) = table_attr {
+                b.push_attr_u32(15, tid);
+            }
+            if let Some(p) = pref_attr {
+                b.push_attr_u32(6, p);
             }
             match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
                 Ok(_) => 0,
@@ -4147,6 +4717,16 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             }
         }
         _ => {
+            let mut tos_filter: Option<u8> = None;
+            let mut j = if matches!(sub, b"show" | b"list" | b"ls") { 1 } else { 0 };
+            while j < args.len() {
+                if (args[j] == b"tos" || args[j] == b"dsfield") && j + 1 < args.len() {
+                    tos_filter = parse_tos_val(args[j + 1]);
+                    j += 2;
+                } else {
+                    j += 1;
+                }
+            }
             let mut b = NlBuilder::new(RTM_GETRULE, NLM_F_REQUEST | NLM_F_DUMP, 1);
             b.push_u8(if opts.family != 0 { opts.family } else { AF_INET });
             b.push_bytes(&[0u8; 11]);
@@ -4161,6 +4741,10 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                 for m in msgs {
                     if m.payload.len() < 12 { continue; }
                     let p = m.payload;
+                    let tos = p[3];
+                    if let Some(tf) = tos_filter {
+                        if tos != tf { continue; }
+                    }
                     let mut pref = 0u32;
                     let mut table = p[4] as u32;
                     for (at, av) in parse_nlattrs(&p[12..]) {
@@ -4173,6 +4757,9 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                     j.start_object();
                     j.kv_u64("priority", pref as u64);
                     j.kv_str("src", "all");
+                    if tos != 0 {
+                        j.kv_str("tos", &format!("0x{tos:02x}"));
+                    }
                     j.kv_str("table", &route_table_str(table).unwrap_or_else(|| String::from("main")));
                     j.end_object();
                 }
@@ -4183,6 +4770,10 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                 for m in msgs {
                     if m.payload.len() < 12 { continue; }
                     let p = m.payload;
+                    let tos = p[3];
+                    if let Some(tf) = tos_filter {
+                        if tos != tf { continue; }
+                    }
                     let mut pref = 0u32;
                     let mut table = p[4] as u32;
                     let mut src = String::from("all");
@@ -4195,13 +4786,50 @@ fn run_ip_rule(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                         }
                     }
                     let tname = route_table_str(table).unwrap_or_else(|| String::from("main"));
-                    let _ = writeln!(out, "{pref}:\tfrom {src} lookup {tname}");
+                    if tos != 0 {
+                        let _ = writeln!(out, "{pref}:\tfrom {src} tos 0x{tos:02x} lookup {tname}");
+                    } else {
+                        let _ = writeln!(out, "{pref}:\tfrom {src} lookup {tname}");
+                    }
                 }
                 write_out(sys, out.as_bytes());
             }
             0
         }
     }
+}
+
+fn netns_run_dir(sys: &dyn Sys) -> &'static [u8] {
+    if sys.stat(b"/var/run/netns", true).is_ok() {
+        b"/var/run/netns"
+    } else {
+        b"/run/netns"
+    }
+}
+
+fn netns_get_nsid_by_name(sys: &mut dyn Sys, name: &[u8]) -> Option<i32> {
+    let mut p = netns_run_dir(sys).to_vec();
+    p.push(b'/');
+    p.extend_from_slice(name);
+    let fd = sys.open_file_read(&p).ok()?;
+    let mut b = NlBuilder::new(90 /* RTM_GETNSID */, NLM_F_REQUEST, 1);
+    b.push_u8(AF_UNSPEC);
+    b.push_bytes(&[0u8; 3]);
+    b.push_attr_u32(3 /* NETNSA_FD */, fd as u32);
+    let res = nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish());
+    let _ = sys.close_fd(fd);
+    let raw = res.ok()?;
+    let msgs = parse_nlmsgs(&raw).ok()?;
+    for m in msgs {
+        if m.payload.len() >= 4 {
+            for (at, av) in parse_nlattrs(&m.payload[4..]) {
+                if at == 1 && av.len() >= 4 {
+                    return Some(i32::from_ne_bytes([av[0], av[1], av[2], av[3]]));
+                }
+            }
+        }
+    }
+    None
 }
 
 fn run_ip_netns(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
@@ -4224,18 +4852,176 @@ fn run_ip_netns(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                 for n in names {
                     j.start_object();
                     j.kv_bytes("name", &n);
+                    if let Some(id) = netns_get_nsid_by_name(sys, &n) {
+                        if id >= 0 {
+                            j.kv_i64("id", id as i64);
+                        }
+                    }
                     j.end_object();
                 }
                 j.end_array();
                 write_out(sys, j.finish().as_bytes());
             } else {
-                let mut out = Vec::new();
+                let mut out = String::new();
                 for n in names {
-                    out.extend_from_slice(&n);
-                    out.push(b'\n');
+                    let ns_s = String::from_utf8_lossy(&n);
+                    if let Some(id) = netns_get_nsid_by_name(sys, &n) {
+                        if id >= 0 {
+                            let _ = writeln!(out, "{ns_s} (id: {id})");
+                            continue;
+                        }
+                    }
+                    let _ = writeln!(out, "{ns_s}");
                 }
-                write_out(sys, &out);
+                write_out(sys, out.as_bytes());
             }
+            0
+        }
+        b"add" => {
+            let Some(&name) = args.get(1) else {
+                write_err(sys, b"No netns name specified\n");
+                return 255;
+            };
+            let _ = sys.mkdir(b"/run", 0o755);
+            let _ = sys.mkdir(b"/run/netns", 0o755);
+            let _ = sys.mkdir(b"/var/run/netns", 0o755);
+            let mut p = netns_run_dir(sys).to_vec();
+            p.push(b'/');
+            p.extend_from_slice(name);
+            let orig_fd = sys.open_file_read(b"/proc/self/ns/net").ok();
+            if let Err(e) = sys.create_file_excl(&p, 0o444) {
+                if let Some(fd) = orig_fd {
+                    let _ = sys.close_fd(fd);
+                }
+                let msg = format!(
+                    "Cannot create namespace file \"{}\": {}\n",
+                    String::from_utf8_lossy(&p),
+                    strerror_linux(e)
+                );
+                write_err(sys, msg.as_bytes());
+                return 1;
+            }
+            if let Some(ofd) = orig_fd {
+                const CLONE_NEWNET: i32 = 0x4000_0000;
+                const MS_BIND: u64 = 4096;
+                if let Err(e) = sys.unshare_flags(CLONE_NEWNET) {
+                    let _ = sys.setns_fd(ofd, CLONE_NEWNET);
+                    let _ = sys.close_fd(ofd);
+                    let _ = sys.unlink(&p);
+                    let msg = format!(
+                        "Failed to create a new network namespace \"{}\": {}\n",
+                        String::from_utf8_lossy(name),
+                        strerror_linux(e)
+                    );
+                    write_err(sys, msg.as_bytes());
+                    return 1;
+                }
+                let mres = sys.mount_fs(Some(b"/proc/self/ns/net"), &p, Some(b"none"), MS_BIND, None);
+                let _ = sys.setns_fd(ofd, CLONE_NEWNET);
+                let _ = sys.close_fd(ofd);
+                if let Err(e) = mres {
+                    let _ = sys.unlink(&p);
+                    let msg = format!(
+                        "Bind /proc/self/ns/net -> {} failed: {}\n",
+                        String::from_utf8_lossy(&p),
+                        strerror_linux(e)
+                    );
+                    write_err(sys, msg.as_bytes());
+                    return 1;
+                }
+            }
+            0
+        }
+        b"set" => {
+            if args.len() < 3 {
+                write_err(sys, b"Usage: ip netns set NAME NETNSID\n");
+                return 255;
+            }
+            let name = args[1];
+            let nsid: i32 = if args[2] == b"auto" {
+                -1
+            } else if let Some(v) = parse_i64_ascii(args[2]) {
+                if v < 0 {
+                    write_err(sys, b"Invalid \"netnsid\" value\n");
+                    return 255;
+                }
+                v as i32
+            } else {
+                write_err(sys, b"Invalid \"netnsid\" value\n");
+                return 255;
+            };
+            let mut p = netns_run_dir(sys).to_vec();
+            p.push(b'/');
+            p.extend_from_slice(name);
+            let fd = match sys.open_file_read(&p) {
+                Ok(fd) => fd,
+                Err(e) => {
+                    let msg = format!(
+                        "Cannot open network namespace \"{}\": {}\n",
+                        String::from_utf8_lossy(name),
+                        strerror_linux(e)
+                    );
+                    write_err(sys, msg.as_bytes());
+                    return 1;
+                }
+            };
+            let mut b = NlBuilder::new(88 /* RTM_NEWNSID */, NLM_F_REQUEST | NLM_F_ACK, 1);
+            b.push_u8(AF_UNSPEC);
+            b.push_bytes(&[0u8; 3]);
+            b.push_attr(1 /* NETNSA_NSID */, &nsid.to_ne_bytes());
+            b.push_attr_u32(3 /* NETNSA_FD */, fd as u32);
+            let res = nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish());
+            let _ = sys.close_fd(fd);
+            match res {
+                Ok(_) => 0,
+                Err(e) => {
+                    let msg = format!("RTNETLINK answers: {}\n", strerror_linux(e));
+                    write_err(sys, msg.as_bytes());
+                    2
+                }
+            }
+        }
+        b"list-id" => {
+            let entries = sys
+                .read_dir(b"/var/run/netns")
+                .or_else(|_| sys.read_dir(b"/run/netns"))
+                .unwrap_or_default();
+            let mut id_to_name: BTreeMap<i32, Vec<u8>> = BTreeMap::new();
+            for (n, _) in entries {
+                if n == b"." || n == b".." {
+                    continue;
+                }
+                if let Some(id) = netns_get_nsid_by_name(sys, &n) {
+                    if id >= 0 {
+                        id_to_name.insert(id, n);
+                    }
+                }
+            }
+            let mut b = NlBuilder::new(90 /* RTM_GETNSID */, NLM_F_REQUEST | NLM_F_DUMP, 1);
+            b.push_u8(AF_UNSPEC);
+            b.push_bytes(&[0u8; 3]);
+            let raw = match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
+                Ok(r) => r,
+                Err(_) => return 0,
+            };
+            let msgs = parse_nlmsgs(&raw).unwrap_or_default();
+            let mut out = String::new();
+            for m in msgs {
+                if m.payload.len() < 4 {
+                    continue;
+                }
+                for (at, av) in parse_nlattrs(&m.payload[4..]) {
+                    if at == 1 && av.len() >= 4 {
+                        let id = i32::from_ne_bytes([av[0], av[1], av[2], av[3]]);
+                        if let Some(nm) = id_to_name.get(&id) {
+                            let _ = writeln!(out, "nsid {id} (iproute2 netns name: {})", String::from_utf8_lossy(nm));
+                        } else {
+                            let _ = writeln!(out, "nsid {id}");
+                        }
+                    }
+                }
+            }
+            write_out(sys, out.as_bytes());
             0
         }
         b"identify" => {
@@ -4265,8 +5051,10 @@ fn run_ip_netns(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
         }
         b"del" | b"delete" => {
             if let Some(ns) = args.get(1) {
-                let mut p = b"/var/run/netns/".to_vec();
+                let mut p = netns_run_dir(sys).to_vec();
+                p.push(b'/');
                 p.extend_from_slice(ns);
+                let _ = sys.umount_flags(&p, 2);
                 let _ = sys.unlink(&p);
             }
             0
@@ -4274,6 +5062,61 @@ fn run_ip_netns(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
         b"pids" => 0,
         _ => 0,
     }
+}
+
+fn run_ip_monitor(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
+    let mut file_path: Option<&[u8]> = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == b"file" && i + 1 < args.len() {
+            file_path = Some(args[i + 1]);
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    if let Some(fp) = file_path {
+        let data = match sys.read_file(fp) {
+            Ok(d) => d,
+            Err(e) => {
+                let msg = format!(
+                    "Cannot open \"{}\": {}\n",
+                    String::from_utf8_lossy(fp),
+                    strerror_linux(e)
+                );
+                write_err(sys, msg.as_bytes());
+                return 1;
+            }
+        };
+        let mut links = Vec::new();
+        let mut off = 0usize;
+        while off + 16 <= data.len() {
+            let len = u32::from_ne_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as usize;
+            let nl_type = u16::from_ne_bytes([data[off + 4], data[off + 5]]);
+            if len < 16 || off + len > data.len() {
+                break;
+            }
+            let payload = &data[off + 16..off + len];
+            if nl_type == RTM_NEWLINK || nl_type == 17 {
+                if let Some(le) = decode_single_link_nlmsg(payload, sys) {
+                    links.push(le);
+                }
+            }
+            let aligned = (len + 3) & !3;
+            if aligned == 0 {
+                break;
+            }
+            off += aligned;
+        }
+        if !links.is_empty() {
+            let mut render_opts = opts.clone();
+            render_opts.oneline = false;
+            let rendered = render_ip_links(&links, &[], &render_opts, sys);
+            write_out(sys, rendered.as_bytes());
+        }
+        return 0;
+    }
+    run_rtmon_cmd(args, sys)
 }
 
 fn run_ip_tunnel(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
@@ -4681,7 +5524,7 @@ fn run_ip_cmd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         b"maddr" | b"maddress" | b"ma" | b"m" => run_ip_maddr(rest, &opts, sys),
         b"vrf" => run_ip_vrf(rest, &opts, sys),
         b"nexthop" | b"nh" => run_ip_nexthop(rest, &opts, sys),
-        b"monitor" => run_rtmon_cmd(rest, sys),
+        b"monitor" => run_ip_monitor(rest, &opts, sys),
         _ => {
             let msg = format!("Object \"{}\" is unknown, try \"ip help\".\n", String::from_utf8_lossy(obj));
             write_err(sys, msg.as_bytes());
@@ -5250,14 +6093,39 @@ fn run_bridge_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if matches!(sub, b"add" | b"del" | b"delete") {
                 let is_del = sub != b"add";
                 let mut dev: Option<&[u8]> = None;
-                let mut vid: Option<u16> = None;
+                let mut vid_range: Option<(u16, Option<u16>)> = None;
+                let mut tun_range: Option<(u32, Option<u32>)> = None;
                 let mut vflags: u16 = 0;
                 let mut bflags: u16 = 0;
                 let mut k = 1;
                 while k < rest.len() {
                     match rest[k] {
                         b"dev" if k + 1 < rest.len() => { dev = Some(rest[k + 1]); k += 2; }
-                        b"vid" if k + 1 < rest.len() => { vid = parse_u64_ascii(rest[k + 1]).map(|v| v as u16); k += 2; }
+                        b"vid" if k + 1 < rest.len() => {
+                            let vtok = rest[k + 1];
+                            if let Some(dash) = vtok.iter().position(|&b| b == b'-') {
+                                if let (Some(s), Some(e)) = (parse_u64_ascii(&vtok[..dash]), parse_u64_ascii(&vtok[dash + 1..])) {
+                                    vid_range = Some((s as u16, Some(e as u16)));
+                                }
+                            } else if let Some(s) = parse_u64_ascii(vtok) {
+                                vid_range = Some((s as u16, None));
+                            }
+                            k += 2;
+                        }
+                        b"tunnel_info" => {
+                            k += 1;
+                            if k < rest.len() && rest[k] == b"id" && k + 1 < rest.len() {
+                                let ttok = rest[k + 1];
+                                if let Some(dash) = ttok.iter().position(|&b| b == b'-') {
+                                    if let (Some(s), Some(e)) = (parse_u64_ascii(&ttok[..dash]), parse_u64_ascii(&ttok[dash + 1..])) {
+                                        tun_range = Some((s as u32, Some(e as u32)));
+                                    }
+                                } else if let Some(s) = parse_u64_ascii(ttok) {
+                                    tun_range = Some((s as u32, None));
+                                }
+                                k += 2;
+                            }
+                        }
                         b"pvid" => { vflags |= 0x02; k += 1; }
                         b"untagged" => { vflags |= 0x04; k += 1; }
                         b"self" => { bflags |= 0x02; k += 1; }
@@ -5265,7 +6133,7 @@ fn run_bridge_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         _ => k += 1,
                     }
                 }
-                let (Some(d), Some(v)) = (dev, vid) else {
+                let (Some(d), Some((v_start, v_end_opt))) = (dev, vid_range) else {
                     write_err(sys, b"bridge vlan: \"dev\" and \"vid\" required\n");
                     return 255;
                 };
@@ -5282,10 +6150,40 @@ fn run_bridge_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if bflags != 0 {
                     b.push_attr_u16(1, bflags); // IFLA_BRIDGE_FLAGS
                 }
-                let mut vinfo = [0u8; 4];
-                vinfo[0..2].copy_from_slice(&vflags.to_ne_bytes());
-                vinfo[2..4].copy_from_slice(&v.to_ne_bytes());
-                b.push_attr(2, &vinfo); // IFLA_BRIDGE_VLAN_INFO
+                if let Some((t_start, t_end_opt)) = tun_range {
+                    if let (Some(v_end), Some(t_end)) = (v_end_opt, t_end_opt) {
+                        let ti1 = b.start_nested(3);
+                        b.push_attr_u32(1, t_start);
+                        b.push_attr_u16(2, v_start);
+                        b.push_attr_u16(3, 0x08); // RANGE_BEGIN
+                        b.end_nested(ti1);
+                        let ti2 = b.start_nested(3);
+                        b.push_attr_u32(1, t_end);
+                        b.push_attr_u16(2, v_end);
+                        b.push_attr_u16(3, 0x10); // RANGE_END
+                        b.end_nested(ti2);
+                    } else {
+                        let ti = b.start_nested(3);
+                        b.push_attr_u32(1, t_start);
+                        b.push_attr_u16(2, v_start);
+                        b.push_attr_u16(3, 0);
+                        b.end_nested(ti);
+                    }
+                } else if let Some(v_end) = v_end_opt {
+                    let mut v1 = [0u8; 4];
+                    v1[0..2].copy_from_slice(&(vflags | 0x08).to_ne_bytes());
+                    v1[2..4].copy_from_slice(&v_start.to_ne_bytes());
+                    b.push_attr(2, &v1);
+                    let mut v2 = [0u8; 4];
+                    v2[0..2].copy_from_slice(&(vflags | 0x10).to_ne_bytes());
+                    v2[2..4].copy_from_slice(&v_end.to_ne_bytes());
+                    b.push_attr(2, &v2);
+                } else {
+                    let mut vinfo = [0u8; 4];
+                    vinfo[0..2].copy_from_slice(&vflags.to_ne_bytes());
+                    vinfo[2..4].copy_from_slice(&v_start.to_ne_bytes());
+                    b.push_attr(2, &vinfo); // IFLA_BRIDGE_VLAN_INFO
+                }
                 b.end_nested(af);
                 return match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
                     Ok(_) => 0,
@@ -5297,8 +6195,89 @@ fn run_bridge_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
 
+            let is_tunnelshow = sub == b"tunnelshow";
+            let mut dev_filter: Option<&[u8]> = None;
+            let mut k = if matches!(sub, b"show" | b"list" | b"ls" | b"tunnelshow") { 1 } else { 0 };
+            while k < rest.len() {
+                if rest[k] == b"dev" && k + 1 < rest.len() {
+                    dev_filter = Some(rest[k + 1]);
+                    k += 2;
+                } else {
+                    k += 1;
+                }
+            }
             let ext_mask = if compressvlans { 1 << 2 } else { 1 << 1 };
-            let links = dump_links_nl_or_sys(sys, AF_BRIDGE, Some(ext_mask)).unwrap_or_default();
+            let mut links = dump_links_nl_or_sys(sys, AF_BRIDGE, Some(ext_mask)).unwrap_or_default();
+            if let Some(df) = dev_filter {
+                links.retain(|l| l.name.as_slice() == df);
+            }
+            if is_tunnelshow {
+                let collapse = |tuns: &[(u16, u32, u16)]| -> Vec<(u16, Option<u16>, u32, Option<u32>)> {
+                    let mut res = Vec::new();
+                    let mut range_start: Option<(u32, u16)> = None;
+                    for &(tf, tid, tvid) in tuns {
+                        if (tf & 0x08) != 0 {
+                            range_start = Some((tid, tvid));
+                        } else if (tf & 0x10) != 0 {
+                            if let Some((st_id, st_vid)) = range_start.take() {
+                                res.push((st_vid, Some(tvid), st_id, Some(tid)));
+                            } else {
+                                res.push((tvid, None, tid, None));
+                            }
+                        } else {
+                            range_start = None;
+                            res.push((tvid, None, tid, None));
+                        }
+                    }
+                    res
+                };
+                if json {
+                    let mut j = JsonOut::new(pretty);
+                    j.start_array();
+                    for l in &links {
+                        let rows = collapse(&l.vlan_tunnels);
+                        if rows.is_empty() { continue; }
+                        j.start_object();
+                        j.kv_bytes("ifname", &l.name);
+                        j.key("tunnels");
+                        j.start_array();
+                        for (vs, ve, ts, te) in rows {
+                            j.start_object();
+                            j.kv_u64("vlan", vs as u64);
+                            if let Some(v_e) = ve { j.kv_u64("vlanEnd", v_e as u64); }
+                            j.kv_u64("tunid", ts as u64);
+                            if let Some(t_e) = te { j.kv_u64("tunidEnd", t_e as u64); }
+                            j.end_object();
+                        }
+                        j.end_array();
+                        j.after_obj_val();
+                        j.end_object();
+                    }
+                    j.end_array();
+                    write_out(sys, j.finish().as_bytes());
+                } else {
+                    let mut out = String::new();
+                    out.push_str("port              vlan-id    tunnel-id\n");
+                    for l in &links {
+                        let pname = String::from_utf8_lossy(&l.name);
+                        let rows = collapse(&l.vlan_tunnels);
+                        for (idx, (vs, ve, ts, te)) in rows.into_iter().enumerate() {
+                            let pcol = if idx == 0 { pname.as_ref() } else { "" };
+                            let vid_s = match ve {
+                                Some(v_e) => format!("{vs}-{v_e}"),
+                                None => format!("{vs}"),
+                            };
+                            let tun_s = match te {
+                                Some(t_e) => format!("{ts}-{t_e}"),
+                                None => format!("{ts}"),
+                            };
+                            let _ = writeln!(out, "{pcol:<17} {vid_s:<10} {tun_s}");
+                        }
+                    }
+                    write_out(sys, out.as_bytes());
+                }
+                return 0;
+            }
             if json {
                 let mut j = JsonOut::new(pretty);
                 j.start_array();
@@ -5402,7 +6381,9 @@ struct TcItem {
     ifindex: i32,
     handle: u32,
     parent: u32,
+    info: u32,
     kind: Vec<u8>,
+    extra_text: String,
     bytes: u64,
     packets: u64,
     drops: u32,
@@ -5411,6 +6392,538 @@ struct TcItem {
     qlen: u32,
     backlog: u32,
     has_stats: bool,
+}
+
+fn tc_parse_eth_proto(s: &[u8]) -> Option<u16> {
+    match s {
+        b"all" => Some(0x0003),
+        b"ip" | b"ipv4" => Some(0x0800),
+        b"ipv6" => Some(0x86dd),
+        b"802.1Q" | b"802.1q" => Some(0x8100),
+        b"802.1ad" => Some(0x88a8),
+        b"mpls_uc" => Some(0x8847),
+        b"mpls_mc" => Some(0x8848),
+        _ => parse_hex_u32(s)
+            .or_else(|| parse_u64_ascii(s).map(|v| v as u32))
+            .map(|v| v as u16),
+    }
+}
+
+fn tc_format_eth_proto(p: u16) -> String {
+    match p {
+        0x0003 => String::from("all"),
+        0x0800 => String::from("ip"),
+        0x86dd => String::from("ipv6"),
+        0x8100 => String::from("802.1Q"),
+        0x88a8 => String::from("802.1ad"),
+        0x8847 => String::from("mpls_uc"),
+        0x8848 => String::from("mpls_mc"),
+        other => format!("0x{other:04x}"),
+    }
+}
+
+fn tc_action_ctrl_name(act: i32) -> &'static str {
+    match act {
+        0 => "pass",
+        1 => "reclassify",
+        2 => "drop",
+        3 => "pipe",
+        4 => "stolen",
+        5 => "queued",
+        6 => "repeat",
+        7 => "redirect",
+        8 => "trap",
+        _ => "continue",
+    }
+}
+
+fn tc_parse_action_ctrl(s: &[u8]) -> Option<i32> {
+    match s {
+        b"pass" | b"ok" => Some(0),
+        b"reclassify" => Some(1),
+        b"drop" | b"shot" => Some(2),
+        b"pipe" => Some(3),
+        b"continue" => Some(-1),
+        _ => None,
+    }
+}
+
+fn tc_parse_u32_any(s: &[u8]) -> Option<u32> {
+    if s.starts_with(b"0x") || s.starts_with(b"0X") {
+        parse_hex_u32(s)
+    } else {
+        parse_u64_ascii(s).map(|v| v as u32)
+    }
+}
+
+fn tc_pack_pedit_key(
+    len: u8,
+    retain: u32,
+    mut off: u32,
+    val_in: u32,
+    mask_in: u32,
+) -> Option<(u32, u32, u32)> {
+    let (val_h, mask_h) = match len {
+        4 => {
+            if (off & 3) != 0 {
+                return None;
+            }
+            (val_in & retain, mask_in | !retain)
+        }
+        2 => {
+            let ind = (off & 3) as usize;
+            if ind == 3 {
+                return None;
+            }
+            let m = [0x0000_FFFFu32, 0xFF00_00FF, 0xFFFF_0000];
+            let stride = 8 * (2 - ind);
+            off &= !3;
+            (
+                (val_in & retain) << stride,
+                ((mask_in | !retain) << stride) | m[ind],
+            )
+        }
+        1 => {
+            let ind = (off & 3) as usize;
+            let m = [0x00FF_FFFFu32, 0xFF00_FFFF, 0xFFFF_00FF, 0xFFFF_FF00];
+            let stride = 8 * (3 - ind);
+            off &= !3;
+            (
+                (val_in & retain) << stride,
+                ((mask_in | !retain) << stride) | m[ind],
+            )
+        }
+        _ => return None,
+    };
+    Some((off, val_h, mask_h))
+}
+
+fn tc_push_gen(buf: &mut Vec<u8>, action: i32) {
+    buf.extend_from_slice(&0u32.to_ne_bytes()); // index
+    buf.extend_from_slice(&0u32.to_ne_bytes()); // capab
+    buf.extend_from_slice(&action.to_ne_bytes());
+    buf.extend_from_slice(&0i32.to_ne_bytes()); // refcnt
+    buf.extend_from_slice(&0i32.to_ne_bytes()); // bindcnt
+}
+
+fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
+    let act_nest = b.start_nested(act_attr);
+    let mut slot = 1u16;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i] == b"action" {
+            i += 1;
+            continue;
+        }
+        let kind = tokens[i];
+        i += 1;
+        let slot_nest = b.start_nested(slot);
+        slot += 1;
+        match kind {
+            b"pass" | b"ok" | b"drop" | b"shot" | b"pipe" | b"reclassify" | b"continue" => {
+                b.push_attr_str(1, b"gact");
+                let opts_nest = b.start_nested(2);
+                let act = tc_parse_action_ctrl(kind).unwrap_or(0);
+                let mut parms = Vec::with_capacity(20);
+                tc_push_gen(&mut parms, act);
+                b.push_attr(2, &parms);
+                b.end_nested(opts_nest);
+            }
+            b"gact" => {
+                b.push_attr_str(1, b"gact");
+                let opts_nest = b.start_nested(2);
+                let mut act = 0i32;
+                if i < tokens.len() {
+                    if let Some(c) = tc_parse_action_ctrl(tokens[i]) {
+                        act = c;
+                        i += 1;
+                    }
+                }
+                let mut parms = Vec::with_capacity(20);
+                tc_push_gen(&mut parms, act);
+                b.push_attr(2, &parms);
+                b.end_nested(opts_nest);
+            }
+            b"mpls" => {
+                b.push_attr_str(1, b"mpls");
+                let opts_nest = b.start_nested(2);
+                let mut m_action = 0i32;
+                let mut proto: Option<u16> = None;
+                let mut label: Option<u32> = None;
+                let mut tc_val: Option<u8> = None;
+                let mut ttl_val: Option<u8> = None;
+                let mut bos_val: Option<u8> = None;
+                let mut ctrl = 3i32; // TC_ACT_PIPE
+                while i < tokens.len() && tokens[i] != b"action" {
+                    match tokens[i] {
+                        b"pop" => { m_action = 1; i += 1; }
+                        b"push" => { m_action = 2; i += 1; }
+                        b"modify" => { m_action = 3; i += 1; }
+                        b"dec_ttl" => { m_action = 4; i += 1; }
+                        b"mac_push" => { m_action = 5; i += 1; }
+                        b"protocol" if i + 1 < tokens.len() => {
+                            proto = tc_parse_eth_proto(tokens[i + 1]);
+                            i += 2;
+                        }
+                        b"label" if i + 1 < tokens.len() => {
+                            label = tc_parse_u32_any(tokens[i + 1]);
+                            i += 2;
+                        }
+                        b"tc" if i + 1 < tokens.len() => {
+                            tc_val = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u8);
+                            i += 2;
+                        }
+                        b"ttl" if i + 1 < tokens.len() => {
+                            ttl_val = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u8);
+                            i += 2;
+                        }
+                        b"bos" if i + 1 < tokens.len() => {
+                            bos_val = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u8);
+                            i += 2;
+                        }
+                        other => {
+                            if let Some(c) = tc_parse_action_ctrl(other) {
+                                ctrl = c;
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+                let mut parms = Vec::with_capacity(24);
+                tc_push_gen(&mut parms, ctrl);
+                parms.extend_from_slice(&m_action.to_ne_bytes());
+                b.push_attr(2, &parms); // TCA_MPLS_PARMS
+                if let Some(p) = proto { b.push_attr(4, &p.to_be_bytes()); }
+                if let Some(l) = label { b.push_attr_u32(5, l); }
+                if let Some(t) = tc_val { b.push_attr_u8(6, t); }
+                if let Some(tl) = ttl_val { b.push_attr_u8(7, tl); }
+                if let Some(bs) = bos_val { b.push_attr_u8(8, bs); }
+                b.end_nested(opts_nest);
+            }
+            b"vlan" => {
+                b.push_attr_str(1, b"vlan");
+                let opts_nest = b.start_nested(2);
+                let mut v_action = 0i32;
+                let mut vid: Option<u16> = None;
+                let mut proto: Option<u16> = None;
+                let mut prio: Option<u8> = None;
+                let mut dst_mac: Option<[u8; 6]> = None;
+                let mut src_mac: Option<[u8; 6]> = None;
+                let mut ctrl = 3i32; // TC_ACT_PIPE
+                while i < tokens.len() && tokens[i] != b"action" {
+                    match tokens[i] {
+                        b"pop" => { v_action = 1; i += 1; }
+                        b"push" => { v_action = 2; i += 1; }
+                        b"modify" => { v_action = 3; i += 1; }
+                        b"pop_eth" => { v_action = 4; i += 1; }
+                        b"push_eth" => { v_action = 5; i += 1; }
+                        b"id" if i + 1 < tokens.len() => {
+                            vid = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u16);
+                            i += 2;
+                        }
+                        b"protocol" if i + 1 < tokens.len() => {
+                            proto = tc_parse_eth_proto(tokens[i + 1]);
+                            i += 2;
+                        }
+                        b"priority" if i + 1 < tokens.len() => {
+                            prio = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u8);
+                            i += 2;
+                        }
+                        b"dst_mac" if i + 1 < tokens.len() => {
+                            dst_mac = parse_mac_str(tokens[i + 1]);
+                            i += 2;
+                        }
+                        b"src_mac" if i + 1 < tokens.len() => {
+                            src_mac = parse_mac_str(tokens[i + 1]);
+                            i += 2;
+                        }
+                        other => {
+                            if let Some(c) = tc_parse_action_ctrl(other) {
+                                ctrl = c;
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+                let mut parms = Vec::with_capacity(24);
+                tc_push_gen(&mut parms, ctrl);
+                parms.extend_from_slice(&v_action.to_ne_bytes());
+                b.push_attr(2, &parms); // TCA_VLAN_PARMS
+                if let Some(v) = vid { b.push_attr_u16(3, v); }
+                if let Some(p) = proto { b.push_attr(4, &p.to_be_bytes()); }
+                if let Some(pr) = prio { b.push_attr_u8(6, pr); }
+                if let Some(dm) = dst_mac { b.push_attr(7, &dm); }
+                if let Some(sm) = src_mac { b.push_attr(8, &sm); }
+                b.end_nested(opts_nest);
+            }
+            b"pedit" => {
+                b.push_attr_str(1, b"pedit");
+                let opts_nest = b.start_nested(2);
+                let mut keys: Vec<(u32, u32, u32)> = Vec::new();
+                let mut ctrl = 0i32; // TC_ACT_OK
+                while i < tokens.len() && tokens[i] != b"action" {
+                    if tokens[i] == b"munge" {
+                        i += 1;
+                        continue;
+                    }
+                    if let Some(c) = tc_parse_action_ctrl(tokens[i]) {
+                        ctrl = c;
+                        i += 1;
+                        continue;
+                    }
+                    let mut off = 0u32;
+                    let mut len = 4u8;
+                    let mut retain = 0xFFFF_FFFFu32;
+                    let mut is_ipv4 = false;
+                    let mut valid = false;
+                    if tokens[i] == b"offset" && i + 2 < tokens.len() {
+                        if let Some(o) = tc_parse_u32_any(tokens[i + 1]) {
+                            off = o;
+                            match tokens[i + 2] {
+                                b"u32" => { len = 4; retain = 0xFFFF_FFFF; valid = true; }
+                                b"u16" => { len = 2; retain = 0xFFFF; valid = true; }
+                                b"u8" => { len = 1; retain = 0xFF; valid = true; }
+                                _ => {}
+                            }
+                            i += 3;
+                        } else {
+                            i += 1;
+                        }
+                    } else if tokens[i] == b"ip" && i + 1 < tokens.len() {
+                        let fld = tokens[i + 1];
+                        i += 2;
+                        valid = true;
+                        match fld {
+                            b"src" => { off = 12; len = 4; retain = 0xFFFF_FFFF; is_ipv4 = true; }
+                            b"dst" => { off = 16; len = 4; retain = 0xFFFF_FFFF; is_ipv4 = true; }
+                            b"tos" | b"dsfield" => { off = 1; len = 1; retain = 0xFF; }
+                            b"ihl" => { off = 0; len = 1; retain = 0x0F; }
+                            b"ttl" => { off = 8; len = 1; retain = 0xFF; }
+                            b"protocol" => { off = 9; len = 1; retain = 0xFF; }
+                            b"nofrag" => { off = 6; len = 1; retain = 0x3F; }
+                            b"firstfrag" => { off = 6; len = 1; retain = 0x1F; }
+                            b"ce" => { off = 6; len = 1; retain = 0x80; }
+                            b"df" => { off = 6; len = 1; retain = 0x40; }
+                            b"mf" => { off = 6; len = 1; retain = 0x20; }
+                            b"dport" => { off = 22; len = 2; retain = 0xFFFF; }
+                            b"sport" => { off = 20; len = 2; retain = 0xFFFF; }
+                            b"icmp_type" | b"icmp_code" => { off = 20; len = 1; retain = 0xFF; }
+                            _ => { valid = false; }
+                        }
+                    } else {
+                        i += 1;
+                    }
+                    if valid && i < tokens.len() {
+                        let cmd_tok = tokens[i];
+                        let o_mask = match len {
+                            4 => 0xFFFF_FFFFu32,
+                            2 => 0xFFFF,
+                            _ => 0xFF,
+                        };
+                        let mut val_in = 0u32;
+                        let mut mask_in = 0u32;
+                        match cmd_tok {
+                            b"set" if i + 1 < tokens.len() => {
+                                if is_ipv4 {
+                                    if let Some(ip4) = parse_ipv4_str(tokens[i + 1]) {
+                                        val_in = u32::from_be_bytes(ip4);
+                                    }
+                                } else {
+                                    val_in = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                                }
+                                i += 2;
+                            }
+                            b"invert" => {
+                                val_in = o_mask;
+                                mask_in = o_mask;
+                                i += 1;
+                            }
+                            b"clear" => {
+                                i += 1;
+                            }
+                            b"preserve" => {
+                                retain = 0;
+                                i += 1;
+                            }
+                            _ => { i += 1; }
+                        }
+                        if i + 1 < tokens.len() && tokens[i] == b"retain" {
+                            if let Some(r) = tc_parse_u32_any(tokens[i + 1]) {
+                                retain = r;
+                            }
+                            i += 2;
+                        }
+                        if let Some(packed) = tc_pack_pedit_key(len, retain, off, val_in, mask_in) {
+                            keys.push(packed);
+                        }
+                    }
+                }
+                let mut parms = Vec::with_capacity(24 + keys.len() * 24);
+                tc_push_gen(&mut parms, ctrl);
+                parms.push(keys.len() as u8);
+                parms.push(0); // flags
+                parms.push(0); // pad
+                parms.push(0); // pad
+                for (k_off, k_val, k_mask) in &keys {
+                    parms.extend_from_slice(&k_mask.to_be_bytes());
+                    parms.extend_from_slice(&k_val.to_be_bytes());
+                    parms.extend_from_slice(&k_off.to_ne_bytes());
+                    parms.extend_from_slice(&0u32.to_ne_bytes()); // at
+                    parms.extend_from_slice(&0u32.to_ne_bytes()); // offmask
+                    parms.extend_from_slice(&0u32.to_ne_bytes()); // shift
+                }
+                b.push_attr(2, &parms); // TCA_PEDIT_PARMS
+                b.end_nested(opts_nest);
+            }
+            other => {
+                b.push_attr_str(1, other);
+                while i < tokens.len() && tokens[i] != b"action" {
+                    i += 1;
+                }
+            }
+        }
+        b.end_nested(slot_nest);
+    }
+    b.end_nested(act_nest);
+}
+
+fn tc_decode_actions_text(av: &[u8], out: &mut String) {
+    for (slot, sv) in parse_nlattrs(av) {
+        let mut akind: &[u8] = b"";
+        let mut aopts: &[u8] = b"";
+        for (at, adv) in parse_nlattrs(sv) {
+            match at {
+                1 => akind = attr_cstr(adv),
+                2 => aopts = adv,
+                _ => {}
+            }
+        }
+        match akind {
+            b"gact" => {
+                let mut act = 0i32;
+                for (gt, gv) in parse_nlattrs(aopts) {
+                    if gt == 2 && gv.len() >= 12 {
+                        act = i32::from_ne_bytes([gv[8], gv[9], gv[10], gv[11]]);
+                    }
+                }
+                let _ = write!(out, "\n\taction order {slot}: gact action {}", tc_action_ctrl_name(act));
+            }
+            b"mpls" => {
+                let mut act = 3i32;
+                let mut m_act = 0i32;
+                let mut proto: Option<u16> = None;
+                let mut label: Option<u32> = None;
+                let mut tc_v: Option<u8> = None;
+                let mut ttl_v: Option<u8> = None;
+                let mut bos_v: Option<u8> = None;
+                for (mt, mv) in parse_nlattrs(aopts) {
+                    match mt {
+                        2 if mv.len() >= 24 => {
+                            act = i32::from_ne_bytes([mv[8], mv[9], mv[10], mv[11]]);
+                            m_act = i32::from_ne_bytes([mv[20], mv[21], mv[22], mv[23]]);
+                        }
+                        4 if mv.len() >= 2 => proto = Some(u16::from_be_bytes([mv[0], mv[1]])),
+                        5 => label = attr_u32(mv),
+                        6 => tc_v = attr_u8(mv),
+                        7 => ttl_v = attr_u8(mv),
+                        8 => bos_v = attr_u8(mv),
+                        _ => {}
+                    }
+                }
+                let mname = match m_act {
+                    1 => "pop",
+                    2 => "push",
+                    3 => "modify",
+                    4 => "dec_ttl",
+                    5 => "mac_push",
+                    _ => "unknown",
+                };
+                let _ = write!(out, "\n\taction order {slot}: mpls  {mname}");
+                if let Some(p) = proto {
+                    let _ = write!(out, " protocol {}", tc_format_eth_proto(p));
+                }
+                if let Some(l) = label {
+                    let _ = write!(out, " label {l}");
+                }
+                if let Some(t) = tc_v {
+                    let _ = write!(out, " tc {t}");
+                }
+                if let Some(bs) = bos_v {
+                    let _ = write!(out, " bos {bs}");
+                }
+                if let Some(tl) = ttl_v {
+                    let _ = write!(out, " ttl {tl}");
+                }
+                let _ = write!(out, " {}", tc_action_ctrl_name(act));
+            }
+            b"vlan" => {
+                let mut act = 3i32;
+                let mut v_act = 0i32;
+                let mut vid: Option<u16> = None;
+                let mut proto: Option<u16> = None;
+                let mut prio: Option<u8> = None;
+                let mut dst_mac: Option<Vec<u8>> = None;
+                let mut src_mac: Option<Vec<u8>> = None;
+                for (vt, vv) in parse_nlattrs(aopts) {
+                    match vt {
+                        2 if vv.len() >= 24 => {
+                            act = i32::from_ne_bytes([vv[8], vv[9], vv[10], vv[11]]);
+                            v_act = i32::from_ne_bytes([vv[20], vv[21], vv[22], vv[23]]);
+                        }
+                        3 => vid = attr_u16(vv),
+                        4 if vv.len() >= 2 => proto = Some(u16::from_be_bytes([vv[0], vv[1]])),
+                        6 => prio = attr_u8(vv),
+                        7 if vv.len() >= 6 => dst_mac = Some(vv[..6].to_vec()),
+                        8 if vv.len() >= 6 => src_mac = Some(vv[..6].to_vec()),
+                        _ => {}
+                    }
+                }
+                let vname = match v_act {
+                    1 => "pop",
+                    2 => "push",
+                    3 => "modify",
+                    4 => "pop_eth",
+                    5 => "push_eth",
+                    _ => "unknown",
+                };
+                let _ = write!(out, "\n\taction order {slot}: vlan  {vname}");
+                if let Some(v) = vid {
+                    let _ = write!(out, " id {v}");
+                }
+                if let Some(p) = proto {
+                    let _ = write!(out, " protocol {}", tc_format_eth_proto(p));
+                }
+                if let Some(pr) = prio {
+                    let _ = write!(out, " priority {pr}");
+                }
+                if let Some(ref dm) = dst_mac {
+                    let _ = write!(out, " dst_mac {}", format_mac(dm));
+                }
+                if let Some(ref sm) = src_mac {
+                    let _ = write!(out, " src_mac {}", format_mac(sm));
+                }
+                let _ = write!(out, " {}", tc_action_ctrl_name(act));
+            }
+            b"pedit" => {
+                for (pt, pv) in parse_nlattrs(aopts) {
+                    if (pt == 2 || pt == 4) && pv.len() >= 24 {
+                        let act = i32::from_ne_bytes([pv[8], pv[9], pv[10], pv[11]]);
+                        let nkeys = pv[20] as usize;
+                        let _ = write!(out, "\n\taction order {slot}: pedit action {} keys {nkeys}", tc_action_ctrl_name(act));
+                        for kidx in 0..nkeys {
+                            let base = 24 + kidx * 24;
+                            if base + 24 > pv.len() { break; }
+                            let mask = u32::from_be_bytes([pv[base], pv[base + 1], pv[base + 2], pv[base + 3]]);
+                            let val = u32::from_be_bytes([pv[base + 4], pv[base + 5], pv[base + 6], pv[base + 7]]);
+                            let off = u32::from_ne_bytes([pv[base + 8], pv[base + 9], pv[base + 10], pv[base + 11]]);
+                            let _ = write!(out, "\n\t key #{kidx}  at {off}: val {val:08x} mask {mask:08x}");
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn decode_tc_msgs(raw: &[u8]) -> Result<Vec<TcItem>, i32> {
@@ -5425,7 +6938,9 @@ fn decode_tc_msgs(raw: &[u8]) -> Result<Vec<TcItem>, i32> {
             ifindex: i32::from_ne_bytes([p[4], p[5], p[6], p[7]]),
             handle: u32::from_ne_bytes([p[8], p[9], p[10], p[11]]),
             parent: u32::from_ne_bytes([p[12], p[13], p[14], p[15]]),
+            info: u32::from_ne_bytes([p[16], p[17], p[18], p[19]]),
             kind: Vec::new(),
+            extra_text: String::new(),
             bytes: 0,
             packets: 0,
             drops: 0,
@@ -5435,9 +6950,11 @@ fn decode_tc_msgs(raw: &[u8]) -> Result<Vec<TcItem>, i32> {
             backlog: 0,
             has_stats: false,
         };
+        let mut opts_bytes: Option<&[u8]> = None;
         for (at, av) in parse_nlattrs(&p[20..]) {
             match at {
                 1 => item.kind = attr_cstr(av).to_vec(),
+                2 => opts_bytes = Some(av),
                 3 if av.len() >= 32 => {
                     item.has_stats = true;
                     item.bytes = u64::from_ne_bytes(av[0..8].try_into().unwrap_or([0; 8]));
@@ -5460,6 +6977,59 @@ fn decode_tc_msgs(raw: &[u8]) -> Result<Vec<TcItem>, i32> {
                             item.drops = u32::from_ne_bytes(sv[8..12].try_into().unwrap_or([0; 4]));
                             item.requeues = u32::from_ne_bytes(sv[12..16].try_into().unwrap_or([0; 4]));
                             item.overlimits = u32::from_ne_bytes(sv[16..20].try_into().unwrap_or([0; 4]));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(ob) = opts_bytes {
+            match item.kind.as_slice() {
+                b"flower" => {
+                    let mut act_av: Option<&[u8]> = None;
+                    for (ft, fv) in parse_nlattrs(ob) {
+                        match ft {
+                            3 => act_av = Some(fv),
+                            67 => if let Some(v) = attr_u8(fv) { let _ = write!(item.extra_text, "\n  mpls_ttl {v}"); },
+                            68 => if let Some(v) = attr_u8(fv) { let _ = write!(item.extra_text, "\n  mpls_bos {v}"); },
+                            69 => if let Some(v) = attr_u8(fv) { let _ = write!(item.extra_text, "\n  mpls_tc {v}"); },
+                            70 => if let Some(v) = attr_u32(fv) { let _ = write!(item.extra_text, "\n  mpls_label {v}"); },
+                            99 => {
+                                item.extra_text.push_str("\n  mpls");
+                                for (ot, ov) in parse_nlattrs(fv) {
+                                    if ot == 1 {
+                                        item.extra_text.push_str("\n    lse");
+                                        for (lt, lv) in parse_nlattrs(ov) {
+                                            match lt {
+                                                1 => if let Some(v) = attr_u8(lv) { let _ = write!(item.extra_text, " depth {v}"); },
+                                                5 => if let Some(v) = attr_u32(lv) { let _ = write!(item.extra_text, " label {v}"); },
+                                                4 => if let Some(v) = attr_u8(lv) { let _ = write!(item.extra_text, " tc {v}"); },
+                                                3 => if let Some(v) = attr_u8(lv) { let _ = write!(item.extra_text, " bos {v}"); },
+                                                2 => if let Some(v) = attr_u8(lv) { let _ = write!(item.extra_text, " ttl {v}"); },
+                                                _ => {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(aav) = act_av {
+                        tc_decode_actions_text(aav, &mut item.extra_text);
+                    }
+                }
+                b"matchall" => {
+                    for (mt, mv) in parse_nlattrs(ob) {
+                        if mt == 3 {
+                            tc_decode_actions_text(mv, &mut item.extra_text);
+                        }
+                    }
+                }
+                b"u32" => {
+                    for (ut, uv) in parse_nlattrs(ob) {
+                        if ut == 6 {
+                            tc_decode_actions_text(uv, &mut item.extra_text);
                         }
                     }
                 }
@@ -5552,21 +7122,50 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let rest = if i + 1 <= args.len() { &args[i + 1..] } else { &[] };
     let sub = rest.first().copied().unwrap_or(b"show");
 
-    match obj {
-        b"qdisc" | b"class" | b"filter" | b"action" | b"actions" => {
+    let norm_obj = match obj {
+        b"qdisc" | b"qd" | b"q" => b"qdisc".as_slice(),
+        b"class" | b"cl" | b"c" => b"class".as_slice(),
+        b"filter" | b"filt" | b"f" => b"filter".as_slice(),
+        b"action" | b"actions" | b"act" | b"a" => b"action".as_slice(),
+        other => other,
+    };
+
+    match norm_obj {
+        b"qdisc" | b"class" | b"filter" | b"action" => {
+            let is_qdisc = norm_obj == b"qdisc";
+            let is_filter = norm_obj == b"filter";
             if matches!(sub, b"add" | b"replace" | b"change" | b"del" | b"delete") {
                 let is_del = matches!(sub, b"del" | b"delete");
                 let mut dev: Option<&[u8]> = None;
                 let mut parent = 0u32;
                 let mut handle = 0u32;
+                let mut prio: u16 = 0;
+                let mut proto: u16 = 0x0003; // ETH_P_ALL
                 let mut kind: Option<&[u8]> = None;
+                let mut kind_args: &[&[u8]] = &[];
                 let mut k = 1;
                 while k < rest.len() {
                     match rest[k] {
                         b"dev" if k + 1 < rest.len() => { dev = Some(rest[k + 1]); k += 2; }
                         b"root" => { parent = 0xFFFF_FFFF; k += 1; }
-                        b"ingress" => { parent = 0xFFFF_FFF1; if kind.is_none() { kind = Some(b"ingress"); } k += 1; }
-                        b"clsact" => { parent = 0xFFFF_FFF2; if kind.is_none() { kind = Some(b"clsact"); } k += 1; }
+                        b"ingress" => {
+                            parent = 0xFFFF_FFF1;
+                            if is_qdisc && kind.is_none() {
+                                kind = Some(b"ingress");
+                            }
+                            k += 1;
+                        }
+                        b"egress" => {
+                            parent = 0xFFFF_FFF3;
+                            k += 1;
+                        }
+                        b"clsact" => {
+                            parent = 0xFFFF_FFF2;
+                            if is_qdisc && kind.is_none() {
+                                kind = Some(b"clsact");
+                            }
+                            k += 1;
+                        }
                         b"parent" if k + 1 < rest.len() => {
                             parent = parse_tc_handle(rest[k + 1]).unwrap_or(0);
                             k += 2;
@@ -5575,16 +7174,28 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             handle = parse_tc_handle(rest[k + 1]).unwrap_or(0);
                             k += 2;
                         }
+                        b"pref" | b"prio" | b"priority" if k + 1 < rest.len() => {
+                            prio = tc_parse_u32_any(rest[k + 1]).unwrap_or(0) as u16;
+                            k += 2;
+                        }
+                        b"protocol" | b"proto" if k + 1 < rest.len() => {
+                            if let Some(p) = tc_parse_eth_proto(rest[k + 1]) {
+                                proto = p;
+                            }
+                            k += 2;
+                        }
                         other => {
                             if kind.is_none() && !other.starts_with(b"-") {
                                 kind = Some(other);
+                                kind_args = &rest[k + 1..];
+                                break;
                             }
                             k += 1;
                         }
                     }
                 }
                 let ifindex = dev.and_then(|d| ifname_to_index(sys, d)).unwrap_or(0);
-                let base_type = match obj {
+                let base_type = match norm_obj {
                     b"qdisc" => if is_del { RTM_DELQDISC } else { RTM_NEWQDISC },
                     b"class" => if is_del { RTM_DELTCLASS } else { RTM_NEWTCLASS },
                     b"filter" => if is_del { RTM_DELFILTER } else { RTM_NEWFILTER },
@@ -5599,6 +7210,12 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else {
                     NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
                 };
+                let tcm_info = if is_filter {
+                    let proto_be = u16::from_ne_bytes(proto.to_be_bytes()) as u32;
+                    ((prio as u32) << 16) | proto_be
+                } else {
+                    0
+                };
                 let mut b = NlBuilder::new(base_type, flags, 1);
                 b.push_u8(AF_UNSPEC);
                 b.push_u8(0);
@@ -5606,9 +7223,143 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b.push_i32(ifindex);
                 b.push_u32(handle);
                 b.push_u32(parent);
-                b.push_u32(0);
+                b.push_u32(tcm_info);
                 if let Some(kd) = kind {
                     b.push_attr_str(1, kd);
+                    if is_filter && !is_del {
+                        match kd {
+                            b"matchall" => {
+                                let opts_nest = b.start_nested(2); // TCA_OPTIONS
+                                if let Some(act_pos) = kind_args.iter().position(|&t| t == b"action") {
+                                    tc_encode_actions(&mut b, 3 /* TCA_MATCHALL_ACT */, &kind_args[act_pos..]);
+                                }
+                                b.end_nested(opts_nest);
+                            }
+                            b"u32" => {
+                                let opts_nest = b.start_nested(2); // TCA_OPTIONS
+                                let act_pos = kind_args.iter().position(|&t| t == b"action");
+                                let match_end = act_pos.unwrap_or(kind_args.len());
+                                let match_args = &kind_args[..match_end];
+                                let mut sel = Vec::with_capacity(32);
+                                sel.push(1); // TC_U32_TERMINAL
+                                sel.push(0); // offshift
+                                sel.push(1); // nkeys
+                                sel.push(0); // pad / align
+                                sel.extend_from_slice(&[0u8; 12]); // offmask, off, offoff, hoff, hmask
+                                let mut key_val = 0u32;
+                                let mut key_mask = 0u32;
+                                if let Some(mp) = match_args.iter().position(|&t| t == b"u32") {
+                                    if mp + 2 < match_args.len() {
+                                        key_val = tc_parse_u32_any(match_args[mp + 1]).unwrap_or(0);
+                                        key_mask = tc_parse_u32_any(match_args[mp + 2]).unwrap_or(0);
+                                    }
+                                }
+                                sel.extend_from_slice(&key_mask.to_be_bytes());
+                                sel.extend_from_slice(&key_val.to_be_bytes());
+                                sel.extend_from_slice(&0i32.to_ne_bytes());
+                                sel.extend_from_slice(&0i32.to_ne_bytes());
+                                b.push_attr(5 /* TCA_U32_SEL */, &sel);
+                                if let Some(ap) = act_pos {
+                                    tc_encode_actions(&mut b, 6 /* TCA_U32_ACT */, &kind_args[ap..]);
+                                }
+                                b.end_nested(opts_nest);
+                            }
+                            b"flower" => {
+                                let opts_nest = b.start_nested(2); // TCA_OPTIONS
+                                if proto != 0x0003 {
+                                    b.push_attr(8 /* TCA_FLOWER_KEY_ETH_TYPE */, &proto.to_be_bytes());
+                                }
+                                let act_pos = kind_args.iter().position(|&t| t == b"action");
+                                let fl_end = act_pos.unwrap_or(kind_args.len());
+                                let fl = &kind_args[..fl_end];
+                                let mut mpls_opts_lse: Vec<(u8, Option<u32>, Option<u8>, Option<u8>, Option<u8>)> = Vec::new();
+                                let mut j = 0usize;
+                                while j < fl.len() {
+                                    match fl[j] {
+                                        b"mpls_ttl" if j + 1 < fl.len() => {
+                                            if let Some(v) = tc_parse_u32_any(fl[j + 1]) {
+                                                b.push_attr_u8(67, v as u8);
+                                            }
+                                            j += 2;
+                                        }
+                                        b"mpls_bos" if j + 1 < fl.len() => {
+                                            if let Some(v) = tc_parse_u32_any(fl[j + 1]) {
+                                                b.push_attr_u8(68, v as u8);
+                                            }
+                                            j += 2;
+                                        }
+                                        b"mpls_tc" if j + 1 < fl.len() => {
+                                            if let Some(v) = tc_parse_u32_any(fl[j + 1]) {
+                                                b.push_attr_u8(69, v as u8);
+                                            }
+                                            j += 2;
+                                        }
+                                        b"mpls_label" if j + 1 < fl.len() => {
+                                            if let Some(v) = tc_parse_u32_any(fl[j + 1]) {
+                                                b.push_attr_u32(70, v);
+                                            }
+                                            j += 2;
+                                        }
+                                        b"lse" => {
+                                            j += 1;
+                                            let mut depth = 0u8;
+                                            let mut lbl = None;
+                                            let mut tc_v = None;
+                                            let mut bos_v = None;
+                                            let mut ttl_v = None;
+                                            while j < fl.len() && fl[j] != b"lse" {
+                                                match fl[j] {
+                                                    b"depth" if j + 1 < fl.len() => {
+                                                        depth = tc_parse_u32_any(fl[j + 1]).unwrap_or(0) as u8;
+                                                        j += 2;
+                                                    }
+                                                    b"label" if j + 1 < fl.len() => {
+                                                        lbl = tc_parse_u32_any(fl[j + 1]);
+                                                        j += 2;
+                                                    }
+                                                    b"tc" if j + 1 < fl.len() => {
+                                                        tc_v = tc_parse_u32_any(fl[j + 1]).map(|v| v as u8);
+                                                        j += 2;
+                                                    }
+                                                    b"bos" if j + 1 < fl.len() => {
+                                                        bos_v = tc_parse_u32_any(fl[j + 1]).map(|v| v as u8);
+                                                        j += 2;
+                                                    }
+                                                    b"ttl" if j + 1 < fl.len() => {
+                                                        ttl_v = tc_parse_u32_any(fl[j + 1]).map(|v| v as u8);
+                                                        j += 2;
+                                                    }
+                                                    _ => j += 1,
+                                                }
+                                            }
+                                            if depth > 0 {
+                                                mpls_opts_lse.push((depth, lbl, tc_v, bos_v, ttl_v));
+                                            }
+                                        }
+                                        _ => j += 1,
+                                    }
+                                }
+                                if !mpls_opts_lse.is_empty() {
+                                    let mo = b.start_nested(99 /* TCA_FLOWER_KEY_MPLS_OPTS */);
+                                    for (depth, lbl, tc_v, bos_v, ttl_v) in mpls_opts_lse {
+                                        let lse = b.start_nested(1 /* TCA_FLOWER_KEY_MPLS_OPTS_LSE */);
+                                        b.push_attr_u8(1, depth);
+                                        if let Some(tl) = ttl_v { b.push_attr_u8(2, tl); }
+                                        if let Some(bs) = bos_v { b.push_attr_u8(3, bs); }
+                                        if let Some(t) = tc_v { b.push_attr_u8(4, t); }
+                                        if let Some(l) = lbl { b.push_attr_u32(5, l); }
+                                        b.end_nested(lse);
+                                    }
+                                    b.end_nested(mo);
+                                }
+                                if let Some(ap) = act_pos {
+                                    tc_encode_actions(&mut b, 3 /* TCA_FLOWER_ACT */, &kind_args[ap..]);
+                                }
+                                b.end_nested(opts_nest);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 return match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
                     Ok(_) => 0,
@@ -5621,16 +7372,29 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
 
             let mut dev_filter: Option<&[u8]> = None;
+            let mut show_parent = 0u32;
             let mut k = if matches!(sub, b"show" | b"list" | b"ls") { 1 } else { 0 };
             while k < rest.len() {
                 if rest[k] == b"dev" && k + 1 < rest.len() {
                     dev_filter = Some(rest[k + 1]);
                     k += 2;
+                } else if rest[k] == b"parent" && k + 1 < rest.len() {
+                    show_parent = parse_tc_handle(rest[k + 1]).unwrap_or(0);
+                    k += 2;
+                } else if rest[k] == b"ingress" {
+                    show_parent = 0xFFFF_FFF1;
+                    k += 1;
+                } else if rest[k] == b"egress" {
+                    show_parent = 0xFFFF_FFF3;
+                    k += 1;
+                } else if rest[k] == b"root" {
+                    show_parent = 0xFFFF_FFFF;
+                    k += 1;
                 } else {
                     k += 1;
                 }
             }
-            let msg_type = match obj {
+            let msg_type = match norm_obj {
                 b"qdisc" => RTM_GETQDISC,
                 b"class" => RTM_GETTCLASS,
                 b"filter" => RTM_GETFILTER,
@@ -5642,7 +7406,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             b.push_u16(0);
             b.push_i32(dev_filter.and_then(|d| ifname_to_index(sys, d)).unwrap_or(0));
             b.push_u32(0);
-            b.push_u32(0);
+            b.push_u32(show_parent);
             b.push_u32(0);
 
             let raw = match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
@@ -5667,7 +7431,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     items.retain(|it| it.ifindex == tidx);
                 }
             }
-            let label = match obj {
+            let label = match norm_obj {
                 b"qdisc" => "qdisc",
                 b"class" => "class",
                 b"filter" => "filter",
@@ -5708,14 +7472,41 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let kd = String::from_utf8_lossy(&it.kind);
                     let h = format_tc_handle(it.handle);
                     let dn = ifindex_to_name(sys, it.ifindex).unwrap_or_default();
-                    let _ = write!(out, "{label} {kd} {h}");
-                    if !dn.is_empty() {
+                    let _ = write!(out, "{label}");
+                    if !dn.is_empty() && is_filter {
                         let _ = write!(out, " dev {}", String::from_utf8_lossy(&dn));
                     }
-                    if it.parent == 0xFFFF_FFFF {
-                        out.push_str(" root");
-                    } else if it.parent != 0 {
-                        let _ = write!(out, " parent {}", format_tc_handle(it.parent));
+                    if is_filter {
+                        if it.parent == 0xFFFF_FFF1 {
+                            out.push_str(" ingress");
+                        } else if it.parent == 0xFFFF_FFF3 {
+                            out.push_str(" egress");
+                        } else if it.parent != 0 {
+                            let _ = write!(out, " parent {}", format_tc_handle(it.parent));
+                        }
+                        let proto_be = (it.info & 0xFFFF) as u16;
+                        let proto_host = u16::from_be_bytes(proto_be.to_ne_bytes());
+                        let prio = it.info >> 16;
+                        if proto_host != 0 {
+                            let _ = write!(out, " protocol {}", tc_format_eth_proto(proto_host));
+                        }
+                        if prio != 0 {
+                            let _ = write!(out, " pref {prio}");
+                        }
+                        let _ = write!(out, " {kd}");
+                    } else {
+                        let _ = write!(out, " {kd} {h}");
+                        if !dn.is_empty() {
+                            let _ = write!(out, " dev {}", String::from_utf8_lossy(&dn));
+                        }
+                        if it.parent == 0xFFFF_FFFF {
+                            out.push_str(" root");
+                        } else if it.parent != 0 {
+                            let _ = write!(out, " parent {}", format_tc_handle(it.parent));
+                        }
+                    }
+                    if !it.extra_text.is_empty() {
+                        out.push_str(&it.extra_text);
                     }
                     if stats && it.has_stats {
                         let sep = if oneline { " " } else { "\n " };
@@ -8095,6 +9886,16 @@ mod tests {
 
         // Verify NLMSG_ERROR diagnostic on tc qdisc add failure
         let mut sys_err = MockSys::default();
+        sys_err.ifaces.push(IfaceInfo {
+            name: b"eth0".to_vec(),
+            index: 2,
+            flags: 0x1,
+            mtu: 1500,
+            hwaddr: [0; 6],
+            ipv4: None,
+            netmask: None,
+            broadcast: None,
+        });
         sys_err.netlink_replies.push(make_nlmsg_error(1)); // EPERM
         let rc_err = run_tc(b"tc", &[b"qdisc", b"add", b"dev", b"eth0", b"root", b"fq_codel"], &mut sys_err);
         assert_eq!(rc_err, 2);
@@ -8223,5 +10024,200 @@ mod tests {
         let rc2 = run_rtmon(b"rtmon", &[b"file", b"/tmp/rtmon.nl", b"link"], &mut sys);
         assert_eq!(rc2, 0);
         assert!(!sys.files.get(b"/tmp/rtmon.nl".as_slice()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_ss_filter_boolean_and_tcpdiag_file() {
+        let make_inet_msg = |state: u8, sport: u16, dport: u16, src: [u8; 4], dst: [u8; 4], rq: u32, wq: u32| -> Vec<u8> {
+            let mut b = NlBuilder::new(SOCK_DIAG_BY_FAMILY, NLM_F_MULTI, 1);
+            b.push_u8(AF_INET);
+            b.push_u8(state);
+            b.push_u8(0);
+            b.push_u8(0);
+            b.push_bytes(&sport.to_be_bytes());
+            b.push_bytes(&dport.to_be_bytes());
+            let mut s16 = [0u8; 16];
+            s16[..4].copy_from_slice(&src);
+            b.push_bytes(&s16);
+            let mut d16 = [0u8; 16];
+            d16[..4].copy_from_slice(&dst);
+            b.push_bytes(&d16);
+            b.push_u32(0); // if
+            b.push_u32(1); // cookie lo
+            b.push_u32(0); // cookie hi
+            b.push_u32(0); // expires
+            b.push_u32(rq);
+            b.push_u32(wq);
+            b.push_u32(0); // uid
+            b.push_u32(100); // inode
+            b.finish()
+        };
+        let mut dump = Vec::new();
+        dump.extend_from_slice(&make_inet_msg(10, 22, 0, [0, 0, 0, 0], [0, 0, 0, 0], 0, 128));
+        dump.extend_from_slice(&make_inet_msg(1, 22, 36266, [10, 0, 0, 1], [10, 0, 0, 1], 0, 0));
+        dump.extend_from_slice(&make_inet_msg(1, 36266, 22, [10, 0, 0, 1], [10, 0, 0, 1], 0, 0));
+        dump.extend_from_slice(&make_inet_msg(1, 22, 50312, [10, 0, 0, 1], [10, 0, 0, 2], 0, 0));
+
+        let run_ss_q = |args: &[&[u8]]| -> String {
+            let mut sys = MockSys::default();
+            sys.env.push((b"TCPDIAG_FILE".to_vec(), b"/tmp/ss1.dump".to_vec()));
+            sys.files.insert(b"/tmp/ss1.dump".to_vec(), dump.clone());
+            let rc = run_ss(b"ss", args, &mut sys);
+            assert_eq!(rc, 0);
+            String::from_utf8_lossy(&sys.stdout).into_owned()
+        };
+
+        assert!(run_ss_q(&[b"-Htna", b"dport", b"=", b"22"]).contains("ESTAB 0      0      10.0.0.1:36266 10.0.0.1:22"));
+        assert!(run_ss_q(&[b"-Htna", b"dport", b"22"]).contains("ESTAB 0      0      10.0.0.1:36266 10.0.0.1:22"));
+        assert!(run_ss_q(&[b"-Htna", b"( dport = 22 )"]).contains("ESTAB 0      0      10.0.0.1:36266 10.0.0.1:22"));
+        assert!(run_ss_q(&[b"-Htna", b"src", b"=", b"0.0.0.0"]).contains("LISTEN 0      128    0.0.0.0:22 0.0.0.0:*"));
+        let or_out = run_ss_q(&[b"-Htna", b"( src 0.0.0.0 or src 10.0.0.1 ) and dst 10.0.0.2"]);
+        assert!(or_out.contains("ESTAB 0      0      10.0.0.1:22 10.0.0.2:50312"), "or_out={or_out}");
+        assert!(!or_out.contains("LISTEN"), "or_out={or_out}");
+    }
+
+    #[test]
+    fn test_ip_link_bareudp_xfrm_and_monitor_lacp() {
+        let mut sys = MockSys::default();
+        // BareUDP + XFRM link dump
+        let mut b1 = NlBuilder::new(RTM_NEWLINK, NLM_F_MULTI, 1);
+        b1.push_u8(AF_UNSPEC); b1.push_u8(0); b1.push_u16(1); b1.push_i32(4); b1.push_u32(1); b1.push_u32(0);
+        b1.push_attr_str(3, b"bare0");
+        let li1 = b1.start_nested(18);
+        b1.push_attr_str(1, b"bareudp");
+        let ld1 = b1.start_nested(2);
+        b1.push_attr(1, &6635u16.to_be_bytes());
+        b1.push_attr(2, &0x8847u16.to_be_bytes());
+        b1.end_nested(ld1);
+        b1.end_nested(li1);
+        let mut r1 = b1.finish();
+
+        let mut b2 = NlBuilder::new(RTM_NEWLINK, NLM_F_MULTI, 1);
+        b2.push_u8(AF_UNSPEC); b2.push_u8(0); b2.push_u16(1); b2.push_i32(5); b2.push_u32(1); b2.push_u32(0);
+        b2.push_attr_str(3, b"xfrm0");
+        let li2 = b2.start_nested(18);
+        b2.push_attr_str(1, b"xfrm");
+        let ld2 = b2.start_nested(2);
+        b2.push_attr_u32(2, 0xf);
+        b2.end_nested(ld2);
+        b2.end_nested(li2);
+        r1.extend_from_slice(&b2.finish());
+        r1.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(r1);
+
+        let rc = run_ip(b"ip", &[b"-d", b"link", b"show"], &mut sys);
+        assert_eq!(rc, 0);
+        let out = String::from_utf8_lossy(&sys.stdout);
+        assert!(out.contains("dstport 6635"), "out={out}");
+        assert!(out.contains("ethertype mpls_uc"), "out={out}");
+        assert!(out.contains("nomultiproto"), "out={out}");
+        assert!(out.contains("if_id 0xf"), "out={out}");
+
+        // Bond slave LACP monitor file (partner 0x0100 tests u16 vs u8 truncation)
+        let mut bm = NlBuilder::new(RTM_NEWLINK, 0, 1);
+        bm.push_u8(AF_UNSPEC); bm.push_u8(0); bm.push_u16(1); bm.push_i32(2); bm.push_u32(1); bm.push_u32(0);
+        bm.push_attr_str(3, b"eth1");
+        let bli = bm.start_nested(18);
+        bm.push_attr_str(4, b"bond");
+        let bsd = bm.start_nested(5);
+        bm.push_attr_u8(7, 0x3f);
+        bm.push_attr_u16(8, 0x0100);
+        bm.end_nested(bsd);
+        bm.end_nested(bli);
+        sys.files.insert(b"/tmp/bond.nl".to_vec(), bm.finish());
+        sys.stdout.clear();
+        let rc2 = run_ip(b"ip", &[b"-d", b"monitor", b"file", b"/tmp/bond.nl"], &mut sys);
+        assert_eq!(rc2, 0);
+        let out2 = String::from_utf8_lossy(&sys.stdout);
+        assert!(out2.contains("ad_actor_oper_port_state 63 "), "out2={out2}");
+        assert!(out2.contains("ad_partner_oper_port_state 256 "), "out2={out2}");
+    }
+
+    #[test]
+    fn test_ip_neigh_get_route_default_and_rule_dsfield() {
+        let mut sys = MockSys::default();
+        sys.ifaces.push(IfaceInfo {
+            name: b"dummy0".to_vec(),
+            index: 7,
+            flags: 1,
+            mtu: 1500,
+            hwaddr: [0; 6],
+            ..Default::default()
+        });
+        // Neigh get filters by dst + dev
+        let mut n1 = NlBuilder::new(RTM_NEWNEIGH, NLM_F_MULTI, 1);
+        n1.push_u8(AF_INET); n1.push_u8(0); n1.push_u16(0); n1.push_i32(7); n1.push_u16(0x80); n1.push_u8(0); n1.push_u8(0);
+        n1.push_attr(1, &[192, 0, 2, 2]);
+        n1.push_attr(2, &[0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        let mut n2 = NlBuilder::new(RTM_NEWNEIGH, NLM_F_MULTI, 1);
+        n2.push_u8(AF_INET); n2.push_u8(0); n2.push_u16(0); n2.push_i32(7); n2.push_u16(0x80); n2.push_u8(0); n2.push_u8(0);
+        n2.push_attr(1, &[192, 0, 2, 99]);
+        n2.push_attr(2, &[0x02, 0x00, 0x00, 0x00, 0x00, 0x99]);
+        let mut nr = n1.finish();
+        nr.extend_from_slice(&n2.finish());
+        nr.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(nr);
+        assert_eq!(run_ip(b"ip", &[b"--json", b"neigh", b"get", b"192.0.2.2", b"dev", b"dummy0"], &mut sys), 0);
+        let nout = String::from_utf8_lossy(&sys.stdout);
+        assert!(nout.contains("\"lladdr\":\"02:00:00:00:00:01\""), "nout={nout}");
+        assert!(!nout.contains("192.0.2.99"), "nout={nout}");
+
+        // Rule dsfield show
+        sys.stdout.clear();
+        let mut ru1 = NlBuilder::new(RTM_NEWRULE, NLM_F_MULTI, 1);
+        ru1.push_u8(AF_INET); ru1.push_u8(0); ru1.push_u8(0); ru1.push_u8(0x10);
+        ru1.push_u8(254); ru1.push_u8(0); ru1.push_u8(0); ru1.push_u8(1); ru1.push_u32(0);
+        ru1.push_attr_u32(6, 100);
+        let mut ru2 = NlBuilder::new(RTM_NEWRULE, NLM_F_MULTI, 1);
+        ru2.push_u8(AF_INET); ru2.push_u8(0); ru2.push_u8(0); ru2.push_u8(0);
+        ru2.push_u8(254); ru2.push_u8(0); ru2.push_u8(0); ru2.push_u8(1); ru2.push_u32(0);
+        ru2.push_attr_u32(6, 32766);
+        let mut rur = ru1.finish();
+        rur.extend_from_slice(&ru2.finish());
+        rur.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(rur);
+        assert_eq!(run_ip(b"ip", &[b"-4", b"rule", b"show", b"dsfield", b"0x10"], &mut sys), 0);
+        let rout = String::from_utf8_lossy(&sys.stdout);
+        assert_eq!(rout.lines().count(), 1, "rout={rout}");
+        assert!(rout.contains("tos 0x10"), "rout={rout}");
+    }
+
+    #[test]
+    fn test_bridge_vlan_tunnelshow_and_tc_filters() {
+        let mut sys = MockSys::default();
+        let mut b = NlBuilder::new(RTM_NEWLINK, NLM_F_MULTI, 1);
+        b.push_u8(AF_BRIDGE); b.push_u8(0); b.push_u16(1); b.push_i32(8); b.push_u32(1); b.push_u32(0);
+        b.push_attr_str(3, b"vx0");
+        let af = b.start_nested(26);
+        let t1 = b.start_nested(3);
+        b.push_attr_u32(1, 1000); b.push_attr_u16(2, 1000); b.push_attr_u16(3, 0);
+        b.end_nested(t1);
+        let t2 = b.start_nested(3);
+        b.push_attr_u32(1, 1010); b.push_attr_u16(2, 1010); b.push_attr_u16(3, 0x08);
+        b.end_nested(t2);
+        let t3 = b.start_nested(3);
+        b.push_attr_u32(1, 1020); b.push_attr_u16(2, 1020); b.push_attr_u16(3, 0x10);
+        b.end_nested(t3);
+        let t4 = b.start_nested(3);
+        b.push_attr_u32(1, 65556); b.push_attr_u16(2, 1030); b.push_attr_u16(3, 0);
+        b.end_nested(t4);
+        b.end_nested(af);
+        let mut reply = b.finish();
+        reply.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(reply);
+
+        assert_eq!(run_bridge(b"bridge", &[b"vlan", b"tunnelshow", b"dev", b"vx0"], &mut sys), 0);
+        let out = String::from_utf8_lossy(&sys.stdout);
+        assert_eq!(out.lines().count(), 4, "out={out}");
+        assert!(out.contains("1010-1020  1010-1020"), "out={out}");
+        assert!(out.contains("1030       65556"), "out={out}");
+
+        // pedit key packing check matching tc/pedit.t
+        let (o1, v1, m1) = tc_pack_pedit_key(1, 0xFF, 13, 0x23, 0).unwrap();
+        assert_eq!((o1, v1, m1), (12, 0x0023_0000, 0xFF00_FFFF));
+        let (o2, v2, m2) = tc_pack_pedit_key(1, 0x0F, 0, 0x04, 0).unwrap();
+        assert_eq!((o2, v2, m2), (0, 0x0400_0000, 0xF0FF_FFFF));
+        let (o3, v3, m3) = tc_pack_pedit_key(1, 0x80, 6, 0xF3, 0).unwrap();
+        assert_eq!((o3, v3, m3), (4, 0x0000_8000, 0xFFFF_7FFF));
     }
 }

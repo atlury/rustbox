@@ -1953,7 +1953,9 @@ impl<'a> Ext2Fs<'a> {
         if inode.file_acl != 0 {
             meta_blocks.push(inode.file_acl);
         }
-        if inode.is_fast_symlink() {
+        if inode.is_fast_symlink()
+            || matches!(inode.mode & S_IFMT, S_IFCHR | S_IFBLK | S_IFIFO | S_IFSOCK)
+        {
             return Ok((data_extents, meta_blocks));
         }
         if inode.uses_extents() {
@@ -2096,7 +2098,13 @@ impl<'a> Ext2Fs<'a> {
     }
 
     pub fn free_inode_blocks(&mut self, inode: &mut Inode) -> Result<(), i32> {
-        if inode.is_fast_symlink() {
+        if inode.is_fast_symlink()
+            || matches!(inode.mode & S_IFMT, S_IFCHR | S_IFBLK | S_IFIFO | S_IFSOCK)
+        {
+            if inode.file_acl != 0 {
+                let _ = self.free_block(inode.file_acl);
+                inode.file_acl = 0;
+            }
             inode.block = [0u32; 15];
             inode.blocks_512 = 0;
             return Ok(());

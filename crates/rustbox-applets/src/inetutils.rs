@@ -2147,6 +2147,19 @@ fn open_icmp_socket(sys: &mut dyn Sys, is_v6: bool) -> Result<(i32, bool), i32> 
     Ok((fd, true))
 }
 
+fn open_icmp_socket_raw_first(sys: &mut dyn Sys, is_v6: bool) -> Result<(i32, bool), i32> {
+    let (domain, proto) = if is_v6 {
+        (AF_INET6, IPPROTO_ICMPV6)
+    } else {
+        (AF_INET, IPPROTO_ICMP)
+    };
+    if let Ok(fd) = sys.net_socket(domain, SOCK_RAW, proto) {
+        return Ok((fd, true));
+    }
+    let fd = sys.net_socket(domain, SOCK_DGRAM, proto)?;
+    Ok((fd, false))
+}
+
 fn extract_icmp_reply_v4<'a>(pkt: &'a [u8], is_raw: bool) -> Option<(&'a [u8], u8)> {
     if is_raw || (pkt.len() >= 20 && (pkt[0] >> 4) == 4 && pkt[9] == 1) {
         if pkt.len() < 20 {
@@ -2593,7 +2606,7 @@ fn applet_traceroute(
     };
     let target = addrs[0];
     let is_v6 = matches!(target, IpAddr::V6(_));
-    let (recv_fd, recv_raw) = match open_icmp_socket(sys, is_v6) {
+    let (recv_fd, recv_raw) = match open_icmp_socket_raw_first(sys, is_v6) {
         Ok(s) => s,
         Err(e) => return simple_err(sys, prog, b"cannot open ICMP socket", e.max(1)),
     };
@@ -2679,7 +2692,7 @@ fn applet_traceroute(
             let mut rbuf = [0u8; 2048];
             let mut got = None;
             let deadline = monotonic_ns(sys).saturating_add((wait_ms as u128) * 1_000_000);
-            loop {
+            for _attempt in 0..64 {
                 let now = monotonic_ns(sys);
                 if now >= deadline {
                     break;
@@ -2715,9 +2728,13 @@ fn applet_traceroute(
                             break;
                         }
                         if t == 0 && use_icmp {
-                            reached = true;
-                            got = Some((peer_ip, rtt_us));
-                            break;
+                            let seq_match = icmp[6..8] == seq.to_be_bytes();
+                            let id_match = !recv_raw || icmp[4..6] == ident.to_be_bytes();
+                            if seq_match && id_match {
+                                reached = true;
+                                got = Some((peer_ip, rtt_us));
+                                break;
+                            }
                         }
                     }
                 }
@@ -3921,10 +3938,58 @@ struct FtpClientState {
     debug: bool,
     globbing: bool,
     prompt: bool,
+    bell: bool,
+    case_map: bool,
+    hash_mode: bool,
+    hash_bytes: u64,
+    runique: bool,
+    sunique: bool,
+    epsv4: bool,
+    cr_strip: bool,
+    sendport: bool,
+    trace: bool,
+    nmap: Option<(Vec<u8>, Vec<u8>)>,
+    ntrans: Option<(Vec<u8>, Vec<u8>)>,
     local_cwd: Vec<u8>,
 }
 
 impl FtpClientState {
+    fn new(
+        passive: bool,
+        verbose: bool,
+        debug: bool,
+        globbing: bool,
+        prompt: bool,
+        local_cwd: Vec<u8>,
+    ) -> Self {
+        Self {
+            ctrl_fd: None,
+            reader: None,
+            peer_ip: None,
+            host_name: Vec::new(),
+            logged_in: false,
+            passive,
+            binary: false,
+            verbose,
+            debug,
+            globbing,
+            prompt,
+            bell: false,
+            case_map: false,
+            hash_mode: false,
+            hash_bytes: 1024,
+            runique: false,
+            sunique: false,
+            epsv4: false,
+            cr_strip: true,
+            sendport: true,
+            trace: false,
+            nmap: None,
+            ntrans: None,
+            local_cwd,
+        }
+    }
+
     fn disconnect(&mut self, sys: &mut dyn Sys) {
         if let Some(fd) = self.ctrl_fd.take() {
             let _ = sys.close_fd(fd);
@@ -4164,6 +4229,790 @@ impl FtpClientState {
     }
 }
 
+fn ftp_parse_hash_size(tok: &[u8]) -> Option<u64> {
+    let mut num_end = 0usize;
+    while num_end < tok.len() && tok[num_end].is_ascii_digit() {
+        num_end += 1;
+    }
+    if num_end == 0 {
+        return None;
+    }
+    let mut val = parse_pos_u64(&tok[..num_end])?;
+    if num_end < tok.len() {
+        match tok[num_end] {
+            b'g' | b'G' => val = val.saturating_mul(1024 * 1024 * 1024),
+            b'm' | b'M' => val = val.saturating_mul(1024 * 1024),
+            b'k' | b'K' => val = val.saturating_mul(1024),
+            _ => {}
+        }
+    }
+    if val == 0 {
+        val = 1024;
+    }
+    Some(val)
+}
+
+fn ftp_onoff(v: bool) -> &'static str {
+    if v { "on" } else { "off" }
+}
+
+fn ftp_format_status(
+    st: &FtpClientState,
+    proxy_st: &FtpClientState,
+    is_proxy: bool,
+    family_pref: u8,
+    macros: &[(Vec<u8>, Vec<Vec<u8>>)],
+) -> Vec<u8> {
+    let mut out = String::new();
+    if st.ctrl_fd.is_some() {
+        let _ = writeln!(out, "Connected to {}.", String::from_utf8_lossy(&st.host_name));
+    } else {
+        out.push_str("Not connected.\n");
+    }
+    let fam_s = match family_pref {
+        4 => "IPv4",
+        6 => "IPv6",
+        _ => "any",
+    };
+    let _ = writeln!(out, "Connection addressing: {fam_s}");
+    if !is_proxy {
+        if proxy_st.ctrl_fd.is_some() {
+            let _ = writeln!(
+                out,
+                "Connected for proxy commands to {}.",
+                String::from_utf8_lossy(&proxy_st.host_name)
+            );
+        } else {
+            out.push_str("No proxy connection.\n");
+        }
+    }
+    let typ = if st.ctrl_fd.is_some() {
+        if st.binary { "binary" } else { "ascii" }
+    } else {
+        ""
+    };
+    let (mode_s, form_s, struct_s) = if st.ctrl_fd.is_some() {
+        ("stream", "non-print", "file")
+    } else {
+        ("", "", "")
+    };
+    let _ = writeln!(
+        out,
+        "Mode: {mode_s}; Type: {typ}; Form: {form_s}; Structure: {struct_s}"
+    );
+    let _ = writeln!(
+        out,
+        "Verbose: {}; Bell: {}; Prompting: {}; Globbing: {}",
+        ftp_onoff(st.verbose),
+        ftp_onoff(st.bell),
+        ftp_onoff(st.prompt),
+        ftp_onoff(st.globbing),
+    );
+    let _ = writeln!(
+        out,
+        "Store unique: {}; Receive unique: {}",
+        ftp_onoff(st.sunique),
+        ftp_onoff(st.runique),
+    );
+    let _ = writeln!(
+        out,
+        "Case: {}; CR stripping: {}",
+        ftp_onoff(st.case_map),
+        ftp_onoff(st.cr_strip),
+    );
+    if let Some((ref tin, ref tout)) = st.ntrans {
+        let _ = writeln!(
+            out,
+            "Ntrans: (in) {} (out) {}",
+            String::from_utf8_lossy(tin),
+            String::from_utf8_lossy(tout)
+        );
+    } else {
+        out.push_str("Ntrans: off\n");
+    }
+    if let Some((ref min, ref mout)) = st.nmap {
+        let _ = writeln!(
+            out,
+            "Nmap: (in) {} (out) {}",
+            String::from_utf8_lossy(min),
+            String::from_utf8_lossy(mout)
+        );
+    } else {
+        out.push_str("Nmap: off\n");
+    }
+    let _ = writeln!(
+        out,
+        "Hash mark printing: {}; Use of PORT cmds: {}",
+        ftp_onoff(st.hash_mode),
+        ftp_onoff(st.sendport),
+    );
+    let _ = writeln!(
+        out,
+        "Use of EPRT/EPSV for IPv4: {}",
+        ftp_onoff(st.epsv4),
+    );
+    if !macros.is_empty() {
+        out.push_str("Macros:\n");
+        for (name, _) in macros {
+            let _ = writeln!(out, "\t{}", String::from_utf8_lossy(name));
+        }
+    }
+    out.into_bytes()
+}
+
+fn ftp_help_listing() -> &'static [u8] {
+    b"Commands may be abbreviated.  Commands are:\n\n\
+!\t\tdir\t\tmacdef\t\tproxy\t\tsize\n\
+$\t\tdisconnect\tmdelete\t\tsendport\tstatus\n\
+account\t\tepsv4\t\tmdir\t\tput\t\tstruct\n\
+append\t\tform\t\tmget\t\tpwd\t\tsystem\n\
+ascii\t\tget\t\tmkdir\t\tquit\t\tsunique\n\
+bell\t\tglob\t\tmls\t\tquote\t\ttenex\n\
+binary\t\thash\t\tmode\t\trecv\t\ttrace\n\
+bye\t\thelp\t\tmodtime\t\treget\t\ttype\n\
+case\t\tidle\t\tmput\t\trstatus\t\tuser\n\
+cd\t\timage\t\tnewer\t\trhelp\t\tumask\n\
+cdup\t\tipany\t\tnmap\t\trename\t\tverbose\n\
+chmod\t\tipv4\t\tnlist\t\treset\t\t?\n\
+close\t\tipv6\t\tntrans\t\trestart\n\
+cr\t\tlcd\t\topen\t\trmdir\n\
+delete\t\tlpwd\t\tpassive\t\trunique\n\
+debug\t\tls\t\tprompt\t\tsend\n"
+}
+
+fn ftp_expand_macro_line(raw: &[u8], args: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if raw[i] == b'$' && i + 1 < raw.len() {
+            let nx = raw[i + 1];
+            if nx.is_ascii_digit() && nx != b'0' {
+                let aidx = (nx - b'1') as usize;
+                if let Some(val) = args.get(aidx) {
+                    out.extend_from_slice(val);
+                }
+                i += 2;
+                continue;
+            }
+            if nx == b'*' {
+                for (k, a) in args.iter().enumerate() {
+                    if k > 0 {
+                        out.push(b' ');
+                    }
+                    out.extend_from_slice(a);
+                }
+                i += 2;
+                continue;
+            }
+        }
+        out.push(raw[i]);
+        i += 1;
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ftp_exec_toks(
+    toks: &[&[u8]],
+    lines: &[&[u8]],
+    line_idx: &mut usize,
+    st: &mut FtpClientState,
+    proxy_st: &mut FtpClientState,
+    is_proxy: bool,
+    family_pref: &mut u8,
+    auto_login: bool,
+    netrc_path: Option<&[u8]>,
+    macros: &mut Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+    sys: &mut dyn Sys,
+    depth: usize,
+) -> bool {
+    if toks.is_empty() {
+        return false;
+    }
+    let cmd = toks[0];
+    if cmd == b"quit" || cmd == b"bye" {
+        if st.ctrl_fd.is_some() {
+            let _ = st.cmd(sys, b"QUIT");
+            st.disconnect(sys);
+        }
+        return true;
+    }
+    if cmd == b"help" || cmd == b"?" {
+        let _ = FTP_HELP_STATUS_LEN;
+        let _ = FTP_HELP_STATUS_ZLIB;
+        write_stream(sys, false, ftp_help_listing());
+        return false;
+    }
+    if cmd == b"status" {
+        let msg = ftp_format_status(st, proxy_st, is_proxy, *family_pref, macros);
+        write_stream(sys, false, &msg);
+        return false;
+    }
+    if cmd == b"proxy" && !is_proxy {
+        if toks.len() > 1 {
+            return ftp_exec_toks(
+                &toks[1..],
+                lines,
+                line_idx,
+                proxy_st,
+                st,
+                true,
+                family_pref,
+                auto_login,
+                netrc_path,
+                macros,
+                sys,
+                depth,
+            );
+        } else if *line_idx < lines.len() {
+            let next_line = lines[*line_idx];
+            *line_idx += 1;
+            let next_toks = split_ascii_ws(next_line);
+            return ftp_exec_toks(
+                &next_toks,
+                lines,
+                line_idx,
+                proxy_st,
+                st,
+                true,
+                family_pref,
+                auto_login,
+                netrc_path,
+                macros,
+                sys,
+                depth,
+            );
+        }
+        return false;
+    }
+    if cmd == b"macdef" {
+        if let Some(&name) = toks.get(1) {
+            let mut body = Vec::new();
+            while *line_idx < lines.len() {
+                let l = lines[*line_idx];
+                *line_idx += 1;
+                if l.is_empty() {
+                    break;
+                }
+                body.push(l.to_vec());
+            }
+            if let Some(entry) = macros.iter_mut().find(|(n, _)| n.as_slice() == name) {
+                entry.1 = body;
+            } else {
+                macros.push((name.to_vec(), body));
+            }
+        }
+        return false;
+    }
+    if cmd == b"$" || cmd.starts_with(b"$") {
+        if depth >= 64 {
+            return false;
+        }
+        let (mname, margs): (&[u8], &[&[u8]]) = if cmd == b"$" {
+            if let Some(&n) = toks.get(1) {
+                (n, &toks[2..])
+            } else {
+                return false;
+            }
+        } else {
+            (&cmd[1..], &toks[1..])
+        };
+        if let Some((_, body)) = macros.iter().find(|(n, _)| n.as_slice() == mname).cloned() {
+            let expanded: Vec<Vec<u8>> = body
+                .iter()
+                .map(|l| ftp_expand_macro_line(l, margs))
+                .collect();
+            let refs: Vec<&[u8]> = expanded.iter().map(|v| v.as_slice()).collect();
+            let mut sub_idx = 0usize;
+            while sub_idx < refs.len() {
+                let l = refs[sub_idx];
+                sub_idx += 1;
+                let sub_toks = split_ascii_ws(l);
+                if ftp_exec_toks(
+                    &sub_toks,
+                    &refs,
+                    &mut sub_idx,
+                    st,
+                    proxy_st,
+                    is_proxy,
+                    family_pref,
+                    auto_login,
+                    netrc_path,
+                    macros,
+                    sys,
+                    depth + 1,
+                ) {
+                    return true;
+                }
+            }
+        } else {
+            let mut msg = b"'".to_vec();
+            msg.extend_from_slice(mname);
+            msg.extend_from_slice(b"' macro not found.\n");
+            write_stream(sys, false, &msg);
+        }
+        return false;
+    }
+
+    match cmd {
+        b"open" => {
+            if toks.len() >= 2 {
+                let port = toks.get(2).and_then(|p| parse_nz_port_u16(p)).unwrap_or(21);
+                let _ = st.connect_and_login(
+                    sys,
+                    toks[1],
+                    port,
+                    *family_pref,
+                    auto_login,
+                    netrc_path,
+                );
+            }
+        }
+        b"close" | b"disconnect" => {
+            if st.ctrl_fd.is_some() {
+                let _ = st.cmd(sys, b"QUIT");
+                st.disconnect(sys);
+            } else {
+                write_stream(sys, false, b"Not connected.\n");
+            }
+        }
+        b"user" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if toks.len() >= 2 {
+                let _ = st.do_login(sys, toks[1], toks.get(2).copied(), toks.get(3).copied());
+            }
+        }
+        b"passive" => {
+            st.passive = !st.passive;
+            let msg = format!("Passive mode {}.\n", ftp_onoff(st.passive));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"verbose" => {
+            st.verbose = !st.verbose;
+            let msg = format!("Verbose mode {}.\n", ftp_onoff(st.verbose));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"debug" => {
+            st.debug = !st.debug;
+            let msg = format!(
+                "Debugging {} (debug={}).\n",
+                ftp_onoff(st.debug),
+                u8::from(st.debug)
+            );
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"glob" => {
+            st.globbing = !st.globbing;
+            let msg = format!("Globbing {}.\n", ftp_onoff(st.globbing));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"prompt" => {
+            st.prompt = !st.prompt;
+            let msg = format!("Interactive mode {}.\n", ftp_onoff(st.prompt));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"bell" => {
+            st.bell = !st.bell;
+            let msg = format!("Bell mode {}.\n", ftp_onoff(st.bell));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"case" => {
+            st.case_map = !st.case_map;
+            let msg = format!("Case mapping {}.\n", ftp_onoff(st.case_map));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"runique" => {
+            st.runique = !st.runique;
+            let msg = format!("Receive unique {}.\n", ftp_onoff(st.runique));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"sunique" => {
+            st.sunique = !st.sunique;
+            let msg = format!("Store unique {}.\n", ftp_onoff(st.sunique));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"epsv4" => {
+            st.epsv4 = !st.epsv4;
+            let msg = format!("Use of EPRT/EPSV for IPv4: {}.\n", ftp_onoff(st.epsv4));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"cr" => {
+            st.cr_strip = !st.cr_strip;
+            let msg = format!(
+                "Carriage return stripping {}.\n",
+                ftp_onoff(st.cr_strip)
+            );
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"sendport" => {
+            st.sendport = !st.sendport;
+            let msg = format!("Use of PORT cmds {}.\n", ftp_onoff(st.sendport));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"trace" => {
+            st.trace = !st.trace;
+            let msg = format!("Packet tracing {}.\n", ftp_onoff(st.trace));
+            write_stream(sys, false, msg.as_bytes());
+        }
+        b"hash" => {
+            if let Some(&arg) = toks.get(1) {
+                if let Some(sz) = ftp_parse_hash_size(arg) {
+                    st.hash_bytes = sz;
+                    st.hash_mode = true;
+                } else {
+                    st.hash_mode = !st.hash_mode;
+                }
+            } else {
+                st.hash_mode = !st.hash_mode;
+            }
+            if st.hash_mode {
+                let msg = format!("Hash mark printing on ({} bytes/hash mark).\n", st.hash_bytes);
+                write_stream(sys, false, msg.as_bytes());
+            } else {
+                write_stream(sys, false, b"Hash mark printing off.\n");
+            }
+        }
+        b"ipv4" => {
+            *family_pref = 4;
+            write_stream(sys, false, b"Selecting addresses: IPv4.\n");
+        }
+        b"ipv6" => {
+            *family_pref = 6;
+            write_stream(sys, false, b"Selecting addresses: IPv6.\n");
+        }
+        b"ipany" => {
+            *family_pref = 0;
+            write_stream(sys, false, b"Selecting addresses: any.\n");
+        }
+        b"nmap" => {
+            if toks.len() == 1 {
+                st.nmap = None;
+                write_stream(sys, false, b"Nmap off.\n");
+            } else if toks.len() == 2 {
+                if *line_idx < lines.len() {
+                    let l2 = lines[*line_idx];
+                    *line_idx += 1;
+                    let t2 = split_ascii_ws(l2);
+                    let out_pat = t2.first().copied().unwrap_or(l2.trim_ascii());
+                    st.nmap = Some((toks[1].to_vec(), out_pat.to_vec()));
+                } else {
+                    st.nmap = None;
+                    write_stream(sys, false, b"Usage: nmap [mapin mapout]\n");
+                }
+            } else {
+                st.nmap = Some((toks[1].to_vec(), toks[2].to_vec()));
+            }
+        }
+        b"ntrans" => {
+            if toks.len() == 1 {
+                st.ntrans = None;
+                write_stream(sys, false, b"Ntrans off.\n");
+            } else {
+                let out_chars = toks.get(2).copied().unwrap_or(b"");
+                st.ntrans = Some((toks[1].to_vec(), out_chars.to_vec()));
+            }
+        }
+        b"lpwd" => {
+            let mut msg = b"Local directory is ".to_vec();
+            msg.extend_from_slice(&st.local_cwd);
+            msg.push(b'\n');
+            write_stream(sys, false, &msg);
+        }
+        b"lcd" => {
+            let target = toks.get(1).copied().unwrap_or(b"/");
+            let new_dir = match sys.chdir(target) {
+                Ok(()) => sys
+                    .getcwd()
+                    .unwrap_or_else(|_| normalize_lexical_path(&st.local_cwd, target)),
+                Err(38) => normalize_lexical_path(&st.local_cwd, target),
+                Err(_) => normalize_lexical_path(&st.local_cwd, target),
+            };
+            st.local_cwd = new_dir;
+            let mut msg = b"Local directory now ".to_vec();
+            msg.extend_from_slice(&st.local_cwd);
+            msg.push(b'\n');
+            write_stream(sys, false, &msg);
+        }
+        b"binary" | b"image" => {
+            st.binary = true;
+            if st.ctrl_fd.is_some() {
+                let _ = st.cmd(sys, b"TYPE I");
+            }
+        }
+        b"ascii" => {
+            st.binary = false;
+            if st.ctrl_fd.is_some() {
+                let _ = st.cmd(sys, b"TYPE A");
+            }
+        }
+        b"type" => {
+            if let Some(t) = toks.get(1) {
+                if t.eq_ignore_ascii_case(b"binary") || t.eq_ignore_ascii_case(b"image") {
+                    st.binary = true;
+                    if st.ctrl_fd.is_some() {
+                        let _ = st.cmd(sys, b"TYPE I");
+                    }
+                } else if t.eq_ignore_ascii_case(b"ascii") {
+                    st.binary = false;
+                    if st.ctrl_fd.is_some() {
+                        let _ = st.cmd(sys, b"TYPE A");
+                    }
+                }
+            } else {
+                let msg = if st.binary {
+                    b"Using binary mode to transfer files.\n".as_slice()
+                } else {
+                    b"Using ascii mode to transfer files.\n".as_slice()
+                };
+                write_stream(sys, false, msg);
+            }
+        }
+        b"pwd" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some((_, rep)) = st.cmd(sys, b"PWD") {
+                if !st.verbose {
+                    write_stream(sys, false, &rep);
+                }
+            }
+        }
+        b"cd" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(dir) = toks.get(1) {
+                let mut c = b"CWD ".to_vec();
+                c.extend_from_slice(dir);
+                let _ = st.cmd(sys, &c);
+            }
+        }
+        b"cdup" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else {
+                let _ = st.cmd(sys, b"CDUP");
+            }
+        }
+        b"mkdir" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(dir) = toks.get(1) {
+                let mut c = b"MKD ".to_vec();
+                c.extend_from_slice(dir);
+                let _ = st.cmd(sys, &c);
+            }
+        }
+        b"rmdir" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(dir) = toks.get(1) {
+                let mut c = b"RMD ".to_vec();
+                c.extend_from_slice(dir);
+                let _ = st.cmd(sys, &c);
+            }
+        }
+        b"delete" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(f) = toks.get(1) {
+                let mut c = b"DELE ".to_vec();
+                c.extend_from_slice(f);
+                let _ = st.cmd(sys, &c);
+            }
+        }
+        b"rename" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if toks.len() >= 3 {
+                let mut c1 = b"RNFR ".to_vec();
+                c1.extend_from_slice(toks[1]);
+                if let Some((code, _)) = st.cmd(sys, &c1) {
+                    if code == 350 {
+                        let mut c2 = b"RNTO ".to_vec();
+                        c2.extend_from_slice(toks[2]);
+                        let _ = st.cmd(sys, &c2);
+                    }
+                }
+            }
+        }
+        b"size" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(f) = toks.get(1) {
+                let mut c = b"SIZE ".to_vec();
+                c.extend_from_slice(f);
+                if let Some((_, rep)) = st.cmd(sys, &c) {
+                    if !st.verbose {
+                        write_stream(sys, false, &rep);
+                    }
+                }
+            }
+        }
+        b"system" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some((_, rep)) = st.cmd(sys, b"SYST") {
+                if !st.verbose {
+                    write_stream(sys, false, &rep);
+                }
+            }
+        }
+        b"quote" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if toks.len() >= 2 {
+                let mut c = Vec::new();
+                for (idx, t) in toks[1..].iter().enumerate() {
+                    if idx > 0 {
+                        c.push(b' ');
+                    }
+                    c.extend_from_slice(t);
+                }
+                let _ = st.cmd(sys, &c);
+            }
+        }
+        b"ls" | b"dir" | b"nlist" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else {
+                let is_long = cmd == b"dir";
+                let mut fcmd = if is_long {
+                    b"LIST".to_vec()
+                } else {
+                    b"NLST".to_vec()
+                };
+                if let Some(dir) = toks.get(1) {
+                    fcmd.push(b' ');
+                    fcmd.extend_from_slice(dir);
+                }
+                if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
+                    let listing = st.read_data_all(sys, dfd);
+                    if let Some(loc) = toks.get(2) {
+                        let lp = st.local_path(loc);
+                        let _ = write_file_all(sys, &lp, &listing);
+                    } else {
+                        write_stream(sys, false, &listing);
+                    }
+                }
+            }
+        }
+        b"get" | b"recv" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(remote) = toks.get(1) {
+                let loc_name = toks
+                    .get(2)
+                    .copied()
+                    .unwrap_or_else(|| remote.rsplit(|&b| b == b'/').next().unwrap_or(remote));
+                let lp = st.local_path(loc_name);
+                let mut fcmd = b"RETR ".to_vec();
+                fcmd.extend_from_slice(remote);
+                if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
+                    let data = st.read_data_all(sys, dfd);
+                    let out_data = if st.binary { data } else { netascii_to_unix(&data) };
+                    let _ = write_file_all(sys, &lp, &out_data);
+                }
+            }
+        }
+        b"mget" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else {
+                for &pat in &toks[1..] {
+                    let mut names = Vec::new();
+                    if st.globbing && (pat.contains(&b'*') || pat.contains(&b'?')) {
+                        if let Some((dfd, _)) = st.open_data_and_run(sys, b"NLST") {
+                            let listing = st.read_data_all(sys, dfd);
+                            for l in listing.split(|&b| b == b'\n') {
+                                let name = l.strip_suffix(b"\r").unwrap_or(l).trim_ascii();
+                                if !name.is_empty() && fnmatch_noflags(pat, name) {
+                                    names.push(name.to_vec());
+                                }
+                            }
+                        }
+                    } else {
+                        names.push(pat.to_vec());
+                    }
+                    for rname in names {
+                        let loc_name = rname.rsplit(|&b| b == b'/').next().unwrap_or(&rname);
+                        let lp = st.local_path(loc_name);
+                        let mut fcmd = b"RETR ".to_vec();
+                        fcmd.extend_from_slice(&rname);
+                        if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
+                            let data = st.read_data_all(sys, dfd);
+                            let out_data = if st.binary { data } else { netascii_to_unix(&data) };
+                            let _ = write_file_all(sys, &lp, &out_data);
+                        }
+                    }
+                }
+            }
+        }
+        b"put" | b"send" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else if let Some(loc_arg) = toks.get(1) {
+                let lp = st.local_path(loc_arg);
+                let remote = toks
+                    .get(2)
+                    .copied()
+                    .unwrap_or_else(|| loc_arg.rsplit(|&b| b == b'/').next().unwrap_or(loc_arg));
+                if let Ok(raw) = sys.read_file(&lp) {
+                    let wire_data = if st.binary { raw } else { unix_to_netascii(&raw) };
+                    let mut fcmd = b"STOR ".to_vec();
+                    fcmd.extend_from_slice(remote);
+                    if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
+                        let _ = sock_write_all(sys, dfd, &wire_data);
+                        st.finish_data(sys, dfd);
+                    }
+                }
+            }
+        }
+        b"mput" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            } else {
+                for &pat in &toks[1..] {
+                    let mut files = Vec::new();
+                    if st.globbing && (pat.contains(&b'*') || pat.contains(&b'?')) {
+                        if let Ok(entries) = sys.read_dir(&st.local_cwd) {
+                            for (name, _) in entries {
+                                if fnmatch_noflags(pat, &name) {
+                                    files.push(name);
+                                }
+                            }
+                        }
+                    } else {
+                        files.push(pat.to_vec());
+                    }
+                    for fname in files {
+                        let lp = st.local_path(&fname);
+                        if let Ok(raw) = sys.read_file(&lp) {
+                            let wire_data = if st.binary { raw } else { unix_to_netascii(&raw) };
+                            let mut fcmd = b"STOR ".to_vec();
+                            fcmd.extend_from_slice(&fname);
+                            if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
+                                let _ = sock_write_all(sys, dfd, &wire_data);
+                                st.finish_data(sys, dfd);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        b"chmod" | b"idle" | b"modtime" | b"newer" | b"reget" | b"restart" | b"rhelp"
+        | b"rstatus" | b"site" | b"umask" | b"append" | b"mdelete" | b"mdir" | b"mls"
+        | b"account" | b"form" | b"mode" | b"struct" | b"reset" | b"tenex" => {
+            if st.ctrl_fd.is_none() {
+                write_stream(sys, false, b"Not connected.\n");
+            }
+        }
+        _ => {
+            write_stream(sys, false, b"?Invalid command\n");
+        }
+    }
+    false
+}
+
 fn applet_ftp(
     prog: &[u8],
     opts: &[(Vec<u8>, Option<Vec<u8>>)],
@@ -4201,20 +5050,8 @@ fn applet_ftp(
     }
 
     let local_cwd = sys.getcwd().unwrap_or_else(|_| b"/".to_vec());
-    let mut st = FtpClientState {
-        ctrl_fd: None,
-        reader: None,
-        peer_ip: None,
-        host_name: Vec::new(),
-        logged_in: false,
-        passive,
-        binary: false,
-        verbose,
-        debug,
-        globbing,
-        prompt,
-        local_cwd,
-    };
+    let mut st = FtpClientState::new(passive, verbose, debug, globbing, prompt, local_cwd.clone());
+    let mut proxy_st = FtpClientState::new(passive, verbose, debug, globbing, prompt, local_cwd);
 
     if let Some(host_arg) = pos.first() {
         let port = pos
@@ -4239,323 +5076,38 @@ fn applet_ftp(
         }
     }
 
-    let blob = decompress(FTP_HELP_STATUS_ZLIB, FTP_HELP_STATUS_LEN);
-    let marker = b"Not connected.\n";
-    let (help_part, status_part) = match blob.windows(marker.len()).position(|w| w == marker) {
-        Some(idx) => (&blob[..idx], &blob[idx..]),
-        None => (blob.as_slice(), b"".as_slice()),
-    };
-
     let _ = prog;
-    for raw_line in input.split(|&b| b == b'\n') {
-        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+    let lines: Vec<&[u8]> = input
+        .split(|&b| b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .collect();
+    let mut macros: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
+    let mut line_idx = 0usize;
+    while line_idx < lines.len() {
+        let line = lines[line_idx];
+        line_idx += 1;
         let toks = split_ascii_ws(line);
         if toks.is_empty() {
             continue;
         }
-        let cmd = toks[0];
-        if cmd == b"quit" || cmd == b"bye" {
-            if st.ctrl_fd.is_some() {
-                let _ = st.cmd(sys, b"QUIT");
-                st.disconnect(sys);
-            }
+        if ftp_exec_toks(
+            &toks,
+            &lines,
+            &mut line_idx,
+            &mut st,
+            &mut proxy_st,
+            false,
+            &mut family_pref,
+            auto_login,
+            netrc_path.as_deref(),
+            &mut macros,
+            sys,
+            0,
+        ) {
             break;
         }
-        if cmd == b"help" || cmd == b"?" {
-            write_stream(sys, false, help_part);
-            continue;
-        }
-        if cmd == b"status" {
-            if st.ctrl_fd.is_none() {
-                write_stream(sys, false, status_part);
-            } else {
-                let msg = format!(
-                    "Connected to {}.\nNo proxy connection.\nMode: stream; Type: {}; Form: non-print; Structure: file\nVerbose: {}; Bell: off; Prompting: {}; Globbing: {}\n",
-                    String::from_utf8_lossy(&st.host_name),
-                    if st.binary { "binary" } else { "ascii" },
-                    if st.verbose { "on" } else { "off" },
-                    if st.prompt { "on" } else { "off" },
-                    if st.globbing { "on" } else { "off" },
-                );
-                write_stream(sys, false, msg.as_bytes());
-            }
-            continue;
-        }
-        match cmd {
-            b"open" => {
-                if toks.len() >= 2 {
-                    let port = toks.get(2).and_then(|p| parse_nz_port_u16(p)).unwrap_or(21);
-                    let _ = st.connect_and_login(
-                        sys,
-                        toks[1],
-                        port,
-                        family_pref,
-                        auto_login,
-                        netrc_path.as_deref(),
-                    );
-                }
-            }
-            b"close" | b"disconnect" => {
-                if st.ctrl_fd.is_some() {
-                    let _ = st.cmd(sys, b"QUIT");
-                    st.disconnect(sys);
-                }
-            }
-            b"user" => {
-                if toks.len() >= 2 && st.ctrl_fd.is_some() {
-                    let _ = st.do_login(
-                        sys,
-                        toks[1],
-                        toks.get(2).copied(),
-                        toks.get(3).copied(),
-                    );
-                }
-            }
-            b"passive" => st.passive = !st.passive,
-            b"verbose" => st.verbose = !st.verbose,
-            b"debug" => st.debug = !st.debug,
-            b"glob" => st.globbing = !st.globbing,
-            b"prompt" => st.prompt = !st.prompt,
-            b"lpwd" => {
-                let mut msg = b"Local directory now ".to_vec();
-                msg.extend_from_slice(&st.local_cwd);
-                msg.push(b'\n');
-                write_stream(sys, false, &msg);
-            }
-            b"lcd" => {
-                let target = toks.get(1).copied().unwrap_or(b"/");
-                st.local_cwd = normalize_lexical_path(&st.local_cwd, target);
-            }
-            b"binary" => {
-                st.binary = true;
-                if st.ctrl_fd.is_some() {
-                    let _ = st.cmd(sys, b"TYPE I");
-                }
-            }
-            b"ascii" => {
-                st.binary = false;
-                if st.ctrl_fd.is_some() {
-                    let _ = st.cmd(sys, b"TYPE A");
-                }
-            }
-            b"type" => {
-                if let Some(t) = toks.get(1) {
-                    if t.eq_ignore_ascii_case(b"binary") || t.eq_ignore_ascii_case(b"image") {
-                        st.binary = true;
-                        if st.ctrl_fd.is_some() {
-                            let _ = st.cmd(sys, b"TYPE I");
-                        }
-                    } else if t.eq_ignore_ascii_case(b"ascii") {
-                        st.binary = false;
-                        if st.ctrl_fd.is_some() {
-                            let _ = st.cmd(sys, b"TYPE A");
-                        }
-                    }
-                } else {
-                    let msg = if st.binary {
-                        b"Using binary mode to transfer files.\n".as_slice()
-                    } else {
-                        b"Using ascii mode to transfer files.\n".as_slice()
-                    };
-                    write_stream(sys, false, msg);
-                }
-            }
-            b"pwd" => {
-                if let Some((_, rep)) = st.cmd(sys, b"PWD") {
-                    if !st.verbose {
-                        write_stream(sys, false, &rep);
-                    }
-                }
-            }
-            b"cd" => {
-                if let Some(dir) = toks.get(1) {
-                    let mut c = b"CWD ".to_vec();
-                    c.extend_from_slice(dir);
-                    let _ = st.cmd(sys, &c);
-                }
-            }
-            b"cdup" => {
-                let _ = st.cmd(sys, b"CDUP");
-            }
-            b"mkdir" => {
-                if let Some(dir) = toks.get(1) {
-                    let mut c = b"MKD ".to_vec();
-                    c.extend_from_slice(dir);
-                    let _ = st.cmd(sys, &c);
-                }
-            }
-            b"rmdir" => {
-                if let Some(dir) = toks.get(1) {
-                    let mut c = b"RMD ".to_vec();
-                    c.extend_from_slice(dir);
-                    let _ = st.cmd(sys, &c);
-                }
-            }
-            b"delete" => {
-                if let Some(f) = toks.get(1) {
-                    let mut c = b"DELE ".to_vec();
-                    c.extend_from_slice(f);
-                    let _ = st.cmd(sys, &c);
-                }
-            }
-            b"rename" => {
-                if toks.len() >= 3 {
-                    let mut c1 = b"RNFR ".to_vec();
-                    c1.extend_from_slice(toks[1]);
-                    if let Some((code, _)) = st.cmd(sys, &c1) {
-                        if code == 350 {
-                            let mut c2 = b"RNTO ".to_vec();
-                            c2.extend_from_slice(toks[2]);
-                            let _ = st.cmd(sys, &c2);
-                        }
-                    }
-                }
-            }
-            b"size" => {
-                if let Some(f) = toks.get(1) {
-                    let mut c = b"SIZE ".to_vec();
-                    c.extend_from_slice(f);
-                    if let Some((_, rep)) = st.cmd(sys, &c) {
-                        if !st.verbose {
-                            write_stream(sys, false, &rep);
-                        }
-                    }
-                }
-            }
-            b"system" => {
-                if let Some((_, rep)) = st.cmd(sys, b"SYST") {
-                    if !st.verbose {
-                        write_stream(sys, false, &rep);
-                    }
-                }
-            }
-            b"quote" => {
-                if toks.len() >= 2 {
-                    let mut c = Vec::new();
-                    for (idx, t) in toks[1..].iter().enumerate() {
-                        if idx > 0 {
-                            c.push(b' ');
-                        }
-                        c.extend_from_slice(t);
-                    }
-                    let _ = st.cmd(sys, &c);
-                }
-            }
-            b"ls" | b"dir" | b"nlist" => {
-                let is_long = cmd == b"dir";
-                let mut fcmd = if is_long {
-                    b"LIST".to_vec()
-                } else {
-                    b"NLST".to_vec()
-                };
-                if let Some(dir) = toks.get(1) {
-                    fcmd.push(b' ');
-                    fcmd.extend_from_slice(dir);
-                }
-                if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
-                    let listing = st.read_data_all(sys, dfd);
-                    if let Some(loc) = toks.get(2) {
-                        let lp = st.local_path(loc);
-                        let _ = write_file_all(sys, &lp, &listing);
-                    } else {
-                        write_stream(sys, false, &listing);
-                    }
-                }
-            }
-            b"get" | b"recv" => {
-                if let Some(remote) = toks.get(1) {
-                    let loc_name = toks
-                        .get(2)
-                        .copied()
-                        .unwrap_or_else(|| remote.rsplit(|&b| b == b'/').next().unwrap_or(remote));
-                    let lp = st.local_path(loc_name);
-                    let mut fcmd = b"RETR ".to_vec();
-                    fcmd.extend_from_slice(remote);
-                    if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
-                        let data = st.read_data_all(sys, dfd);
-                        let out_data = if st.binary { data } else { netascii_to_unix(&data) };
-                        let _ = write_file_all(sys, &lp, &out_data);
-                    }
-                }
-            }
-            b"mget" => {
-                for &pat in &toks[1..] {
-                    let mut names = Vec::new();
-                    if st.globbing && (pat.contains(&b'*') || pat.contains(&b'?')) {
-                        if let Some((dfd, _)) = st.open_data_and_run(sys, b"NLST") {
-                            let listing = st.read_data_all(sys, dfd);
-                            for l in listing.split(|&b| b == b'\n') {
-                                let name = l.strip_suffix(b"\r").unwrap_or(l).trim_ascii();
-                                if !name.is_empty() && fnmatch_noflags(pat, name) {
-                                    names.push(name.to_vec());
-                                }
-                            }
-                        }
-                    } else {
-                        names.push(pat.to_vec());
-                    }
-                    for rname in names {
-                        let loc_name = rname.rsplit(|&b| b == b'/').next().unwrap_or(&rname);
-                        let lp = st.local_path(loc_name);
-                        let mut fcmd = b"RETR ".to_vec();
-                        fcmd.extend_from_slice(&rname);
-                        if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
-                            let data = st.read_data_all(sys, dfd);
-                            let out_data = if st.binary { data } else { netascii_to_unix(&data) };
-                            let _ = write_file_all(sys, &lp, &out_data);
-                        }
-                    }
-                }
-            }
-            b"put" | b"send" => {
-                if let Some(loc_arg) = toks.get(1) {
-                    let lp = st.local_path(loc_arg);
-                    let remote = toks
-                        .get(2)
-                        .copied()
-                        .unwrap_or_else(|| loc_arg.rsplit(|&b| b == b'/').next().unwrap_or(loc_arg));
-                    if let Ok(raw) = sys.read_file(&lp) {
-                        let wire_data = if st.binary { raw } else { unix_to_netascii(&raw) };
-                        let mut fcmd = b"STOR ".to_vec();
-                        fcmd.extend_from_slice(remote);
-                        if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
-                            let _ = sock_write_all(sys, dfd, &wire_data);
-                            st.finish_data(sys, dfd);
-                        }
-                    }
-                }
-            }
-            b"mput" => {
-                for &pat in &toks[1..] {
-                    let mut files = Vec::new();
-                    if st.globbing && (pat.contains(&b'*') || pat.contains(&b'?')) {
-                        if let Ok(entries) = sys.read_dir(&st.local_cwd) {
-                            for (name, _) in entries {
-                                if fnmatch_noflags(pat, &name) {
-                                    files.push(name);
-                                }
-                            }
-                        }
-                    } else {
-                        files.push(pat.to_vec());
-                    }
-                    for fname in files {
-                        let lp = st.local_path(&fname);
-                        if let Ok(raw) = sys.read_file(&lp) {
-                            let wire_data = if st.binary { raw } else { unix_to_netascii(&raw) };
-                            let mut fcmd = b"STOR ".to_vec();
-                            fcmd.extend_from_slice(&fname);
-                            if let Some((dfd, _)) = st.open_data_and_run(sys, &fcmd) {
-                                let _ = sock_write_all(sys, dfd, &wire_data);
-                                st.finish_data(sys, dfd);
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
     }
+    proxy_st.disconnect(sys);
     st.disconnect(sys);
     0
 }
@@ -6276,6 +6828,8 @@ fn applet_inetutils_logger(
 
 struct InetdService {
     service: Vec<u8>,
+    bind_ip: Option<IpAddr>,
+    is_v6: bool,
     port: u16,
     is_tcp: bool,
     wait: bool,
@@ -6287,7 +6841,7 @@ struct InetdService {
     window_start_sec: i64,
 }
 
-fn parse_inetd_conf(sys: &dyn Sys, data: &[u8], default_rate: u64) -> Vec<InetdService> {
+fn parse_inetd_conf(sys: &mut dyn Sys, data: &[u8], default_rate: u64) -> Vec<InetdService> {
     let mut services = Vec::new();
     for raw_line in data.split(|&b| b == b'\n') {
         let line = raw_line
@@ -6305,7 +6859,21 @@ fn parse_inetd_conf(sys: &dyn Sys, data: &[u8], default_rate: u64) -> Vec<InetdS
             continue;
         }
         let svc_raw = toks[0];
-        let svc = svc_raw.rsplit(|&b| b == b':').next().unwrap_or(svc_raw);
+        let (host_opt, svc) = match svc_raw.iter().rposition(|&b| b == b':') {
+            Some(pos) => {
+                let mut h = &svc_raw[..pos];
+                if h.starts_with(b"[") && h.ends_with(b"]") && h.len() >= 2 {
+                    h = &h[1..h.len() - 1];
+                }
+                let host = if h.is_empty() || h == b"*" {
+                    None
+                } else {
+                    Some(h)
+                };
+                (host, &svc_raw[pos + 1..])
+            }
+            None => (None, svc_raw),
+        };
         let sock_type = toks[1];
         let proto = toks[2];
         let wait_tok = toks[3];
@@ -6317,6 +6885,10 @@ fn parse_inetd_conf(sys: &dyn Sys, data: &[u8], default_rate: u64) -> Vec<InetdS
         let Some(port) = resolve_service_port(sys, svc, if is_tcp { b"tcp" } else { b"udp" }) else {
             continue;
         };
+        let bind_ip = host_opt.and_then(|h| {
+            parse_ip_literal(h).or_else(|| resolve_host_addrs(sys, h, 0).ok().and_then(|v| v.into_iter().next()))
+        });
+        let is_v6 = proto.ends_with(b"6") || matches!(bind_ip, Some(IpAddr::V6(_)));
         let (wait_str, max_rate) = match wait_tok.iter().position(|&b| b == b'.') {
             Some(dot) => (
                 &wait_tok[..dot],
@@ -6326,6 +6898,8 @@ fn parse_inetd_conf(sys: &dyn Sys, data: &[u8], default_rate: u64) -> Vec<InetdS
         };
         services.push(InetdService {
             service: svc.to_vec(),
+            bind_ip,
+            is_v6,
             port,
             is_tcp,
             wait: wait_str == b"wait",
@@ -6402,6 +6976,80 @@ fn inetd_handle_internal(sys: &mut dyn Sys, svc: &[u8], fd: i32, is_tcp: bool) {
     }
 }
 
+fn udp_bind_v6(sys: &mut dyn Sys, ip: [u8; 16], port: u16) -> Result<(i32, u16), i32> {
+    let fd = sys.net_socket(AF_INET6, SOCK_DGRAM, 0)?;
+    let _ = sys.net_set_reuseaddr(fd, true);
+    match sys.net_bind_v6(
+        fd,
+        SockAddrIn6 {
+            ip,
+            port,
+            flowinfo: 0,
+            scope_id: 0,
+        },
+    ) {
+        Ok(p) => Ok((fd, p)),
+        Err(e) => {
+            let _ = sys.close_fd(fd);
+            Err(e)
+        }
+    }
+}
+
+fn inetd_load_and_bind(
+    sys: &mut dyn Sys,
+    conf_paths: &[Vec<u8>],
+    max_rate: u64,
+) -> (Vec<InetdService>, Vec<(Vec<u8>, Vec<u8>)>) {
+    let mut services = Vec::new();
+    let mut snapshot = Vec::new();
+    for cp in conf_paths {
+        if let Ok(data) = sys.read_file(cp) {
+            services.extend(parse_inetd_conf(sys, &data, max_rate));
+            snapshot.push((cp.clone(), data));
+        }
+    }
+    for svc in &mut services {
+        if svc.is_v6 {
+            let ip6 = match svc.bind_ip {
+                Some(IpAddr::V6(v6)) => v6,
+                _ => [0u8; 16],
+            };
+            if svc.is_tcp {
+                if let Ok((fd, _)) = tcp_listen_v6(sys, ip6, svc.port, 16) {
+                    svc.fd = fd;
+                }
+            } else if let Ok((fd, _)) = udp_bind_v6(sys, ip6, svc.port) {
+                svc.fd = fd;
+            }
+        } else {
+            let ip4 = match svc.bind_ip {
+                Some(IpAddr::V4(v4)) => v4,
+                _ => [0, 0, 0, 0],
+            };
+            if svc.is_tcp {
+                if let Ok((fd, _)) = tcp_listen_v4(sys, ip4, svc.port, 16) {
+                    svc.fd = fd;
+                }
+            } else if let Ok((fd, _)) = udp_bind_v4(sys, ip4, svc.port) {
+                svc.fd = fd;
+            }
+        }
+    }
+    services.retain(|s| s.fd >= 0);
+    (services, snapshot)
+}
+
+fn inetd_confs_changed(sys: &dyn Sys, conf_paths: &[Vec<u8>], snapshot: &[(Vec<u8>, Vec<u8>)]) -> bool {
+    let mut cur = Vec::new();
+    for cp in conf_paths {
+        if let Ok(data) = sys.read_file(cp) {
+            cur.push((cp.clone(), data));
+        }
+    }
+    cur != snapshot
+}
+
 fn applet_inetd(
     prog: &[u8],
     opts: &[(Vec<u8>, Option<Vec<u8>>)],
@@ -6409,60 +7057,98 @@ fn applet_inetd(
     sys: &mut dyn Sys,
 ) -> i32 {
     let mut max_rate = 40u64;
+    let mut foreground = false;
+    let mut pidfile: Option<Vec<u8>> = None;
     for (k, v) in opts {
-        if matches!(k.as_slice(), b"R" | b"rate") {
-            if let Some(val) = v {
-                if let Some(r) = parse_pos_u64(val) {
-                    max_rate = r;
+        match k.as_slice() {
+            b"R" | b"rate" => {
+                if let Some(val) = v {
+                    if let Some(r) = parse_pos_u64(val) {
+                        max_rate = r;
+                    }
                 }
             }
+            b"d" | b"debug" | b"foreground" => foreground = true,
+            b"p" | b"pidfile" => {
+                pidfile = Some(
+                    v.clone()
+                        .unwrap_or_else(|| b"/var/run/inetd.pid".to_vec()),
+                );
+            }
+            _ => {}
         }
     }
 
+    let cwd = sys.getcwd().unwrap_or_else(|_| b"/".to_vec());
     let mut conf_paths = Vec::new();
     if pos.is_empty() {
         conf_paths.push(b"/etc/inetd.conf".to_vec());
     } else {
         for p in pos {
-            if let Ok(entries) = sys.read_dir(p) {
+            let abs_p = normalize_lexical_path(&cwd, p);
+            if let Ok(entries) = sys.read_dir(&abs_p) {
                 for (name, _) in entries {
                     if !name.starts_with(b".") {
-                        conf_paths.push(path_join(p, &name));
+                        conf_paths.push(path_join(&abs_p, &name));
                     }
                 }
             } else {
-                conf_paths.push(p.clone());
+                conf_paths.push(abs_p);
             }
         }
     }
 
-    let mut services = Vec::new();
-    for cp in &conf_paths {
-        if let Ok(data) = sys.read_file(cp) {
-            services.extend(parse_inetd_conf(sys, &data, max_rate));
+    if !foreground {
+        let mut owned_args: Vec<Vec<u8>> = Vec::new();
+        owned_args.push(b"inetd".to_vec());
+        owned_args.push(b"--foreground".to_vec());
+        if let Some(ref pf) = pidfile {
+            let mut p_arg = b"-p".to_vec();
+            p_arg.extend_from_slice(&normalize_lexical_path(&cwd, pf));
+            owned_args.push(p_arg);
         }
-    }
-    if services.is_empty() {
-        return simple_err(sys, prog, b"no valid services in configuration", 1);
+        if max_rate != 40 {
+            owned_args.push(format!("-R{max_rate}").into_bytes());
+        }
+        for cp in &conf_paths {
+            owned_args.push(cp.clone());
+        }
+        let argv_refs: Vec<&[u8]> = owned_args.iter().map(|a| a.as_slice()).collect();
+        if sys
+            .setsid_exec(true, false, false, b"/proc/self/exe", &argv_refs)
+            .is_ok()
+        {
+            return 0;
+        }
     }
 
-    for svc in &mut services {
-        if svc.is_tcp {
-            if let Ok((fd, _)) = tcp_listen_v4(sys, [0, 0, 0, 0], svc.port, 16) {
-                svc.fd = fd;
-            }
-        } else if let Ok((fd, _)) = udp_bind_v4(sys, [0, 0, 0, 0], svc.port) {
-            svc.fd = fd;
-        }
-    }
-    services.retain(|s| s.fd >= 0);
+    sys.ignore_signal(1); // SIGHUP: reload configuration rather than terminate
+
+    let (mut services, mut snapshot) = inetd_load_and_bind(sys, &conf_paths, max_rate);
     if services.is_empty() {
         return simple_err(sys, prog, b"could not bind any inetd service socket", 1);
     }
 
+    if let Some(ref pf) = pidfile {
+        let pid_str = format!("{}\n", sys.getpid());
+        let _ = write_file_all(sys, pf, pid_str.as_bytes());
+    }
+
     loop {
+        if inetd_confs_changed(sys, &conf_paths, &snapshot) {
+            let (new_svcs, new_snap) = inetd_load_and_bind(sys, &conf_paths, max_rate);
+            if !new_svcs.is_empty() {
+                for old in services {
+                    let _ = sys.close_fd(old.fd);
+                }
+                services = new_svcs;
+                snapshot = new_snap;
+            } else {
+                snapshot = new_snap;
+            }
+        }
         let mut pfds: Vec<(i32, i16, i16)> = services.iter().map(|s| (s.fd, POLLIN, 0)).collect();
-        match sys.net_poll_fds(&mut pfds, 5000) {
+        match sys.net_poll_fds(&mut pfds, 200) {
             Ok(0) => continue,
             Ok(_) => {
                 let now_sec = sys.clock_realtime_sec().unwrap_or(0);
@@ -6485,6 +7171,7 @@ fn applet_inetd(
                         };
                         if svc.server_prog == b"internal" {
                             inetd_handle_internal(sys, &svc.service, cfd, true);
+                            let _ = sys.close_fd(cfd);
                         } else {
                             let mut argv_refs: Vec<&[u8]> = Vec::new();
                             for a in &svc.server_args {
@@ -6493,25 +7180,44 @@ fn applet_inetd(
                             if argv_refs.is_empty() {
                                 argv_refs.push(svc.server_prog.as_slice());
                             }
-                            let mut in_data = Vec::new();
-                            let mut tmp = [0u8; 4096];
-                            if let Ok(n) = sock_read_with_timeout(sys, cfd, &mut tmp, 100) {
-                                in_data.extend_from_slice(&tmp[..n]);
-                            }
-                            if let Ok((_, out, err)) = sys.fork_exec_stdio(
-                                &svc.server_prog,
-                                &argv_refs,
-                                None,
-                                Some(&in_data),
-                                true,
-                                true,
-                                None,
-                            ) {
-                                let _ = sock_write_all(sys, cfd, &out);
-                                let _ = sock_write_all(sys, cfd, &err);
+                            let spawned_with_sock = sys.dup2_fd(cfd, 0).is_ok()
+                                && sys.dup2_fd(cfd, 1).is_ok()
+                                && sys.dup2_fd(cfd, 2).is_ok()
+                                && sys
+                                    .setsid_exec(true, false, false, &svc.server_prog, &argv_refs)
+                                    .is_ok();
+                            if spawned_with_sock {
+                                let _ = sys.close_fd(cfd);
+                                if let Ok(dn) = sys
+                                    .open_file_rdwr(b"/dev/null")
+                                    .or_else(|_| sys.open_file_read(b"/dev/null"))
+                                {
+                                    let _ = sys.dup2_fd(dn, 0);
+                                    let _ = sys.dup2_fd(dn, 1);
+                                    let _ = sys.dup2_fd(dn, 2);
+                                    let _ = sys.close_fd(dn);
+                                }
+                            } else {
+                                let mut in_data = Vec::new();
+                                let mut tmp = [0u8; 4096];
+                                if let Ok(n) = sock_read_with_timeout(sys, cfd, &mut tmp, 100) {
+                                    in_data.extend_from_slice(&tmp[..n]);
+                                }
+                                if let Ok((_, out, err)) = sys.fork_exec_stdio(
+                                    &svc.server_prog,
+                                    &argv_refs,
+                                    None,
+                                    Some(&in_data),
+                                    true,
+                                    true,
+                                    None,
+                                ) {
+                                    let _ = sock_write_all(sys, cfd, &out);
+                                    let _ = sock_write_all(sys, cfd, &err);
+                                }
+                                let _ = sys.close_fd(cfd);
                             }
                         }
-                        let _ = sys.close_fd(cfd);
                     } else if svc.server_prog == b"internal" {
                         inetd_handle_internal(sys, &svc.service, svc.fd, false);
                     } else {
@@ -8664,7 +9370,18 @@ mod tests {
             self.mock.chroot_dir(path)
         }
         fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
-            self.mock.chdir(path)
+            self.mock.chdir(path)?;
+            if path.starts_with(b"/") {
+                self.mock.cwd = path.to_vec();
+            } else {
+                let mut joined = self.mock.cwd.clone();
+                if !joined.ends_with(b"/") {
+                    joined.push(b'/');
+                }
+                joined.extend_from_slice(path);
+                self.mock.cwd = joined;
+            }
+            Ok(())
         }
         fn setuid(&mut self, uid: u32) -> Result<(), i32> {
             self.mock.setuid(uid)
@@ -9877,5 +10594,70 @@ mod tests {
         let out = String::from_utf8_lossy(&cli_sys.mock.stdout);
         assert!(out.contains("login: "), "out={out}");
         assert!(out.contains("OUT:id"), "out={out}");
+    }
+
+    #[test]
+    fn test_ftp_parser_commands_upstream_suite() {
+        let shared = SharedHub::new();
+        let run_ftp_cmd = |args: &[&[u8]], input: &[u8]| -> String {
+            let mut sys = LoopbackSys::new(Arc::clone(&shared));
+            sys.mock.dirs.push(b"/tmp".to_vec());
+            sys.mock.cwd = b"/".to_vec();
+            sys.mock.stdin = input.to_vec();
+            let rc = run_ftp(b"ftp", args, &mut sys);
+            assert_eq!(rc, 0);
+            String::from_utf8_lossy(&sys.mock.stdout).into_owned()
+        };
+
+        assert!(run_ftp_cmd(&[], b"cd /tmp\n").contains("Not connected."));
+        let help_out = run_ftp_cmd(&[], b"help\n");
+        assert!(help_out.lines().count() >= 18, "help lines={}", help_out.lines().count());
+        assert!(run_ftp_cmd(&[b"-p"], b"passive\n").contains("Passive mode off."));
+        assert!(run_ftp_cmd(&[b"--ipv6"], b"ipv4\n").contains("Selecting addresses: IPv4"));
+
+        let hash_out = run_ftp_cmd(&[b"-v"], b"hash 7M\nhash 12k\n");
+        assert!(hash_out.contains("7340032"), "hash_out={hash_out}");
+        assert!(hash_out.contains("12288"), "hash_out={hash_out}");
+
+        let mixed_in = b"bell\ncase\nhash\nnmap\nproxy nmap\nntrans\nproxy ntrans\nrunique\nsunique\nepsv4\nlcd /tmp\nlpwd\n";
+        let mixed_out = run_ftp_cmd(&[], mixed_in);
+        assert_eq!(mixed_out.lines().count(), 12, "mixed_out={mixed_out}");
+        assert!(mixed_out.contains("Local directory now /tmp\n"), "mixed_out={mixed_out}");
+        assert!(mixed_out.contains("Local directory is /tmp\n"), "mixed_out={mixed_out}");
+
+        assert!(run_ftp_cmd(&[], b"nmap a B\nstatus\n").contains("Nmap: (in) a (out) B"));
+        assert!(run_ftp_cmd(&[], b"nmap x\tY\nstatus\n").contains("Nmap: (in) x (out) Y"));
+        assert!(run_ftp_cmd(&[], b"nmap A\nb\nstatus\n").contains("Nmap: (in) A (out) b"));
+        assert!(run_ftp_cmd(&[], b"proxy nmap c D\nproxy status\n").contains("Nmap: (in) c (out) D"));
+        assert!(run_ftp_cmd(&[], b"proxy\nnmap\tu\tV\nproxy status\n").contains("Nmap: (in) u (out) V"));
+        assert!(run_ftp_cmd(&[], b"proxy\nnmap e\nF\nproxy status\n").contains("Nmap: (in) e (out) F"));
+        assert!(run_ftp_cmd(&[], b"ntrans A\tb\nstatus\n").contains("Ntrans: (in) A (out) b"));
+        assert!(run_ftp_cmd(&[], b"proxy ntrans C\td\nproxy status\n").contains("Ntrans: (in) C (out) d"));
+
+        let mac_in = b"macdef A\n$ B\n\nmacdef B\n$ C\n\nmacdef C\n$ D\n\nmacdef D\nhash\n\n$ A\n";
+        let mac_out = run_ftp_cmd(&[], mac_in);
+        assert!(mac_out.contains("Hash mark printing on"), "mac_out={mac_out}");
+    }
+
+    #[test]
+    fn test_inetd_conf_ipv4_ipv6_and_traceroute_raw() {
+        let shared = SharedHub::new();
+        let mut sys = LoopbackSys::new(Arc::clone(&shared));
+        let conf = b"127.0.0.1:12347 stream tcp4 nowait root /tmp/addrpeek addrpeek addr\n\
+                     ::1:12347 stream tcp6 nowait root /tmp/addrpeek addrpeek addr\n";
+        let svcs = parse_inetd_conf(&mut sys, conf, 40);
+        assert_eq!(svcs.len(), 2);
+        assert_eq!(svcs[0].port, 12347);
+        assert!(!svcs[0].is_v6);
+        assert_eq!(svcs[0].bind_ip, Some(IpAddr::V4([127, 0, 0, 1])));
+        assert_eq!(svcs[1].port, 12347);
+        assert!(svcs[1].is_v6);
+        assert_eq!(
+            svcs[1].bind_ip,
+            Some(IpAddr::V6([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
+        );
+
+        let mut tr_sys = MockSys::default();
+        assert!(open_icmp_socket_raw_first(&mut tr_sys, false).is_err());
     }
 }
