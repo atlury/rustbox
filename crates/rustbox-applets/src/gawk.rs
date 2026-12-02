@@ -107,6 +107,87 @@ fn ln_f64(x: f64) -> f64 {
     2.0 * sum + (k_adj as f64) * core::f64::consts::LN_2
 }
 
+fn sin_f64(x: f64) -> f64 {
+    if !x.is_finite() {
+        return f64::NAN;
+    }
+    let two_pi = 2.0 * core::f64::consts::PI;
+    let mut r = x - floor_f64(x / two_pi) * two_pi;
+    if r > core::f64::consts::PI {
+        r -= two_pi;
+    }
+    let r2 = r * r;
+    let mut term = r;
+    let mut sum = r;
+    for n in 1..20 {
+        term *= -r2 / (((2 * n) * (2 * n + 1)) as f64);
+        sum += term;
+        if term.abs() < 1e-17 {
+            break;
+        }
+    }
+    sum
+}
+
+fn cos_f64(x: f64) -> f64 {
+    sin_f64(x + core::f64::consts::FRAC_PI_2)
+}
+
+fn atan_unit(z: f64) -> f64 {
+    let z2 = z * z;
+    let mut term = z;
+    let mut sum = z;
+    for n in 1..40 {
+        term *= -z2;
+        let add = term / ((2 * n + 1) as f64);
+        sum += add;
+        if add.abs() < 1e-17 {
+            break;
+        }
+    }
+    sum
+}
+
+fn atan_f64(z: f64) -> f64 {
+    if z.is_nan() {
+        return f64::NAN;
+    }
+    if z.is_infinite() {
+        return if z > 0.0 { core::f64::consts::FRAC_PI_2 } else { -core::f64::consts::FRAC_PI_2 };
+    }
+    let neg = z < 0.0;
+    let a = z.abs();
+    let res = if a > 2.414_213_562_373_095 {
+        core::f64::consts::FRAC_PI_2 - atan_unit(1.0 / a)
+    } else if a > 0.414_213_562_373_095_1 {
+        core::f64::consts::FRAC_PI_4 + atan_unit((a - 1.0) / (a + 1.0))
+    } else {
+        atan_unit(a)
+    };
+    if neg { -res } else { res }
+}
+
+fn atan2_f64(y: f64, x: f64) -> f64 {
+    if y.is_nan() || x.is_nan() {
+        return f64::NAN;
+    }
+    if x > 0.0 {
+        atan_f64(y / x)
+    } else if x < 0.0 {
+        if y >= 0.0 {
+            atan_f64(y / x) + core::f64::consts::PI
+        } else {
+            atan_f64(y / x) - core::f64::consts::PI
+        }
+    } else if y > 0.0 {
+        core::f64::consts::FRAC_PI_2
+    } else if y < 0.0 {
+        -core::f64::consts::FRAC_PI_2
+    } else {
+        0.0
+    }
+}
+
 fn pow_f64(a: f64, b: f64) -> f64 {
     if b == 0.0 {
         return 1.0;
@@ -317,6 +398,7 @@ enum TokKind {
     KwFunction,
     KwPrint,
     KwPrintf,
+    KwGetline,
     LParen,
     RParen,
     LBrace,
@@ -347,6 +429,7 @@ enum TokKind {
     Lt,
     Gt,
     Append,
+    Pipe,
     Match,
     NoMatch,
     Plus,
@@ -523,6 +606,7 @@ fn tokenize(src: &[u8]) -> Vec<Tok> {
                 b"function" | b"func" => TokKind::KwFunction,
                 b"print" => TokKind::KwPrint,
                 b"printf" => TokKind::KwPrintf,
+                b"getline" => TokKind::KwGetline,
                 _ => TokKind::Ident(w.to_vec()),
             };
             out.push(Tok { kind, line, col });
@@ -563,6 +647,7 @@ fn tokenize(src: &[u8]) -> Vec<Tok> {
                     b'=' => TokKind::Assign,
                     b'<' => TokKind::Lt,
                     b'>' => TokKind::Gt,
+                    b'|' => TokKind::Pipe,
                     b'~' => TokKind::Match,
                     b'+' => TokKind::Plus,
                     b'-' => TokKind::Minus,
@@ -581,6 +666,13 @@ fn tokenize(src: &[u8]) -> Vec<Tok> {
 }
 
 // --- AST ---
+
+#[derive(Clone)]
+enum GetlineSource {
+    Current,
+    File(Box<Expr>),
+    Pipe(Box<Expr>),
+}
 
 #[derive(Clone)]
 enum Expr {
@@ -603,6 +695,7 @@ enum Expr {
     Bin(u8, Box<Expr>, Box<Expr>),
     Unary(u8, Box<Expr>),
     Call(Vec<u8>, Vec<Expr>),
+    Getline { var: Option<Box<Expr>>, source: GetlineSource },
 }
 
 #[derive(Clone)]
@@ -610,6 +703,7 @@ enum Redir {
     None,
     Trunc(Expr),
     Append(Expr),
+    Pipe(Expr),
 }
 
 #[derive(Clone)]
@@ -928,7 +1022,12 @@ impl<'a> Parser<'a> {
                 let is_printf = kind == TokKind::KwPrintf;
                 self.pos += 1;
                 let mut args = Vec::new();
-                if !self.stmt_ends() && !matches!(self.peek_kind(), Some(TokKind::Gt | TokKind::Append)) {
+                if !self.stmt_ends()
+                    && !matches!(
+                        self.peek_kind(),
+                        Some(TokKind::Gt | TokKind::Append | TokKind::Pipe)
+                    )
+                {
                     loop {
                         args.push(self.parse_print_arg()?);
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
@@ -945,6 +1044,9 @@ impl<'a> Parser<'a> {
                 } else if matches!(self.peek_kind(), Some(TokKind::Append)) {
                     self.pos += 1;
                     Redir::Append(self.parse_expr()?)
+                } else if matches!(self.peek_kind(), Some(TokKind::Pipe)) {
+                    self.pos += 1;
+                    Redir::Pipe(self.parse_expr()?)
                 } else {
                     Redir::None
                 };
@@ -1084,8 +1186,42 @@ impl<'a> Parser<'a> {
                     | TokKind::Bang
                     | TokKind::PlusPlus
                     | TokKind::MinusMinus
+                    | TokKind::KwGetline
             )
         )
+    }
+
+    fn parse_getline_lval(&mut self) -> Result<Option<Box<Expr>>, (usize, usize)> {
+        match self.peek_kind().cloned() {
+            Some(TokKind::Ident(name))
+                if self.toks.get(self.pos + 1).map(|t| &t.kind) != Some(&TokKind::LParen) =>
+            {
+                self.pos += 1;
+                if matches!(self.peek_kind(), Some(TokKind::LBrack)) {
+                    self.pos += 1;
+                    let mut ks = Vec::new();
+                    loop {
+                        ks.push(self.parse_expr()?);
+                        if matches!(self.peek_kind(), Some(TokKind::Comma)) {
+                            self.pos += 1;
+                            self.skip_nls();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.expect(&TokKind::RBrack)?;
+                    Ok(Some(Box::new(Expr::Idx(name, ks))))
+                } else {
+                    Ok(Some(Box::new(Expr::Var(name))))
+                }
+            }
+            Some(TokKind::Dollar) => {
+                self.pos += 1;
+                let inner = self.parse_postfix()?;
+                Ok(Some(Box::new(Expr::Field(Box::new(inner)))))
+            }
+            _ => Ok(None),
+        }
     }
 
     fn parse_concat(&mut self, _in_print: bool) -> Result<Expr, (usize, usize)> {
@@ -1093,6 +1229,13 @@ impl<'a> Parser<'a> {
         while self.starts_expr() {
             let r = self.parse_add()?;
             l = Expr::Concat(Box::new(l), Box::new(r));
+        }
+        if matches!(self.peek_kind(), Some(TokKind::Pipe))
+            && matches!(self.toks.get(self.pos + 1).map(|t| &t.kind), Some(TokKind::KwGetline))
+        {
+            self.pos += 2;
+            let var = self.parse_getline_lval()?;
+            return Ok(Expr::Getline { var, source: GetlineSource::Pipe(Box::new(l)) });
         }
         Ok(l)
     }
@@ -1191,6 +1334,17 @@ impl<'a> Parser<'a> {
                 let e = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
                 Ok(e)
+            }
+            TokKind::KwGetline => {
+                self.pos += 1;
+                let var = self.parse_getline_lval()?;
+                let source = if matches!(self.peek_kind(), Some(TokKind::Lt)) {
+                    self.pos += 1;
+                    GetlineSource::File(Box::new(self.parse_unary()?))
+                } else {
+                    GetlineSource::Current
+                };
+                Ok(Expr::Getline { var, source })
             }
             TokKind::Ident(name) => {
                 self.pos += 1;
@@ -1355,7 +1509,9 @@ fn format_awk_num(n: f64, fmt: &[u8]) -> Vec<u8> {
     if n == floor_f64(n) && n.abs() < 1e12 {
         return format!("{}", n as i64).into_bytes();
     }
-    let _ = fmt;
+    if !fmt.is_empty() && fmt != b"%.6g" && fmt != b"%g" && fmt.starts_with(b"%") {
+        return format_printf(&[Val::str_bytes(fmt.to_vec()), Val::num(n)], b"%.6g");
+    }
     // %.6g formatting
     let neg = n < 0.0;
     let abs = n.abs();
@@ -1675,6 +1831,12 @@ struct Vm<'a> {
     ofs: Vec<u8>,
     ors: Vec<u8>,
     ofmt: Vec<u8>,
+    convfmt: Vec<u8>,
+    subsep: Vec<u8>,
+    rs: Vec<u8>,
+    rstart: usize,
+    rlength: isize,
+    rand_seed: u64,
     csv_mode: bool,
     bytes_mode: bool,
     bignum: bool,
@@ -1682,8 +1844,65 @@ struct Vm<'a> {
     nr: usize,
     fnr: usize,
     filename: Vec<u8>,
+    cur_stream: Vec<u8>,
+    cur_pos: usize,
     stdout_buf: Vec<u8>,
     files_out: BTreeMap<Vec<u8>, Vec<u8>>,
+    files_in: BTreeMap<Vec<u8>, (Vec<u8>, usize)>,
+    pipes_in: BTreeMap<Vec<u8>, (Vec<u8>, usize)>,
+    pipes_out: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+fn read_record_from(buf: &[u8], pos: &mut usize, rs: &[u8]) -> Option<Vec<u8>> {
+    if *pos >= buf.len() {
+        return None;
+    }
+    if rs.is_empty() {
+        // Paragraph mode: skip leading newlines, read until blank line (\n\n) or EOF.
+        while *pos < buf.len() && buf[*pos] == b'\n' {
+            *pos += 1;
+        }
+        if *pos >= buf.len() {
+            return None;
+        }
+        let start = *pos;
+        let mut end = buf.len();
+        let mut i = start;
+        while i + 1 < buf.len() {
+            if buf[i] == b'\n' && buf[i + 1] == b'\n' {
+                end = i;
+                break;
+            }
+            i += 1;
+        }
+        let mut next_pos = end;
+        while next_pos < buf.len() && buf[next_pos] == b'\n' {
+            next_pos += 1;
+        }
+        *pos = next_pos;
+        Some(buf[start..end].to_vec())
+    } else if rs.len() == 1 {
+        let delim = rs[0];
+        let start = *pos;
+        if let Some(rel) = buf[start..].iter().position(|&b| b == delim) {
+            let end = start + rel;
+            *pos = end + 1;
+            Some(buf[start..end].to_vec())
+        } else {
+            *pos = buf.len();
+            Some(buf[start..].to_vec())
+        }
+    } else {
+        let start = *pos;
+        if let Some((st, en)) = regex_search(&buf[start..], rs) {
+            let end = start + st;
+            *pos = start + en.max(st + 1);
+            Some(buf[start..end].to_vec())
+        } else {
+            *pos = buf.len();
+            Some(buf[start..].to_vec())
+        }
+    }
 }
 
 impl<'a> Vm<'a> {
@@ -1789,49 +2008,42 @@ impl<'a> Vm<'a> {
             b"OFS" => Val::str_bytes(self.ofs.clone()),
             b"ORS" => Val::str_bytes(self.ors.clone()),
             b"OFMT" => Val::str_bytes(self.ofmt.clone()),
+            b"CONVFMT" => Val::str_bytes(self.convfmt.clone()),
+            b"SUBSEP" => Val::str_bytes(self.subsep.clone()),
+            b"RS" => Val::str_bytes(self.rs.clone()),
+            b"RSTART" => Val::num(self.rstart as f64),
+            b"RLENGTH" => Val::num(self.rlength as f64),
             _ => self.vars.get(name).cloned().unwrap_or_else(Val::uninit),
         }
     }
 
     fn set_var(&mut self, name: &[u8], val: Val) {
         match name {
-            b"FS" => self.fs = val.as_str(&self.ofmt),
-            b"OFS" => self.ofs = val.as_str(&self.ofmt),
-            b"ORS" => self.ors = val.as_str(&self.ofmt),
-            b"OFMT" => self.ofmt = val.as_str(&self.ofmt),
+            b"FS" => self.fs = val.as_str(&self.convfmt),
+            b"OFS" => self.ofs = val.as_str(&self.convfmt),
+            b"ORS" => self.ors = val.as_str(&self.convfmt),
+            b"OFMT" => self.ofmt = val.as_str(&self.convfmt),
+            b"CONVFMT" => self.convfmt = val.as_str(&self.convfmt),
+            b"SUBSEP" => self.subsep = val.as_str(&self.convfmt),
+            b"RS" => self.rs = val.as_str(&self.convfmt),
+            b"RSTART" => self.rstart = val.as_num().max(0.0) as usize,
+            b"RLENGTH" => self.rlength = val.as_num() as isize,
             _ => {
                 self.vars.insert(name.to_vec(), val);
             }
         }
     }
 
-    fn join_keys(&self, exprs: &[Expr]) -> Vec<u8> {
-        let subsep = self.vars.get(b"SUBSEP".as_slice()).map(|v| v.as_str(&self.ofmt)).unwrap_or_else(|| vec![0x1c]);
+    fn join_keys(&mut self, exprs: &[Expr]) -> Vec<u8> {
         let mut out = Vec::new();
         for (idx, e) in exprs.iter().enumerate() {
             if idx > 0 {
-                out.extend_from_slice(&subsep);
+                out.extend_from_slice(&self.subsep);
             }
-            let v = self.eval_expr_readonly(e);
-            out.extend_from_slice(&v.as_str(&self.ofmt));
+            let v = self.eval(e);
+            out.extend_from_slice(&v.as_str(&self.convfmt));
         }
         out
-    }
-
-    fn eval_expr_readonly(&self, e: &Expr) -> Val {
-        match e {
-            Expr::Num(f, b) => {
-                if self.bignum {
-                    if let Some(bi) = b {
-                        return Val::big_int(bi.clone());
-                    }
-                }
-                Val::num(*f)
-            }
-            Expr::Str(s) => Val::str_bytes(s.clone()),
-            Expr::Var(n) => self.get_var(n),
-            _ => Val::uninit(),
-        }
     }
 
     fn eval(&mut self, e: &Expr) -> Val {
@@ -1860,13 +2072,12 @@ impl<'a> Vm<'a> {
             }
             Expr::Idx(arr, ks) => {
                 let mut key = Vec::new();
-                let subsep = self.vars.get(b"SUBSEP".as_slice()).map(|v| v.as_str(&self.ofmt)).unwrap_or_else(|| vec![0x1c]);
                 for (i, ke) in ks.iter().enumerate() {
                     if i > 0 {
-                        key.extend_from_slice(&subsep);
+                        key.extend_from_slice(&self.subsep);
                     }
                     let kv = self.eval(ke);
-                    key.extend_from_slice(&kv.as_str(&self.ofmt));
+                    key.extend_from_slice(&kv.as_str(&self.convfmt));
                 }
                 self.arrays
                     .get(arr)
@@ -1918,7 +2129,7 @@ impl<'a> Vm<'a> {
                 let ord = if (lv.has_num && !lv.has_str) || (rv.has_num && !rv.has_str) {
                     lv.as_num().partial_cmp(&rv.as_num()).unwrap_or(core::cmp::Ordering::Equal)
                 } else {
-                    lv.as_str(&self.ofmt).cmp(&rv.as_str(&self.ofmt))
+                    lv.as_str(&self.convfmt).cmp(&rv.as_str(&self.convfmt))
                 };
                 let res = match *op {
                     b'=' => ord == core::cmp::Ordering::Equal,
@@ -1931,8 +2142,8 @@ impl<'a> Vm<'a> {
                 Val::num(if res { 1.0 } else { 0.0 })
             }
             Expr::Concat(l, r) => {
-                let mut out = self.eval(l).as_str(&self.ofmt);
-                out.extend_from_slice(&self.eval(r).as_str(&self.ofmt));
+                let mut out = self.eval(l).as_str(&self.convfmt);
+                out.extend_from_slice(&self.eval(r).as_str(&self.convfmt));
                 Val::str_bytes(out)
             }
             Expr::Bin(op, l, r) => {
@@ -1949,6 +2160,67 @@ impl<'a> Vm<'a> {
                 }
             }
             Expr::Call(name, args) => self.call_fn(name, args),
+            Expr::Getline { var, source } => {
+                let rec_opt: Result<Option<Vec<u8>>, ()> = match source {
+                    GetlineSource::Current => {
+                        let rs = self.rs.clone();
+                        let r = read_record_from(&self.cur_stream, &mut self.cur_pos, &rs);
+                        if r.is_some() {
+                            self.nr += 1;
+                            self.fnr += 1;
+                        }
+                        Ok(r)
+                    }
+                    GetlineSource::File(fe) => {
+                        let fname = self.eval(fe).as_str(&self.convfmt);
+                        if !self.files_in.contains_key(&fname) {
+                            match self.sys.read_file(&fname) {
+                                Ok(data) => {
+                                    self.files_in.insert(fname.clone(), (data, 0));
+                                }
+                                Err(_) => return Val::num(-1.0),
+                            }
+                        }
+                        let rs = self.rs.clone();
+                        let entry = self.files_in.get_mut(&fname).unwrap();
+                        Ok(read_record_from(&entry.0, &mut entry.1, &rs))
+                    }
+                    GetlineSource::Pipe(ce) => {
+                        let cmd = self.eval(ce).as_str(&self.convfmt);
+                        if !self.pipes_in.contains_key(&cmd) {
+                            match self.sys.fork_exec_stdio(
+                                b"/bin/sh",
+                                &[b"sh", b"-c", &cmd],
+                                None,
+                                None,
+                                true,
+                                false,
+                                None,
+                            ) {
+                                Ok((_, data, _)) => {
+                                    self.pipes_in.insert(cmd.clone(), (data, 0));
+                                }
+                                Err(_) => return Val::num(-1.0),
+                            }
+                        }
+                        let rs = self.rs.clone();
+                        let entry = self.pipes_in.get_mut(&cmd).unwrap();
+                        Ok(read_record_from(&entry.0, &mut entry.1, &rs))
+                    }
+                };
+                match rec_opt {
+                    Err(()) => Val::num(-1.0),
+                    Ok(None) => Val::num(0.0),
+                    Ok(Some(rec)) => {
+                        if let Some(target) = var {
+                            self.assign_lval(target, Val::field_str(rec));
+                        } else {
+                            self.set_record(&rec);
+                        }
+                        Val::num(1.0)
+                    }
+                }
+            }
         }
     }
 
@@ -1957,13 +2229,12 @@ impl<'a> Vm<'a> {
             Expr::Var(n) => self.set_var(n, v),
             Expr::Idx(arr, ks) => {
                 let mut key = Vec::new();
-                let subsep = self.vars.get(b"SUBSEP".as_slice()).map(|val| val.as_str(&self.ofmt)).unwrap_or_else(|| vec![0x1c]);
                 for (i, ke) in ks.iter().enumerate() {
                     if i > 0 {
-                        key.extend_from_slice(&subsep);
+                        key.extend_from_slice(&self.subsep);
                     }
                     let kv = self.eval(ke);
-                    key.extend_from_slice(&kv.as_str(&self.ofmt));
+                    key.extend_from_slice(&kv.as_str(&self.convfmt));
                 }
                 self.arrays.entry(arr.clone()).or_default().insert(key, v);
             }
@@ -2079,10 +2350,24 @@ impl<'a> Vm<'a> {
                     }
                 }
                 if let Some(cg) = caps {
-                    if let Some(Some((st, _))) = cg.first() {
-                        return Val::num((*st + 1) as f64);
+                    if let Some(Some((st, en))) = cg.first() {
+                        let rstart = if self.bytes_mode {
+                            *st + 1
+                        } else {
+                            core::str::from_utf8(&s[..*st]).map(|u| u.chars().count() + 1).unwrap_or(*st + 1)
+                        };
+                        let rlen = if self.bytes_mode {
+                            *en - *st
+                        } else {
+                            core::str::from_utf8(&s[*st..*en]).map(|u| u.chars().count()).unwrap_or(*en - *st)
+                        };
+                        self.rstart = rstart;
+                        self.rlength = rlen as isize;
+                        return Val::num(rstart as f64);
                     }
                 }
+                self.rstart = 0;
+                self.rlength = -1;
                 return Val::num(0.0);
             }
             _ => {}
@@ -2095,7 +2380,7 @@ impl<'a> Vm<'a> {
 
         match name {
             b"length" => {
-                let s = args.first().map(|v| v.as_str(&self.ofmt)).unwrap_or_else(|| self.raw_rec.clone());
+                let s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_else(|| self.raw_rec.clone());
                 let len = if self.bytes_mode {
                     s.len()
                 } else {
@@ -2110,28 +2395,117 @@ impl<'a> Vm<'a> {
             b"sqrt" => return Val::num(sqrt_f64(args.first().map(|v| v.as_num()).unwrap_or(0.0))),
             b"exp" => return Val::num(exp_f64(args.first().map(|v| v.as_num()).unwrap_or(0.0))),
             b"log" => return Val::num(ln_f64(args.first().map(|v| v.as_num()).unwrap_or(0.0))),
+            b"sin" => return Val::num(sin_f64(args.first().map(|v| v.as_num()).unwrap_or(0.0))),
+            b"cos" => return Val::num(cos_f64(args.first().map(|v| v.as_num()).unwrap_or(0.0))),
+            b"atan2" => {
+                let y = args.first().map(|v| v.as_num()).unwrap_or(0.0);
+                let x = args.get(1).map(|v| v.as_num()).unwrap_or(0.0);
+                return Val::num(atan2_f64(y, x));
+            }
+            b"rand" => {
+                let mut x = self.rand_seed;
+                if x == 0 {
+                    x = 0x9e37_79b9_7f4a_7c15;
+                }
+                x ^= x >> 12;
+                x ^= x << 25;
+                x ^= x >> 27;
+                self.rand_seed = x;
+                let u = ((x.wrapping_mul(0x2545_f491_4f6c_dd1d)) >> 11) as f64 / ((1u64 << 53) as f64);
+                return Val::num(u);
+            }
+            b"srand" => {
+                let old = self.rand_seed as f64;
+                let new_seed = match args.first() {
+                    Some(v) => v.as_num() as u64,
+                    None => self.sys.clock_realtime_sec().unwrap_or(1) as u64,
+                };
+                self.rand_seed = if new_seed == 0 { 1 } else { new_seed };
+                return Val::num(old);
+            }
+            b"tolower" => {
+                let mut s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                s.make_ascii_lowercase();
+                return Val::str_bytes(s);
+            }
+            b"toupper" => {
+                let mut s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                s.make_ascii_uppercase();
+                return Val::str_bytes(s);
+            }
             b"substr" => {
-                let s = args.first().map(|v| v.as_str(&self.ofmt)).unwrap_or_default();
+                let s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
                 let pos = (args.get(1).map(|v| v.as_num()).unwrap_or(1.0).max(0.0)) as usize;
                 let rlen = args.get(2).map(|v| v.as_num().max(0.0) as usize).unwrap_or(s.len());
                 let (off, take) = awk_substr_span(pos, rlen, s.len());
                 return Val::str_bytes(s[off..off + take].to_vec());
             }
             b"index" => {
-                let hay = args.first().map(|v| v.as_str(&self.ofmt)).unwrap_or_default();
-                let ned = args.get(1).map(|v| v.as_str(&self.ofmt)).unwrap_or_default();
+                let hay = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let ned = args.get(1).map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
                 if ned.is_empty() {
                     return Val::num(1.0);
                 }
                 let idx = hay.windows(ned.len()).position(|w| w == ned.as_slice()).map(|p| p + 1).unwrap_or(0);
                 return Val::num(idx as f64);
             }
-            b"sprintf" => return Val::str_bytes(format_printf(&args, &self.ofmt)),
+            b"sprintf" => return Val::str_bytes(format_printf(&args, &self.convfmt)),
+            b"system" => {
+                if !self.stdout_buf.is_empty() {
+                    let _ = self.sys.write_stdout(&self.stdout_buf);
+                    let _ = self.sys.flush_stdout();
+                    self.stdout_buf.clear();
+                }
+                let cmd = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let rc = match self.sys.fork_exec_stdio(
+                    b"/bin/sh",
+                    &[b"sh", b"-c", &cmd],
+                    None,
+                    None,
+                    false,
+                    false,
+                    None,
+                ) {
+                    Ok((c, _, _)) => c,
+                    Err(_) => -1,
+                };
+                return Val::num(rc as f64);
+            }
+            b"fflush" => {
+                let target = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                if target.is_empty() {
+                    if !self.stdout_buf.is_empty() {
+                        let _ = self.sys.write_stdout(&self.stdout_buf);
+                        let _ = self.sys.flush_stdout();
+                        self.stdout_buf.clear();
+                    }
+                    let fout: Vec<(Vec<u8>, Vec<u8>)> = core::mem::take(&mut self.files_out).into_iter().collect();
+                    for (fname, buf) in fout {
+                        let _ = write_file_all(self.sys, &fname, &buf);
+                    }
+                } else if let Some(buf) = self.files_out.remove(&target) {
+                    let _ = write_file_all(self.sys, &target, &buf);
+                }
+                return Val::num(0.0);
+            }
             b"close" => {
                 if let Some(v) = args.first() {
-                    let fname = v.as_str(&self.ofmt);
+                    let fname = v.as_str(&self.convfmt);
                     if let Some(buf) = self.files_out.remove(&fname) {
                         let _ = write_file_all(self.sys, &fname, &buf);
+                    }
+                    self.files_in.remove(&fname);
+                    self.pipes_in.remove(&fname);
+                    if let Some(buf) = self.pipes_out.remove(&fname) {
+                        let _ = self.sys.fork_exec_stdio(
+                            b"/bin/sh",
+                            &[b"sh", b"-c", &fname],
+                            None,
+                            Some(&buf),
+                            false,
+                            false,
+                            None,
+                        );
                     }
                 }
                 return Val::num(0.0);
@@ -2174,16 +2548,20 @@ impl<'a> Vm<'a> {
         match redir {
             Redir::None => self.stdout_buf.extend_from_slice(data),
             Redir::Trunc(e) => {
-                let fname = self.eval(e).as_str(&self.ofmt);
+                let fname = self.eval(e).as_str(&self.convfmt);
                 self.files_out.entry(fname).or_default().extend_from_slice(data);
             }
             Redir::Append(e) => {
-                let fname = self.eval(e).as_str(&self.ofmt);
+                let fname = self.eval(e).as_str(&self.convfmt);
                 if !self.files_out.contains_key(&fname) {
                     let existing = self.sys.read_file(&fname).unwrap_or_default();
                     self.files_out.insert(fname.clone(), existing);
                 }
                 self.files_out.entry(fname).or_default().extend_from_slice(data);
+            }
+            Redir::Pipe(e) => {
+                let cmd = self.eval(e).as_str(&self.convfmt);
+                self.pipes_out.entry(cmd).or_default().extend_from_slice(data);
             }
         }
     }
@@ -2695,6 +3073,12 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         ofs: b" ".to_vec(),
         ors: b"\n".to_vec(),
         ofmt: b"%.6g".to_vec(),
+        convfmt: b"%.6g".to_vec(),
+        subsep: vec![0x1c],
+        rs: b"\n".to_vec(),
+        rstart: 0,
+        rlength: -1,
+        rand_seed: 1,
         csv_mode,
         bytes_mode,
         bignum,
@@ -2702,8 +3086,13 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         nr: 0,
         fnr: 0,
         filename: Vec::new(),
+        cur_stream: Vec::new(),
+        cur_pos: 0,
         stdout_buf: Vec::new(),
         files_out: BTreeMap::new(),
+        files_in: BTreeMap::new(),
+        pipes_in: BTreeMap::new(),
+        pipes_out: BTreeMap::new(),
     };
 
     {
@@ -2749,7 +3138,9 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     let has_main = program.rules.iter().any(|r| !r.is_begin && !r.is_end);
+    let reads_input = has_main || program.rules.iter().any(|r| r.is_end);
     let mut saw_file_operand = false;
+    let mut io_err = false;
     if exit_code.is_none() {
         'operand_loop: for op in &input_files {
             if let Some((k, v)) = split_assign(op) {
@@ -2757,26 +3148,38 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 continue;
             }
             saw_file_operand = true;
-            if !has_main {
+            if !reads_input {
                 continue;
             }
             let data = if op == b"-" {
                 read_stdin_bytes(vm.sys)
-            } else if let Ok(d) = vm.sys.read_file(op) {
-                d
             } else {
-                continue;
+                match vm.sys.read_file(op) {
+                    Ok(d) => d,
+                    Err(_) => {
+                        let msg = format!(
+                            "{}: fatal: cannot open file `{}' for reading\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(op)
+                        );
+                        emit_stderr(vm.sys, msg.as_bytes());
+                        io_err = true;
+                        break 'operand_loop;
+                    }
+                }
             };
             vm.filename = op.clone();
             vm.fnr = 0;
-            let mut pos = 0usize;
-            while pos < data.len() {
-                let end = data[pos..].iter().position(|&b| b == b'\n').map(|p| pos + p).unwrap_or(data.len());
-                let rec = &data[pos..end];
-                pos = if end < data.len() { end + 1 } else { data.len() };
+            vm.cur_stream = data;
+            vm.cur_pos = 0;
+            loop {
+                let rs = vm.rs.clone();
+                let Some(rec) = read_record_from(&vm.cur_stream, &mut vm.cur_pos, &rs) else {
+                    break;
+                };
                 vm.nr += 1;
                 vm.fnr += 1;
-                vm.set_record(rec);
+                vm.set_record(&rec);
                 for r in program.rules.iter().filter(|r| !r.is_begin && !r.is_end) {
                     let matched = match &r.pattern {
                         None => true,
@@ -2796,18 +3199,20 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
             }
         }
-        if has_main && !saw_file_operand && exit_code.is_none() {
+        if reads_input && !saw_file_operand && exit_code.is_none() {
             let data = read_stdin_bytes(vm.sys);
             vm.filename = b"-".to_vec();
             vm.fnr = 0;
-            let mut pos = 0usize;
-            'stdin_loop: while pos < data.len() {
-                let end = data[pos..].iter().position(|&b| b == b'\n').map(|p| pos + p).unwrap_or(data.len());
-                let rec = &data[pos..end];
-                pos = if end < data.len() { end + 1 } else { data.len() };
+            vm.cur_stream = data;
+            vm.cur_pos = 0;
+            'stdin_loop: loop {
+                let rs = vm.rs.clone();
+                let Some(rec) = read_record_from(&vm.cur_stream, &mut vm.cur_pos, &rs) else {
+                    break;
+                };
                 vm.nr += 1;
                 vm.fnr += 1;
-                vm.set_record(rec);
+                vm.set_record(&rec);
                 for r in program.rules.iter().filter(|r| !r.is_begin && !r.is_end) {
                     let matched = match &r.pattern {
                         None => true,
@@ -2829,10 +3234,12 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
-    for r in program.rules.iter().filter(|r| r.is_end) {
-        if let Flow::Exit(c) = vm.exec(&r.body) {
-            exit_code = Some(c);
-            break;
+    if !io_err {
+        for r in program.rules.iter().filter(|r| r.is_end) {
+            if let Flow::Exit(c) = vm.exec(&r.body) {
+                exit_code = Some(c);
+                break;
+            }
         }
     }
 
@@ -2840,13 +3247,25 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     for (path, content) in pending {
         let _ = write_file_all(vm.sys, &path, &content);
     }
+    let pending_pipes: Vec<(Vec<u8>, Vec<u8>)> = vm.pipes_out.into_iter().collect();
+    for (cmd, content) in pending_pipes {
+        let _ = vm.sys.fork_exec_stdio(
+            b"/bin/sh",
+            &[b"sh", b"-c", &cmd],
+            None,
+            Some(&content),
+            false,
+            false,
+            None,
+        );
+    }
     let out = vm.stdout_buf;
     if !out.is_empty() {
         if let Err(c) = write_stdout_checked(sys, prog, &out, 1) {
             return c;
         }
     }
-    finish_stdout(sys, prog, exit_code.unwrap_or(0), 1)
+    finish_stdout(sys, prog, exit_code.unwrap_or(if io_err { 2 } else { 0 }), 1)
 }
 
 // --- GNU gawkbug frontend ---

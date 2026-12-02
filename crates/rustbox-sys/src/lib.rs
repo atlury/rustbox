@@ -613,6 +613,22 @@ pub trait Sys {
         capture_stdout: bool,
         suppress_stderr: bool,
     ) -> Result<(i32, Vec<u8>), i32>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn fork_exec_stdio(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+        stdin_data: Option<&[u8]>,
+        capture_stdout: bool,
+        capture_stderr: bool,
+        cwd: Option<&[u8]>,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+        let _ = (env_exact, stdin_data, capture_stderr, cwd);
+        let (rc, out) = self.fork_exec_capture(file, argv, &[], capture_stdout, false)?;
+        Ok((rc, out, Vec::new()))
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

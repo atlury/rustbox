@@ -11,7 +11,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 3] = [
+const SPECS: [OptSpec<'static>; 4] = [
     OptSpec {
         long: "version",
         short: Some(b'V'),
@@ -29,6 +29,12 @@ const SPECS: [OptSpec<'static>; 3] = [
         short: Some(b'c'),
         arg_kind: OptArgKind::Required,
         val: b'c' as i32,
+    },
+    OptSpec {
+        long: "login",
+        short: Some(b'l'),
+        arg_kind: OptArgKind::None,
+        val: b'l' as i32,
     },
 ];
 
@@ -61,6 +67,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut command: Option<&[u8]> = None;
+    let mut login_env = false;
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
@@ -93,6 +100,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     };
                 }
                 x if x == b'c' as i32 => command = arg,
+                x if x == b'l' as i32 => login_env = true,
                 _ => {}
             },
         }
@@ -106,14 +114,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut op_idx = 0usize;
-    if parsed.operands.is_empty() {
+    if parsed.operands.get(op_idx).copied() == Some(b"-") {
+        login_env = true;
+        op_idx += 1;
+    }
+    if op_idx >= parsed.operands.len() {
         if let Err(errno) = sys.setgid(pw.gid) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgid() failed", errno));
             return 1;
         }
     } else {
-        let group_name = parsed.operands[0];
-        op_idx = 1;
+        let group_name = parsed.operands[op_idx];
+        op_idx += 1;
         let group_bytes = sys.read_file(b"/etc/group").unwrap_or_default();
         let Some(gr) = lookup_group_record_by_name(&group_bytes, group_name) else {
             emit_stderr(sys, &format_ul_warnx(program_name, b"no such group"));
@@ -143,6 +155,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let cmd = command.or_else(|| parsed.operands.get(op_idx).copied());
     let errno = if let Some(c) = cmd {
         sys.execv_direct(shell, &[shell, b"-c", c])
+    } else if login_env {
+        sys.execv_direct(shell, &[shell, b"-l"])
     } else {
         sys.execv_direct(shell, &[shell])
     };

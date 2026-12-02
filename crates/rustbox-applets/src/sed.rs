@@ -822,6 +822,7 @@ fn format_sed_list(pat: &[u8]) -> Vec<u8> {
 struct SedVm<'a> {
     sys: &'a mut dyn Sys,
     quiet: bool,
+    posix: bool,
     delim: u8,
     cmds: Vec<SedCmd>,
     top: Vec<usize>,
@@ -1035,6 +1036,9 @@ impl<'a> SedVm<'a> {
                     out.extend_from_slice(append_queue);
                     append_queue.clear();
                     if *rec_idx + 1 >= records.len() {
+                        if self.posix {
+                            *suppressed = true;
+                        }
                         return CycleControl::Quit(0);
                     }
                     *rec_idx += 1;
@@ -1333,6 +1337,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut vm = SedVm {
                 sys,
                 quiet,
+                posix: posix_warn,
                 delim,
                 cmds: script.cmds.clone(),
                 top: script.top.clone(),
@@ -1358,6 +1363,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut vm = SedVm {
             sys,
             quiet,
+            posix: posix_warn,
             delim,
             cmds: script.cmds,
             top: script.top,
@@ -1435,6 +1441,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut vm = SedVm {
         sys,
         quiet,
+        posix: posix_warn,
         delim,
         cmds: script.cmds,
         top: script.top,

@@ -5939,4 +5939,276 @@ impl Sys for LinuxX86_64Sys {
         };
         Ok((code, out))
     }
+
+    fn fork_exec_stdio(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+        stdin_data: Option<&[u8]>,
+        capture_stdout: bool,
+        capture_stderr: bool,
+        cwd: Option<&[u8]>,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+        let mut in_p = [-1i32; 2];
+        let mut out_p = [-1i32; 2];
+        let mut err_p = [-1i32; 2];
+
+        let close_pair = |p: [i32; 2]| {
+            if p[0] >= 0 {
+                unsafe { syscall1(SYS_CLOSE, p[0] as usize) };
+            }
+            if p[1] >= 0 {
+                unsafe { syscall1(SYS_CLOSE, p[1] as usize) };
+            }
+        };
+
+        if stdin_data.is_some() {
+            if let Err(e) = cvt(unsafe { syscall2(SYS_PIPE2, in_p.as_mut_ptr() as usize, 0) }) {
+                return Err(e);
+            }
+        }
+        if capture_stdout {
+            if let Err(e) = cvt(unsafe { syscall2(SYS_PIPE2, out_p.as_mut_ptr() as usize, 0) }) {
+                close_pair(in_p);
+                return Err(e);
+            }
+        }
+        if capture_stderr {
+            if let Err(e) = cvt(unsafe { syscall2(SYS_PIPE2, err_p.as_mut_ptr() as usize, 0) }) {
+                close_pair(in_p);
+                close_pair(out_p);
+                return Err(e);
+            }
+        }
+
+        let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(p) => p,
+            Err(e) => {
+                close_pair(in_p);
+                close_pair(out_p);
+                close_pair(err_p);
+                return Err(e);
+            }
+        };
+
+        if pid == 0 {
+            if stdin_data.is_some() {
+                unsafe {
+                    syscall1(SYS_CLOSE, in_p[1] as usize);
+                    if in_p[0] != 0 {
+                        syscall2(SYS_DUP2, in_p[0] as usize, 0);
+                        syscall1(SYS_CLOSE, in_p[0] as usize);
+                    }
+                }
+            }
+            if capture_stdout {
+                unsafe {
+                    syscall1(SYS_CLOSE, out_p[0] as usize);
+                    if out_p[1] != 1 {
+                        syscall2(SYS_DUP2, out_p[1] as usize, 1);
+                        syscall1(SYS_CLOSE, out_p[1] as usize);
+                    }
+                }
+            }
+            if capture_stderr {
+                unsafe {
+                    syscall1(SYS_CLOSE, err_p[0] as usize);
+                    if err_p[1] != 2 {
+                        syscall2(SYS_DUP2, err_p[1] as usize, 2);
+                        syscall1(SYS_CLOSE, err_p[1] as usize);
+                    }
+                }
+            }
+            if let Some(dir) = cwd {
+                if self.chdir(dir).is_err() {
+                    unsafe { syscall1(SYS_EXIT_GROUP, 126) };
+                    unreachable!();
+                }
+            }
+            let errno = if let Some(envp) = env_exact {
+                self.execvp_env_full(file, argv, envp, &[], &[], &[])
+            } else {
+                self.execvp(file, argv)
+            };
+            let code = if errno == ENOENT { 127 } else { 126 };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            unreachable!();
+        }
+
+        if stdin_data.is_some() {
+            unsafe { syscall1(SYS_CLOSE, in_p[0] as usize) };
+        }
+        if capture_stdout {
+            unsafe { syscall1(SYS_CLOSE, out_p[1] as usize) };
+        }
+        if capture_stderr {
+            unsafe { syscall1(SYS_CLOSE, err_p[1] as usize) };
+        }
+
+        let set_nonblock = |fd: i32| {
+            if let Ok(fl) = cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_GETFL, 0) }) {
+                let _ = unsafe { syscall3(SYS_FCNTL, fd as usize, F_SETFL, fl | O_NONBLOCK) };
+            }
+        };
+
+        let mut in_open = false;
+        let mut in_bytes: &[u8] = &[];
+        let mut in_off = 0usize;
+        if let Some(data) = stdin_data {
+            if data.is_empty() {
+                unsafe { syscall1(SYS_CLOSE, in_p[1] as usize) };
+            } else {
+                set_nonblock(in_p[1]);
+                in_open = true;
+                in_bytes = data;
+            }
+        }
+        let mut out_open = capture_stdout;
+        let mut err_open = capture_stderr;
+        if out_open {
+            set_nonblock(out_p[0]);
+        }
+        if err_open {
+            set_nonblock(err_p[0]);
+        }
+
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut buf = [0u8; 4096];
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct PollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        const POLLOUT: i16 = 4;
+        const EAGAIN_ERR: i32 = 11;
+        const EPIPE_ERR: i32 = 32;
+
+        while in_open || out_open || err_open {
+            let mut pfds = [PollFd { fd: -1, events: 0, revents: 0 }; 3];
+            let mut tags = [0u8; 3];
+            let mut nfds = 0usize;
+            if in_open {
+                pfds[nfds] = PollFd { fd: in_p[1], events: POLLOUT, revents: 0 };
+                tags[nfds] = 1;
+                nfds += 1;
+            }
+            if out_open {
+                pfds[nfds] = PollFd { fd: out_p[0], events: POLLIN, revents: 0 };
+                tags[nfds] = 2;
+                nfds += 1;
+            }
+            if err_open {
+                pfds[nfds] = PollFd { fd: err_p[0], events: POLLIN, revents: 0 };
+                tags[nfds] = 3;
+                nfds += 1;
+            }
+            match cvt(unsafe { syscall5(SYS_PPOLL, pfds.as_mut_ptr() as usize, nfds, 0, 0, 8) }) {
+                Ok(_) => {}
+                Err(e) if e == EINTR => continue,
+                Err(_) => break,
+            }
+            for k in 0..nfds {
+                if pfds[k].revents == 0 {
+                    continue;
+                }
+                match tags[k] {
+                    1 => {
+                        match cvt(unsafe {
+                            syscall3(
+                                SYS_WRITE,
+                                in_p[1] as usize,
+                                in_bytes[in_off..].as_ptr() as usize,
+                                in_bytes.len() - in_off,
+                            )
+                        }) {
+                            Ok(n) => {
+                                in_off += n;
+                                if in_off >= in_bytes.len() {
+                                    unsafe { syscall1(SYS_CLOSE, in_p[1] as usize) };
+                                    in_open = false;
+                                }
+                            }
+                            Err(EINTR) | Err(EAGAIN_ERR) => {}
+                            Err(EPIPE_ERR) | Err(_) => {
+                                unsafe { syscall1(SYS_CLOSE, in_p[1] as usize) };
+                                in_open = false;
+                            }
+                        }
+                    }
+                    2 => {
+                        loop {
+                            match cvt(unsafe {
+                                syscall3(SYS_READ, out_p[0] as usize, buf.as_mut_ptr() as usize, buf.len())
+                            }) {
+                                Ok(0) => {
+                                    unsafe { syscall1(SYS_CLOSE, out_p[0] as usize) };
+                                    out_open = false;
+                                    break;
+                                }
+                                Ok(n) => out.extend_from_slice(&buf[..n]),
+                                Err(EINTR) => continue,
+                                Err(EAGAIN_ERR) => break,
+                                Err(_) => {
+                                    unsafe { syscall1(SYS_CLOSE, out_p[0] as usize) };
+                                    out_open = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    3 => {
+                        loop {
+                            match cvt(unsafe {
+                                syscall3(SYS_READ, err_p[0] as usize, buf.as_mut_ptr() as usize, buf.len())
+                            }) {
+                                Ok(0) => {
+                                    unsafe { syscall1(SYS_CLOSE, err_p[0] as usize) };
+                                    err_open = false;
+                                    break;
+                                }
+                                Ok(n) => err.extend_from_slice(&buf[..n]),
+                                Err(EINTR) => continue,
+                                Err(EAGAIN_ERR) => break,
+                                Err(_) => {
+                                    unsafe { syscall1(SYS_CLOSE, err_p[0] as usize) };
+                                    err_open = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if in_open {
+            unsafe { syscall1(SYS_CLOSE, in_p[1] as usize) };
+        }
+        if out_open {
+            unsafe { syscall1(SYS_CLOSE, out_p[0] as usize) };
+        }
+        if err_open {
+            unsafe { syscall1(SYS_CLOSE, err_p[0] as usize) };
+        }
+
+        let mut status: i32 = 0;
+        loop {
+            match cvt(unsafe { syscall4(SYS_WAIT4, pid, (&mut status as *mut i32) as usize, 0, 0) }) {
+                Ok(_) => break,
+                Err(4) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let code = if (status & 0x7f) == 0 {
+            (status >> 8) & 0xff
+        } else {
+            128 + (status & 0x7f)
+        };
+        Ok((code, out, err))
+    }
 }

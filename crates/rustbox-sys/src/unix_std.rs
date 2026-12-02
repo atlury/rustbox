@@ -1336,12 +1336,80 @@ impl Sys for UnixStdSys {
 
     fn fork_exec_capture(
         &mut self,
-        _file: &[u8],
-        _argv: &[&[u8]],
-        _env_overrides: &[(&[u8], &[u8])],
-        _capture_stdout: bool,
-        _suppress_stderr: bool,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+        capture_stdout: bool,
+        suppress_stderr: bool,
     ) -> Result<(i32, Vec<u8>), i32> {
-        Err(38)
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        for (k, v) in env_overrides {
+            cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+        }
+        cmd.stdout(if capture_stdout {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        });
+        cmd.stderr(if suppress_stderr {
+            std::process::Stdio::null()
+        } else {
+            std::process::Stdio::inherit()
+        });
+        let out = cmd.output().map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        let rc = out.status.code().unwrap_or(1);
+        Ok((rc, out.stdout))
+    }
+
+    fn fork_exec_stdio(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+        stdin_data: Option<&[u8]>,
+        capture_stdout: bool,
+        capture_stderr: bool,
+        cwd: Option<&[u8]>,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        if let Some(envp) = env_exact {
+            cmd.env_clear();
+            for (k, v) in envp {
+                cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+            }
+        }
+        if let Some(dir) = cwd {
+            cmd.current_dir(Path::new(OsStr::from_bytes(dir)));
+        }
+        cmd.stdin(if stdin_data.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        });
+        cmd.stdout(if capture_stdout {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        });
+        cmd.stderr(if capture_stderr {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        });
+        let mut child = cmd.spawn().map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        if let Some(data) = stdin_data {
+            if let Some(mut sin) = child.stdin.take() {
+                let _ = sin.write_all(data);
+            }
+        }
+        let out = child.wait_with_output().map_err(|e| e.raw_os_error().unwrap_or(5))?;
+        let rc = out.status.code().unwrap_or(1);
+        Ok((rc, out.stdout, out.stderr))
     }
 }

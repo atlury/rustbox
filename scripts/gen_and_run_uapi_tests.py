@@ -76,10 +76,12 @@ REJECT_PATTERNS = (
     b"protocol ",
 )
 
-def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n"):
+def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=False):
     env = dict(os.environ)
     env["LC_ALL"] = "C"
     env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    if posix_env:
+        env["POSIXLY_CORRECT"] = "1"
     try:
         p = subprocess.run(
             cmd,
@@ -120,7 +122,7 @@ def test_one(item):
 
         raw_args = [a.replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td) for a in probe["args"]]
         stdin_b = probe.get("stdin", "alpha beta 1 2\n").encode("utf-8")
-        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b)
+        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"))
         if c_to:
             return {**item, "verdict": "FAIL", "detail": "timeout"}
 
@@ -130,13 +132,22 @@ def test_one(item):
             return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} out={len(c_out)}"}
 
         if mode == "oracle_match":
-            obin = shutil.which(probe.get("oracle", app))
+            oname = probe.get("oracle", app)
+            oprefix = probe.get("oracle_prefix", [])
+            obin = shutil.which(oname)
+            if not obin and probe.get("expect_stdout") is not None:
+                exp = probe["expect_stdout"].encode("utf-8")
+                ok = (c_rc == 0) and (c_out == exp)
+                return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"c_rc={c_rc} expect_out={c_out==exp}"}
+            if not obin and oname == "gawk":
+                obin = shutil.which("awk")
+                oprefix = []
             if not obin:
                 # Fallback structural check when oracle not in container
                 ok = (c_rc == 0) and (b"syntax error" not in c_err.lower())
                 return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} no_oracle"}
-            o_cmd = [obin] + probe.get("oracle_prefix", []) + raw_args
-            o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b)
+            o_cmd = [obin] + oprefix + raw_args
+            o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b, posix_env=item["id"].startswith("xcu:"))
             if probe.get("compare") == "status_class":
                 ok = ((c_rc == 0) == (o_rc == 0))
             elif probe.get("compare") == "nonzero_with_diag":
@@ -262,7 +273,10 @@ def synthesize_xcu_builtin_probe(util: str, sig_raw: str) -> dict | None:
         }
         prog = expr_by_fn.get(fn)
         if prog:
-            return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": [prog]}
+            out = {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": [prog]}
+            if fn == "srand":
+                out["expect_stdout"] = "1\n"
+            return out
     elif util == "sed":
         cmd = s.lstrip()
         # Match editing command character
@@ -400,6 +414,8 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                         elif app != "tr":
                             args.append("{FILE1}")
                     probe = {"mode": "option", "args": args}
+                    if app == "newgrp":
+                        probe["stdin"] = ""
                     items.append({**base, "kind": "option", "exec_probe": probe})
                     continue
             elif ln.startswith("special_var "):

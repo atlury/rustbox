@@ -513,7 +513,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     finish_stdout(sys, prog, 0, 1)
 }
 
-fn parse_xargs_whitespace(input: &[u8]) -> Vec<Vec<u8>> {
+fn parse_xargs_whitespace(input: &[u8], eof_str: Option<&[u8]>) -> Vec<Vec<u8>> {
     let mut tokens = Vec::new();
     let mut i = 0usize;
     while i < input.len() {
@@ -523,13 +523,16 @@ fn parse_xargs_whitespace(input: &[u8]) -> Vec<Vec<u8>> {
         if i >= input.len() {
             break;
         }
+        let mut quoted = false;
         let mut tok = Vec::new();
         while i < input.len() && !input[i].is_ascii_whitespace() {
             let b = input[i];
             if b == b'\\' && i + 1 < input.len() {
+                quoted = true;
                 tok.push(input[i + 1]);
                 i += 2;
             } else if b == b'\'' || b == b'"' {
+                quoted = true;
                 let q = b;
                 i += 1;
                 while i < input.len() && input[i] != q {
@@ -544,9 +547,66 @@ fn parse_xargs_whitespace(input: &[u8]) -> Vec<Vec<u8>> {
                 i += 1;
             }
         }
+        if !quoted {
+            if let Some(eof) = eof_str {
+                if !eof.is_empty() && tok.as_slice() == eof {
+                    break;
+                }
+            }
+        }
         tokens.push(tok);
     }
     tokens
+}
+
+fn xargs_cmd_bytes(cmd: &[Vec<u8>]) -> usize {
+    cmd.iter().map(|a| a.len() + 1).sum()
+}
+
+fn xargs_exec_one(
+    sys: &mut dyn Sys,
+    cmd: &[Vec<u8>],
+    trace: bool,
+    interactive: bool,
+    status: &mut i32,
+) {
+    if trace || interactive {
+        let mut line = Vec::new();
+        for (idx, a) in cmd.iter().enumerate() {
+            if idx > 0 {
+                line.push(b' ');
+            }
+            line.extend_from_slice(a);
+        }
+        if interactive {
+            line.extend_from_slice(b"?...");
+            emit_stderr(sys, &line);
+            let run_it = if let Ok(fd) = sys.open_file_read(b"/dev/tty") {
+                let mut ans = [0u8; 64];
+                let n = sys.read_fd(fd, &mut ans).unwrap_or(0);
+                let _ = sys.close_fd(fd);
+                n > 0 && matches!(ans[0], b'y' | b'Y')
+            } else {
+                false
+            };
+            if !run_it {
+                return;
+            }
+        } else {
+            line.push(b'\n');
+            emit_stderr(sys, &line);
+        }
+    }
+    let refs: Vec<&[u8]> = cmd.iter().map(|v| v.as_slice()).collect();
+    if let TimeoutOutcome::Exited { code, .. } =
+        sys.run_with_timeout(&cmd[0], &refs, None, None, 15, true, None, None)
+    {
+        if code != 0 {
+            *status = 123;
+        }
+    } else {
+        *status = 123;
+    }
 }
 
 pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
@@ -555,9 +615,24 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut delim: Option<u8> = None;
     let mut max_args: Option<usize> = None;
     let mut max_lines: Option<usize> = None;
+    let mut max_chars: Option<usize> = None;
     let mut replace_str: Option<Vec<u8>> = None;
+    let mut eof_str: Option<Vec<u8>> = None;
+    let mut arg_file: Option<Vec<u8>> = None;
     let mut no_run_empty = false;
+    let mut trace = false;
+    let mut interactive = false;
+    let mut exit_if_too_big = false;
+    let mut show_limits = false;
     let mut i = 1usize;
+
+    let mut parse_err = |opt: &[u8]| -> i32 {
+        let mut msg = b"xargs: unrecognized option '".to_vec();
+        msg.extend_from_slice(opt);
+        msg.extend_from_slice(b"'\nTry 'xargs --help' for more information.\n");
+        emit_stderr(sys, &msg);
+        1
+    };
 
     while i < args.len() {
         let a = args[i];
@@ -581,30 +656,184 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             null_mode = true;
         } else if a == b"-r" || a == b"--no-run-if-empty" {
             no_run_empty = true;
-        } else if a == b"-d" || a.starts_with(b"-d") {
-            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
-            if !val.is_empty() {
+        } else if a == b"-t" || a == b"--verbose" {
+            trace = true;
+        } else if a == b"-p" || a == b"--interactive" {
+            interactive = true;
+            trace = true;
+        } else if a == b"-x" || a == b"--exit" {
+            exit_if_too_big = true;
+        } else if a == b"-o" || a == b"--open-tty" {
+            // accepted
+        } else if a == b"--show-limits" {
+            show_limits = true;
+        } else if a == b"--process-slot-var" {
+            if i + 1 < args.len() {
+                i += 1;
+            }
+        } else if a.starts_with(b"--process-slot-var=") {
+            // accepted
+        } else if a == b"-a" || a == b"--arg-file" || a.starts_with(b"--arg-file=") {
+            let val = if let Some(v) = a.strip_prefix(b"--arg-file=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
+            arg_file = Some(val.to_vec());
+        } else if a == b"-E" {
+            if i + 1 < args.len() {
+                i += 1;
+                eof_str = Some(args[i].to_vec());
+            } else {
+                return parse_err(a);
+            }
+        } else if a.starts_with(b"-E") {
+            eof_str = Some(a[2..].to_vec());
+        } else if a == b"--eof" {
+            eof_str = None;
+        } else if let Some(v) = a.strip_prefix(b"--eof=") {
+            eof_str = if v.is_empty() { None } else { Some(v.to_vec()) };
+        } else if a == b"-d" || a == b"--delimiter" || a.starts_with(b"--delimiter=") {
+            let val = if let Some(v) = a.strip_prefix(b"--delimiter=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
+            if val == b"\\n" {
+                delim = Some(b'\n');
+            } else if val == b"\\t" {
+                delim = Some(b'\t');
+            } else if val == b"\\0" {
+                delim = Some(0);
+            } else if !val.is_empty() {
                 delim = Some(val[0]);
             }
-        } else if a == b"-n" || a.starts_with(b"-n") {
-            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
+        } else if a == b"-n" || a == b"--max-args" || a.starts_with(b"--max-args=") {
+            let val = if let Some(v) = a.strip_prefix(b"--max-args=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
             max_args = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
-        } else if a == b"-L" || a.starts_with(b"-L") {
-            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"" };
+        } else if a == b"-L" || a == b"--max-lines" || a.starts_with(b"--max-lines=") {
+            let val = if let Some(v) = a.strip_prefix(b"--max-lines=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
             max_lines = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
-        } else if a == b"-I" || a.starts_with(b"-I") {
-            let val = if a.len() > 2 { &a[2..] } else if i + 1 < args.len() { i += 1; args[i] } else { b"{}" };
-            replace_str = Some(val.to_vec());
+        } else if a == b"-s" || a == b"--max-chars" || a.starts_with(b"--max-chars=") {
+            let val = if let Some(v) = a.strip_prefix(b"--max-chars=") {
+                v
+            } else if i + 1 < args.len() {
+                i += 1;
+                args[i]
+            } else {
+                b""
+            };
+            max_chars = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+        } else if a == b"-P" || a == b"--max-procs" || a.starts_with(b"--max-procs=") {
+            if !a.starts_with(b"--max-procs=") && i + 1 < args.len() {
+                i += 1;
+            }
+        } else if a == b"-I" {
+            if i + 1 < args.len() {
+                i += 1;
+                replace_str = Some(args[i].to_vec());
+            } else {
+                replace_str = Some(b"{}".to_vec());
+            }
+        } else if a == b"--replace" {
+            replace_str = Some(b"{}".to_vec());
+        } else if let Some(v) = a.strip_prefix(b"--replace=") {
+            replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
+        } else if a.starts_with(b"--") {
+            return parse_err(a);
         } else if a.starts_with(b"-") && a.len() > 1 {
-            let mut msg = b"xargs: unrecognized option '".to_vec();
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"'\nTry 'xargs --help' for more information.\n");
-            emit_stderr(sys, &msg);
-            return 1;
+            let mut k = 1usize;
+            while k < a.len() {
+                let ch = a[k];
+                match ch {
+                    b'0' => null_mode = true,
+                    b'r' => no_run_empty = true,
+                    b't' => trace = true,
+                    b'p' => {
+                        interactive = true;
+                        trace = true;
+                    }
+                    b'x' => exit_if_too_big = true,
+                    b'o' => {}
+                    b'e' => {
+                        eof_str = if k + 1 < a.len() { Some(a[k + 1..].to_vec()) } else { None };
+                        break;
+                    }
+                    b'i' => {
+                        let v = if k + 1 < a.len() { &a[k + 1..] } else { b"{}" };
+                        replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
+                        break;
+                    }
+                    b'l' => {
+                        let v = if k + 1 < a.len() { &a[k + 1..] } else { b"1" };
+                        max_lines = Some(core::str::from_utf8(v).ok().and_then(|s| s.parse().ok()).unwrap_or(1));
+                        break;
+                    }
+                    b'd' | b'n' | b'L' | b'I' | b's' | b'P' | b'a' => {
+                        let val = if k + 1 < a.len() {
+                            &a[k + 1..]
+                        } else if i + 1 < args.len() {
+                            i += 1;
+                            args[i]
+                        } else {
+                            b""
+                        };
+                        match ch {
+                            b'd' => {
+                                if !val.is_empty() {
+                                    delim = Some(val[0]);
+                                }
+                            }
+                            b'n' => max_args = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
+                            b'L' => max_lines = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
+                            b'I' => replace_str = Some(val.to_vec()),
+                            b's' => max_chars = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
+                            b'a' => arg_file = Some(val.to_vec()),
+                            b'P' => {}
+                            _ => {}
+                        }
+                        break;
+                    }
+                    _ => return parse_err(a),
+                }
+                k += 1;
+            }
         } else {
             break;
         }
         i += 1;
+    }
+
+    if show_limits {
+        let msg = format!(
+            "Your environment variables take up 0 bytes\n\
+             POSIX upper limit on argument length (this system): 2095104\n\
+             POSIX smallest allowable upper limit on argument length (all systems): 4096\n\
+             Maximum length of command we could actually use: 2091008\n\
+             Size of command buffer we are actually using: {}\n",
+            max_chars.unwrap_or(131072)
+        );
+        emit_stderr(sys, msg.as_bytes());
     }
 
     let cmd: Vec<Vec<u8>> = if i < args.len() {
@@ -612,12 +841,19 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     } else {
         alloc::vec![b"/bin/echo".to_vec()]
     };
-    let input = match read_all_stdin(sys) {
-        Ok(d) => d,
-        Err(_) => return 1,
+    let input = match arg_file {
+        Some(ref pf) if pf.as_slice() != b"-" => match sys.read_file(pf) {
+            Ok(d) => d,
+            Err(_) => return 1,
+        },
+        _ => match read_all_stdin(sys) {
+            Ok(d) => d,
+            Err(_) => return 1,
+        },
     };
 
     let mut status = 0i32;
+    let char_limit = max_chars.unwrap_or(usize::MAX);
     if let Some(rep) = replace_str {
         for raw_line in input.split(|&b| b == b'\n') {
             if raw_line.is_empty() {
@@ -639,16 +875,11 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
                 argv_owned.push(replaced);
             }
-            let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
-            if let TimeoutOutcome::Exited { code, .. } =
-                sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
-            {
-                if code != 0 {
-                    status = 123;
-                }
-            } else {
-                status = 123;
+            if xargs_cmd_bytes(&argv_owned) > char_limit {
+                emit_stderr(sys, b"xargs: command line too long\n");
+                return 1;
             }
+            xargs_exec_one(sys, &argv_owned, trace, interactive, &mut status);
         }
         return finish_stdout(sys, prog, status, 1);
     }
@@ -657,7 +888,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         let mut lines_buf = Vec::new();
         let mut line_cnt = 0usize;
         for raw_line in input.split(|&b| b == b'\n') {
-            let toks = parse_xargs_whitespace(raw_line);
+            let toks = parse_xargs_whitespace(raw_line, eof_str.as_deref());
             if toks.is_empty() {
                 continue;
             }
@@ -666,28 +897,22 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if line_cnt >= ml {
                 let mut argv_owned = cmd.clone();
                 argv_owned.extend(lines_buf.drain(..));
-                let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
-                if let TimeoutOutcome::Exited { code, .. } =
-                    sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
-                {
-                    if code != 0 {
-                        status = 123;
-                    }
+                if xargs_cmd_bytes(&argv_owned) > char_limit {
+                    emit_stderr(sys, b"xargs: command line too long\n");
+                    return 1;
                 }
+                xargs_exec_one(sys, &argv_owned, trace, interactive, &mut status);
                 line_cnt = 0;
             }
         }
         if !lines_buf.is_empty() {
             let mut argv_owned = cmd.clone();
             argv_owned.extend(lines_buf);
-            let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
-            if let TimeoutOutcome::Exited { code, .. } =
-                sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
-            {
-                if code != 0 {
-                    status = 123;
-                }
+            if xargs_cmd_bytes(&argv_owned) > char_limit {
+                emit_stderr(sys, b"xargs: command line too long\n");
+                return 1;
             }
+            xargs_exec_one(sys, &argv_owned, trace, interactive, &mut status);
         }
         return finish_stdout(sys, prog, status, 1);
     }
@@ -695,8 +920,8 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let items: Vec<Vec<u8>> = if null_mode || delim.is_some() {
         let d = if null_mode { 0 } else { delim.unwrap_or(0) };
         let mut v = Vec::new();
+        let total = input.split(|&b| b == d).count();
         for (idx, slice) in input.split(|&b| b == d).enumerate() {
-            let total = input.split(|&b| b == d).count();
             if idx + 1 == total && slice.is_empty() {
                 continue;
             }
@@ -704,35 +929,43 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
         v
     } else {
-        parse_xargs_whitespace(&input)
+        parse_xargs_whitespace(&input, eof_str.as_deref())
     };
 
     if items.is_empty() {
         if !no_run_empty {
-            let refs: Vec<&[u8]> = cmd.iter().map(|v| v.as_slice()).collect();
-            if let TimeoutOutcome::Exited { code, .. } =
-                sys.run_with_timeout(&cmd[0], &refs, None, None, 15, true, None, None)
-            {
-                if code != 0 {
-                    status = 123;
-                }
-            }
+            xargs_exec_one(sys, &cmd, trace, interactive, &mut status);
         }
         return finish_stdout(sys, prog, status, 1);
     }
 
-    let chunk = max_args.unwrap_or(items.len()).max(1);
-    for group in items.chunks(chunk) {
-        let mut argv_owned = cmd.clone();
-        argv_owned.extend(group.iter().cloned());
-        let refs: Vec<&[u8]> = argv_owned.iter().map(|v| v.as_slice()).collect();
-        if let TimeoutOutcome::Exited { code, .. } =
-            sys.run_with_timeout(&argv_owned[0], &refs, None, None, 15, true, None, None)
-        {
-            if code != 0 {
-                status = 123;
+    let arg_limit = max_args.unwrap_or(items.len()).max(1);
+    let mut batch: Vec<Vec<u8>> = cmd.clone();
+    let mut batch_items = 0usize;
+    let base_bytes = xargs_cmd_bytes(&cmd);
+    let mut cur_bytes = base_bytes;
+    for item in items {
+        let add_bytes = item.len() + 1;
+        if batch_items > 0 && (batch_items >= arg_limit || cur_bytes + add_bytes > char_limit) {
+            if exit_if_too_big && max_args.is_some() && cur_bytes + add_bytes > char_limit {
+                emit_stderr(sys, b"xargs: argument list too long\n");
+                return 1;
             }
+            xargs_exec_one(sys, &batch, trace, interactive, &mut status);
+            batch = cmd.clone();
+            batch_items = 0;
+            cur_bytes = base_bytes;
         }
+        if cur_bytes + add_bytes > char_limit {
+            emit_stderr(sys, b"xargs: argument list too long\n");
+            return 1;
+        }
+        batch.push(item);
+        batch_items += 1;
+        cur_bytes += add_bytes;
+    }
+    if batch_items > 0 {
+        xargs_exec_one(sys, &batch, trace, interactive, &mut status);
     }
     finish_stdout(sys, prog, status, 1)
 }

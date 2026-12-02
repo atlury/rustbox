@@ -1,20 +1,20 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "FAIL": 258,
-      "PASS": 2453,
+      "FAIL": 239,
+      "PASS": 2472,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 878,
       "UNIMPLEMENTED_UTILITY": 149
     },
     "gnu_shortopt": {
-      "FAIL": 159,
-      "PASS": 1497,
+      "FAIL": 147,
+      "PASS": 1509,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 878,
       "UNIMPLEMENTED_UTILITY": 292
     },
     "man_opt": {
-      "FAIL": 465,
-      "PASS": 5030,
+      "FAIL": 436,
+      "PASS": 5059,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2309,
       "UNIMPLEMENTED_UTILITY": 428
     },
@@ -22,8 +22,8 @@
       "UNMAPPED_PROSE": 383
     },
     "texi_opt": {
-      "FAIL": 476,
-      "PASS": 811,
+      "FAIL": 453,
+      "PASS": 834,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 441,
       "UNIMPLEMENTED_UTILITY": 11
     }
@@ -38,8 +38,8 @@
       "PASS": 70
     },
     "bc-1.08.2.gnu": {
-      "FAIL": 8,
-      "PASS": 33,
+      "FAIL": 2,
+      "PASS": 39,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 14
     },
     "bison-3.8.2.gnu": {
@@ -59,8 +59,8 @@
       "UNIMPLEMENTED_UTILITY": 1
     },
     "diffutils-3.12.gnu": {
-      "FAIL": 154,
-      "PASS": 339
+      "FAIL": 151,
+      "PASS": 342
     },
     "e2fsprogs-1.47.4.gnu": {
       "FAIL": 6,
@@ -74,8 +74,8 @@
       "UNIMPLEMENTED_UTILITY": 1
     },
     "findutils-4.10.0.gnu": {
-      "FAIL": 201,
-      "PASS": 71,
+      "FAIL": 134,
+      "PASS": 138,
       "UNIMPLEMENTED_UTILITY": 7,
       "UNMAPPED_PROSE": 58
     },
@@ -165,14 +165,14 @@
       "UNMAPPED_PROSE": 52
     },
     "util-linux-2.42.4.gnu": {
-      "FAIL": 87,
-      "PASS": 3402,
+      "FAIL": 86,
+      "PASS": 3403,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2265,
       "UNIMPLEMENTED_UTILITY": 192
     },
     "xz-5.8.4.gnu": {
-      "FAIL": 102,
-      "PASS": 98
+      "FAIL": 96,
+      "PASS": 104
     },
     "zlib-1.4.gnu": {
       "UNIMPLEMENTED_UTILITY": 5
@@ -241,34 +241,6 @@
     },
     {
       "applet": "bc",
-      "detail": "rc=1 err=b\"bc: unrecognized option '--compile'\\n\"",
-      "id": "gnu:bc-1.08.2.gnu:2",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt bc --compile noarg - (src:bc/main.c);"
-    },
-    {
-      "applet": "bc",
-      "detail": "rc=1 err=b\"bc: invalid option -- 'c'\\n\"",
-      "id": "gnu:bc-1.08.2.gnu:10",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt bc -c noarg (src:bc/main.c);"
-    },
-    {
-      "applet": "dc",
-      "detail": "rc=1 err=b\"dc: unrecognized option '--expression'\\nUsage: dc [OPTION] [file ...]\\n  -e, --exp\"",
-      "id": "gnu:bc-1.08.2.gnu:18",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt dc --expression reqarg -e (src:dc/dc.c);"
-    },
-    {
-      "applet": "dc",
-      "detail": "rc=1 err=b\"dc: unrecognized option '--file'\\nUsage: dc [OPTION] [file ...]\\n  -e, --expressio\"",
-      "id": "gnu:bc-1.08.2.gnu:19",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt dc --file reqarg -f (src:dc/dc.c);"
-    },
-    {
-      "applet": "bc",
       "detail": "rc=1 err=b\"bc: invalid option -- 'x'\\n\"",
       "id": "gnu:bc-1.08.2.gnu:45",
       "kind": "man_opt",
@@ -280,20 +252,6 @@
       "id": "gnu:bc-1.08.2.gnu:46",
       "kind": "man_opt",
       "raw": "man_opt bc -1 (src:doc/bc.1);"
-    },
-    {
-      "applet": "dc",
-      "detail": "rc=1 err=b\"dc: unrecognized option '--expression'\\nUsage: dc [OPTION] [file ...]\\n  -e, --exp\"",
-      "id": "gnu:bc-1.08.2.gnu:53",
-      "kind": "man_opt",
-      "raw": "man_opt dc --expression (src:doc/dc.1);"
-    },
-    {
-      "applet": "dc",
-      "detail": "rc=1 err=b\"dc: unrecognized option '--file'\\nUsage: dc [OPTION] [file ...]\\n  -e, --expressio\"",
-      "id": "gnu:bc-1.08.2.gnu:55",
-      "kind": "man_opt",
-      "raw": "man_opt dc --file (src:doc/dc.1);"
     },
     {
       "applet": "bison",
@@ -742,13 +700,55 @@
       "id": "gnu:coreutils-9.12.gnu:2591",
       "kind": "man_opt",
       "raw": "man_opt test --version (src:man/test.1);"
+    },
+    {
+      "applet": "cmp",
+      "detail": "rc=2 err=b\"cmp: unrecognized option '--print-chars'\\ncmp: Try 'cmp --help' for more informat\"",
+      "id": "gnu:diffutils-3.12.gnu:3",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt cmp --print-chars noarg -c (src:src/cmp.c);"
+    },
+    {
+      "applet": "diff",
+      "detail": "rc=2 err=b\"diff: unrecognized option '--binary'\\ndiff: Try 'diff --help' for more informatio\"",
+      "id": "gnu:diffutils-3.12.gnu:11",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt diff --binary noarg - (src:src/diff.c);"
+    },
+    {
+      "applet": "diff",
+      "detail": "rc=2 err=b\"diff: unrecognized option '--changed-group-format'\\ndiff: Try 'diff --help' for m\"",
+      "id": "gnu:diffutils-3.12.gnu:13",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt diff --changed-group-format reqarg - (src:src/diff.c);"
+    },
+    {
+      "applet": "diff",
+      "detail": "rc=2 err=b\"diff: unrecognized option '--color'\\ndiff: Try 'diff --help' for more information\"",
+      "id": "gnu:diffutils-3.12.gnu:14",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt diff --color optarg - (src:src/diff.c);"
+    },
+    {
+      "applet": "diff",
+      "detail": "rc=2 err=b\"diff: unrecognized option '--exclude-from'\\ndiff: Try 'diff --help' for more info\"",
+      "id": "gnu:diffutils-3.12.gnu:18",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt diff --exclude-from reqarg -X (src:src/diff.c);"
+    },
+    {
+      "applet": "diff",
+      "detail": "rc=2 err=b\"diff: unrecognized option '--expand-tabs'\\ndiff: Try 'diff --help' for more infor\"",
+      "id": "gnu:diffutils-3.12.gnu:19",
+      "kind": "gnu_opt",
+      "raw": "gnu_opt diff --expand-tabs noarg -t (src:src/diff.c);"
     }
   ],
   "schema": 1,
   "total_items": 16918,
   "verdict_counts": {
-    "FAIL": 1358,
-    "PASS": 9791,
+    "FAIL": 1275,
+    "PASS": 9874,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4506,
     "UNIMPLEMENTED_UTILITY": 880,
     "UNMAPPED_PROSE": 383

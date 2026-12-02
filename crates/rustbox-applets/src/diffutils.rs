@@ -781,6 +781,7 @@ enum DiffFormat {
     Context(usize),
     SideBySide,
     Ed,
+    ForwardEd,
     Rcs,
     Ifdef,
     Brief,
@@ -1332,6 +1333,32 @@ fn diff_file_pair(
                 }
             }
         }
+        DiffFormat::ForwardEd => {
+            for h in &hunks {
+                if h.a_len == 0 {
+                    out.extend_from_slice(format!("a{}\n", h.a_start).as_bytes());
+                } else {
+                    let kind = if h.b_len == 0 { b'd' } else { b'c' };
+                    if h.a_len == 1 {
+                        out.extend_from_slice(format!("{}{}\n", kind as char, h.a_start + 1).as_bytes());
+                    } else {
+                        out.extend_from_slice(
+                            format!("{} {} {}\n", kind as char, h.a_start + 1, h.a_start + h.a_len)
+                                .replace("d ", "d")
+                                .replace("c ", "c")
+                                .as_bytes(),
+                        );
+                    }
+                }
+                if h.b_len > 0 {
+                    for j in h.b_start..h.b_start + h.b_len {
+                        out.extend_from_slice(blines[j]);
+                        out.push(b'\n');
+                    }
+                    out.extend_from_slice(b".\n");
+                }
+            }
+        }
         DiffFormat::Rcs => {
             for h in &hunks {
                 if h.a_len > 0 {
@@ -1453,11 +1480,12 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "text", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
         OptSpec { long: "ifdef", short: Some(b'D'), arg_kind: OptArgKind::Required, val: b'D' as i32 },
     ];
-    const EXTRA: [OptSpec<'static>; 4] = [
+    const EXTRA: [OptSpec<'static>; 5] = [
         OptSpec { long: "ignore-matching-lines", short: Some(b'I'), arg_kind: OptArgKind::Required, val: b'I' as i32 },
         OptSpec { long: "exclude", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
         OptSpec { long: "minimal", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
         OptSpec { long: "version", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+        OptSpec { long: "forward-ed", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
     ];
     let mut all = Vec::with_capacity(SPECS.len() + EXTRA.len());
     all.extend_from_slice(&SPECS);
@@ -1506,6 +1534,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 fmt = DiffFormat::Unified(n);
             }
             OptEvent::Option { val, .. } if val == b'e' as i32 => fmt = DiffFormat::Ed,
+            OptEvent::Option { val, .. } if val == b'f' as i32 => fmt = DiffFormat::ForwardEd,
             OptEvent::Option { val, .. } if val == b'n' as i32 => fmt = DiffFormat::Rcs,
             OptEvent::Option { val, .. } if val == b'y' as i32 => fmt = DiffFormat::SideBySide,
             OptEvent::Option { val, arg: Some(a) } if val == b'W' as i32 => {

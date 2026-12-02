@@ -5,8 +5,7 @@
       "UNMAPPED_PROSE": 47
     },
     "builtin": {
-      "FAIL": 3,
-      "PASS": 87,
+      "PASS": 90,
       "UNIMPLEMENTED_UTILITY": 540,
       "UNMAPPED_PROSE": 117
     },
@@ -17,8 +16,7 @@
       "UNMAPPED_PROSE": 82
     },
     "option": {
-      "FAIL": 10,
-      "PASS": 364,
+      "PASS": 374,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 28,
       "UNIMPLEMENTED_UTILITY": 329
     },
@@ -64,8 +62,7 @@
       "UNIMPLEMENTED_UTILITY": 74
     },
     "awk": {
-      "FAIL": 1,
-      "PASS": 44,
+      "PASS": 45,
       "UNMAPPED_PROSE": 384
     },
     "basename": {
@@ -75,8 +72,7 @@
       "UNIMPLEMENTED_UTILITY": 25
     },
     "bc": {
-      "FAIL": 1,
-      "PASS": 6,
+      "PASS": 7,
       "UNMAPPED_PROSE": 198
     },
     "bg": {
@@ -163,8 +159,7 @@
       "UNMAPPED_PROSE": 26
     },
     "diff": {
-      "FAIL": 1,
-      "PASS": 8,
+      "PASS": 9,
       "UNMAPPED_PROSE": 66
     },
     "dirname": {
@@ -204,8 +199,7 @@
       "UNIMPLEMENTED_UTILITY": 15
     },
     "file": {
-      "FAIL": 1,
-      "PASS": 4,
+      "PASS": 5,
       "UNMAPPED_PROSE": 100
     },
     "find": {
@@ -257,8 +251,7 @@
       "UNMAPPED_PROSE": 15
     },
     "ipcs": {
-      "FAIL": 1,
-      "PASS": 8,
+      "PASS": 9,
       "UNMAPPED_PROSE": 69
     },
     "jobs": {
@@ -339,7 +332,7 @@
       "UNMAPPED_PROSE": 44
     },
     "newgrp": {
-      "FAIL": 1,
+      "PASS": 1,
       "UNMAPPED_PROSE": 25
     },
     "ngettext": {
@@ -379,8 +372,7 @@
       "UNIMPLEMENTED_UTILITY": 480
     },
     "pr": {
-      "FAIL": 1,
-      "PASS": 17,
+      "PASS": 18,
       "UNMAPPED_PROSE": 56
     },
     "printf": {
@@ -430,8 +422,7 @@
       "UNIMPLEMENTED_UTILITY": 59
     },
     "sed": {
-      "FAIL": 1,
-      "PASS": 33,
+      "PASS": 34,
       "UNMAPPED_PROSE": 103
     },
     "sh": {
@@ -577,8 +568,7 @@
       "UNMAPPED_PROSE": 24
     },
     "xargs": {
-      "FAIL": 5,
-      "PASS": 5,
+      "PASS": 10,
       "UNMAPPED_PROSE": 52
     },
     "xgettext": {
@@ -593,104 +583,11 @@
     }
   },
   "denominator": "POSIX.1-2024 XCU+XRAT .uapi",
-  "sample_failures": [
-    {
-      "applet": "awk",
-      "detail": "rc=1 no_oracle",
-      "id": "xcu:awk:80",
-      "kind": "builtin",
-      "raw": "builtin \"[Input/Output and General Functions] expression | getline [var]\": Read a record of input from a stream piped fr"
-    },
-    {
-      "applet": "bc",
-      "detail": "c_rc=0 o_rc=0 out_eq=False c_out=b'.00000000000000000000\\n' o_out=b'0\\n' c_err=b''",
-      "id": "xcu:bc:57",
-      "kind": "builtin",
-      "raw": "builtin \"[Operations in bc] l( expression )\": Natural logarithm of argument.;"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: invalid option -- 'f'\\ndiff: Try 'diff --help' for more information.\\n\"",
-      "id": "xcu:diff:8",
-      "kind": "option",
-      "raw": "option -f \"-f\" noarg: Produce output in an alternative form, similar in format to -e, but not intended to be suitable as"
-    },
-    {
-      "applet": "file",
-      "detail": "rc=1 err=b\"file: invalid option -- 'M'\\n\"",
-      "id": "xcu:file:7",
-      "kind": "option",
-      "raw": "option -M \"-M file\" arg: Specify the name of a file containing position-sensitive tests that shall be applied to a file "
-    },
-    {
-      "applet": "ipcs",
-      "detail": "rc=1 err=b\"ipcs: invalid option -- 'o'\\nTry 'ipcs --help' for more information.\\n\"",
-      "id": "xcu:ipcs:10",
-      "kind": "option",
-      "raw": "option -o \"-o\" noarg: Write information on outstanding usage. (Number of messages on queue and total number of bytes in "
-    },
-    {
-      "applet": "newgrp",
-      "detail": "rc=1 err=b\"newgrp: invalid option -- 'l'\\nTry 'newgrp --help' for more information.\\n\"",
-      "id": "xcu:newgrp:4",
-      "kind": "option",
-      "raw": "option -l \"-l\" noarg: (The letter ell.) Change the environment to what would be expected if the user actually logged in "
-    },
-    {
-      "applet": "pr",
-      "detail": "rc=1 err=b\"pr: invalid option -- 'p'\\nTry 'pr --help' for more information.\\n\"",
-      "id": "xcu:pr:17",
-      "kind": "option",
-      "raw": "option -p \"-p\" noarg: Pause before beginning each page if the standard output is directed to a terminal; pr shall write "
-    },
-    {
-      "applet": "sed",
-      "detail": "c_rc=0 o_rc=0 out_eq=False c_out=b'gamma delta 3 4\\n' o_out=b'' c_err=b''",
-      "id": "xcu:sed:26",
-      "kind": "builtin",
-      "raw": "builtin \"[Editing Commands in sed] [2addr]D\": If the pattern space contains no <newline>, delete the pattern space and s"
-    },
-    {
-      "applet": "xargs",
-      "detail": "rc=1 err=b\"xargs: unrecognized option '-E'\\nTry 'xargs --help' for more information.\\n\"",
-      "id": "xcu:xargs:4",
-      "kind": "option",
-      "raw": "option -E \"-E eofstr\" arg: Use eofstr as the logical end-of-file string. If neither -E nor -0 is specified, it is unspec"
-    },
-    {
-      "applet": "xargs",
-      "detail": "rc=1 err=b\"xargs: unrecognized option '-p'\\nTry 'xargs --help' for more information.\\n\"",
-      "id": "xcu:xargs:8",
-      "kind": "option",
-      "raw": "option -p \"-p\" noarg: Prompt mode: the user is asked whether to execute utility at each invocation. Trace mode (-t) is t"
-    },
-    {
-      "applet": "xargs",
-      "detail": "rc=1 err=b\"xargs: unrecognized option '-s'\\nTry 'xargs --help' for more information.\\n\"",
-      "id": "xcu:xargs:10",
-      "kind": "option",
-      "raw": "option -s \"-s size\" arg: Invoke utility using as many standard input arguments as possible yielding a command line lengt"
-    },
-    {
-      "applet": "xargs",
-      "detail": "rc=1 err=b\"xargs: unrecognized option '-t'\\nTry 'xargs --help' for more information.\\n\"",
-      "id": "xcu:xargs:11",
-      "kind": "option",
-      "raw": "option -t \"-t\" noarg: Enable trace mode. Each generated command line shall be written to standard error just prior to in"
-    },
-    {
-      "applet": "xargs",
-      "detail": "rc=1 err=b\"xargs: unrecognized option '-x'\\nTry 'xargs --help' for more information.\\n\"",
-      "id": "xcu:xargs:12",
-      "kind": "option",
-      "raw": "option -x \"-x\" noarg: Terminate if a constructed command line will not fit in the implied or specified size (see the -s "
-    }
-  ],
+  "sample_failures": [],
   "schema": 1,
   "total_items": 10703,
   "verdict_counts": {
-    "FAIL": 13,
-    "PASS": 477,
+    "PASS": 490,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 29,
     "UNIMPLEMENTED_UTILITY": 5801,
     "UNMAPPED_PROSE": 4383

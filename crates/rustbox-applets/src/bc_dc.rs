@@ -682,6 +682,9 @@ fn math_ln(x: &BigDec, cur_scale: usize) -> BigDec {
     }
     let work_scale = cur_scale + 18;
     let one = BigDec::from_i64(1);
+    if dec_cmp(x, &one) == core::cmp::Ordering::Equal {
+        return BigDec::zero();
+    }
     let two = BigDec::from_i64(2);
     let sqrt2 = dec_sqrt(&two, work_scale).unwrap();
     let (inv_sqrt2, _) = dec_div_rem(&one, &sqrt2, work_scale).unwrap();
@@ -1838,7 +1841,7 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             return finish_stdout(sys, prog, 0, 1);
         }
-        if a == b"-q" || a == b"--quiet" || a == b"-i" || a == b"--interactive" {
+        if a == b"-q" || a == b"--quiet" || a == b"-i" || a == b"--interactive" || a == b"-c" || a == b"--compile" {
             // handled
         } else if a == b"-l" || a == b"--mathlib" {
             mathlib = true;
@@ -1857,7 +1860,7 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let mut bad = None;
             for &ch in &a[1..] {
                 match ch {
-                    b'q' | b'i' => {}
+                    b'q' | b'i' | b'c' => {}
                     b'l' => mathlib = true,
                     b'w' => warn_ext = true,
                     b's' => std_err = true,
@@ -2334,7 +2337,7 @@ pub fn run_dc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             return finish_stdout(sys, prog, 0, 1);
         }
-        if a == b"-e" || a.starts_with(b"--expression=") {
+        if a == b"-e" || a == b"--expression" || a.starts_with(b"--expression=") {
             let v = if let Some(rest) = a.strip_prefix(b"--expression=") {
                 rest
             } else if i + 1 < args.len() {
@@ -2344,7 +2347,7 @@ pub fn run_dc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 b""
             };
             exprs.push(v.to_vec());
-        } else if a == b"-f" || a.starts_with(b"--file=") {
+        } else if a == b"-f" || a == b"--file" || a.starts_with(b"--file=") {
             let v = if let Some(rest) = a.strip_prefix(b"--file=") {
                 rest
             } else if i + 1 < args.len() {

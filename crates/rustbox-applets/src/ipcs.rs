@@ -16,6 +16,7 @@ enum OutputMode {
     Limits,
     Creator,
     Pid,
+    Outstanding,
 }
 
 fn usage(program_name: &[u8]) -> Vec<u8> {
@@ -312,6 +313,10 @@ fn do_shm(sys: &dyn Sys, mode: OutputMode, human: bool) -> String {
             out.push_str("\n------ Shared Memory Segment PIDs --------\n");
             out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "shmid", "owner", "cpid", "lpid"));
         }
+        OutputMode::Outstanding => {
+            out.push_str("\n------ Shared Memory Segments --------\n");
+            out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "shmid", "owner", "perms", "nattch"));
+        }
     }
     let shms = read_shm(sys);
     for s in shms {
@@ -330,6 +335,11 @@ fn do_shm(sys: &dyn Sys, mode: OutputMode, human: bool) -> String {
             OutputMode::Pid => {
                 let owner = lookup_user(sys, s.uid);
                 out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", s.id, owner, s.cpid, s.lpid));
+            }
+            OutputMode::Outstanding => {
+                let owner = lookup_user(sys, s.uid);
+                let perms = format_mode_perm(s.mode);
+                out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", s.id, owner, perms, s.nattch));
             }
             _ => {}
         }
@@ -407,6 +417,16 @@ fn do_sem(sys: &dyn Sys, mode: Option<OutputMode>) -> String {
             out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "semid", "owner", "pid", "value"));
             out
         }
+        Some(OutputMode::Outstanding) => {
+            out.push_str("\n------ Semaphore Arrays --------\n");
+            out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "semid", "owner", "perms", "nsems"));
+            for s in read_sem(sys) {
+                let owner = lookup_user(sys, s.uid);
+                let perms = format_mode_perm(s.mode);
+                out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", s.id, owner, perms, s.nsems));
+            }
+            out
+        }
     }
 }
 
@@ -479,12 +499,23 @@ fn do_msg(sys: &dyn Sys, mode: Option<OutputMode>, human: bool) -> String {
             }
             out
         }
+        Some(OutputMode::Outstanding) => {
+            out.push_str("\n------ Message Queues --------\n");
+            out.push_str(&format!("{:<10} {:<10} {:<10} {:<12} {:<12}\n", "msqid", "owner", "perms", "used-bytes", "messages"));
+            for m in read_msg(sys) {
+                let owner = lookup_user(sys, m.uid);
+                let perms = format_mode_perm(m.mode);
+                let used = fmt_size(m.cbytes, human);
+                out.push_str(&format!("{:<10} {:<10} {:<10} {:<12} {:<12}\n", m.id, owner, perms, used, m.qnum));
+            }
+            out
+        }
     }
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_HUMAN: i32 = 256;
-    const SPECS: [OptSpec<'static>; 14] = [
+    const SPECS: [OptSpec<'static>; 15] = [
         OptSpec { long: "id", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
         OptSpec { long: "shmems", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
         OptSpec { long: "queues", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
@@ -495,6 +526,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "creator", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
         OptSpec { long: "limits", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
         OptSpec { long: "summary", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
+        OptSpec { long: "", short: Some(b'o'), arg_kind: OptArgKind::None, val: b'o' as i32 },
         OptSpec { long: "human", short: None, arg_kind: OptArgKind::None, val: OPT_HUMAN },
         OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
         OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
@@ -571,6 +603,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'c' as i32 => mode = Some(OutputMode::Creator),
                 x if x == b'l' as i32 => mode = Some(OutputMode::Limits),
                 x if x == b'u' as i32 => mode = Some(OutputMode::Status),
+                x if x == b'o' as i32 => mode = Some(OutputMode::Outstanding),
                 OPT_HUMAN => human = true,
                 x if x == b'b' as i32 => human = false,
                 _ => {}

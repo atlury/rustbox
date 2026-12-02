@@ -3962,7 +3962,7 @@ pub fn run_file(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     b'Z' => flags |= MAGIC_COMPRESS | MAGIC_COMPRESS_TRANSP,
                     b'E' => flags |= MAGIC_ERROR,
                     b'c' | b'C' | b'd' | b'l' => {}
-                    b'm' | b'F' | b'f' | b'e' | b'P' => {
+                    b'm' | b'M' | b'F' | b'f' | b'e' | b'P' => {
                         let ch = a[k];
                         let val = if k + 1 < a.len() {
                             a[k + 1..].to_vec()
@@ -3973,7 +3973,7 @@ pub fn run_file(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             return 1;
                         };
                         match ch {
-                            b'm' => magicfile = Some(val),
+                            b'm' | b'M' => magicfile = Some(val),
                             b'F' => separator = val,
                             b'f' => files_from.push(val),
                             b'e' => {

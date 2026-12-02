@@ -42,7 +42,7 @@ const SPECS: [OptSpec<'static>; 21] = [
     OptSpec { long: "omit-header", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
 ];
 
-const EXTRA_SPECS: [OptSpec<'static>; 25] = [
+const EXTRA_SPECS: [OptSpec<'static>; 26] = [
     OptSpec { long: "pages", short: None, arg_kind: OptArgKind::Required, val: PAGES_VAL },
     OptSpec { long: "columns", short: None, arg_kind: OptArgKind::Required, val: COLUMNS_VAL },
     OptSpec { long: "across", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
@@ -60,6 +60,7 @@ const EXTRA_SPECS: [OptSpec<'static>; 25] = [
     OptSpec { long: "number-lines", short: Some(b'n'), arg_kind: OptArgKind::Optional, val: b'n' as i32 },
     OptSpec { long: "first-line-number", short: Some(b'N'), arg_kind: OptArgKind::Required, val: b'N' as i32 },
     OptSpec { long: "indent", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
+    OptSpec { long: "pause", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
     OptSpec { long: "no-file-warnings", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
     OptSpec { long: "separator", short: Some(b's'), arg_kind: OptArgKind::Optional, val: b's' as i32 },
     OptSpec { long: "sep-string", short: Some(b'S'), arg_kind: OptArgKind::Optional, val: b'S' as i32 },
@@ -282,6 +283,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut num_digits: usize = 5;
     let mut start_line_num: usize = 1;
     let mut indent: usize = 0;
+    let mut pause = false;
     let mut no_file_warn = false;
     let mut col_sep: Option<Vec<u8>> = None;
     let mut omit_header = false;
@@ -372,6 +374,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'o' as i32 => {
                     indent = arg.and_then(parse_pos_usize).unwrap_or(0);
                 }
+                x if x == b'p' as i32 => pause = true,
                 x if x == b'r' as i32 => no_file_warn = true,
                 x if x == b's' as i32 => {
                     col_sep = Some(match arg {
@@ -466,6 +469,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             if page_idx < first_page {
                 continue;
+            }
+            if pause && sys.is_tty(1) {
+                emit_stderr(sys, b"\x07");
             }
 
             if extremities {
