@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: asa
-meta guideline_12_2=false stdin_dash=true in_rustbox=false source=asa.html;
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=asa.html;
 synopsis "[FR]  asa [file...]";
 operand file "file": A pathname of a text file used for input. If no file operands are specified, the standard input shall be used.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);

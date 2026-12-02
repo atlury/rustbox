@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: ed
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=ed.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=ed.html;
 synopsis "ed [-p string] [-s] [file]";
 option -p "-p string" arg: Use string as the prompt string when in command mode. By default, there shall be no prompt string.;
 option -s "-s" noarg: Suppress the writing of byte counts by e, E, r, and w commands and of the '!' prompt after a !command.;

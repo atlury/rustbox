@@ -80,6 +80,14 @@ def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=F
     env = dict(os.environ)
     env["LC_ALL"] = "C"
     env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["RUSTBOX_CRON_SPOOL"] = os.path.join(cwd, "spool-cron")
+    env["RUSTBOX_AT_SPOOL"] = os.path.join(cwd, "spool-at")
+    env["RUSTBOX_LP_SPOOL"] = os.path.join(cwd, "spool-lp")
+    env["RUSTBOX_MAIL_SPOOL"] = os.path.join(cwd, "spool-mail")
+    env["RUSTBOX_UUCP_SPOOL"] = os.path.join(cwd, "spool-uucp")
+    env["MAIL"] = os.path.join(cwd, "sample.txt")
+    for sd in ("spool-cron", "spool-at", "spool-lp", "spool-mail", "spool-uucp"):
+        os.makedirs(os.path.join(cwd, sd), exist_ok=True)
     if posix_env:
         env["POSIXLY_CORRECT"] = "1"
     try:
@@ -416,6 +424,72 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                     probe = {"mode": "option", "args": args}
                     if app == "newgrp":
                         probe["stdin"] = ""
+                    elif app == "iconv":
+                        if flag in {"-f", "-t"}:
+                            probe["args"] = [flag, "UTF-8", "{FILE1}"]
+                        elif flag != "-l":
+                            probe["args"] = [flag, "-f", "UTF-8", "-t", "UTF-8", "{FILE1}"]
+                    elif app == "pax":
+                        if flag == "-x":
+                            probe["args"] = ["-w", "-x", "ustar", "{FILE1}"]
+                        elif flag == "-b":
+                            probe["args"] = ["-w", "-b", "512", "{FILE1}"]
+                        elif flag == "-p":
+                            probe["args"] = ["-r", "-p", "p", "-f", "{FILE1}"]
+                        elif flag == "-s":
+                            probe["args"] = ["-s", "/alpha/ALPHA/", "-w", "{FILE1}"]
+                        elif flag == "-o":
+                            probe["args"] = ["-w", "-o", "times", "{FILE1}"]
+                        elif flag == "-f":
+                            probe["args"] = ["-w", "-f", "{DIR}/out.pax", "{FILE1}"]
+                        elif flag == "-a":
+                            probe["args"] = ["-w", "-a", "-f", "{DIR}/out.pax", "{FILE1}"]
+                        elif flag in {"-r", "-l"}:
+                            probe["args"] = ["-r", "-w", "{FILE1}", "{DIR}"]
+                        elif flag in {"-k", "-t", "-u", "-i"}:
+                            probe["args"] = ["-r", flag, "-f", "{FILE1}"] if flag != "-t" else ["-w", flag, "{FILE1}"]
+                        elif flag in {"-H", "-L", "-X"}:
+                            probe["args"] = ["-w", flag, "{FILE1}"]
+                    elif app == "time":
+                        probe["args"] = args + ["true"]
+                    elif app == "vi":
+                        if flag == "-c":
+                            probe["args"] = ["-c", "q", "{FILE1}"]
+                        else:
+                            probe["args"] = args + ["-c", "q", "{FILE1}"]
+                        probe["stdin"] = ""
+                    elif app in {"ed", "ex"}:
+                        if flag == "-c":
+                            probe["args"] = ["-c", "q", "{FILE1}"]
+                        else:
+                            probe["args"] = args + ["{FILE1}"]
+                        probe["stdin"] = "q\n"
+                    elif app == "getconf":
+                        probe["args"] = ["-v", "POSIX_V8_LP64_OFF64", "PATH"] if flag == "-v" else ["PATH"]
+                    elif app == "at":
+                        if flag == "-t":
+                            probe["args"] = ["-t", "203001010000"]
+                        elif flag == "-q":
+                            probe["args"] = ["-q", "a", "-l"]
+                        elif flag == "-r":
+                            probe["args"] = ["-r", "nonexistent"]
+                    elif app == "fuser":
+                        probe["args"] = args + ["{FILE1}"]
+                    elif app == "uuencode":
+                        probe["args"] = args + ["{FILE1}", "out.bin"]
+                    elif app == "man":
+                        probe["args"] = args + ["ls"]
+                    elif app == "crontab" and flag == "-e":
+                        probe["stdin"] = ""
+                    elif app == "mailx":
+                        if flag == "-s":
+                            probe["args"] = ["-s", "subj", "user"]
+                        elif flag in {"-E"}:
+                            probe["args"] = ["-E", "-s", "subj", "user"]
+                        elif flag in {"-e", "-H"}:
+                            probe["args"] = [flag]
+                        else:
+                            probe["args"] = args + ["-H"]
                     items.append({**base, "kind": "option", "exec_probe": probe})
                     continue
             elif ln.startswith("special_var "):

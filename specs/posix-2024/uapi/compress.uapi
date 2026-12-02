@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: compress
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=compress.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=compress.html;
 synopsis "[XSI]\n\ncompress [-fv] [-b value] [-g | -m algo] [file...]\n\n\n\n\ncompress -c [-fv] [-b value] [-g | -m algo] [file]\n\n\n\n\ncompress -d [-cfv] [file...]\n\n\n\n\nuncompress [-cfv] [file...]\n\n\n\n\nzcat [file...]";
 exit_status "summary": The following exit values shall be returned for compress: 0Successful completion. 1An error occurred. 2One or more files were not compressed because they would have increased in size (and the -f option was not specified). >2An error occurred. The following exit values shall be returned for uncompress and zcat: 0Success;
 error_consequence: If an error occurs while compressing or decompressing an input file other than standard input, the input file shall remain unmodified. The following sections are informative.;

@@ -22,7 +22,7 @@
       "tables": 0
     }
   ],
-  "currently_shipped_in_rustbox": 93,
+  "currently_shipped_in_rustbox": 113,
   "expansion_tranches": {
     "tranche_a_shell_and_builtins": [
       "alias",
@@ -57,28 +57,7 @@
       "unset",
       "wait"
     ],
-    "tranche_b_core_posix_utilities": [
-      "asa",
-      "at",
-      "batch",
-      "compress",
-      "crontab",
-      "ed",
-      "ex",
-      "fuser",
-      "getconf",
-      "iconv",
-      "locale",
-      "localedef",
-      "lp",
-      "mailx",
-      "man",
-      "pax",
-      "time",
-      "uudecode",
-      "uuencode",
-      "vi"
-    ],
+    "tranche_b_core_posix_utilities": [],
     "tranche_c_toolchain_and_dev": [
       "ar",
       "c17",
@@ -111,7 +90,7 @@
       "what"
     ]
   },
-  "missing_from_rustbox_count": 78,
+  "missing_from_rustbox_count": 58,
   "schema": 1,
   "standard": "POSIX.1-2024 XCU",
   "total_xcu_utilities": 171,
@@ -149,7 +128,7 @@
         "examples": 0,
         "exit_statuses": 2,
         "operands": 2,
-        "options": 24,
+        "options": 12,
         "shall_clauses": 41,
         "special_vars": 0,
         "table_items": 0,
@@ -158,7 +137,7 @@
       "in_rustbox": false,
       "name": "admin",
       "stdin_dash": true,
-      "total_items": 75
+      "total_items": 63
     },
     {
       "conforms_12_2": false,
@@ -221,7 +200,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "asa",
       "stdin_dash": true,
       "total_items": 21
@@ -243,7 +222,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "at",
       "stdin_dash": true,
       "total_items": 74
@@ -309,7 +288,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "batch",
       "stdin_dash": true,
       "total_items": 25
@@ -479,7 +458,7 @@
         "examples": 3,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 5,
+        "options": 3,
         "shall_clauses": 12,
         "special_vars": 0,
         "table_items": 0,
@@ -488,7 +467,7 @@
       "in_rustbox": false,
       "name": "cflow",
       "stdin_dash": false,
-      "total_items": 30
+      "total_items": 28
     },
     {
       "conforms_12_2": true,
@@ -683,7 +662,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "compress",
       "stdin_dash": true,
       "total_items": 41
@@ -749,7 +728,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "crontab",
       "stdin_dash": false,
       "total_items": 33
@@ -1057,7 +1036,7 @@
         "table_items": 7,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ed",
       "stdin_dash": true,
       "total_items": 230
@@ -1123,7 +1102,7 @@
         "table_items": 6,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "ex",
       "stdin_dash": true,
       "total_items": 637
@@ -1387,7 +1366,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "fuser",
       "stdin_dash": false,
       "total_items": 30
@@ -1425,7 +1404,7 @@
         "examples": 0,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 17,
+        "options": 15,
         "shall_clauses": 27,
         "special_vars": 0,
         "table_items": 18,
@@ -1434,7 +1413,7 @@
       "in_rustbox": false,
       "name": "get",
       "stdin_dash": true,
-      "total_items": 97
+      "total_items": 95
     },
     {
       "conforms_12_2": true,
@@ -1453,7 +1432,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "getconf",
       "stdin_dash": false,
       "total_items": 29
@@ -1579,16 +1558,16 @@
         "examples": 1,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 9,
+        "options": 5,
         "shall_clauses": 21,
         "special_vars": 0,
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "iconv",
       "stdin_dash": true,
-      "total_items": 41
+      "total_items": 37
     },
     {
       "conforms_12_2": true,
@@ -1711,7 +1690,7 @@
         "examples": 3,
         "exit_statuses": 2,
         "operands": 3,
-        "options": 12,
+        "options": 4,
         "shall_clauses": 17,
         "special_vars": 0,
         "table_items": 0,
@@ -1720,7 +1699,7 @@
       "in_rustbox": true,
       "name": "kill",
       "stdin_dash": false,
-      "total_items": 44
+      "total_items": 36
     },
     {
       "conforms_12_2": true,
@@ -1805,7 +1784,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "locale",
       "stdin_dash": false,
       "total_items": 44
@@ -1827,7 +1806,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "localedef",
       "stdin_dash": true,
       "total_items": 40
@@ -1843,7 +1822,7 @@
         "examples": 1,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 21,
+        "options": 4,
         "shall_clauses": 13,
         "special_vars": 0,
         "table_items": 0,
@@ -1852,7 +1831,7 @@
       "in_rustbox": true,
       "name": "logger",
       "stdin_dash": true,
-      "total_items": 45
+      "total_items": 28
     },
     {
       "conforms_12_2": false,
@@ -1893,7 +1872,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "lp",
       "stdin_dash": true,
       "total_items": 39
@@ -1909,7 +1888,7 @@
         "examples": 1,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 27,
+        "options": 26,
         "shall_clauses": 48,
         "special_vars": 0,
         "table_items": 0,
@@ -1918,7 +1897,7 @@
       "in_rustbox": true,
       "name": "ls",
       "stdin_dash": false,
-      "total_items": 90
+      "total_items": 89
     },
     {
       "conforms_12_2": true,
@@ -1959,7 +1938,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "mailx",
       "stdin_dash": true,
       "total_items": 384
@@ -2003,7 +1982,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "man",
       "stdin_dash": false,
       "total_items": 22
@@ -2217,7 +2196,7 @@
         "examples": 1,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 15,
+        "options": 11,
         "shall_clauses": 20,
         "special_vars": 0,
         "table_items": 0,
@@ -2226,7 +2205,7 @@
       "in_rustbox": true,
       "name": "nl",
       "stdin_dash": true,
-      "total_items": 46
+      "total_items": 42
     },
     {
       "conforms_12_2": true,
@@ -2239,7 +2218,7 @@
         "examples": 0,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 13,
+        "options": 10,
         "shall_clauses": 13,
         "special_vars": 0,
         "table_items": 0,
@@ -2248,7 +2227,7 @@
       "in_rustbox": false,
       "name": "nm",
       "stdin_dash": false,
-      "total_items": 37
+      "total_items": 34
     },
     {
       "conforms_12_2": false,
@@ -2305,7 +2284,7 @@
         "examples": 2,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 6,
+        "options": 2,
         "shall_clauses": 21,
         "special_vars": 0,
         "table_items": 0,
@@ -2314,7 +2293,7 @@
       "in_rustbox": true,
       "name": "paste",
       "stdin_dash": true,
-      "total_items": 38
+      "total_items": 34
     },
     {
       "conforms_12_2": true,
@@ -2371,16 +2350,16 @@
         "examples": 7,
         "exit_statuses": 2,
         "operands": 3,
-        "options": 50,
+        "options": 21,
         "shall_clauses": 284,
         "special_vars": 0,
         "table_items": 89,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "pax",
       "stdin_dash": true,
-      "total_items": 480
+      "total_items": 451
     },
     {
       "conforms_12_2": true,
@@ -2393,7 +2372,7 @@
         "examples": 3,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 18,
+        "options": 17,
         "shall_clauses": 41,
         "special_vars": 0,
         "table_items": 0,
@@ -2402,7 +2381,7 @@
       "in_rustbox": true,
       "name": "pr",
       "stdin_dash": true,
-      "total_items": 74
+      "total_items": 73
     },
     {
       "conforms_12_2": false,
@@ -2437,7 +2416,7 @@
         "examples": 6,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 7,
+        "options": 6,
         "shall_clauses": 21,
         "special_vars": 0,
         "table_items": 53,
@@ -2446,7 +2425,7 @@
       "in_rustbox": false,
       "name": "prs",
       "stdin_dash": true,
-      "total_items": 96
+      "total_items": 95
     },
     {
       "conforms_12_2": true,
@@ -2899,7 +2878,7 @@
         "examples": 0,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 6,
+        "options": 3,
         "shall_clauses": 11,
         "special_vars": 0,
         "table_items": 0,
@@ -2908,7 +2887,7 @@
       "in_rustbox": false,
       "name": "strings",
       "stdin_dash": false,
-      "total_items": 27
+      "total_items": 24
     },
     {
       "conforms_12_2": false,
@@ -3081,7 +3060,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "time",
       "stdin_dash": false,
       "total_items": 22
@@ -3141,7 +3120,7 @@
         "examples": 8,
         "exit_statuses": 2,
         "operands": 1,
-        "options": 14,
+        "options": 6,
         "shall_clauses": 18,
         "special_vars": 0,
         "table_items": 0,
@@ -3150,7 +3129,7 @@
       "in_rustbox": true,
       "name": "touch",
       "stdin_dash": false,
-      "total_items": 51
+      "total_items": 43
     },
     {
       "conforms_12_2": true,
@@ -3565,7 +3544,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "uudecode",
       "stdin_dash": false,
       "total_items": 24
@@ -3587,7 +3566,7 @@
         "table_items": 18,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "uuencode",
       "stdin_dash": false,
       "total_items": 60
@@ -3675,7 +3654,7 @@
         "table_items": 0,
         "xrat_refs": 1
       },
-      "in_rustbox": false,
+      "in_rustbox": true,
       "name": "vi",
       "stdin_dash": true,
       "total_items": 514

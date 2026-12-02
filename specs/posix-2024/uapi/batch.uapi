@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: batch
-meta guideline_12_2=false stdin_dash=true in_rustbox=false source=batch.html;
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=batch.html;
 synopsis "batch";
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
 env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;

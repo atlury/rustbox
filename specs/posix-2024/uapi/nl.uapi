@@ -2,10 +2,10 @@
 meta guideline_12_2=true stdin_dash=true in_rustbox=true source=nl.html;
 synopsis "[XSI]  nl [-p] [-b type] [-d delim]\n[-f type] [-h type] [-i incr] [-l\nnum]\n \u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-n format] [-s\nsep] [-v startnum] [-w width] [file]";
 option -b "-b type" arg: Specify which logical page body lines shall be numbered. Recognized types and their meaning are:;
-option a "a" noarg: Number all lines.;
-option t "t" noarg: Number only non-empty lines.;
-option n "n" noarg: No line numbering.;
-option pstring "pstring" noarg: Number only lines that contain the basic regular expression specified in string.;
+opt_subitem "a": Number all lines.;
+opt_subitem "t": Number only non-empty lines.;
+opt_subitem "n": No line numbering.;
+opt_subitem "pstring": Number only lines that contain the basic regular expression specified in string.;
 option -d "-d delim" arg: Specify the delimiter characters that indicate the start of a logical page section. These can be changed from the default characters "\:" to two user-specified characters. If only one character is entered, the second character shall remain the default character ':'.;
 option -f "-f type" arg: Specify the same as b type except for footer. The default for logical page footer shall be n (no lines numbered).;
 option -h "-h type" arg: Specify the same as b type except for header. The default type for logical page header shall be n (no lines numbered).;

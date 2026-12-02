@@ -165,11 +165,15 @@ pub mod partx;
 pub mod paste;
 pub mod patch;
 pub mod pathchk;
+pub mod pax;
 pub mod pg;
 pub mod pinky;
 pub mod pipesz;
 pub mod pkgconf;
 pub mod pivot_root;
+pub mod posix_editors;
+pub mod posix_filters;
+pub mod posix_sys_ipc;
 pub mod pr;
 pub mod printenv;
 pub mod prlimit;
@@ -288,6 +292,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "agetty", run: agetty::run },
     NativeApplet { name: "arch", run: uname_arch::run_arch },
     NativeApplet { name: "arpd", run: iproute2::run_arpd },
+    NativeApplet { name: "asa", run: posix_filters::run_asa },
+    NativeApplet { name: "at", run: posix_sys_ipc::run_at },
     NativeApplet { name: "attr", run: attr_tools::run_attr },
     NativeApplet { name: "awk", run: gawk::run_gawk_applet },
     NativeApplet { name: "b2sum", run: b2sum::run },
@@ -296,6 +302,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "base64", run: base64::run },
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "basenc", run: basenc::run },
+    NativeApplet { name: "batch", run: posix_sys_ipc::run_batch },
     NativeApplet { name: "bc", run: bc_dc::run_bc_applet },
     NativeApplet { name: "bison", run: bison_cmd::run_bison },
     NativeApplet { name: "bits", run: bits::run },
@@ -334,9 +341,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "column", run: column::run },
     NativeApplet { name: "comm", run: comm::run },
     NativeApplet { name: "compile_et", run: e2fsprogs::run_compile_et },
+    NativeApplet { name: "compress", run: posix_filters::run_compress },
     NativeApplet { name: "copyfilerange", run: copyfilerange::run },
     NativeApplet { name: "coresched", run: coresched::run },
     NativeApplet { name: "cp", run: cp::run },
+    NativeApplet { name: "crontab", run: posix_sys_ipc::run_crontab },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctrlaltdel", run: ctrlaltdel::run },
     NativeApplet { name: "ctstat", run: iproute2::run_ctstat },
@@ -375,10 +384,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "e4crypt", run: e2fsprogs::run_e4crypt },
     NativeApplet { name: "e4defrag", run: e2fsprogs::run_e4defrag },
     NativeApplet { name: "echo", run: echo::run },
+    NativeApplet { name: "ed", run: posix_editors::run_ed },
     NativeApplet { name: "egrep", run: grep::run_egrep },
     NativeApplet { name: "eject", run: eject::run },
     NativeApplet { name: "enosys", run: enosys::run },
     NativeApplet { name: "env", run: env::run },
+    NativeApplet { name: "ex", run: posix_editors::run_ex },
     NativeApplet { name: "exch", run: exch::run },
     NativeApplet { name: "expand", run: expand::run },
     NativeApplet { name: "expr", run: expr::run },
@@ -413,9 +424,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ftp", run: inetutils::run_ftp },
     NativeApplet { name: "ftpd", run: inetutils::run_ftpd },
     NativeApplet { name: "fuse2fs", run: e2fsprogs::run_fuse2fs },
+    NativeApplet { name: "fuser", run: posix_sys_ipc::run_fuser },
     NativeApplet { name: "gawk", run: gawk::run_gawk_applet },
     NativeApplet { name: "gawkbug", run: gawk::run_gawkbug_applet },
     NativeApplet { name: "genl", run: iproute2::run_genl },
+    NativeApplet { name: "getconf", run: posix_filters::run_getconf },
     NativeApplet { name: "getfacl", run: acl_tools::run_getfacl },
     NativeApplet { name: "getfattr", run: attr_tools::run_getfattr },
     NativeApplet { name: "getino", run: getino::run },
@@ -442,6 +455,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "hwclock", run: hwclock::run },
     NativeApplet { name: "i386", run: setarch::run },
     NativeApplet { name: "ia64", run: setarch::run },
+    NativeApplet { name: "iconv", run: posix_filters::run_iconv },
     NativeApplet { name: "id", run: id::run },
     NativeApplet { name: "ifconfig", run: inetutils::run_ifconfig },
     NativeApplet { name: "ifstat", run: iproute2::run_ifstat },
@@ -475,6 +489,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "linux64", run: setarch::run },
     NativeApplet { name: "ln", run: ln::run },
     NativeApplet { name: "lnstat", run: iproute2::run_lnstat },
+    NativeApplet { name: "locale", run: posix_filters::run_locale },
+    NativeApplet { name: "localedef", run: posix_filters::run_localedef },
     NativeApplet { name: "locate", run: findutils::run_locate_applet },
     NativeApplet { name: "logger", run: logger::run },
     NativeApplet { name: "login", run: login::run },
@@ -482,6 +498,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "logsave", run: e2fsprogs::run_logsave },
     NativeApplet { name: "look", run: look::run },
     NativeApplet { name: "losetup", run: losetup::run },
+    NativeApplet { name: "lp", run: posix_sys_ipc::run_lp },
     NativeApplet { name: "ls", run: ls::run_ls },
     NativeApplet { name: "lsattr", run: e2fsprogs::run_lsattr },
     NativeApplet { name: "lsblk", run: lsblk::run },
@@ -510,6 +527,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "lzmainfo", run: xz_cmd::run_lzmainfo },
     NativeApplet { name: "lzmore", run: xz_cmd::run_lzmore },
     NativeApplet { name: "m4", run: m4::run },
+    NativeApplet { name: "mailx", run: posix_sys_ipc::run_mailx },
+    NativeApplet { name: "man", run: posix_sys_ipc::run_man },
     NativeApplet { name: "mcookie", run: mcookie::run },
     NativeApplet { name: "md5sum", run: cksum::run_md5sum },
     NativeApplet { name: "mesg", run: mesg::run },
@@ -561,6 +580,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "paste", run: paste::run },
     NativeApplet { name: "patch", run: patch::run },
     NativeApplet { name: "pathchk", run: pathchk::run },
+    NativeApplet { name: "pax", run: pax::run },
     NativeApplet { name: "pccritic", run: pkgconf::run_pccritic },
     NativeApplet { name: "pg", run: pg::run },
     NativeApplet { name: "pgrep", run: procps::run },
@@ -692,6 +712,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tftp", run: inetutils::run_tftp },
     NativeApplet { name: "tftpd", run: inetutils::run_tftpd },
     NativeApplet { name: "tic", run: ncurses::run_tic_applet },
+    NativeApplet { name: "time", run: posix_filters::run_time },
     NativeApplet { name: "timeout", run: timeout::run },
     NativeApplet { name: "tipc", run: iproute2::run_tipc },
     NativeApplet { name: "tload", run: procps::run },
@@ -731,11 +752,14 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "util-linux-kill", run: ul_kill::run },
     NativeApplet { name: "utmpdump", run: utmpdump::run },
     NativeApplet { name: "uucpd", run: inetutils::run_uucpd },
+    NativeApplet { name: "uudecode", run: posix_filters::run_uudecode },
+    NativeApplet { name: "uuencode", run: posix_filters::run_uuencode },
     NativeApplet { name: "uuidd", run: uuidd::run },
     NativeApplet { name: "uuidgen", run: uuidgen::run },
     NativeApplet { name: "uuidparse", run: uuidparse::run },
     NativeApplet { name: "vdir", run: ls::run_vdir },
     NativeApplet { name: "vdpa", run: iproute2::run_vdpa },
+    NativeApplet { name: "vi", run: posix_editors::run_vi },
     NativeApplet { name: "vigr", run: vipw::run },
     NativeApplet { name: "vipw", run: vipw::run },
     NativeApplet { name: "vmstat", run: procps::run },
@@ -834,7 +858,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 498);
+        assert_eq!(NATIVE_APPLETS.len(), 518);
     }
 
     #[test]

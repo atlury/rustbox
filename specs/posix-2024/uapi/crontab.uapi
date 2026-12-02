@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: crontab
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=crontab.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=crontab.html;
 synopsis "crontab [file]\n\n\n\n[UP] crontab [-e|-l|-r]";
 option -e "-e" noarg: [UP] Edit a copy of the invoking user's crontab entry, or create an empty entry to edit if the crontab entry does not exist. When editing is complete, the entry shall be installed as the user's crontab entry.;
 option -l "-l" noarg: (The letter ell.) List the invoking user's crontab entry.;

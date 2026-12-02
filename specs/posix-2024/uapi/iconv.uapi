@@ -1,15 +1,15 @@
 # POSIX.1-2024 XCU specification for utility: iconv
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=iconv.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=iconv.html;
 synopsis "iconv [-cs] -f frommap -t tomap\n[file...]\n\n\n\niconv -f fromcode [-cs] [-t tocode] [file...]\n\n\n\n\niconv -t tocode [-cs] [-f fromcode] [file...]\n\n\n\n\niconv -l";
 option -c "-c" noarg: Omit any characters that are invalid in the codeset of the input file from the output. When -c is not used, the results of encountering invalid characters in the input stream (either those that are not characters in the codeset of the input file or that have no corresponding char;
 option -f "-f fromcodeset" arg: Identify the codeset of the input file. The implementation shall recognize the following two forms of the fromcodeset option-argument:;
-option fromcode "fromcode" noarg: The fromcode option-argument can not contain a <slash> character. It shall be interpreted as the name of one of the codeset descriptions provided by the implementation in an unspecified format. Valid values of fromcode are implementation-defined.;
-option frommap "frommap" noarg: The frommap option-argument needs to contain a <slash> character. It shall be interpreted as the pathname of a charmap file as defined in XBD 6.4 Character Set Description File. If the pathname does not represent a valid, readable charmap file, the results are undefined.;
+opt_subitem "fromcode": The fromcode option-argument can not contain a <slash> character. It shall be interpreted as the name of one of the codeset descriptions provided by the implementation in an unspecified format. Valid values of fromcode are implementation-defined.;
+opt_subitem "frommap": The frommap option-argument needs to contain a <slash> character. It shall be interpreted as the pathname of a charmap file as defined in XBD 6.4 Character Set Description File. If the pathname does not represent a valid, readable charmap file, the results are undefined.;
 option -l "-l" noarg: Write all supported fromcode and tocode values to standard output in an unspecified format.;
 option -s "-s" noarg: Suppress any messages written to standard error concerning invalid characters. When -s is not used, the results of encountering invalid characters in the input stream (either those that are not valid characters in the codeset of the input file or that have no corresponding charac;
 option -t "-t tocodeset" arg: Identify the codeset to be used for the output file. The implementation shall recognize the following two forms of the tocodeset option-argument:;
-option tocode "tocode" noarg: The semantics shall be equivalent to the -f fromcode option.;
-option tomap "tomap" noarg: The semantics shall be equivalent to the -f frommap option.;
+opt_subitem "tocode": The semantics shall be equivalent to the -f fromcode option.;
+opt_subitem "tomap": The semantics shall be equivalent to the -f frommap option.;
 operand file "file": A pathname of an input file. If no file operands are specified, or if a file operand is '-', the standard input shall be used.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
 env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: localedef
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=localedef.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=localedef.html;
 synopsis "localedef [-c] [-f charmap] [-i sourcefile]\n[-u code_set_name] name";
 option -c "-c" noarg: Create permanent output even if warning messages have been issued.;
 option -f "-f charmap" arg: Specify the pathname of a file containing a mapping of character symbols and collating element symbols to actual character encodings. The format of the charmap is described in XBD 6.4 Character Set Description File. The application shall ensure that this option is specified if sy;

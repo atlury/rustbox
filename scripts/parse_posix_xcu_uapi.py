@@ -244,13 +244,19 @@ def write_utility_uapi(p: Path, shipped: set[str], xrat_map: dict[str, list[tupl
 
     # OPTIONS
     for dt, dd in extract_dl_pairs(opt_sec):
-        flags = re.findall(r"(-[A-Za-z0-9@#?])", dt)
-        flag_id = ",".join(flags) if flags else dt.split()[0]
-        takes_arg = bool(re.search(r"<i\b|\[|=", dt) or len(dt.split()) > 1)
-        lines.append(
-            f"option {flag_id} {json.dumps(dt, ensure_ascii=True)} {'arg' if takes_arg else 'noarg'}: {clean_field(dd)[:280]};"
-        )
-        counts["options"] += 1
+        dt_s = dt.lstrip()
+        if dt_s.startswith("-"):
+            flags = re.findall(r"(?:^|[\s,|])(-[A-Za-z0-9@#?])", dt_s)
+            flag_id = ",".join(flags) if flags else dt_s.split()[0]
+            takes_arg = bool(re.search(r"<i\b|\[|=", dt) or len(dt.split()) > 1)
+            lines.append(
+                f"option {flag_id} {json.dumps(dt, ensure_ascii=True)} {'arg' if takes_arg else 'noarg'}: {clean_field(dd)[:280]};"
+            )
+            counts["options"] += 1
+        else:
+            lines.append(
+                f"opt_subitem {json.dumps(dt, ensure_ascii=True)}: {clean_field(dd)[:280]};"
+            )
 
     # OPERANDS (dl + tables)
     ops_html = secs.get("OPERANDS", "")

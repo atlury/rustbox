@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: at
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=at.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=at.html;
 synopsis "at [-m] [-f file] [-q queuename] -t\ntime_arg\n\n\n\nat [-m] [-f file] [-q queuename]\ntimespec...\n\n\n\nat -r at_job_id...\n\n\n\nat -l -q queuename\n\n\n\nat -l [at_job_id...]";
 option -f "-f file" arg: Specify the pathname of a file to be used as the source of the at-job, instead of standard input.;
 option -l "-l" noarg: (The letter ell.) Report all jobs scheduled for the invoking user if no at_job_id operands are specified. If at_job_ids are specified, report only information for these jobs. The output shall be written to standard output.;

@@ -2,10 +2,10 @@
 meta guideline_12_2=true stdin_dash=true in_rustbox=true source=paste.html;
 synopsis "paste [-s] [-d list] file...";
 option -d "-d list" arg: Unless a <backslash> character appears in list, each character in list is an element specifying a delimiter character. If a <backslash> character appears in list, the <backslash> character and one or more characters following it are an element specifying a delimiter character as ;
-option \n "\\n" noarg: <newline>.;
-option \t "\\t" noarg: <tab>.;
-option \\ "\\\\" noarg: <backslash> character.;
-option \0 "\\0" noarg: Empty string (not a null character). If '\0' is immediately followed by the character 'x', the character 'X', or any character defined by the LC_CTYPE digit keyword (see XBD 7. Locale), the results are unspecified.;
+opt_subitem "\\n": <newline>.;
+opt_subitem "\\t": <tab>.;
+opt_subitem "\\\\": <backslash> character.;
+opt_subitem "\\0": Empty string (not a null character). If '\0' is immediately followed by the character 'x', the character 'X', or any character defined by the LC_CTYPE digit keyword (see XBD 7. Locale), the results are unspecified.;
 option -s "-s" noarg: Concatenate all of the lines from each input file into one line of output per file, in command line order. The <newline> of every line except the last line in each input file shall be replaced with a <tab>, unless otherwise specified by the -d option. If an input file is empty, t;
 operand file "file": A pathname of an input file. If '-' is specified for one or more of the files, the standard input shall be used; the standard input shall be read one line at a time, circularly, for each instance of '-'. Implementations shall support pasting of at least 12 file operands.;
 env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables the precedence of internationalization variables used to determine the values of locale categories.);

@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: lp
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=lp.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=lp.html;
 synopsis "lp [-c] [-d dest] [-n copies] [-msw]\n[-o option]... [-t title] [file...]";
 option -c "-c" noarg: Exit only after further access to any of the input files is no longer required. The application can then safely delete or modify the files without affecting the output operation. Normally, files are not copied, but are linked whenever possible. If the -c option is not given, then;
 option -d "-d dest" arg: Specify a string that names the destination (dest). If dest is a printer, the request shall be printed only on that specific printer. If dest is a class of printers, the request shall be printed on the first available printer that is a member of the class. Under certain condition;

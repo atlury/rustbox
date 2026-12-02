@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "af53c8334e10ddc2bd271ea5859d19cd9adeef5a98adac9d564369144e9e9b83",
-    "size_bytes": 5812136,
+    "sha256": "9adcf16e4f88097e1854f937d6a5ef89d8b85f03f39de7486e297349d99ffa55",
+    "size_bytes": 6174536,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
@@ -197,6 +197,66 @@
         "detail": "rc=2 out=b'ok\\n' err_len=70",
         "id": "xcu-consequences-of-errors-sed",
         "passed": true
+      },
+      {
+        "applet": "asa",
+        "detail": "rc=0 out=b'alpha\\n\\nbeta\\n\\x0cgamma\\rdelta\\n'",
+        "id": "asa-fortran-carriage",
+        "passed": true
+      },
+      {
+        "applet": "uudecode",
+        "detail": "rc1=0 rc2=0 eq=True",
+        "id": "uuencode-uudecode-base64-roundtrip",
+        "passed": true
+      },
+      {
+        "applet": "compress",
+        "detail": "rc1=0 rc2=0 magic=b'\\x1f\\x9d' eq=True",
+        "id": "compress-lzw-roundtrip",
+        "passed": true
+      },
+      {
+        "applet": "getconf",
+        "detail": "rc=0 out=b'202405\\n'",
+        "id": "getconf-posix-version-and-path",
+        "passed": true
+      },
+      {
+        "applet": "iconv",
+        "detail": "rc=0 out=b'caf\\xc3\\xa9\\n'",
+        "id": "iconv-latin1-to-utf8",
+        "passed": true
+      },
+      {
+        "applet": "locale",
+        "detail": "rc=0 out=b'C\\nC.UTF-8\\nPOSIX\\n'",
+        "id": "locale-all-c-posix",
+        "passed": true
+      },
+      {
+        "applet": "time",
+        "detail": "rc=0 err=b'real 0.01\\nuser 0.00\\nsys 0.00\\n'",
+        "id": "time-p-true",
+        "passed": true
+      },
+      {
+        "applet": "pax",
+        "detail": "rcs=(0,0,0) lst=b'hello.txt\\n' eq=True",
+        "id": "pax-ustar-roundtrip",
+        "passed": true
+      },
+      {
+        "applet": "ed",
+        "detail": "rc=0 content=b'hello posix\\n'",
+        "id": "ed-s-substitute-write",
+        "passed": true
+      },
+      {
+        "applet": "ex",
+        "detail": "rc=0 content=b'hello rustbox\\n'",
+        "id": "ex-s-c-substitute-wq",
+        "passed": true
       }
     ],
     "xsh_conformance": [
@@ -260,7 +320,7 @@
   "spec_digests": {
     "applet_completeness": {
       "path": "specs/applet-completeness.json",
-      "sha256": "e074ac84899d797705bee9c57b0d300669174bb847c35c12a00113e9a51742ed"
+      "sha256": "98abf7f776886f568ec11ac5923a0d6059ceafc33b73244006593a7aa0776cab"
     },
     "gnu_bootstrap": {
       "path": "specs/overlays/gnu-bootstrap.json",
@@ -290,12 +350,12 @@
   "specification_surface": {
     "applet_tiers": {
       "tier1_complete": 38,
-      "tier2_partial_engine": 340,
+      "tier2_partial_engine": 360,
       "tier3_catalog_stub": 120
     },
     "gnu_bootstrap_catalog_stubs": [],
     "gnu_bootstrap_required_count": 108,
-    "rustbox_native_applets": 498,
+    "rustbox_native_applets": 518,
     "xbd_headers": 86,
     "xcu_utilities": 171,
     "xcu_utilities_in_rustbox": 93,
@@ -318,8 +378,8 @@
       },
       "xcu_xrat_conformance": {
         "failed": 0,
-        "passed": 6,
-        "total": 6
+        "passed": 16,
+        "total": 16
       },
       "xsh_conformance": {
         "failed": 0,
@@ -327,7 +387,7 @@
         "total": 9
       }
     },
-    "passed": 38,
-    "total": 38
+    "passed": 48,
+    "total": 48
   }
 }

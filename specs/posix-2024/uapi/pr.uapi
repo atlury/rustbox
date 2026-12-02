@@ -1,7 +1,7 @@
 # POSIX.1-2024 XCU specification for utility: pr
 meta guideline_12_2=true stdin_dash=true in_rustbox=true source=pr.html;
 synopsis "[XSI] pr [+page]\n[-column] [-adfFmprt] [-e[char][gap]] [-h header]\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-i[char][gap]] [-l\nlines] [-n[char][width]] [-o offset]\n[-s[char]]\n \u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-w width]\n[file...]";
-option +page "+page" noarg: Begin output at page number page of the formatted input.;
+opt_subitem "+page": Begin output at page number page of the formatted input.;
 option -c "-column" noarg: Produce multi-column output that is arranged in column columns (the default shall be 1) and is written down each column in the order in which the text is received from the input file. This option should not be used with -m. The options -e and -i shall be assumed for multiple text;
 option -a "-a" noarg: Modify the effect of the -column option so that the columns are filled across the page in a round-robin order (for example, when column is 2, the first input line heads column 1, the second heads column 2, the third is the second line in column 1, and so on).;
 option -d "-d" noarg: Produce output that is double-spaced; append an extra <newline> following every <newline> found in the input.;

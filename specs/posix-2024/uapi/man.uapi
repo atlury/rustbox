@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: man
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=man.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=man.html;
 synopsis "[UP]  man [-k] name...";
 option -k "-k" noarg: Interpret name operands as keywords to be used in searching a utilities summary database that contains a brief purpose entry for each standard utility and write lines from the summary database that match any of the keywords. The keyword search shall produce results that are the e;
 operand name "name": A keyword or the name of a standard utility. When -k is not specified and name does not represent one of the standard utilities, the results are unspecified.;

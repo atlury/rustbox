@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: time
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=time.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=time.html;
 synopsis "time [-p] utility [argument...]";
 option -p "-p" noarg: Write the timing output to standard error in the format shown in the STDERR section.;
 operand utility "utility": The name of a utility that is to be invoked. If the utility operand names a special built-in utility (see 2.15 Special Built-In Utilities), an intrinsic utility (see 1.7 Intrinsic Utilities), or a function (see 2.9.5 Function Definition Command), the results are unspecified.;

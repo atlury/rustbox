@@ -455,6 +455,158 @@ diff_probe(
     ),
 )
 
+# --- 5. Tranche B Core POSIX Utilities probes ---
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "asa-fortran-carriage",
+    "asa",
+    [],
+    stdin_bytes=b" alpha\n0beta\n1gamma\n+delta\n",
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and cr[1] == b"alpha\n\nbeta\n\x0cgamma\rdelta\n",
+        f"rc={cr[0]} out={cr[1]!r}",
+    ),
+)
+
+def _check_uuencode_uudecode():
+    with tempfile.TemporaryDirectory(prefix="rb-uu-") as td:
+        in_p = os.path.join(td, "src.bin")
+        enc_p = os.path.join(td, "src.uue")
+        dec_p = os.path.join(td, "dec.bin")
+        payload = b"POSIX.1-2024 binary\x00\x01\xffpayload!\n"
+        with open(in_p, "wb") as f:
+            f.write(payload)
+        rc1, enc_out, _ = run_cmd([ELF, "uuencode", "-m", in_p, "out.bin"], cwd=td)
+        with open(enc_p, "wb") as f:
+            f.write(enc_out)
+        rc2, _, _ = run_cmd([ELF, "uudecode", "-o", dec_p, enc_p], cwd=td)
+        dec_b = open(dec_p, "rb").read() if os.path.exists(dec_p) else b""
+        ok = (rc1 == 0 and rc2 == 0 and dec_b == payload)
+        results["xcu_xrat_conformance"].append({
+            "id": "uuencode-uudecode-base64-roundtrip",
+            "applet": "uudecode",
+            "passed": ok,
+            "detail": f"rc1={rc1} rc2={rc2} eq={dec_b == payload}",
+        })
+_check_uuencode_uudecode()
+
+def _check_compress_roundtrip():
+    with tempfile.TemporaryDirectory(prefix="rb-comp-") as td:
+        payload = b"ABABABABABABABAB_POSIX_LZW_STREAM_TEST_" * 12
+        rc1, comp_out, _ = run_cmd([ELF, "compress", "-c"], cwd=td, stdin_bytes=payload)
+        rc2, dec_out, _ = run_cmd([ELF, "compress", "-c", "-d"], cwd=td, stdin_bytes=comp_out)
+        ok = (rc1 == 0 and rc2 == 0 and comp_out.startswith(b"\x1f\x9d") and dec_out == payload)
+        results["xcu_xrat_conformance"].append({
+            "id": "compress-lzw-roundtrip",
+            "applet": "compress",
+            "passed": ok,
+            "detail": f"rc1={rc1} rc2={rc2} magic={comp_out[:2]!r} eq={dec_out == payload}",
+        })
+_check_compress_roundtrip()
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "getconf-posix-version-and-path",
+    "getconf",
+    ["_POSIX_VERSION"],
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and cr[1].strip() in (b"202405", b"200809", b"202405L"),
+        f"rc={cr[0]} out={cr[1]!r}",
+    ),
+)
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "iconv-latin1-to-utf8",
+    "iconv",
+    ["-f", "ISO-8859-1", "-t", "UTF-8"],
+    stdin_bytes=b"caf\xe9\n",
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and cr[1] == "café\n".encode("utf-8"),
+        f"rc={cr[0]} out={cr[1]!r}",
+    ),
+)
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "locale-all-c-posix",
+    "locale",
+    ["-a"],
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and b"C\n" in cr[1] and b"POSIX\n" in cr[1],
+        f"rc={cr[0]} out={cr[1]!r}",
+    ),
+)
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "time-p-true",
+    "time",
+    ["-p", "true"],
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and b"real " in cr[2] and b"user " in cr[2] and b"sys " in cr[2],
+        f"rc={cr[0]} err={cr[2]!r}",
+    ),
+)
+
+def _check_pax_roundtrip():
+    with tempfile.TemporaryDirectory(prefix="rb-pax-") as td:
+        src_d = os.path.join(td, "src")
+        dst_d = os.path.join(td, "dst")
+        os.makedirs(src_d)
+        os.makedirs(dst_d)
+        with open(os.path.join(src_d, "hello.txt"), "wb") as f:
+            f.write(b"pax archive payload\n")
+        arch_p = os.path.join(td, "out.pax")
+        rc1, _, err1 = run_cmd([ELF, "pax", "-w", "-x", "ustar", "-f", arch_p, "hello.txt"], cwd=src_d)
+        rc2, lst, err2 = run_cmd([ELF, "pax", "-f", arch_p], cwd=src_d)
+        rc3, _, err3 = run_cmd([ELF, "pax", "-r", "-f", arch_p], cwd=dst_d)
+        got = open(os.path.join(dst_d, "hello.txt"), "rb").read() if os.path.exists(os.path.join(dst_d, "hello.txt")) else b""
+        ok = (rc1 == 0 and rc2 == 0 and rc3 == 0 and b"hello.txt\n" in lst and got == b"pax archive payload\n")
+        results["xcu_xrat_conformance"].append({
+            "id": "pax-ustar-roundtrip",
+            "applet": "pax",
+            "passed": ok,
+            "detail": f"rcs=({rc1},{rc2},{rc3}) lst={lst!r} eq={got == b'pax archive payload\n'}",
+        })
+_check_pax_roundtrip()
+
+def _setup_ed(d):
+    with open(os.path.join(d, "note.txt"), "wb") as f:
+        f.write(b"hello world\n")
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "ed-s-substitute-write",
+    "ed",
+    ["-s", "note.txt"],
+    stdin_bytes=b"1s/world/posix/\nw\nq\n",
+    setup_fn=_setup_ed,
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and open(os.path.join(cd, "note.txt"), "rb").read() == b"hello posix\n",
+        f"rc={cr[0]} content={open(os.path.join(cd, 'note.txt'), 'rb').read()!r}",
+    ),
+)
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "ex-s-c-substitute-wq",
+    "ex",
+    ["-s", "-c", "1s/world/rustbox/|wq", "note.txt"],
+    stdin_bytes=b"",
+    setup_fn=_setup_ed,
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and open(os.path.join(cd, "note.txt"), "rb").read() == b"hello rustbox\n",
+        f"rc={cr[0]} content={open(os.path.join(cd, 'note.txt'), 'rb').read()!r}",
+    ),
+)
+
 summary = {}
 total_p = 0
 total_ok = 0

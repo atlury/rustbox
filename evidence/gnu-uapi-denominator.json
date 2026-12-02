@@ -1,8 +1,8 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "FAIL": 239,
-      "PASS": 2472,
+      "FAIL": 224,
+      "PASS": 2487,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 878,
       "UNIMPLEMENTED_UTILITY": 149
     },
@@ -13,8 +13,8 @@
       "UNIMPLEMENTED_UTILITY": 292
     },
     "man_opt": {
-      "FAIL": 436,
-      "PASS": 5059,
+      "FAIL": 431,
+      "PASS": 5064,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2309,
       "UNIMPLEMENTED_UTILITY": 428
     },
@@ -171,8 +171,8 @@
       "UNIMPLEMENTED_UTILITY": 192
     },
     "xz-5.8.4.gnu": {
-      "FAIL": 96,
-      "PASS": 104
+      "FAIL": 76,
+      "PASS": 124
     },
     "zlib-1.4.gnu": {
       "UNIMPLEMENTED_UTILITY": 5
@@ -747,8 +747,8 @@
   "schema": 1,
   "total_items": 16918,
   "verdict_counts": {
-    "FAIL": 1275,
-    "PASS": 9874,
+    "FAIL": 1255,
+    "PASS": 9894,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4506,
     "UNIMPLEMENTED_UTILITY": 880,
     "UNMAPPED_PROSE": 383

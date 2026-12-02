@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: mailx
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=mailx.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=mailx.html;
 synopsis "Send Mode\nmailx [-E] [-s subject] address...\nReceive Mode\n\n[UP]\nmailx -e\nmailx [-HiNn] [-F] [-u user]\nmailx -f [-HiNn] [-F] [file]";
 option -E "-E" noarg: Discard messages with an empty message body.;
 option -e "-e" noarg: [UP] Test for the presence of mail in the system mailbox. The mailx utility shall write nothing and exit with a successful return code if there is mail to read.;

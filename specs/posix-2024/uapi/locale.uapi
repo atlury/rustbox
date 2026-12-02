@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: locale
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=locale.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=locale.html;
 synopsis "locale [-a|-m]\n\n\n\nlocale [-ck] name...";
 option -a "-a" noarg: Write information about all available public locales. The available locales shall include POSIX, representing the POSIX locale. The manner in which the implementation determines what other locales are available is implementation-defined.;
 option -c "-c" noarg: Write the names of selected locale categories; see the STDOUT section. The -c option increases readability when more than one category is selected (for example, via more than one keyword name or via a category name). It is valid both with and without the -k option.;

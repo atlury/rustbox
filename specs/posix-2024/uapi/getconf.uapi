@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: getconf
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=getconf.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=getconf.html;
 synopsis "getconf [-v specification] system_var\n\n\n\ngetconf [-v specification] path_var pathname";
 option -v "-v specification" arg: Indicate a specific specification and version for which configuration variables shall be determined. If this option is not specified, the values returned correspond to an implementation default conforming compilation environment. If the command: getconf _POSIX_V8_ILP32_OFF32 does;
 operand path_var "path_var": A name of a configuration variable. All of the variables in the Variable column of the table in the DESCRIPTION of the fpathconf() function defined in the System Interfaces volume of POSIX.1-2024, without the enclosing braces, shall be supported. The implementation may add other ;

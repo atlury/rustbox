@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: ex
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=ex.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=ex.html;
 synopsis "[UP]  ex [-rR] [-s|-v] [-c command]\n[-t tagstring] [-w size] [file...]";
 option -c "-c command" arg: Specify an initial command to be executed in the first edit buffer loaded from an existing file (see the EXTENDED DESCRIPTION section). Implementations may support more than a single -c option. In such implementations, the specified commands shall be executed in the order specifi;
 option -r "-r" noarg: Recover the named files (see the EXTENDED DESCRIPTION section). Recovery information for a file shall be saved during an editor or system crash (for example, when the editor is terminated by a signal which the editor can catch), or after the use of an ex preserve command. A crash;

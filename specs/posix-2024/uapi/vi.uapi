@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: vi
-meta guideline_12_2=true stdin_dash=true in_rustbox=false source=vi.html;
+meta guideline_12_2=true stdin_dash=true in_rustbox=true source=vi.html;
 synopsis "[UP]  vi [-rR] [-c command] [-t\ntagstring] [-w size] [file...]";
 option -c "-c command" arg: See the ex command description of the -c option.;
 option -r "-r" noarg: See the ex command description of the -r option.;

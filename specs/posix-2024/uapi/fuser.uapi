@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: fuser
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=fuser.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=fuser.html;
 synopsis "[XSI]  fuser [-cfu] file...";
 option -c "-c" noarg: If a file operand names a directory that is the mount point of a mounted file system, all processes using any file on that file system shall be listed as if they were using the named directory. The behavior for any file operand that names an existing file that is not the mount po;
 option -f "-f" noarg: The report shall be only for the named files.;

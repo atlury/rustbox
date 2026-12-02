@@ -1,5 +1,5 @@
 # POSIX.1-2024 XCU specification for utility: uuencode
-meta guideline_12_2=true stdin_dash=false in_rustbox=false source=uuencode.html;
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=uuencode.html;
 synopsis "uuencode [-m] [file] decode_pathname";
 option -m "-m" noarg: Encode the output using the MIME Base64 algorithm described in STDOUT. If -m is not specified, the historical algorithm described in STDOUT shall be used.;
 operand decode_pathname "decode_pathname": The pathname of the file into which the uudecode utility shall place the decoded file. Specifying a decode_pathname operand of - or /dev/stdout shall indicate that uudecode is to use standard output. If there are characters in decode_pathname that are not in the portable filename;
