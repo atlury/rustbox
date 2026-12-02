@@ -6695,6 +6695,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             traditional: false,
             fatal_warnings: false,
             synclines: false,
+            debug_specs: Vec::new(),
             include_dirs: vec![datadir.to_vec()],
             defines: Vec::new(),
             undefines: Vec::new(),

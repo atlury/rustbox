@@ -1,0 +1,333 @@
+{
+  "elf": {
+    "dt_needed": [],
+    "dt_needed_count": 0,
+    "path": "/work/work/tmp/candidate-elf/rustbox",
+    "sha256": "e5a6d82cd03b636643647d0668929176b02817da13acf938d19dbf4f3ec6e810",
+    "size_bytes": 5780728,
+    "static_no_dt_needed": true
+  },
+  "os_test_integration": {
+    "crate_test_target": "crates/rustbox-core/tests/os_test_posix.rs",
+    "fnmatch_vectors": 919,
+    "regex_vectors": 761,
+    "source_commit": "bf46691f94f303544395cf2443c27003658b9320",
+    "xbd_headers_total": 86
+  },
+  "overlays": [
+    "gnu-extensions",
+    "gnu-bootstrap"
+  ],
+  "probes": {
+    "gnu_bootstrap_conformance": [
+      {
+        "applet": "m4",
+        "detail": "rc=0 out=b'y\\n' err=b''",
+        "id": "m4-debug-mode",
+        "passed": true
+      },
+      {
+        "applet": "m4",
+        "detail": "rc=0 out=b'42\\n'",
+        "id": "m4-prefix-builtins",
+        "passed": true
+      },
+      {
+        "applet": "find",
+        "detail": "rc=0 lines=[b'./Cargo.toml', b'./src']",
+        "id": "find-opt-level-comma",
+        "passed": true
+      },
+      {
+        "applet": "gawk",
+        "detail": "rc=0 out=b'a=\"ok\"\\nb=1 loc=C\\n' err=b''",
+        "id": "gawk-multiline-printf",
+        "passed": true
+      },
+      {
+        "applet": "cmp",
+        "detail": "rc=1 err=b\"cmp: EOF on 'c' which is empty\\n\"",
+        "id": "cmp-quoted-eof",
+        "passed": true
+      },
+      {
+        "applet": "sed",
+        "detail": "rc=0 out=b'123:abc\\n'",
+        "id": "sed-bre-interval-ere",
+        "passed": true
+      },
+      {
+        "applet": "grep",
+        "detail": "rc=2 out=b'good:match-here\\n'",
+        "id": "grep-multi-file-error",
+        "passed": true
+      },
+      {
+        "applet": "sort",
+        "detail": "rc=0 out=b'1.2\\n1.9\\n1.10\\n'",
+        "id": "sort-version-sort",
+        "passed": true
+      },
+      {
+        "applet": "install",
+        "detail": "rc=0 mode=0o755",
+        "id": "install-create-parents-D",
+        "passed": true
+      },
+      {
+        "applet": "ln",
+        "detail": "rc=0 target=d2",
+        "id": "ln-sfn-replace-dir-symlink",
+        "passed": true
+      },
+      {
+        "applet": "stat",
+        "detail": "rc=0 out=b'7\\n'",
+        "id": "stat-gnu-format-size",
+        "passed": true
+      }
+    ],
+    "xbd_conformance": [
+      {
+        "applet": "cat",
+        "detail": "rc=0 oracle_match=True",
+        "id": "xbd-guideline10-cat",
+        "passed": true
+      },
+      {
+        "applet": "wc",
+        "detail": "rc=0 oracle_match=True",
+        "id": "xbd-guideline10-wc",
+        "passed": true
+      },
+      {
+        "applet": "grep",
+        "detail": "rc=0 oracle_match=True",
+        "id": "xbd-guideline10-grep",
+        "passed": true
+      },
+      {
+        "applet": "head",
+        "detail": "rc=0 oracle_match=True",
+        "id": "xbd-guideline10-head",
+        "passed": true
+      },
+      {
+        "applet": "basename",
+        "detail": "rc=0 oracle_match=True",
+        "id": "xbd-guideline10-basename",
+        "passed": true
+      },
+      {
+        "applet": "rm",
+        "detail": "rc=0 removed=True",
+        "id": "xbd-guideline10-rm",
+        "passed": true
+      },
+      {
+        "applet": "cat",
+        "detail": "rc=0 out_len=12",
+        "id": "xbd-guideline13-stdin-cat",
+        "passed": true
+      },
+      {
+        "applet": "wc",
+        "detail": "rc=0 out_len=5",
+        "id": "xbd-guideline13-stdin-wc",
+        "passed": true
+      },
+      {
+        "applet": "sed",
+        "detail": "rc=0 out_len=12",
+        "id": "xbd-guideline13-stdin-sed",
+        "passed": true
+      },
+      {
+        "applet": "grep",
+        "detail": "rc=0 out_len=12",
+        "id": "xbd-guideline13-stdin-grep",
+        "passed": true
+      },
+      {
+        "applet": "cat/cp/mv/ln/readlink/rm",
+        "detail": "cat=0 cp=0 mv=0 ln=0 readlink=b'posix-\\xff-\\xfe.dat\\n' rm=0",
+        "id": "xbd-raw-non-utf8-path-bytes",
+        "passed": true
+      },
+      {
+        "applet": "cat",
+        "detail": "cand_rc=1 oracle_rc=1",
+        "id": "xbd-trailing-slash-nondir",
+        "passed": true
+      }
+    ],
+    "xcu_xrat_conformance": [
+      {
+        "applet": "cat",
+        "detail": "rc=1 out=b'ok\\n' err_len=59",
+        "id": "xcu-consequences-of-errors-cat",
+        "passed": true
+      },
+      {
+        "applet": "wc",
+        "detail": "rc=1 out=b'1 1 3 valid.txt\\n1 1 3 total\\n' err_len=58",
+        "id": "xcu-consequences-of-errors-wc",
+        "passed": true
+      },
+      {
+        "applet": "head",
+        "detail": "rc=1 out=b'==> valid.txt <==\\nok\\n' err_len=86",
+        "id": "xcu-consequences-of-errors-head",
+        "passed": true
+      },
+      {
+        "applet": "tail",
+        "detail": "rc=1 out=b'==> valid.txt <==\\nok\\n' err_len=86",
+        "id": "xcu-consequences-of-errors-tail",
+        "passed": true
+      },
+      {
+        "applet": "grep",
+        "detail": "rc=2 out=b'valid.txt:ok\\n' err_len=60",
+        "id": "xcu-consequences-of-errors-grep",
+        "passed": true
+      },
+      {
+        "applet": "sed",
+        "detail": "rc=2 out=b'ok\\n' err_len=70",
+        "id": "xcu-consequences-of-errors-sed",
+        "passed": true
+      }
+    ],
+    "xsh_conformance": [
+      {
+        "applet": "echo",
+        "detail": "rc=1 stderr=echo: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-echo",
+        "passed": true
+      },
+      {
+        "applet": "printf",
+        "detail": "rc=1 stderr=printf: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-printf",
+        "passed": true
+      },
+      {
+        "applet": "cat",
+        "detail": "rc=1 stderr=cat: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-cat",
+        "passed": true
+      },
+      {
+        "applet": "head",
+        "detail": "rc=1 stderr=head: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-head",
+        "passed": true
+      },
+      {
+        "applet": "wc",
+        "detail": "rc=1 stderr=wc: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-wc",
+        "passed": true
+      },
+      {
+        "applet": "sed",
+        "detail": "rc=1 stderr=sed: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-sed",
+        "passed": true
+      },
+      {
+        "applet": "grep",
+        "detail": "rc=2 stderr=grep: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-grep",
+        "passed": true
+      },
+      {
+        "applet": "m4",
+        "detail": "rc=1 stderr=m4: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-m4",
+        "passed": true
+      },
+      {
+        "applet": "gawk",
+        "detail": "rc=1 stderr=gawk: write error: No space left on device",
+        "id": "xsh-dev-full-enospc-gawk",
+        "passed": true
+      }
+    ]
+  },
+  "schema": 1,
+  "spec_digests": {
+    "applet_completeness": {
+      "path": "specs/applet-completeness.json",
+      "sha256": "e074ac84899d797705bee9c57b0d300669174bb847c35c12a00113e9a51742ed"
+    },
+    "gnu_bootstrap": {
+      "path": "specs/overlays/gnu-bootstrap.json",
+      "sha256": "2b226efa2b31ba602dd45c79d35c19a335609f13a69415cf62c0d9ba94aa82e7"
+    },
+    "gnu_extensions": {
+      "path": "specs/overlays/gnu-extensions.json",
+      "sha256": "e9a7aa0925eb38e9b2a9c56321ec3005eab319979ec4f87d6c5ac84c83abe59f"
+    },
+    "xbd": {
+      "path": "specs/posix-2024/xbd.json",
+      "sha256": "fe919b3827cd92e6b4eba1d22d62c1488615cf259a5f1189824a987792201bcb"
+    },
+    "xcu": {
+      "path": "specs/posix-2024/xcu.json",
+      "sha256": "f173e8859481dc43493e37736e96d8ba784625f29d93864afe33847b0a4c083e"
+    },
+    "xrat": {
+      "path": "specs/posix-2024/xrat.json",
+      "sha256": "524fa441f9c89055e0753fae4d1ecb8f9a0d9d92c4faa5dfa0635405e7ac9160"
+    },
+    "xsh": {
+      "path": "specs/posix-2024/xsh.json",
+      "sha256": "07a8ad6c16235611b23d65146a15da29adc998dd193e302ad6d97d472b8a8a5a"
+    }
+  },
+  "specification_surface": {
+    "applet_tiers": {
+      "tier1_complete": 38,
+      "tier2_partial_engine": 340,
+      "tier3_catalog_stub": 120
+    },
+    "gnu_bootstrap_catalog_stubs": [],
+    "gnu_bootstrap_required_count": 108,
+    "rustbox_native_applets": 498,
+    "xbd_headers": 86,
+    "xcu_utilities": 171,
+    "xcu_utilities_in_rustbox": 93,
+    "xrat_chapters": 5,
+    "xsh_functions": 1244
+  },
+  "standard": "POSIX.1-2024 (IEEE Std 1003.1-2024 / SUSv5 / Issue 8)",
+  "summary": {
+    "failed": 0,
+    "groups": {
+      "gnu_bootstrap_conformance": {
+        "failed": 0,
+        "passed": 11,
+        "total": 11
+      },
+      "xbd_conformance": {
+        "failed": 0,
+        "passed": 12,
+        "total": 12
+      },
+      "xcu_xrat_conformance": {
+        "failed": 0,
+        "passed": 6,
+        "total": 6
+      },
+      "xsh_conformance": {
+        "failed": 0,
+        "passed": 9,
+        "total": 9
+      }
+    },
+    "passed": 38,
+    "total": 38
+  }
+}

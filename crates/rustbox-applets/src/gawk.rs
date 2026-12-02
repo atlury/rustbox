@@ -912,6 +912,7 @@ impl<'a> Parser<'a> {
                         ks.push(self.parse_expr()?);
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                             self.pos += 1;
+                            self.skip_nls();
                         } else {
                             break;
                         }
@@ -932,6 +933,7 @@ impl<'a> Parser<'a> {
                         args.push(self.parse_print_arg()?);
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                             self.pos += 1;
+                            self.skip_nls();
                         } else {
                             break;
                         }
@@ -995,8 +997,10 @@ impl<'a> Parser<'a> {
         let e = self.parse_or(in_print)?;
         if matches!(self.peek_kind(), Some(TokKind::Question)) {
             self.pos += 1;
+            self.skip_nls();
             let t = self.parse_expr()?;
             self.expect(&TokKind::Colon)?;
+            self.skip_nls();
             let f = self.parse_cond(in_print)?;
             return Ok(Expr::Cond(Box::new(e), Box::new(t), Box::new(f)));
         }
@@ -1211,6 +1215,7 @@ impl<'a> Parser<'a> {
                         ks.push(self.parse_expr()?);
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                             self.pos += 1;
+                            self.skip_nls();
                         } else {
                             break;
                         }
@@ -2442,6 +2447,36 @@ fn read_stdin_bytes(sys: &mut dyn Sys) -> Vec<u8> {
     crate::common::read_all_stdin(sys).unwrap_or_default()
 }
 
+fn read_awk_prog_file(sys: &mut dyn Sys, pf: &[u8]) -> Result<Vec<u8>, i32> {
+    if pf == b"-" {
+        return Ok(read_stdin_bytes(sys));
+    }
+    if pf.contains(&b'/') {
+        return sys.read_file(pf);
+    }
+    let awkpath = sys
+        .env_var(b"AWKPATH")
+        .unwrap_or_else(|| b".:/usr/local/share/awk:/usr/share/awk".to_vec());
+    for dir in awkpath.split(|&b| b == b':') {
+        let base = if dir.is_empty() { b".".as_slice() } else { dir };
+        let mut cand = base.to_vec();
+        if !cand.ends_with(b"/") {
+            cand.push(b'/');
+        }
+        cand.extend_from_slice(pf);
+        if let Ok(d) = sys.read_file(&cand) {
+            return Ok(d);
+        }
+        if !pf.ends_with(b".awk") {
+            cand.extend_from_slice(b".awk");
+            if let Ok(d) = sys.read_file(&cand) {
+                return Ok(d);
+            }
+        }
+    }
+    sys.read_file(pf)
+}
+
 pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"gawk");
     let short_prog = prog
@@ -2563,12 +2598,22 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
     let mut full_src = Vec::new();
     for pf in prog_files {
-        match sys.read_file(&pf) {
+        match read_awk_prog_file(sys, &pf) {
             Ok(d) => {
                 full_src.extend_from_slice(&d);
                 full_src.push(b'\n');
             }
-            Err(_) => return 1,
+            Err(_) => {
+                let mut msg = format!(
+                    "{}: fatal: can't open source file `",
+                    String::from_utf8_lossy(prog)
+                )
+                .into_bytes();
+                msg.extend_from_slice(&pf);
+                msg.extend_from_slice(b"' for reading: No such file or directory\n");
+                emit_stderr(sys, &msg);
+                return 2;
+            }
         }
     }
     for s in sources {
@@ -2668,6 +2713,14 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             argv_map.insert(format!("{}", idx + 1).into_bytes(), Val::field_str(op.clone()));
         }
         vm.set_var(b"ARGC", Val::num((1 + input_files.len()) as f64));
+    }
+
+    {
+        let envs = vm.sys.env_vars();
+        let env_map = vm.arrays.entry(b"ENVIRON".to_vec()).or_default();
+        for (k, v) in envs {
+            env_map.insert(k, Val::field_str(v));
+        }
     }
 
     for (k, v) in assigns {

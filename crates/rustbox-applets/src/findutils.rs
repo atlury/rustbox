@@ -19,13 +19,16 @@ use crate::wave27_catalog::{
 #[derive(Clone)]
 enum FindExpr {
     True,
+    False,
     Not(alloc::boxed::Box<FindExpr>),
     And(alloc::boxed::Box<FindExpr>, alloc::boxed::Box<FindExpr>),
     Or(alloc::boxed::Box<FindExpr>, alloc::boxed::Box<FindExpr>),
+    Comma(alloc::boxed::Box<FindExpr>, alloc::boxed::Box<FindExpr>),
     Name { pat: Vec<u8>, icase: bool },
     PathPat { pat: Vec<u8>, icase: bool },
     Type(u8),
     Empty,
+    Delete,
     Print { nul: bool },
     Printf(Vec<u8>),
     Exec(Vec<Vec<u8>>),
@@ -34,9 +37,13 @@ enum FindExpr {
 impl FindExpr {
     fn has_action(&self) -> bool {
         match self {
-            FindExpr::Print { .. } | FindExpr::Printf(_) | FindExpr::Exec(_) => true,
+            FindExpr::Delete | FindExpr::Print { .. } | FindExpr::Printf(_) | FindExpr::Exec(_) => {
+                true
+            }
             FindExpr::Not(x) => x.has_action(),
-            FindExpr::And(a, b) | FindExpr::Or(a, b) => a.has_action() || b.has_action(),
+            FindExpr::And(a, b) | FindExpr::Or(a, b) | FindExpr::Comma(a, b) => {
+                a.has_action() || b.has_action()
+            }
             _ => false,
         }
     }
@@ -54,7 +61,17 @@ fn parse_find_expr(
     pos: &mut usize,
     opts: &mut FindOpts,
 ) -> Result<FindExpr, Vec<u8>> {
-    parse_or(toks, pos, opts)
+    parse_comma(toks, pos, opts)
+}
+
+fn parse_comma(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<FindExpr, Vec<u8>> {
+    let mut left = parse_or(toks, pos, opts)?;
+    while *pos < toks.len() && toks[*pos] == b"," {
+        *pos += 1;
+        let right = parse_or(toks, pos, opts)?;
+        left = FindExpr::Comma(alloc::boxed::Box::new(left), alloc::boxed::Box::new(right));
+    }
+    Ok(left)
 }
 
 fn parse_or(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<FindExpr, Vec<u8>> {
@@ -71,7 +88,7 @@ fn parse_and(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<Fin
     let mut left = parse_unary(toks, pos, opts)?;
     while *pos < toks.len() {
         let t = toks[*pos];
-        if t == b"-o" || t == b"-or" || t == b")" {
+        if t == b"-o" || t == b"-or" || t == b"," || t == b")" {
             break;
         }
         if t == b"-a" || t == b"-and" {
@@ -95,7 +112,7 @@ fn parse_unary(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<F
     }
     if toks[*pos] == b"(" {
         *pos += 1;
-        let inner = parse_or(toks, pos, opts)?;
+        let inner = parse_comma(toks, pos, opts)?;
         if *pos < toks.len() && toks[*pos] == b")" {
             *pos += 1;
         }
@@ -104,6 +121,8 @@ fn parse_unary(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<F
     let t = toks[*pos];
     *pos += 1;
     match t {
+        b"-true" => Ok(FindExpr::True),
+        b"-false" => Ok(FindExpr::False),
         b"-mindepth" => {
             let v = toks.get(*pos).and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.parse::<usize>().ok());
             if let Some(n) = v {
@@ -127,6 +146,10 @@ fn parse_unary(toks: &[&[u8]], pos: &mut usize, opts: &mut FindOpts) -> Result<F
         b"-depth" | b"-d" => {
             opts.depth_first = true;
             Ok(FindExpr::True)
+        }
+        b"-delete" => {
+            opts.depth_first = true;
+            Ok(FindExpr::Delete)
         }
         b"-name" => {
             let pat = toks.get(*pos).ok_or_else(|| t.to_vec())?;
@@ -254,6 +277,7 @@ fn eval_find_expr(
 ) -> bool {
     match expr {
         FindExpr::True => true,
+        FindExpr::False => false,
         FindExpr::Not(e) => !eval_find_expr(sys, e, path, root, st, out),
         FindExpr::And(a, b) => {
             eval_find_expr(sys, a, path, root, st, out)
@@ -262,6 +286,17 @@ fn eval_find_expr(
         FindExpr::Or(a, b) => {
             eval_find_expr(sys, a, path, root, st, out)
                 || eval_find_expr(sys, b, path, root, st, out)
+        }
+        FindExpr::Comma(a, b) => {
+            let _ = eval_find_expr(sys, a, path, root, st, out);
+            eval_find_expr(sys, b, path, root, st, out)
+        }
+        FindExpr::Delete => {
+            if (st.mode & 0o170000) == 0o040000 {
+                sys.rmdir(path).is_ok()
+            } else {
+                sys.unlink(path).is_ok()
+            }
         }
         FindExpr::Name { pat, icase } => {
             let base = if path == b"/" {
@@ -390,10 +425,20 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut i = 1usize;
     let mut follow = false;
     while i < args.len() {
-        match args[i] {
+        let a = args[i];
+        match a {
             b"-L" => follow = true,
             b"-P" => follow = false,
             b"-H" => {}
+            b"-D" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                }
+            }
+            b"--" => {
+                i += 1;
+                break;
+            }
             b"--help" => {
                 if let Err(c) = write_stdout_checked(sys, prog, FIND_HELP, 1) {
                     return c;
@@ -406,6 +451,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
                 return finish_stdout(sys, prog, 0, 1);
             }
+            _ if a.starts_with(b"-O") => {}
             _ => break,
         }
         i += 1;
@@ -414,7 +460,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut roots: Vec<&[u8]> = Vec::new();
     while i < args.len() {
         let a = args[i];
-        if a.starts_with(b"-") || a == b"!" || a == b"(" {
+        if a.starts_with(b"-") || a == b"!" || a == b"(" || a == b"," {
             break;
         }
         roots.push(a);

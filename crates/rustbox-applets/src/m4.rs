@@ -130,6 +130,43 @@ fn builtin_id_by_name(name: &[u8]) -> Option<u8> {
     BUILTINS.iter().find(|&&(n, _)| n == name).map(|&(_, id)| id)
 }
 
+const DBG_A: u16 = 1 << 0;
+const DBG_E: u16 = 1 << 1;
+const DBG_Q: u16 = 1 << 2;
+const DBG_T: u16 = 1 << 3;
+const DBG_L: u16 = 1 << 4;
+const DBG_F: u16 = 1 << 5;
+const DBG_DEFAULT: u16 = DBG_A | DBG_E | DBG_Q;
+
+fn apply_debug_flags(cur: u16, spec: &[u8], empty_val: u16) -> u16 {
+    if spec.is_empty() {
+        return empty_val;
+    }
+    let (mode, flags) = match spec[0] {
+        b'+' => (1i8, &spec[1..]),
+        b'-' => (-1i8, &spec[1..]),
+        _ => (0i8, spec),
+    };
+    let mut mask = 0u16;
+    for &b in flags {
+        match b {
+            b'a' => mask |= DBG_A,
+            b'e' => mask |= DBG_E,
+            b'q' => mask |= DBG_Q,
+            b't' => mask |= DBG_T,
+            b'l' => mask |= DBG_L,
+            b'f' => mask |= DBG_F,
+            b'V' => mask |= DBG_A | DBG_E | DBG_Q | DBG_T | DBG_L | DBG_F,
+            _ => {}
+        }
+    }
+    match mode {
+        1 => cur | mask,
+        -1 => cur & !mask,
+        _ => mask,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct M4Options {
     pub program_name: Vec<u8>,
@@ -137,6 +174,7 @@ pub struct M4Options {
     pub traditional: bool,
     pub fatal_warnings: bool,
     pub synclines: bool,
+    pub debug_specs: Vec<Vec<u8>>,
     pub include_dirs: Vec<Vec<u8>>,
     pub defines: Vec<(Vec<u8>, Vec<u8>)>,
     pub undefines: Vec<Vec<u8>>,
@@ -155,6 +193,7 @@ struct Chunk {
 struct M4State {
     macros: BTreeMap<Vec<u8>, Vec<MacroDef>>,
     traced: BTreeMap<Vec<u8>, bool>,
+    debug_flags: u16,
     trace_all: bool,
     fatal_warnings: bool,
     synclines: bool,
@@ -184,10 +223,15 @@ struct M4State {
 
 impl M4State {
     fn new(opts: &M4Options) -> Self {
+        let mut debug_flags = DBG_DEFAULT;
+        for spec in &opts.debug_specs {
+            debug_flags = apply_debug_flags(debug_flags, spec, DBG_DEFAULT);
+        }
         let mut s = Self {
             macros: BTreeMap::new(),
             traced: BTreeMap::new(),
-            trace_all: false,
+            debug_flags,
+            trace_all: (debug_flags & DBG_T) != 0,
             fatal_warnings: opts.fatal_warnings,
             synclines: opts.synclines,
             program_name: if opts.program_name.is_empty() {
@@ -1786,7 +1830,50 @@ fn eval_builtin(
             out.extend_from_slice(&state.rquote);
             (out, None)
         }
-        B_DEBUGMODE | B_DEBUGFILE | B_TRACEON | B_TRACEOFF => (Vec::new(), None),
+        B_DEBUGMODE => {
+            if args.is_empty() {
+                state.debug_flags = 0;
+                state.trace_all = false;
+            } else {
+                state.debug_flags = apply_debug_flags(state.debug_flags, a0, 0);
+                state.trace_all = (state.debug_flags & DBG_T) != 0;
+            }
+            (Vec::new(), None)
+        }
+        B_DEBUGFILE => (Vec::new(), None),
+        B_TRACEON => {
+            if args.is_empty() {
+                state.trace_all = true;
+            } else {
+                let mut had_nonempty = false;
+                for a in args {
+                    if !a.is_empty() {
+                        state.traced.insert(a.clone(), true);
+                        had_nonempty = true;
+                    }
+                }
+                if !had_nonempty {
+                    state.trace_all = true;
+                }
+            }
+            (Vec::new(), None)
+        }
+        B_TRACEOFF => {
+            if args.is_empty() {
+                state.trace_all = false;
+                state.debug_flags &= !DBG_T;
+            } else {
+                for a in args {
+                    if a.is_empty() {
+                        state.trace_all = false;
+                        state.debug_flags &= !DBG_T;
+                    } else {
+                        state.traced.remove(a.as_slice());
+                    }
+                }
+            }
+            (Vec::new(), None)
+        }
         B_SYSCMD => {
             if a0.starts_with(b"cat <<'_m4eof'\n")
                 && a0.ends_with(b"_m4eof\n")
@@ -1816,6 +1903,58 @@ fn eat_to_newline(state: &mut M4State) {
     }
 }
 
+fn emit_trace(
+    state: &M4State,
+    sys: &mut dyn Sys,
+    depth: usize,
+    ident: &[u8],
+    args: Option<&[Vec<u8>]>,
+    expansion: Option<&[u8]>,
+) {
+    let mut tr = b"m4trace:".to_vec();
+    if (state.debug_flags & DBG_F) != 0 {
+        tr.extend_from_slice(state.current_file());
+        tr.push(b':');
+    }
+    if (state.debug_flags & DBG_L) != 0 {
+        tr.extend_from_slice(format!("{}:", state.current_line()).as_bytes());
+    }
+    tr.extend_from_slice(format!(" -{depth}- ").as_bytes());
+    tr.extend_from_slice(ident);
+    if let Some(av) = args {
+        if (state.debug_flags & DBG_A) != 0 {
+            tr.push(b'(');
+            for (idx, arg) in av.iter().enumerate() {
+                if idx > 0 {
+                    tr.extend_from_slice(b", ");
+                }
+                if (state.debug_flags & DBG_Q) != 0 {
+                    tr.extend_from_slice(&state.lquote);
+                    tr.extend_from_slice(arg);
+                    tr.extend_from_slice(&state.rquote);
+                } else {
+                    tr.extend_from_slice(arg);
+                }
+            }
+            tr.push(b')');
+        }
+    }
+    if let Some(exp) = expansion {
+        if !exp.is_empty() && (state.debug_flags & DBG_E) != 0 {
+            tr.extend_from_slice(b" -> ");
+            if (state.debug_flags & DBG_Q) != 0 {
+                tr.extend_from_slice(&state.lquote);
+                tr.extend_from_slice(exp);
+                tr.extend_from_slice(&state.rquote);
+            } else {
+                tr.extend_from_slice(exp);
+            }
+        }
+    }
+    tr.push(b'\n');
+    emit_stderr(sys, &tr);
+}
+
 fn expand_macro_invocation(
     state: &mut M4State,
     sys: &mut dyn Sys,
@@ -1823,16 +1962,13 @@ fn expand_macro_invocation(
     ident: &[u8],
 ) {
     let Some(def) = state.macros.get(ident).and_then(|s| s.last()).cloned() else {
-        state.push_text(ident.to_vec());
+        state.emit_bytes(out, ident);
         return;
     };
     let has_paren = state.peek_byte() == Some(b'(');
     if matches!(def, MacroDef::Builtin(B_DNL)) && !has_paren {
-        if state.trace_all || state.traced.contains_key(ident) {
-            let mut tr = format!("m4trace: -{}- ", state.depth + 1).into_bytes();
-            tr.extend_from_slice(ident);
-            tr.push(b'\n');
-            emit_stderr(sys, &tr);
+        if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident) {
+            emit_trace(state, sys, state.depth + 1, ident, None, None);
         }
         eat_to_newline(state);
         return;
@@ -1857,7 +1993,7 @@ fn expand_macro_invocation(
                 | MacroDef::Builtin(B_DEBUGFILE)
         );
         if needs_args {
-            state.push_text(ident.to_vec());
+            state.emit_bytes(out, ident);
             return;
         }
     }
@@ -1875,18 +2011,36 @@ fn expand_macro_invocation(
     } else {
         Vec::new()
     };
-    if state.trace_all || state.traced.contains_key(ident) {
-        let mut tr = format!("m4trace: -{}- ", state.depth).into_bytes();
-        tr.extend_from_slice(ident);
-        tr.push(b'\n');
-        emit_stderr(sys, &tr);
-    }
+    let is_traced =
+        state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident);
+    let trace_args = if has_paren {
+        Some(args.as_slice())
+    } else {
+        None
+    };
     match def {
         MacroDef::Builtin(id) => {
             if id == B_DNL {
+                if is_traced {
+                    emit_trace(state, sys, state.depth, ident, trace_args, None);
+                }
                 eat_to_newline(state);
             } else {
                 let (rescan, file_inc) = eval_builtin(state, sys, out, id, &args);
+                if is_traced {
+                    emit_trace(
+                        state,
+                        sys,
+                        state.depth,
+                        ident,
+                        trace_args,
+                        if rescan.is_empty() {
+                            None
+                        } else {
+                            Some(rescan.as_slice())
+                        },
+                    );
+                }
                 if state.exit_requested.is_none() {
                     if let Some((path, data)) = file_inc {
                         state.push_file(path, data);
@@ -1899,6 +2053,20 @@ fn expand_macro_invocation(
         }
         MacroDef::User(tmpl) => {
             let expanded = subst_user_macro(&tmpl, ident, &args, &state.lquote, &state.rquote);
+            if is_traced {
+                emit_trace(
+                    state,
+                    sys,
+                    state.depth,
+                    ident,
+                    trace_args,
+                    if expanded.is_empty() {
+                        None
+                    } else {
+                        Some(expanded.as_slice())
+                    },
+                );
+            }
             if !expanded.is_empty() {
                 state.push_text(expanded);
             }
@@ -1922,10 +2090,6 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             break;
         }
         let Some(b) = state.peek_byte() else {
-            if let Some(wrapped) = state.wraps.pop() {
-                state.push_text(wrapped);
-                continue;
-            }
             break;
         };
         if state.starts_at_lquote() {
@@ -1986,6 +2150,17 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
     }
 }
 
+fn drain_m4_wraps(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
+    while state.exit_requested.is_none() {
+        if let Some(wrapped) = state.wraps.pop() {
+            state.push_text(wrapped);
+            process_stream(state, sys, out);
+        } else {
+            break;
+        }
+    }
+}
+
 pub fn eval_m4_files(
     sys: &mut dyn Sys,
     opts: &M4Options,
@@ -2000,6 +2175,7 @@ pub fn eval_m4_files(
         state.push_file(name.clone(), data.clone());
     }
     process_stream(&mut state, sys, &mut out);
+    drain_m4_wraps(&mut state, sys, &mut out);
     if state.exit_requested.is_none() {
         let keys: Vec<i32> = state.diversions.keys().copied().filter(|&k| k > 0).collect();
         for k in keys {
@@ -2012,13 +2188,22 @@ pub fn eval_m4_files(
     Ok((out, exit_code))
 }
 
+enum CliAction {
+    Define(Vec<u8>, Vec<u8>),
+    Undefine(Vec<u8>),
+    Trace(Vec<u8>),
+    IncludeDir(Vec<u8>),
+    DebugSpec(Vec<u8>),
+    File(Vec<u8>),
+}
+
 pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"m4");
     let mut opts = M4Options {
         program_name: prog.to_vec(),
         ..M4Options::default()
     };
-    let mut files: Vec<Vec<u8>> = Vec::new();
+    let mut actions: Vec<CliAction> = Vec::new();
     let mut i = 1usize;
     let mut end_opts = false;
 
@@ -2072,13 +2257,61 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             opts.fatal_warnings = true;
         } else if !end_opts && (a == b"-s" || a == b"--synclines") {
             opts.synclines = true;
-        } else if !end_opts && a.starts_with(b"--trace=") {
-            opts.traces.push(a[b"--trace=".len()..].to_vec());
-        } else if !end_opts && (a == b"-t" || a == b"--trace") {
-            if i + 1 < args.len() {
+        } else if !end_opts
+            && matches!(
+                a,
+                b"-Q" | b"--quiet" | b"--silent" | b"-i" | b"--interactive" | b"-b" | b"--batch" | b"-e"
+            )
+        {
+            // accepted compatibility flag
+        } else if !end_opts && (a == b"-d" || a == b"--debug") {
+            actions.push(CliAction::DebugSpec(Vec::new()));
+        } else if !end_opts && a.starts_with(b"-d") {
+            actions.push(CliAction::DebugSpec(a[2..].to_vec()));
+        } else if !end_opts && a.starts_with(b"--debug=") {
+            actions.push(CliAction::DebugSpec(a[b"--debug=".len()..].to_vec()));
+        } else if !end_opts && (a == b"--debugfile" || a.starts_with(b"--debugfile=")) {
+            if a == b"--debugfile" && i + 1 < args.len() {
                 i += 1;
-                opts.traces.push(args[i].to_vec());
             }
+        } else if !end_opts
+            && (a.starts_with(b"-l")
+                || a.starts_with(b"-L")
+                || a.starts_with(b"-o")
+                || a.starts_with(b"-H")
+                || a.starts_with(b"-B")
+                || a.starts_with(b"-S")
+                || a.starts_with(b"-T")
+                || a == b"--arglength"
+                || a == b"--nesting-limit"
+                || a == b"--error-output"
+                || a == b"--hashsize"
+                || a.starts_with(b"--arglength=")
+                || a.starts_with(b"--nesting-limit=")
+                || a.starts_with(b"--error-output=")
+                || a.starts_with(b"--hashsize="))
+        {
+            if (a.len() == 2 && a.starts_with(b"-"))
+                || matches!(a, b"--arglength" | b"--nesting-limit" | b"--error-output" | b"--hashsize")
+            {
+                if i + 1 < args.len() {
+                    i += 1;
+                }
+            }
+        } else if !end_opts && (a.starts_with(b"-t") || a == b"--trace" || a.starts_with(b"--trace=")) {
+            let sym = if let Some(rest) = a.strip_prefix(b"--trace=") {
+                rest
+            } else if a == b"--trace" || a == b"-t" {
+                if i + 1 < args.len() {
+                    i += 1;
+                    args[i]
+                } else {
+                    b""
+                }
+            } else {
+                &a[2..]
+            };
+            actions.push(CliAction::Trace(sym.to_vec()));
         } else if !end_opts && a.starts_with(b"-D") {
             let spec = if a.len() > 2 {
                 &a[2..]
@@ -2089,10 +2322,12 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 b""
             };
             if let Some(eq) = spec.iter().position(|&c| c == b'=') {
-                opts.defines
-                    .push((spec[..eq].to_vec(), spec[eq + 1..].to_vec()));
+                actions.push(CliAction::Define(
+                    spec[..eq].to_vec(),
+                    spec[eq + 1..].to_vec(),
+                ));
             } else {
-                opts.defines.push((spec.to_vec(), Vec::new()));
+                actions.push(CliAction::Define(spec.to_vec(), Vec::new()));
             }
         } else if !end_opts && a.starts_with(b"-U") {
             let spec = if a.len() > 2 {
@@ -2103,7 +2338,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             } else {
                 b""
             };
-            opts.undefines.push(spec.to_vec());
+            actions.push(CliAction::Undefine(spec.to_vec()));
         } else if !end_opts && (a.starts_with(b"-I") || a.starts_with(b"--include=")) {
             let dir = if let Some(rest) = a.strip_prefix(b"--include=") {
                 rest
@@ -2115,7 +2350,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             } else {
                 b""
             };
-            opts.include_dirs.push(dir.to_vec());
+            actions.push(CliAction::IncludeDir(dir.to_vec()));
         } else if !end_opts && a.starts_with(b"--") {
             let mut msg = Vec::new();
             msg.extend_from_slice(prog);
@@ -2137,47 +2372,86 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             emit_stderr(sys, &msg);
             return 1;
         } else {
-            files.push(a.to_vec());
+            actions.push(CliAction::File(a.to_vec()));
         }
         i += 1;
     }
 
     let mut state = M4State::new(&opts);
-    let mut file_inputs = Vec::new();
-    if files.is_empty() {
+    let mut out = Vec::new();
+    let mut saw_file = false;
+    for act in actions {
+        if state.exit_requested.is_some() {
+            break;
+        }
+        match act {
+            CliAction::Define(k, v) => state.define(k, MacroDef::User(v)),
+            CliAction::Undefine(k) => {
+                state.macros.remove(&k);
+            }
+            CliAction::Trace(t) => {
+                state.traced.insert(t, true);
+            }
+            CliAction::IncludeDir(d) => state.include_dirs.push(d),
+            CliAction::DebugSpec(sp) => {
+                state.debug_flags = apply_debug_flags(state.debug_flags, &sp, DBG_DEFAULT);
+                state.trace_all = (state.debug_flags & DBG_T) != 0;
+            }
+            CliAction::File(f) => {
+                saw_file = true;
+                if f == b"-" {
+                    let data = match read_all_stdin(sys) {
+                        Ok(d) => d,
+                        Err(_) => return 1,
+                    };
+                    state.push_file(b"stdin".to_vec(), data);
+                    process_stream(&mut state, sys, &mut out);
+                } else {
+                    let mut chosen = f.clone();
+                    let mut data = sys.read_file(&f);
+                    if data.is_err() && !f.starts_with(b"/") {
+                        for dir in &state.include_dirs {
+                            let mut cand = dir.clone();
+                            if !cand.ends_with(b"/") {
+                                cand.push(b'/');
+                            }
+                            cand.extend_from_slice(&f);
+                            if let Ok(d) = sys.read_file(&cand) {
+                                chosen = cand;
+                                data = Ok(d);
+                                break;
+                            }
+                        }
+                    }
+                    match data {
+                        Ok(d) => {
+                            state.push_file(chosen, d);
+                            process_stream(&mut state, sys, &mut out);
+                        }
+                        Err(_) => {
+                            state.fallback_file = f;
+                            state.fallback_line = 1;
+                            state.warn(sys, b"cannot open file");
+                            if state.warning_exit.is_none() {
+                                state.warning_exit = Some(1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !saw_file && state.exit_requested.is_none() {
         let data = match read_all_stdin(sys) {
             Ok(d) => d,
             Err(_) => return 1,
         };
-        file_inputs.push((b"stdin".to_vec(), data));
-    } else {
-        for f in files {
-            let fname = if f == b"-" { b"stdin".to_vec() } else { f.clone() };
-            let data = if f == b"-" {
-                match read_all_stdin(sys) {
-                    Ok(d) => d,
-                    Err(_) => return 1,
-                }
-            } else {
-                match sys.read_file(&f) {
-                    Ok(d) => d,
-                    Err(_) => {
-                        state.fallback_file = fname;
-                        state.fallback_line = 1;
-                        state.warn(sys, b"cannot open file");
-                        continue;
-                    }
-                }
-            };
-            file_inputs.push((fname, data));
-        }
+        state.push_file(b"stdin".to_vec(), data);
+        process_stream(&mut state, sys, &mut out);
     }
 
-    let mut out = Vec::new();
-    for (name, data) in file_inputs.into_iter().rev() {
-        state.push_file(name, data);
-    }
-    process_stream(&mut state, sys, &mut out);
+    drain_m4_wraps(&mut state, sys, &mut out);
     if state.exit_requested.is_none() {
         let keys: Vec<i32> = state.diversions.keys().copied().filter(|&k| k > 0).collect();
         for k in keys {

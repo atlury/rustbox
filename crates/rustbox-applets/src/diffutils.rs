@@ -4,6 +4,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::append_strerror;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::quote::{QuotingStyle, quote_with_style};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_core::size::parse_unsigned_with_suffix;
 use rustbox_core::text_diff::{
@@ -11,12 +12,79 @@ use rustbox_core::text_diff::{
     diff_change_hunks, diff_merge_status, split_lines_no_eol,
 };
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
-use rustbox_sys::Sys;
+use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{current_locale, emit_stderr, finish_stdout, is_posixly_correct, write_stdout_checked};
 
 fn parse_size(s: &[u8]) -> Result<u128, ()> {
     parse_unsigned_with_suffix(s, b"bkKMGTPEZY", false).map_err(|_| ())
+}
+
+fn parse_cmp_size(s: &[u8]) -> Result<Option<u64>, ()> {
+    if !s.is_empty() && s.iter().all(|b| b.is_ascii_digit()) {
+        if let Ok(v) = core::str::from_utf8(s).unwrap_or("").parse::<u64>() {
+            return Ok(Some(v));
+        }
+        return Ok(None);
+    }
+    match parse_size(s) {
+        Ok(v) if v <= u64::MAX as u128 => Ok(Some(v as u64)),
+        Ok(_) => Ok(None),
+        Err(()) => Err(()),
+    }
+}
+
+fn cmp_close_fds(sys: &mut dyn Sys, fd1: Option<i32>, fd2: Option<i32>) {
+    if let Some(fd) = fd1 {
+        let _ = sys.close_fd(fd);
+    }
+    if let Some(fd) = fd2 {
+        let _ = sys.close_fd(fd);
+    }
+}
+
+fn cmp_skip_bytes(sys: &mut dyn Sys, fd_opt: Option<i32>, st_opt: Option<&FileStat>, skip: u64) {
+    if skip == 0 {
+        return;
+    }
+    if let Some(fd) = fd_opt {
+        if let Some(st) = st_opt {
+            if (st.mode & 0o170000) == 0o100000 && st.size >= 0 {
+                let target = (skip as u128).min(st.size as u128) as i64;
+                if sys.lseek_set(fd, target).is_ok() {
+                    return;
+                }
+            }
+        }
+    }
+    let mut rem = skip;
+    let mut scratch = [0u8; 8192];
+    while rem > 0 {
+        let want = (rem.min(scratch.len() as u64)) as usize;
+        let got = match fd_opt {
+            Some(fd) => sys.read_fd(fd, &mut scratch[..want]),
+            None => sys.read_stdin(&mut scratch[..want]),
+        };
+        match got {
+            Ok(0) | Err(_) => break,
+            Ok(n) => rem -= n as u64,
+        }
+    }
+}
+
+fn cmp_read_chunk(sys: &mut dyn Sys, fd_opt: Option<i32>, buf: &mut [u8]) -> usize {
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let res = match fd_opt {
+            Some(fd) => sys.read_fd(fd, &mut buf[filled..]),
+            None => sys.read_stdin(&mut buf[filled..]),
+        };
+        match res {
+            Ok(0) | Err(_) => break,
+            Ok(n) => filled += n,
+        }
+    }
+    filled
 }
 
 const CMP_VERSION: &[u8] = b"\
@@ -372,9 +440,9 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut print_bytes = false;
     let mut verbose = false;
     let mut quiet = false;
-    let mut skip1 = 0usize;
-    let mut skip2 = 0usize;
-    let mut limit: Option<usize> = None;
+    let mut skip1: u64 = 0;
+    let mut skip2: u64 = 0;
+    let mut limit: Option<u64> = None;
 
     let parsed = match parse_getopt_long(
         program_name,
@@ -398,16 +466,19 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, .. } if val == b's' as i32 => quiet = true,
             OptEvent::Option { val, arg: Some(a) } if val == b'i' as i32 => {
                 if let Some(colon) = a.iter().position(|&b| b == b':') {
-                    skip1 = parse_size(&a[..colon]).unwrap_or(0) as usize;
-                    skip2 = parse_size(&a[colon + 1..]).unwrap_or(0) as usize;
+                    skip1 = parse_cmp_size(&a[..colon]).ok().flatten().unwrap_or(u64::MAX);
+                    skip2 = parse_cmp_size(&a[colon + 1..]).ok().flatten().unwrap_or(u64::MAX);
                 } else {
-                    let s = parse_size(a).unwrap_or(0) as usize;
+                    let s = parse_cmp_size(a).ok().flatten().unwrap_or(u64::MAX);
                     skip1 = s;
                     skip2 = s;
                 }
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'n' as i32 => {
-                limit = parse_size(a).ok().map(|v| v as usize);
+                limit = match parse_cmp_size(a) {
+                    Ok(v) => v,
+                    Err(()) => Some(0),
+                };
             }
             OptEvent::Option { val, .. } if val == b'v' as i32 => {
                 return match write_stdout_checked(sys, program_name, CMP_VERSION, 2) {
@@ -444,17 +515,17 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let f1 = operands[0];
     let f2 = operands.get(1).copied().unwrap_or(b"-");
     if let Some(s1) = operands.get(2) {
-        skip1 = parse_size(s1).unwrap_or(0) as usize;
+        skip1 = parse_cmp_size(s1).ok().flatten().unwrap_or(u64::MAX);
     }
     if let Some(s2) = operands.get(3) {
-        skip2 = parse_size(s2).unwrap_or(0) as usize;
+        skip2 = parse_cmp_size(s2).ok().flatten().unwrap_or(u64::MAX);
     }
 
-    let d1 = if f1 == b"-" {
-        read_stdin_all(sys)
+    let fd1 = if f1 == b"-" {
+        None
     } else {
-        match sys.read_file(f1) {
-            Ok(d) => d,
+        match sys.open_file_read(f1) {
+            Ok(fd) => Some(fd),
             Err(e) => {
                 if !quiet {
                     emit_path_errno(sys, program_name, f1, e);
@@ -463,12 +534,13 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
     };
-    let d2 = if f2 == b"-" {
-        read_stdin_all(sys)
+    let fd2 = if f2 == b"-" {
+        None
     } else {
-        match sys.read_file(f2) {
-            Ok(d) => d,
+        match sys.open_file_read(f2) {
+            Ok(fd) => Some(fd),
             Err(e) => {
+                cmp_close_fds(sys, fd1, None);
                 if !quiet {
                     emit_path_errno(sys, program_name, f2, e);
                 }
@@ -477,95 +549,217 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let s1 = &d1[skip1.min(d1.len())..];
-    let s2 = &d2[skip2.min(d2.len())..];
-    let max_cmp = match limit {
-        Some(l) => l.min(s1.len().min(s2.len())),
-        None => s1.len().min(s2.len()),
-    };
+    if f1 == b"-" && f2 == b"-" && skip1 == skip2 {
+        cmp_close_fds(sys, fd1, fd2);
+        return 0;
+    }
 
-    let mut line_num = 1usize;
-    let mut differ = false;
-    let width = format!("{max_cmp}").len().max(1);
-    let mut out = Vec::new();
+    let st1 = fd1.and_then(|fd| sys.fstat_fd(fd).ok());
+    let st2 = fd2.and_then(|fd| sys.fstat_fd(fd).ok());
 
-    for i in 0..max_cmp {
-        let a = s1[i];
-        let b = s2[i];
-        if a != b {
-            differ = true;
-            if quiet {
-                return 1;
-            }
-            if verbose {
-                let oa = format_octal_padded(a);
-                let ob = format_octal_padded(b);
-                out.extend_from_slice(format!("{:>width$} ", i + 1, width = width).as_bytes());
-                out.extend_from_slice(&oa);
-                if print_bytes {
-                    out.push(b' ');
-                    out.extend_from_slice(&format_cmp_byte_char(a));
-                }
-                out.push(b' ');
-                out.extend_from_slice(&ob);
-                if print_bytes {
-                    out.push(b' ');
-                    out.extend_from_slice(&format_cmp_byte_char(b));
-                }
-                out.push(b'\n');
-            } else {
-                let mut msg = Vec::new();
-                msg.extend_from_slice(f1);
-                msg.extend_from_slice(b" ");
-                msg.extend_from_slice(f2);
-                let unit = if print_bytes { "byte" } else { "char" };
-                msg.extend_from_slice(
-                    format!(" differ: {unit} {}, line {}", i + 1, line_num).as_bytes(),
-                );
-                if print_bytes {
-                    let oa = format_octal_padded(a);
-                    let ob = format_octal_padded(b);
-                    msg.extend_from_slice(b" is ");
-                    msg.extend_from_slice(&oa);
-                    msg.push(b' ');
-                    msg.extend_from_slice(&format_cmp_byte_char(a));
-                    msg.push(b' ');
-                    msg.extend_from_slice(&ob);
-                    msg.push(b' ');
-                    msg.extend_from_slice(&format_cmp_byte_char(b));
-                }
-                msg.push(b'\n');
-                if let Err(c) = write_stdout_checked(sys, program_name, &msg, 2) {
-                    return c;
-                }
-                return 1;
-            }
-        }
-        if a == b'\n' {
-            line_num += 1;
+    if let (Some(a), Some(b)) = (&st1, &st2) {
+        if a.dev != 0 && a.dev == b.dev && a.ino == b.ino && skip1 == skip2 {
+            cmp_close_fds(sys, fd1, fd2);
+            return 0;
         }
     }
 
-    let len_differs = match limit {
-        Some(l) => s1.len().min(l) != s2.len().min(l),
-        None => s1.len() != s2.len(),
+    let stdout_is_devnull = if !quiet {
+        if let (Ok(out_st), Ok(null_st)) = (sys.fstat_fd(1), sys.stat(b"/dev/null", true)) {
+            (out_st.mode & 0o170000) == 0o020000
+                && out_st.dev == null_st.dev
+                && out_st.ino == null_st.ino
+        } else {
+            false
+        }
+    } else {
+        false
     };
-    if len_differs {
+
+    if (quiet || stdout_is_devnull)
+        && let (Some(a), Some(b)) = (&st1, &st2)
+        && (a.mode & 0o170000) == 0o100000
+        && (b.mode & 0o170000) == 0o100000
+        && a.size > 0
+        && b.size > 0
+    {
+        let rem1 = (a.size as u64).saturating_sub(skip1);
+        let rem2 = (b.size as u64).saturating_sub(skip2);
+        let min_rem = rem1.min(rem2);
+        if rem1 != rem2 && limit.map_or(true, |l| min_rem < l) {
+            cmp_close_fds(sys, fd1, fd2);
+            return 1;
+        }
+    }
+
+    cmp_skip_bytes(sys, fd1, st1.as_ref(), skip1);
+    cmp_skip_bytes(sys, fd2, st2.as_ref(), skip2);
+
+    let est_max = match (&st1, &st2) {
+        (Some(a), Some(b))
+            if (a.mode & 0o170000) == 0o100000
+                && (b.mode & 0o170000) == 0o100000
+                && a.size >= 0
+                && b.size >= 0 =>
+        {
+            let rem1 = (a.size as u64).saturating_sub(skip1);
+            let rem2 = (b.size as u64).saturating_sub(skip2);
+            let m = rem1.min(rem2);
+            limit.map_or(m, |l| l.min(m))
+        }
+        _ => limit.unwrap_or(0),
+    };
+    let width = if est_max > 0 {
+        format!("{est_max}").len().max(1)
+    } else {
+        1
+    };
+
+    let mut compared_bytes: u64 = 0;
+    let mut newlines_seen: u64 = 0;
+    let mut last_byte: Option<u8> = None;
+    let mut differ = false;
+    let mut out = Vec::new();
+    let mut buf1 = [0u8; 32768];
+    let mut buf2 = [0u8; 32768];
+    let mut eof_shorter: Option<&[u8]> = None;
+
+    loop {
+        let want = match limit {
+            Some(l) if compared_bytes >= l => 0,
+            Some(l) => ((l - compared_bytes).min(buf1.len() as u64)) as usize,
+            None => buf1.len(),
+        };
+        if want == 0 {
+            break;
+        }
+        let n1 = cmp_read_chunk(sys, fd1, &mut buf1[..want]);
+        let n2 = cmp_read_chunk(sys, fd2, &mut buf2[..want]);
+        let n = n1.min(n2);
+
+        for i in 0..n {
+            let a = buf1[i];
+            let b = buf2[i];
+            compared_bytes += 1;
+            if a != b {
+                differ = true;
+                if quiet {
+                    cmp_close_fds(sys, fd1, fd2);
+                    return 1;
+                }
+                let line_num = newlines_seen + 1;
+                if verbose {
+                    let oa = format_octal_padded(a);
+                    let ob = format_octal_padded(b);
+                    out.extend_from_slice(
+                        format!("{:>width$} ", compared_bytes, width = width).as_bytes(),
+                    );
+                    out.extend_from_slice(&oa);
+                    if print_bytes {
+                        out.push(b' ');
+                        let ca = format_cmp_byte_char(a);
+                        let pad = 4usize.saturating_sub(ca.len());
+                        out.extend_from_slice(&ca);
+                        for _ in 0..pad {
+                            out.push(b' ');
+                        }
+                        out.push(b' ');
+                        out.extend_from_slice(&ob);
+                        out.push(b' ');
+                        out.extend_from_slice(&format_cmp_byte_char(b));
+                    } else {
+                        out.push(b' ');
+                        out.extend_from_slice(&ob);
+                    }
+                    out.push(b'\n');
+                    if out.len() >= 32768 {
+                        if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
+                            cmp_close_fds(sys, fd1, fd2);
+                            return c;
+                        }
+                        out.clear();
+                    }
+                } else {
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(f1);
+                    msg.extend_from_slice(b" ");
+                    msg.extend_from_slice(f2);
+                    let unit = if print_bytes { "byte" } else { "char" };
+                    msg.extend_from_slice(
+                        format!(" differ: {unit} {compared_bytes}, line {line_num}").as_bytes(),
+                    );
+                    if print_bytes {
+                        let oa = format_octal_padded(a);
+                        let ob = format_octal_padded(b);
+                        let ca = format_cmp_byte_char(a);
+                        let cb = format_cmp_byte_char(b);
+                        msg.extend_from_slice(b" is ");
+                        msg.extend_from_slice(&oa);
+                        msg.push(b' ');
+                        msg.extend_from_slice(&ca);
+                        msg.push(b' ');
+                        msg.extend_from_slice(&ob);
+                        msg.push(b' ');
+                        msg.extend_from_slice(&cb);
+                    }
+                    msg.push(b'\n');
+                    cmp_close_fds(sys, fd1, fd2);
+                    if let Err(c) = write_stdout_checked(sys, program_name, &msg, 2) {
+                        return c;
+                    }
+                    return 1;
+                }
+            }
+            if a == b'\n' {
+                newlines_seen += 1;
+            }
+            last_byte = Some(a);
+        }
+
+        if n1 != n2 {
+            eof_shorter = Some(if n1 < n2 { f1 } else { f2 });
+            break;
+        }
+        if n == 0 {
+            break;
+        }
+    }
+
+    cmp_close_fds(sys, fd1, fd2);
+
+    if let Some(shorter) = eof_shorter {
+        if !verbose {
+            out.clear();
+        }
+        if verbose && !out.is_empty() {
+            if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
+                return c;
+            }
+            out.clear();
+        }
         if !quiet {
-            let shorter = if s1.len() < s2.len() { f1 } else { f2 };
+            let loc = current_locale(sys);
+            let qshorter = quote_with_style(shorter, QuotingStyle::ShellAlways, loc);
             let mut msg = Vec::new();
             msg.extend_from_slice(program_name);
             msg.extend_from_slice(b": EOF on ");
-            msg.extend_from_slice(shorter);
-            if max_cmp == 0 {
+            msg.extend_from_slice(&qshorter);
+            if compared_bytes == 0 {
                 msg.extend_from_slice(b" which is empty\n");
+            } else if verbose {
+                msg.extend_from_slice(format!(" after byte {compared_bytes}\n").as_bytes());
+            } else if last_byte == Some(b'\n') {
+                msg.extend_from_slice(
+                    format!(" after byte {compared_bytes}, line {newlines_seen}\n").as_bytes(),
+                );
             } else {
                 msg.extend_from_slice(
-                    format!(" after byte {max_cmp}, line {line_num}\n").as_bytes(),
+                    format!(
+                        " after byte {compared_bytes}, in line {}\n",
+                        newlines_seen + 1
+                    )
+                    .as_bytes(),
                 );
-            }
-            if verbose {
-                let _ = write_stdout_checked(sys, program_name, &out, 2);
             }
             emit_stderr(sys, &msg);
         }
