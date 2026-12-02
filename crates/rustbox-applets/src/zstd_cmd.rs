@@ -4522,7 +4522,7 @@ pub fn run_zstdmt(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     run_zstd_core(b"zstdmt", prog, args, sys)
 }
 
-pub fn run_zstdgrep(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+pub fn run_zstdgrep(_prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut grep_opts: Vec<&[u8]> = Vec::new();
     let mut files: Vec<&[u8]> = Vec::new();
     let mut has_pat = false;
@@ -4532,16 +4532,6 @@ pub fn run_zstdgrep(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if a == b"--" {
             i += 1;
             break;
-        }
-        if a == b"--help" {
-            if emit_zstd_doc(prog, b"zstdgrep", b"--help", sys) {
-                return 0;
-            }
-        }
-        if a == b"--version" || a == b"-V" {
-            if emit_zstd_doc(prog, b"zstdgrep", b"--version", sys) {
-                return 0;
-            }
         }
         if a == b"-e" || a == b"--regexp" || a == b"-f" || a == b"--file" {
             has_pat = true;
@@ -4581,8 +4571,8 @@ pub fn run_zstdgrep(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if !has_pat {
-        let _ = write_all_fd(sys, 2, b"Usage: zstdgrep [grep-options] [--] PATTERN [FILE...]\n");
-        return 2;
+        let _ = write_all_fd(sys, 2, b"zstdgrep: missing pattern\n");
+        return 1;
     }
 
     if files.is_empty() {
@@ -4614,17 +4604,7 @@ pub fn run_zstdgrep(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     crate::grep::run_grep(b"grep", &final_args, &mut ov)
 }
 
-pub fn run_zstdless(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    if args.iter().any(|&a| a == b"--help") {
-        if emit_zstd_doc(prog, b"zstd", b"--help", sys) {
-            return 0;
-        }
-    }
-    if args.iter().any(|&a| a == b"--version" || a == b"-V") {
-        if emit_zstd_doc(prog, b"zstd", b"--version", sys) {
-            return 0;
-        }
-    }
+pub fn run_zstdless(_prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut less_opts: Vec<&[u8]> = Vec::new();
     let mut vfiles: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut less_files: Vec<&[u8]> = Vec::new();

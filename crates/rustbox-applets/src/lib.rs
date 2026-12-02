@@ -14,6 +14,7 @@ pub mod base64;
 pub mod basename;
 pub mod basenc;
 pub mod bc_dc;
+pub mod bison_cmd;
 pub mod bits;
 pub mod blkdiscard;
 pub mod blkid;
@@ -78,6 +79,7 @@ pub mod fincore;
 pub mod findfs;
 pub mod findmnt;
 pub mod findutils;
+pub mod flex_cmd;
 pub mod flock;
 pub mod fmt;
 pub mod fold;
@@ -257,6 +259,8 @@ pub mod wave28_catalog;
 pub mod wave29_catalog;
 pub mod wave30_catalog;
 pub mod wave31_catalog;
+pub mod wave32_catalog;
+pub mod wave32_data;
 pub mod wc;
 pub mod wdctl;
 pub mod whereis;
@@ -293,6 +297,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "basename", run: basename::run },
     NativeApplet { name: "basenc", run: basenc::run },
     NativeApplet { name: "bc", run: bc_dc::run_bc_applet },
+    NativeApplet { name: "bison", run: bison_cmd::run_bison },
     NativeApplet { name: "bits", run: bits::run },
     NativeApplet { name: "blkdiscard", run: blkdiscard::run },
     NativeApplet { name: "blkid", run: blkid::run },
@@ -391,6 +396,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "find", run: findutils::run_find_applet },
     NativeApplet { name: "findfs", run: findfs::run },
     NativeApplet { name: "findmnt", run: findmnt::run },
+    NativeApplet { name: "flex", run: flex_cmd::run_flex },
+    NativeApplet { name: "flex++", run: flex_cmd::run_flexpp },
     NativeApplet { name: "flock", run: flock::run },
     NativeApplet { name: "fmt", run: fmt::run },
     NativeApplet { name: "fold", run: fold::run },
@@ -461,6 +468,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "ldattach", run: ldattach::run },
     NativeApplet { name: "less", run: less::run_less },
     NativeApplet { name: "lessecho", run: less::run_lessecho },
+    NativeApplet { name: "lex", run: flex_cmd::run_lex },
     NativeApplet { name: "line", run: ul_line::run },
     NativeApplet { name: "link", run: link::run },
     NativeApplet { name: "linux32", run: setarch::run },
@@ -755,6 +763,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "xzgrep", run: xz_cmd::run_xzgrep },
     NativeApplet { name: "xzless", run: xz_cmd::run_xzless },
     NativeApplet { name: "xzmore", run: xz_cmd::run_xzmore },
+    NativeApplet { name: "yacc", run: bison_cmd::run_yacc },
     NativeApplet { name: "yes", run: yes::run },
     NativeApplet { name: "zcat", run: gzip_cmd::run_zcat },
     NativeApplet { name: "zcmp", run: gzip_cmd::run_zcmp },
@@ -825,7 +834,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 493);
+        assert_eq!(NATIVE_APPLETS.len(), 498);
     }
 
     #[test]

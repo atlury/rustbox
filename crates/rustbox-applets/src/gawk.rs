@@ -2444,6 +2444,11 @@ fn read_stdin_bytes(sys: &mut dyn Sys) -> Vec<u8> {
 
 pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"gawk");
+    let short_prog = prog
+        .rsplit(|&b| b == b'/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(b"gawk");
     let mut fs = b" ".to_vec();
     let mut assigns: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut sources: Vec<Vec<u8>> = Vec::new();
@@ -2463,10 +2468,10 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             continue;
         }
         if !end_opts && (a == b"-h" || a == b"--help") {
-            let text = String::from_utf8_lossy(GAWK_HELP).replace(
-                "Usage: gawk ",
-                &format!("Usage: {} ", String::from_utf8_lossy(prog)),
-            );
+            let sp = String::from_utf8_lossy(short_prog);
+            let text = String::from_utf8_lossy(GAWK_HELP)
+                .replace("Usage: gawk ", &format!("Usage: {sp} "))
+                .replace("\tgawk ", &format!("\t{sp} "));
             if let Err(c) = write_stdout_checked(sys, prog, text.as_bytes(), 1) {
                 return c;
             }
@@ -2544,10 +2549,10 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             };
             sources.push(s.to_vec());
         } else if !end_opts && a.starts_with(b"-") && a.len() > 1 {
-            let text = String::from_utf8_lossy(GAWK_HELP).replace(
-                "Usage: gawk ",
-                &format!("Usage: {} ", String::from_utf8_lossy(prog)),
-            );
+            let sp = String::from_utf8_lossy(short_prog);
+            let text = String::from_utf8_lossy(GAWK_HELP)
+                .replace("Usage: gawk ", &format!("Usage: {sp} "))
+                .replace("\tgawk ", &format!("\t{sp} "));
             emit_stderr(sys, text.as_bytes());
             return 1;
         } else {
@@ -2655,6 +2660,15 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         stdout_buf: Vec::new(),
         files_out: BTreeMap::new(),
     };
+
+    {
+        let argv_map = vm.arrays.entry(b"ARGV".to_vec()).or_default();
+        argv_map.insert(b"0".to_vec(), Val::str_bytes(short_prog.to_vec()));
+        for (idx, op) in input_files.iter().enumerate() {
+            argv_map.insert(format!("{}", idx + 1).into_bytes(), Val::field_str(op.clone()));
+        }
+        vm.set_var(b"ARGC", Val::num((1 + input_files.len()) as f64));
+    }
 
     for (k, v) in assigns {
         let val = Val::field_str(v);

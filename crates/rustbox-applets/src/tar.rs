@@ -789,6 +789,25 @@ fn read_stdin_line(sys: &mut dyn Sys) -> Option<Vec<u8>> {
 
 pub fn run_rmt(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"rmt");
+    const RMT_HELP: &[u8] = b"Usage: rmt [OPTION...]\nManipulate a tape drive, accepting commands from a remote process\n\n      --debug-file=FILE      set debug output file name\n  -d, --debug=NUMBER         set debug level\n  -?, --help                 give this help list\n      --usage                give a short usage message\n  -V, --version              print program version\n\nMandatory or optional arguments to long options are also mandatory or optional\nfor any corresponding short options.\n\nReport bugs to <bug-tar@gnu.org>.\n";
+    const RMT_VERSION: &[u8] = b"rmt (GNU tar) 1.35\nCopyright (C) 2023 Free Software Foundation, Inc.\nLicense GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.\nThis is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by Sergey Poznyakoff.\n";
+    for &a in args.iter().skip(1) {
+        if a == b"--" {
+            break;
+        }
+        if a == b"--help" || a == b"-?" {
+            if let Err(c) = write_stdout_checked(sys, prog, RMT_HELP, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+        if a == b"--version" || a == b"-V" {
+            if let Err(c) = write_stdout_checked(sys, prog, RMT_VERSION, 1) {
+                return c;
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
+    }
     let mut cur_fd: Option<i32> = None;
     while let Some(line) = read_stdin_line(sys) {
         if line.is_empty() {

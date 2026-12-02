@@ -2850,6 +2850,30 @@ impl BufStream {
     }
 }
 
+fn fd_prefix_matches_xxh32(sys: &mut dyn Sys, fd: i32, map_len: u64, expected_xxh: u32) -> bool {
+    let Ok(st) = sys.fstat_fd(fd) else {
+        return false;
+    };
+    if (st.mode & 0o170000) != 0o100000 || (st.size.max(0) as u64) < map_len {
+        return false;
+    }
+    let mut hasher = Xxh32::new(0);
+    let mut buf = [0u8; 65536];
+    let mut off = 0u64;
+    while off < map_len {
+        let want = ((map_len - off).min(buf.len() as u64)) as usize;
+        let Ok(n) = sys.pread_fd(fd, &mut buf[..want], off as i64) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        hasher.update(&buf[..n]);
+        off += n as u64;
+    }
+    hasher.digest() == expected_xxh
+}
+
 fn stream_compress(
     sys: &mut dyn Sys,
     src_fd: Option<i32>,
@@ -2858,9 +2882,10 @@ fn stream_compress(
     sink: &mut StreamSink<'_>,
     prefs: &FramePrefs,
     known_file_size: Option<u64>,
+    mapped_len: Option<u64>,
     dict: Option<&[u8]>,
     legacy_format: bool,
-) -> Result<(u64, u64), i32> {
+) -> Result<(u64, u64, Option<(u64, u32)>), i32> {
     let mut reader = BufStream::from_initial(initial, initial_eof);
     let mut total_in = 0u64;
     let mut total_out = 0u64;
@@ -2895,7 +2920,7 @@ fn stream_compress(
             sink.write_all(sys, &pkt).map_err(|_| 49)?;
             total_out += pkt.len() as u64;
         }
-        return Ok((total_in, total_out));
+        return Ok((total_in, total_out, None));
     }
 
     let bsid = if prefs.custom_block_size {
@@ -2948,8 +2973,17 @@ fn stream_compress(
 
     let mut pkt = Vec::with_capacity(blk_max + 16);
     loop {
-        let _ = reader.ensure(sys, src_fd, blk_max).map_err(|_| 40)?;
-        let take = blk_max.min(reader.avail());
+        if let Some(mlen) = mapped_len {
+            if total_in >= mlen {
+                break;
+            }
+        }
+        let rem = mapped_len
+            .map(|mlen| (mlen - total_in).min(usize::MAX as u64) as usize)
+            .unwrap_or(blk_max);
+        let want = blk_max.min(rem);
+        let _ = reader.ensure(sys, src_fd, want).map_err(|_| 40)?;
+        let take = want.min(reader.avail());
         if take == 0 {
             break;
         }
@@ -3005,12 +3039,16 @@ fn stream_compress(
 
     let mut trailer = Vec::with_capacity(8);
     trailer.extend_from_slice(&0u32.to_le_bytes());
-    if prefs.content_checksum {
-        trailer.extend_from_slice(&content_xxh.digest().to_le_bytes());
-    }
+    let frame_xxh = if prefs.content_checksum {
+        let digest = content_xxh.digest();
+        trailer.extend_from_slice(&digest.to_le_bytes());
+        Some((total_in, digest))
+    } else {
+        None
+    };
     sink.write_all(sys, &trailer).map_err(|_| 49)?;
     total_out += trailer.len() as u64;
-    Ok((total_in, total_out))
+    Ok((total_in, total_out, frame_xxh))
 }
 
 enum StreamDecRes {
@@ -4688,13 +4726,28 @@ fn process_one_file(
         }
     };
 
+    let mapped_len = if use_mmap && mode == OpMode::Compress && !legacy_format && !prefs.custom_block_size {
+        known_file_size.filter(|&sz| sz > 0)
+    } else {
+        None
+    };
+
     const STREAM_THRESHOLD: usize = 4 * 1024 * 1024 + 1;
     let mut initial = Vec::new();
     let mut initial_eof = false;
     {
         let mut buf = [0u8; 65536];
         while initial.len() < STREAM_THRESHOLD {
-            let max_chunk = (STREAM_THRESHOLD - initial.len()).min(buf.len());
+            if let Some(mlen) = mapped_len {
+                if initial.len() as u64 >= mlen {
+                    initial_eof = true;
+                    break;
+                }
+            }
+            let rem_map = mapped_len
+                .map(|mlen| (mlen - initial.len() as u64).min(usize::MAX as u64) as usize)
+                .unwrap_or(usize::MAX);
+            let max_chunk = (STREAM_THRESHOLD - initial.len()).min(buf.len()).min(rem_map);
             let r = match src_fd {
                 Some(fd) => sys.read_fd(fd, &mut buf[..max_chunk]),
                 None => sys.read_stdin(&mut buf[..max_chunk]),
@@ -4719,7 +4772,7 @@ fn process_one_file(
     }
 
     let eff_pass_through = !to_null && force_overwrite && pass_through;
-    let (in_total_bytes, out_total_bytes, is_pass_through, small_xxh, write_ok) = if initial_eof && initial.len() < STREAM_THRESHOLD {
+    let (in_total_bytes, out_total_bytes, is_pass_through, frame_xxh, write_ok) = if initial_eof && initial.len() < STREAM_THRESHOLD {
         let small_xxh = xxh32(&initial, 0);
         let in_len = initial.len() as u64;
         let (output, is_pt) = match mode {
@@ -4780,7 +4833,12 @@ fn process_one_file(
             let cres = sys.close_fd(fd);
             wres.is_ok() && cres.is_ok()
         };
-        (in_len, out_len, is_pt, Some((initial.len(), small_xxh)), ok)
+        let frame_xxh = if mode == OpMode::Compress && !legacy_format && prefs.content_checksum {
+            Some((in_len, small_xxh))
+        } else {
+            None
+        };
+        (in_len, out_len, is_pt, frame_xxh, ok)
     } else {
         let mut sink = if to_null {
             StreamSink::Null
@@ -4797,11 +4855,11 @@ fn process_one_file(
         };
         match mode {
             OpMode::Compress => {
-                match stream_compress(sys, src_fd, initial, initial_eof, &mut sink, prefs, known_file_size, dict, legacy_format) {
-                    Ok((in_b, out_b)) => {
+                match stream_compress(sys, src_fd, initial, initial_eof, &mut sink, prefs, known_file_size, mapped_len, dict, legacy_format) {
+                    Ok((in_b, out_b, frame_xxh)) => {
                         let fin_ok = sink.finish(sys).is_ok();
                         let close_ok = dst_fd.map(|fd| sys.close_fd(fd).is_ok()).unwrap_or(true);
-                        (in_b, out_b, false, None, fin_ok && close_ok)
+                        (in_b, out_b, false, frame_xxh, fin_ok && close_ok)
                     }
                     Err(code) => {
                         if let Some(fd) = dst_fd {
@@ -4872,39 +4930,30 @@ fn process_one_file(
         } else {
             src_replaced = true;
         }
-        if use_mmap
-            && mode == OpMode::Compress
-            && !legacy_format
-            && !prefs.custom_block_size
-            && src_modified
-            && write_ok
-        {
-            // Compare current file bytes against original input hash if content checksum enabled
-            let same_content = if let Some((orig_len, orig_xxh)) = small_xxh {
-                let cur_bytes = sys.read_file(in_path).ok();
-                prefs.content_checksum
-                    && cur_bytes
-                        .as_ref()
-                        .map(|cb| cb.len() >= orig_len && xxh32(&cb[..orig_len], 0) == orig_xxh)
-                        .unwrap_or(false)
-            } else {
-                prefs.content_checksum
-            };
-            if !same_content {
-                let _ = sys.close_fd(fd);
-                if !to_stdout && !to_null {
-                    let _ = sys.unlink(out_path);
+        if let Some(mlen) = mapped_len {
+            if src_modified && write_ok {
+                let same_content = match frame_xxh {
+                    Some((orig_len, orig_xxh)) if prefs.content_checksum && orig_len == mlen => {
+                        fd_prefix_matches_xxh32(sys, fd, mlen, orig_xxh)
+                    }
+                    _ => false,
+                };
+                if !same_content {
+                    let _ = sys.close_fd(fd);
+                    if !to_stdout && !to_null {
+                        let _ = sys.unlink(out_path);
+                    }
+                    if display_level >= 1 {
+                        let _ = sys.write_stderr(
+                            format!(
+                                "Error 54 : {} : file modified during compression (memory-mapped) : output removed ; see --no-mmap \n",
+                                alloc::string::String::from_utf8_lossy(in_path)
+                            )
+                            .as_bytes(),
+                        );
+                    }
+                    return 54;
                 }
-                if display_level >= 1 {
-                    let _ = sys.write_stderr(
-                        format!(
-                            "{} : file modified during compression (memory-mapped) : output removed ; see --no-mmap\n",
-                            alloc::string::String::from_utf8_lossy(in_path)
-                        )
-                        .as_bytes(),
-                    );
-                }
-                return 54;
             }
         }
         let _ = sys.close_fd(fd);

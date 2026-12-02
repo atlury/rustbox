@@ -1200,7 +1200,7 @@ pub fn run_chacl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     b'r' => opt_r = true,
                     _ => {
                         let msg = format!(
-                            "{}: invalid option -- '{}'\n",
+                            "{}: invalid option -- '{}'\nUsage:\n\tchacl acl pathname...\n\tchacl -b acl dacl pathname...\n\tchacl -d dacl pathname...\n\tchacl -R pathname...\n\tchacl -D pathname...\n\tchacl -B pathname...\n\tchacl -l pathname...\t[not IRIX compatible]\n\tchacl -r pathname...\t[not IRIX compatible]\n",
                             String::from_utf8_lossy(prog),
                             ch as char
                         );
