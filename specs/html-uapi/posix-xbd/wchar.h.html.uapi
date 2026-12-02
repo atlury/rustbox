@@ -1,0 +1,21 @@
+# POSIX.1-2024 XBD HTML denominator: wchar.h.html
+html_synopsis "wchar.h" "#include <wchar.h>";
+html_symbol "wchar.h" "FILE": "[CX] As described in <stdio.h>.";
+html_symbol "wchar.h" "locale_t": "[CX] As described in <locale.h>.";
+html_symbol "wchar.h" "mbstate_t": "A complete object type other than an array type that can hold the conversion state information necessary to convert between sequences of (possibly multi-byte) characters and wide characters. [CX] If a codeset is being used such that an mbst";
+html_symbol "wchar.h" "size_t": "As described in <stddef.h>.";
+html_symbol "wchar.h" "va_list": "[CX] As described in <stdarg.h>.";
+html_symbol "wchar.h" "wchar_t": "As described in <stddef.h>.";
+html_symbol "wchar.h" "wint_t": "An integer type capable of storing any valid value of wchar_t or WEOF.";
+html_symbol "wchar.h" "WCHAR_MAX": "As described in <stdint.h>.";
+html_symbol "wchar.h" "WCHAR_MIN": "As described in <stdint.h>.";
+html_symbol "wchar.h" "WEOF": "Constant expression of type wint_t that is returned by several WP functions to indicate end-of-file.";
+html_symbol "wchar.h" "NULL": "As described in <stddef.h>.";
+html_clause "wchar.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "wchar.h#2" "The <wchar.h> header shall define the following types: FILE [CX] As described in <stdio.h>.";
+html_clause "wchar.h#3" "The tag tm shall be declared as naming an incomplete structure type, the contents of which are described in the <time.h> header.";
+html_clause "wchar.h#4" "The implementation shall support one or more programming environments in which the width of wint_t is no greater than the width of type long.";
+html_clause "wchar.h#5" "The <wchar.h> header shall define the following macros: WCHAR_MAX As described in <stdint.h>.";
+html_clause "wchar.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "wchar.h#7" "Function prototypes shall be provided for use with ISO C standard compilers.";
+html_clause "wchar.h#8" "Such values shall be processed according to the specified semantics, unless otherwise stated.";

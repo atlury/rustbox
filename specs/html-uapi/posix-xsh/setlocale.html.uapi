@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: setlocale.html
+html_synopsis "setlocale" "#include <locale.h>\n\n\n\nchar *setlocale(int category, const char *locale);";
+html_clause "setlocale#1" "To set all the categories of the global locale, setlocale() can be invoked as: setlocale(LC_ALL, \"\"); In this case, setlocale() shall first verify that the values of all the environment variables it needs according to the precedence rules (described in XBD 8.";
+html_clause "setlocale#2" "If the value of any of these environment variable searches yields a locale that is not supported (and non-null), setlocale() shall return a null pointer and the global locale shall not be changed.";
+html_clause "setlocale#3" "If all environment variables name supported locales, setlocale() shall proceed as if it had been called for each category, using the appropriate value from the associated environment variable or from the implementation-defined default if there is no such value";
+html_clause "setlocale#4" "The global locale established using setlocale() shall only be used in threads for which no current locale has been set using uselocale() or whose current locale has been set to the global locale using uselocale(LC_GLOBAL_LOCALE).";
+html_clause "setlocale#5" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls setlocale().";
+html_clause "setlocale#6" "The setlocale() function need not be thread-safe; however, it shall avoid data races with all function calls that do not affect and are not affected by the global locale.";

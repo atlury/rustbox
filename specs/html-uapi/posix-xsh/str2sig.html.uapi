@@ -1,0 +1,17 @@
+# POSIX.1-2024 XSH HTML denominator: str2sig.html
+html_synopsis "str2sig" "[CX]  #include <signal.h>\n\n\n\nint sig2str(int signum, char *str);\n\nint str2sig(const char *restrict str, int *restrict pnum);";
+html_clause "str2sig#1" "The sig2str() function shall translate the signal number specified by signum to a signal name and shall store this string in the location specified by str.";
+html_clause "str2sig#2" "The application shall ensure that str points to a location that can store the string including the terminating null byte.";
+html_clause "str2sig#3" "If signum is equal to one of the symbolic constants listed in the table of signal numbers in <signal.h>, the stored signal name shall be the name of the symbolic constant without the SIG prefix.";
+html_clause "str2sig#4" "If signum is equal to SIGRTMIN or SIGRTMAX, the stored string shall be \"RTMIN\" or \"RTMAX\", respectively.";
+html_clause "str2sig#5" "If signum is between SIGRTMIN+1 and (SIGRTMIN+SIGRTMAX)/2 inclusive, the stored string shall be of the form \"RTMIN+n\", where n is the shortest decimal representation of the value of signum-SIGRTMIN.";
+html_clause "str2sig#6" "If signum is between (SIGRTMIN+SIGRTMAX)/2 + 1 and SIGRTMAX-1 inclusive, the stored string shall be either of the form \"RTMIN+n\" or of the form \"RTMAX-m\", where n is the shortest decimal representation of the value of signum-SIGRTMIN and m is the shortest deci";
+html_clause "str2sig#7" "If signum is a valid, supported signal number, is either less than SIGRTMIN or greater than SIGRTMAX, and is not equal to one of the symbolic constants listed in the table of signal numbers in <signal.h>, the stored string shall uniquely identify the signal nu";
+html_clause "str2sig#8" "The str2sig() function shall translate the signal name in the string pointed to by str to a signal number and shall store this value in the location specified by pnum.";
+html_clause "str2sig#9" "If str points to a string containing the name of one of the symbolic constants listed in the table of signal numbers in <signal.h>, without the SIG prefix, the stored signal number shall be equal to the value of the symbolic constant.";
+html_clause "str2sig#10" "If str points to the string \"RTMIN\" or \"RTMAX\", the stored value shall be equal to SIGRTMIN or SIGRTMAX, respectively.";
+html_clause "str2sig#11" "If str points to a string of the form \"RTMIN+n\", where n is a decimal representation of a number between 1 and SIGRTMAX-SIGRTMIN-1 inclusive, the stored value shall be equal to SIGRTMIN+n.";
+html_clause "str2sig#12" "If str points to a string of the form \"RTMAX-n\", where n is a decimal representation of a number between 1 and SIGRTMAX-SIGRTMIN-1 inclusive, the stored value shall be equal to SIGRTMAX-n.";
+html_clause "str2sig#13" "If str points to a string containing a decimal representation of a valid, supported signal number, the value stored in the location pointed to by pnum shall be equal to that number.";
+html_clause "str2sig#14" "If str points to a string returned by a previous successful call to sig2str(signum,str), the value stored in the location pointed to by pnum shall be equal to signum.";
+html_clause "str2sig#15" "If str points to a string that does not meet any of the above criteria, str2sig() shall store a value in the location pointed to by pnum if and only if it recognizes the string as an additional implementation-dependent form of signal name.";

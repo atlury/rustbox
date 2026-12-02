@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: csinhf.html
+html_synopsis "csinhf" "#include <complex.h>\n\n\n\ndouble complex csinh(double complex z);\n\nfloat complex csinhf(float complex z);\n\nlong double complex csinhl(long double complex z);";
+html_clause "csinhf#1" "These functions shall compute the complex hyperbolic sine of z.";

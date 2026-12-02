@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: alarm.html
+html_synopsis "alarm" "#include <unistd.h>\n\n\n\nunsigned alarm(unsigned seconds);";
+html_clause "alarm#1" "The alarm() function shall cause the system to generate a SIGALRM signal for the process after the number of realtime seconds specified by seconds have elapsed.";
+html_clause "alarm#2" "If the SIGALRM signal has not yet been generated, the call shall result in rescheduling the time at which the SIGALRM signal is generated.";

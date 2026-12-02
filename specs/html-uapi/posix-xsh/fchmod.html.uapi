@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: fchmod.html
+html_synopsis "fchmod" "#include <sys/stat.h>\n\n\n\nint fchmod(int fildes, mode_t mode);";
+html_errno "fchmod" "[EBADF]": "The fildes argument is not an open file descriptor.";
+html_errno "fchmod" "[EPERM]": "The effective user ID does not match the owner of the file and the process does not have appropriate privileges.";
+html_errno "fchmod" "[EROFS]": "The file referred to by fildes resides on a read-only file system.";
+html_errno "fchmod" "[EINTR]": "[XSI] The fchmod() function was interrupted by a signal.";
+html_errno "fchmod" "[EINVAL]": "[XSI] The value of the mode argument is invalid.";
+html_errno "fchmod" "[EINVAL]": "The fildes argument refers to a pipe and the implementation disallows execution of fchmod() on a pipe.";
+html_clause "fchmod#1" "The fchmod() function shall be equivalent to chmod() except that the file whose permissions are changed is specified by the file descriptor fildes.";

@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: rmdir.html
+html_synopsis rmdir "rmdir [-p] dir...";
+html_opt rmdir -p noarg "-p" "Remove all directories in a pathname. For each dir operand: The directory entry it names shall be removed. If the dir operand includes more than one pathname component, effects equivalent to the following command shall occur: rmdir -p $(dir";
+html_env rmdir "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env rmdir "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env rmdir "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env rmdir "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env rmdir "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit rmdir "0" "Each directory entry specified by a dir operand was removed successfully.";
+html_exit rmdir ">0" "An error occurred.";
+html_subcmd rmdir "dir" "A pathname of an empty directory to be removed.";
+html_clause rmdir "rmdir:DESCRIPTION#1" "The rmdir utility shall remove the directory entry specified by each dir operand.";
+html_clause rmdir "rmdir:DESCRIPTION#2" "For each dir operand, the rmdir utility shall perform actions equivalent to the rmdir() function called with the dir operand as its only argument.";
+html_clause rmdir "rmdir:DESCRIPTION#3" "Directories shall be processed in the order specified.";
+html_clause rmdir "rmdir:DESCRIPTION#4" "If a directory and a subdirectory of that directory are specified in a single invocation of the rmdir utility, the application shall specify the subdirectory before the parent directory so that the parent directory is empty when the rmdir utility tries to remo";
+html_clause rmdir "rmdir:OPTIONS#1" "The rmdir utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause rmdir "rmdir:OPTIONS#2" "The following option shall be supported: -p Remove all directories in a pathname.";
+html_clause rmdir "rmdir:OPTIONS#3" "For each dir operand: The directory entry it names shall be removed.";
+html_clause rmdir "rmdir:OPTIONS#4" "If the dir operand includes more than one pathname component, effects equivalent to the following command shall occur: rmdir -p $(dirname dir)";
+html_clause rmdir "rmdir:OPERANDS#1" "The following operand shall be supported: dir A pathname of an empty directory to be removed.";
+html_example rmdir 1 "rmdir -p a/b/c";

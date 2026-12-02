@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: casinhf.html
+html_synopsis "casinhf" "#include <complex.h>\n\n\n\ndouble complex casinh(double complex z);\n\nfloat complex casinhf(float complex z);\n\nlong double complex casinhl(long double complex z);";
+html_clause "casinhf#1" "These functions shall compute the complex arc hyperbolic sine of z, with branch cuts outside the interval [-i, +i] along the imaginary axis.";

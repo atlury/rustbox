@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: setresuid.html
+html_synopsis "setresuid" "[XSI]  #include <unistd.h>\n\n\n\nint setresuid(uid_t ruid, uid_t euid, uid_t suid);";
+html_errno "setresuid" "[EINVAL]": "The value of the ruid, euid, or suid argument is invalid or out-of-range.";
+html_errno "setresuid" "[EPERM]": "The calling process does not have appropriate privileges and an attempt was made to change the real user ID, effective user ID, or saved set-user-ID to a value that is not currently present in one of ";
+html_clause "setresuid#1" "The setresuid() function shall set the real user ID, effective user ID, and saved set-user-ID of the calling process to the values specified by ruid, euid, and suid, respectively.";
+html_clause "setresuid#2" "If an argument is -1, the corresponding ID shall not be changed.";

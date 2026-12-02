@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: getpwnam.html
+html_synopsis "getpwnam" "#include <pwd.h>\n\n\n\nstruct passwd *getpwnam(const char *name);\n\nint getpwnam_r(const char *name, struct passwd *pwd, char *buffer,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t bufsize, struct passwd **result);";
+html_errno "getpwnam" "[EIO]": "An I/O error has occurred.";
+html_errno "getpwnam" "[EINTR]": "A signal was caught during getpwnam().";
+html_errno "getpwnam" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getpwnam" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "getpwnam" "[ERANGE]": "Insufficient storage was supplied via buffer and bufsize to contain the data to be referenced by the resulting passwd structure.";
+html_clause "getpwnam#1" "The getpwnam() function shall search the user database for an entry with a matching name.";
+html_clause "getpwnam#2" "The getpwnam_r() function shall update the passwd structure pointed to by pwd and store a pointer to that structure at the location pointed to by result.";
+html_clause "getpwnam#3" "The structure shall contain an entry from the user database with a matching name.";
+html_clause "getpwnam#4" "A null pointer shall be returned at the location pointed to by result on error or if the requested entry is not found.";

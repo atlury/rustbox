@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: putwchar.html
+html_synopsis "putwchar" "#include <wchar.h>\n\n\n\nwint_t putwchar(wchar_t wc);";
+html_clause "putwchar#1" "The function call putwchar(wc) shall be equivalent to putwc(wc,stdout).";

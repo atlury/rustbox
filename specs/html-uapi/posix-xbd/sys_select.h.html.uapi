@@ -1,0 +1,13 @@
+# POSIX.1-2024 XBD HTML denominator: sys_select.h.html
+html_synopsis "sys_select.h" "#include <sys/select.h>";
+html_symbol "sys_select.h" "FD_SETSIZE": "Maximum number of file descriptors in an fd_set structure.";
+html_clause "sys_select.h#1" "The <sys/select.h> header shall define the timeval structure, which shall include at least the following members: time_t tv_sec Seconds.";
+html_clause "sys_select.h#2" "The <sys/select.h> header shall define the time_t and suseconds_t types as described in <sys/types.h>.";
+html_clause "sys_select.h#3" "The <sys/select.h> header shall define the sigset_t type as described in <signal.h>.";
+html_clause "sys_select.h#4" "The <sys/select.h> header shall define the timespec structure as described in <time.h>.";
+html_clause "sys_select.h#5" "The <sys/select.h> header shall define the fd_set type as a structure.";
+html_clause "sys_select.h#6" "The <sys/select.h> header shall define the following symbolic constant, which shall have a value suitable for use in #if preprocessing directives: FD_SETSIZE Maximum number of file descriptors in an fd_set structure.";
+html_clause "sys_select.h#7" "The following shall be declared as functions, defined as macros, or both.";
+html_clause "sys_select.h#8" "If functions are declared, function prototypes shall be provided.";
+html_clause "sys_select.h#9" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sys_select.h#10" "Function prototypes shall be provided.";

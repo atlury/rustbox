@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: clearerr.html
+html_synopsis "clearerr" "#include <stdio.h>\n\n\n\nvoid clearerr(FILE *stream);";
+html_clause "clearerr#1" "The clearerr() function shall clear the end-of-file and error indicators for the stream to which stream points.";
+html_clause "clearerr#2" "[CX] The clearerr() function shall not change the setting of errno if stream is valid.";

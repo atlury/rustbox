@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strcat.html
+html_synopsis "strcat" "#include <string.h>\n\n\n\nchar *strcat(char *restrict s1, const char *restrict s2);";
+html_clause "strcat#1" "The strcat() function shall append a copy of the string pointed to by s2 (including the terminating NUL character) to the end of the string pointed to by s1.";
+html_clause "strcat#2" "[CX] The strcat() function shall not change the setting of errno on valid input.";

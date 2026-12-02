@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wctype_l.html
+html_synopsis "wctype_l" "#include <wctype.h>\n\n\n\nwctype_t wctype(const char *property);\n\n[CX]  wctype_t wctype_l(const char *property, locale_t locale);";
+html_clause "wctype_l#1" "The following character class names shall be defined in all locales: alnum alpha blank cntrl digit graph lower print punct space upper xdigit Additional character class names defined in the locale definition file (category LC_CTYPE ) can also be specified.";
+html_clause "wctype_l#2" "These functions shall return a value of type wctype_t, which can be used as the second argument to subsequent calls of iswctype() [CX] and iswctype_l().";
+html_clause "wctype_l#3" "The wctype() [CX] and wctype_l() functions shall determine values of wctype_t according to the rules of the coded character set defined by character type information in the current locale [CX] or in the locale represented by locale, respectively (category LC_C";
+html_clause "wctype_l#4" "The values returned by wctype() shall be valid until a call to setlocale() that modifies the category LC_CTYPE .";
+html_clause "wctype_l#5" "[CX] The values returned by wctype_l() shall be valid only in calls to iswctype_l() with a locale represented by locale with the same LC_CTYPE category value.";

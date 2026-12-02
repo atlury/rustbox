@@ -1,0 +1,10 @@
+# POSIX.1-2024 XBD HTML denominator: dlfcn.h.html
+html_synopsis "dlfcn.h" "#include <dlfcn.h>";
+html_symbol "dlfcn.h" "RTLD_LAZY": "Relocations are performed at an implementation-defined time.";
+html_symbol "dlfcn.h" "RTLD_NOW": "Relocations are performed when the object is loaded.";
+html_symbol "dlfcn.h" "RTLD_GLOBAL": "All symbols are available for relocation processing of other modules.";
+html_symbol "dlfcn.h" "RTLD_LOCAL": "All symbols are not made available for relocation processing by other modules.";
+html_clause "dlfcn.h#1" "The <dlfcn.h> header shall define the Dl_info_t structure type, which shall include at least the following members: const char *dli_fname Pathname of mapped object file.";
+html_clause "dlfcn.h#2" "The <dlfcn.h> header shall define at least the following symbolic constants for use in the construction of a dlopen() mode argument: RTLD_LAZY Relocations are performed at an implementation-defined time.";
+html_clause "dlfcn.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "dlfcn.h#4" "Function prototypes shall be provided.";

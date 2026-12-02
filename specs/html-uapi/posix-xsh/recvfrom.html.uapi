@@ -1,0 +1,26 @@
+# POSIX.1-2024 XSH HTML denominator: recvfrom.html
+html_synopsis "recvfrom" "#include <sys/socket.h>\n\n\n\nssize_t recvfrom(int socket, void *restrict buffer, size_t length,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int flags, struct sockaddr *restrict address,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 socklen_t *restrict address_len);";
+html_errno "recvfrom" "[EAGAIN] or [EWOULDBLOCK]": "The socket's file descriptor is marked O_NONBLOCK and no data is waiting to be received; or MSG_OOB is set and no out-of-band data is available and either the socket's file descriptor is marked O_NONB";
+html_errno "recvfrom" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "recvfrom" "[ECONNRESET]": "A connection was forcibly closed by a peer.";
+html_errno "recvfrom" "[EINTR]": "A signal interrupted recvfrom() before any data was available.";
+html_errno "recvfrom" "[EINVAL]": "The MSG_OOB flag is set and no out-of-band data is available.";
+html_errno "recvfrom" "[ENOTCONN]": "A receive is attempted on a connection-mode socket that is not connected.";
+html_errno "recvfrom" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "recvfrom" "[EOPNOTSUPP]": "The specified flags are not supported for this socket type.";
+html_errno "recvfrom" "[ETIMEDOUT]": "The connection timed out during connection establishment, or due to a transmission timeout on active connection.";
+html_errno "recvfrom" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_errno "recvfrom" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_errno "recvfrom" "[ENOMEM]": "Insufficient memory was available to fulfill the request.";
+html_clause "recvfrom#1" "The recvfrom() function shall receive a message from a connection-mode or connectionless-mode socket.";
+html_clause "recvfrom#2" "The data is treated as unread and the next recvfrom() or similar function shall still return this data.";
+html_clause "recvfrom#3" "The recvfrom() function shall return the length of the message written to the buffer pointed to by the buffer argument.";
+html_clause "recvfrom#4" "For message-based sockets, such as [RS] SOCK_RAW, SOCK_DGRAM, and SOCK_SEQPACKET, the entire message shall be read in a single operation.";
+html_clause "recvfrom#5" "If a message is too long to fit in the supplied buffer, and MSG_PEEK is not set in the flags argument, the excess bytes shall be discarded.";
+html_clause "recvfrom#6" "For stream-based sockets, such as SOCK_STREAM, message boundaries shall be ignored.";
+html_clause "recvfrom#7" "In this case, data shall be returned to the user as soon as it becomes available, and no data shall be discarded.";
+html_clause "recvfrom#8" "If the MSG_WAITALL flag is not set, data shall be returned only up to the end of the first message.";
+html_clause "recvfrom#9" "If the address argument is not a null pointer and the protocol provides the source address of messages, the source address of the received message shall be stored in the sockaddr structure pointed to by the address argument, and the length of this address shal";
+html_clause "recvfrom#10" "If the actual length of the address is greater than the length of the supplied sockaddr structure, the stored address shall be truncated.";
+html_clause "recvfrom#11" "If no messages are available at the socket and O_NONBLOCK is not set on the socket's file descriptor, recvfrom() shall block until a message arrives or a timeout occurs (see SO_RCVTIMEO in 2.10.16 Use of Options).";
+html_clause "recvfrom#12" "If no messages are available at the socket and O_NONBLOCK is set on the socket's file descriptor, recvfrom() shall fail and set errno to [EAGAIN] or [EWOULDBLOCK].";

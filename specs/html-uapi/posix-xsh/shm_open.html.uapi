@@ -1,0 +1,23 @@
+# POSIX.1-2024 XSH HTML denominator: shm_open.html
+html_synopsis "shm_open" "[SHM]  #include <sys/mman.h>\n\n\n\nint shm_open(const char *name, int oflag, mode_t mode);";
+html_errno "shm_open" "[EACCES]": "The shared memory object exists and the permissions specified by oflag are denied, or the shared memory object does not exist and permission to create the shared memory object is denied, or O_TRUNC is";
+html_errno "shm_open" "[EEXIST]": "O_CREAT and O_EXCL are set and the named shared memory object already exists.";
+html_errno "shm_open" "[EINTR]": "The shm_open() operation was interrupted by a signal.";
+html_errno "shm_open" "[EINVAL]": "The shm_open() operation is not supported for the given name.";
+html_errno "shm_open" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "shm_open" "[ENFILE]": "Too many shared memory objects are currently open in the system.";
+html_errno "shm_open" "[ENOENT]": "O_CREAT is not set and the named shared memory object does not exist.";
+html_errno "shm_open" "[ENOSPC]": "There is insufficient space for the creation of the new shared memory object.";
+html_errno "shm_open" "[ENAMETOOLONG]": "The length of the name argument exceeds {_POSIX_PATH_MAX} on systems that do not support the XSI option [XSI] or exceeds {_XOPEN_PATH_MAX} on XSI systems, or has a pathname component that is longer th";
+html_clause "shm_open#1" "The shm_open() function shall establish a connection between a shared memory object and a file descriptor.";
+html_clause "shm_open#2" "It shall create an open file description that refers to the shared memory object and a file descriptor that refers to that open file description.";
+html_clause "shm_open#3" "The file descriptor shall be allocated as described in 2.6 File Descriptor Allocation, and can be used by other functions to refer to that shared memory object.";
+html_clause "shm_open#4" "If successful, shm_open() shall return a file descriptor for the shared memory object.";
+html_clause "shm_open#5" "The FD_CLOEXEC file descriptor flag associated with the new file descriptor shall be set.";
+html_clause "shm_open#6" "The file status flags and file access modes of the open file description shall be set according to the value of oflag.";
+html_clause "shm_open#7" "The user ID of the shared memory object shall be set to the effective user ID of the process.";
+html_clause "shm_open#8" "The group ID of the shared memory object shall be set to the effective group ID of the process; however, if the name argument is visible in the file system, the group ID may be set to the group ID of the containing directory.";
+html_clause "shm_open#9" "The permission bits of the shared memory object shall be set to the value of the mode argument except those set in the file mode creation mask of the process.";
+html_clause "shm_open#10" "O_TRUNC If the shared memory object exists, and it is successfully opened O_RDWR, the object shall be truncated to zero length and the mode and owner shall be unchanged by this function call.";
+html_clause "shm_open#11" "The following functions shall be atomic with respect to each other in the effects specified in POSIX.1-2024 when they operate on shared memory objects: close(), ftruncate(), mmap(), shm_open(), shm_unlink() If two threads each call one of these functions, each";
+html_clause "shm_open#12" "The requirement on the close() function shall also apply whenever a file descriptor is successfully closed, however caused (for example, as a consequence of calling close(), calling dup2(), or of process termination).";

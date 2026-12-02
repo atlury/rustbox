@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: exp2l.html
+html_synopsis "exp2l" "#include <math.h>\n\n\n\ndouble exp2(double x);\n\nfloat exp2f(float x);\n\nlong double exp2l(long double x);";
+html_errno "exp2l" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "exp2l" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "exp2l#1" "These functions shall compute the base-2 exponential of x.";

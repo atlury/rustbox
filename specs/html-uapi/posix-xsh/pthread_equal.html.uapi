@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_equal.html
+html_synopsis "pthread_equal" "#include <pthread.h>\n\n\n\nint pthread_equal(pthread_t t1, pthread_t t2);";
+html_clause "pthread_equal#1" "This function shall compare the thread IDs t1 and t2.";

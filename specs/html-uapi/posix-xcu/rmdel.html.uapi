@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: rmdel.html
+html_synopsis rmdel "[XSI]  rmdel -r SID file...";
+html_opt rmdel -r reqarg "-r SID" "Specify the SCCS identification string (SID) of the delta to be deleted.";
+html_env rmdel "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env rmdel "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env rmdel "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env rmdel "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env rmdel "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit rmdel "0" "Successful completion.";
+html_exit rmdel ">0" "An error occurred.";
+html_subcmd rmdel "file" "A pathname of an existing SCCS file or a directory. If file is a directory, the rmdel utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component o";
+html_clause rmdel "rmdel:DESCRIPTION#1" "The rmdel utility shall remove the delta specified by the SID from each named SCCS file.";
+html_clause rmdel "rmdel:DESCRIPTION#2" "The delta to be removed shall be the most recent delta in its branch in the delta chain of each named SCCS file.";
+html_clause rmdel "rmdel:DESCRIPTION#3" "In addition, the application shall ensure that the SID specified is not that of a version being edited for the purpose of making a delta; that is, if a p-file (see get) exists for the named SCCS file, the SID specified shall not appear in any entry of the p-fi";
+html_clause rmdel "rmdel:DESCRIPTION#4" "Removal of a delta shall be restricted to: The user who made the delta The owner of the SCCS file The owner of the directory containing the SCCS file";
+html_clause rmdel "rmdel:OPTIONS#1" "The rmdel utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause rmdel "rmdel:OPTIONS#2" "The following option shall be supported: -r SID Specify the SCCS identification string (SID) of the delta to be deleted.";
+html_clause rmdel "rmdel:OPERANDS#1" "The following operand shall be supported: file A pathname of an existing SCCS file or a directory.";
+html_clause rmdel "rmdel:OPERANDS#2" "If file is a directory, the rmdel utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files shall be silently ignored.";
+html_clause rmdel "rmdel:OPERANDS#3" "If exactly one file operand appears, and it is '-', the standard input shall be read; each line of the standard input is taken to be the name of an SCCS file to be processed.";
+html_clause rmdel "rmdel:OPERANDS#4" "Non-SCCS files and unreadable files shall be silently ignored.";

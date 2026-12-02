@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_getschedpolicy.html
+html_synopsis "posix_spawnattr_getschedpolicy" "[SPN PS]  #include <spawn.h>\n\n#include <sched.h>\n\n\n\nint posix_spawnattr_getschedpolicy(const posix_spawnattr_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict attr, int *restrict schedpolicy);\n\nint posix_spawnattr_setschedpolicy(posix_spawnattr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int schedpolicy);";
+html_errno "posix_spawnattr_getschedpolicy" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_getschedpolicy" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_getschedpolicy#1" "The posix_spawnattr_getschedpolicy() function shall obtain the value of the spawn-schedpolicy attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_getschedpolicy#2" "The posix_spawnattr_setschedpolicy() function shall set the spawn-schedpolicy attribute in an initialized attributes object referenced by attr.";

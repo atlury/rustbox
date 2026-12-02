@@ -1,0 +1,24 @@
+# POSIX.1-2024 XSH HTML denominator: recv.html
+html_synopsis "recv" "#include <sys/socket.h>\n\n\n\nssize_t recv(int socket, void *buffer, size_t length, int\nflags);";
+html_errno "recv" "[EAGAIN] or [EWOULDBLOCK]": "The socket's file descriptor is marked O_NONBLOCK and no data is waiting to be received; or MSG_OOB is set and no out-of-band data is available and either the socket's file descriptor is marked O_NONB";
+html_errno "recv" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "recv" "[ECONNRESET]": "A connection was forcibly closed by a peer.";
+html_errno "recv" "[EINTR]": "The recv() function was interrupted by a signal that was caught, before any data was available.";
+html_errno "recv" "[EINVAL]": "The MSG_OOB flag is set and no out-of-band data is available.";
+html_errno "recv" "[ENOTCONN]": "A receive is attempted on a connection-mode socket that is not connected.";
+html_errno "recv" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "recv" "[EOPNOTSUPP]": "The specified flags are not supported for this socket type or protocol.";
+html_errno "recv" "[ETIMEDOUT]": "The connection timed out during connection establishment, or due to a transmission timeout on active connection.";
+html_errno "recv" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_errno "recv" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_errno "recv" "[ENOMEM]": "Insufficient memory was available to fulfill the request.";
+html_clause "recv#1" "The recv() function shall receive a message from a connection-mode or connectionless-mode socket.";
+html_clause "recv#2" "The data is treated as unread and the next recv() or similar function shall still return this data.";
+html_clause "recv#3" "The recv() function shall return the length of the message written to the buffer pointed to by the buffer argument.";
+html_clause "recv#4" "For message-based sockets, such as SOCK_DGRAM and SOCK_SEQPACKET, the entire message shall be read in a single operation.";
+html_clause "recv#5" "If a message is too long to fit in the supplied buffer, and MSG_PEEK is not set in the flags argument, the excess bytes shall be discarded.";
+html_clause "recv#6" "For stream-based sockets, such as SOCK_STREAM, message boundaries shall be ignored.";
+html_clause "recv#7" "In this case, data shall be returned to the user as soon as it becomes available, and no data shall be discarded.";
+html_clause "recv#8" "If the MSG_WAITALL flag is not set, data shall be returned only up to the end of the first message.";
+html_clause "recv#9" "If no messages are available at the socket and O_NONBLOCK is not set on the socket's file descriptor, recv() shall block until a message arrives or a timeout occurs (see SO_RCVTIMEO in 2.10.16 Use of Options).";
+html_clause "recv#10" "If no messages are available at the socket and O_NONBLOCK is set on the socket's file descriptor, recv() shall fail and set errno to [EAGAIN] or [EWOULDBLOCK].";

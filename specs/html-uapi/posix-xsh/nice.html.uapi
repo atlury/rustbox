@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: nice.html
+html_synopsis "nice" "[XSI]  #include <unistd.h>\n\n\n\nint nice(int incr);";
+html_errno "nice" "[EPERM]": "The incr argument is negative and the calling process does not have appropriate privileges.";
+html_clause "nice#1" "The nice() function shall add the value of incr to the nice value of the calling process.";
+html_clause "nice#2" "A nice value of a process is a non-negative number for which a more positive value shall result in less favorable scheduling.";
+html_clause "nice#3" "A maximum nice value of 2*{NZERO}-1 and a minimum nice value of 0 shall be imposed by the system.";
+html_clause "nice#4" "Requests for values above or below these limits shall result in the nice value being set to the corresponding limit.";
+html_clause "nice#5" "The nice value set with nice() shall be applied to the process.";
+html_clause "nice#6" "If the process is multi-threaded, the nice value shall affect all system scope threads in the process.";

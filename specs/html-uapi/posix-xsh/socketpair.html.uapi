@@ -1,0 +1,17 @@
+# POSIX.1-2024 XSH HTML denominator: socketpair.html
+html_synopsis "socketpair" "#include <sys/socket.h>\n\n\n\nint socketpair(int domain, int type, int protocol,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int socket_vector[2]);";
+html_errno "socketpair" "[EAFNOSUPPORT]": "The implementation does not support the specified address family.";
+html_errno "socketpair" "[EMFILE]": "All, or all but one, of the file descriptors available to the process are currently open.";
+html_errno "socketpair" "[ENFILE]": "No more file descriptors are available for the system.";
+html_errno "socketpair" "[EOPNOTSUPP]": "The specified protocol does not permit creation of socket pairs.";
+html_errno "socketpair" "[EPROTONOSUPPORT]": "The protocol is not supported by the address family, or the protocol is not supported by the implementation.";
+html_errno "socketpair" "[EPROTOTYPE]": "The socket type is not supported by the protocol.";
+html_errno "socketpair" "[EACCES]": "The process does not have appropriate privileges.";
+html_errno "socketpair" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_errno "socketpair" "[ENOMEM]": "Insufficient memory was available to fulfill the request.";
+html_clause "socketpair#1" "The socketpair() function shall create an unbound pair of connected sockets in a specified domain, of a specified type, under the protocol optionally specified by the protocol argument.";
+html_clause "socketpair#2" "The two sockets shall be identical.";
+html_clause "socketpair#3" "The file descriptors used in referencing the created sockets shall be returned in socket_vector[0] and socket_vector[1].";
+html_clause "socketpair#4" "The file descriptors shall be allocated as described in 2.6 File Descriptor Allocation.";
+html_clause "socketpair#5" "If the protocol argument is non-zero, it shall specify a protocol that is supported by the address family.";
+html_clause "socketpair#6" "If the protocol argument is zero, the default protocol for this address family and type shall be used.";

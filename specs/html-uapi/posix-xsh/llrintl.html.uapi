@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: llrintl.html
+html_synopsis "llrintl" "#include <math.h>\n\n\n\nlong long llrint(double x);\n\nlong long llrintf(float x);\n\nlong long llrintl(long double x);";
+html_errno "llrintl" "Domain Error": "[MX] The x argument is NaN or \u00b1Inf, or the correct value is not representable as an integer. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. I";
+html_errno "llrintl" "Domain Error": "The correct value is not representable as an integer. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandl";
+html_clause "llrintl#1" "These functions shall round their argument to the nearest integer value, rounding according to the current rounding direction.";

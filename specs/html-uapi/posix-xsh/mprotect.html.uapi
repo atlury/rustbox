@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: mprotect.html
+html_synopsis "mprotect" "#include <sys/mman.h>\n\n\n\nint mprotect(void *addr, size_t len, int prot);";
+html_errno "mprotect" "[EACCES]": "The prot argument specifies a protection that violates the access permission the process has to the underlying memory object.";
+html_errno "mprotect" "[EAGAIN]": "The prot argument specifies PROT_WRITE over a MAP_PRIVATE mapping and there are insufficient memory resources to reserve for locking the private page.";
+html_errno "mprotect" "[ENOMEM]": "Addresses in the range [addr,addr+len) are invalid for the address space of a process, or specify one or more pages which are not mapped.";
+html_errno "mprotect" "[ENOMEM]": "The prot argument specifies PROT_WRITE on a MAP_PRIVATE mapping, and it would require more space than the system is able to supply for locking the private pages, if required.";
+html_errno "mprotect" "[ENOTSUP]": "The implementation does not support the combination of accesses requested in the prot argument.";
+html_errno "mprotect" "[EINVAL]": "The addr argument is not a multiple of the page size as returned by sysconf().";
+html_clause "mprotect#1" "The mprotect() function shall change the access protections to be that specified by prot for those whole pages containing any part of the address space of the process starting at address addr and continuing for len bytes.";
+html_clause "mprotect#2" "If an implementation cannot support the combination of access types specified by prot, the call to mprotect() shall fail.";
+html_clause "mprotect#3" "An implementation may permit accesses other than those specified by prot; however, no implementation shall permit a write to succeed where PROT_WRITE has not been set or shall permit any access where PROT_NONE alone has been set.";
+html_clause "mprotect#4" "Implementations shall support at least the following values of prot: PROT_NONE, PROT_READ, PROT_WRITE, and the bitwise-inclusive OR of PROT_READ and PROT_WRITE.";
+html_clause "mprotect#5" "If PROT_WRITE is specified, the application shall ensure that it has opened the mapped objects in the specified address range with write permission, unless MAP_PRIVATE was specified in the original mapping, regardless of whether the file descriptors used to ma";

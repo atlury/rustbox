@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: ceil.html
+html_synopsis "ceil" "#include <math.h>\n\n\n\ndouble ceil(double x);\n\nfloat ceilf(float x);\n\nlong double ceill(long double x);";
+html_clause "ceil#1" "These functions shall compute the smallest integral value not less than x.";

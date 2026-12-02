@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: vswscanf.html
+html_synopsis "vswscanf" "#include <stdarg.h>\n\n#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nint vfwscanf(FILE *restrict stream, const wchar_t *restrict format,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 va_list arg);\n\nint vswscanf(const wchar_t *restrict ws, const wchar_t *restrict format,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 va_list arg);\n\nint vwscanf(const wchar_t *restrict format, va_list arg);";
+html_clause "vswscanf#1" "The vfwscanf(), vswscanf(), and vwscanf() functions shall be equivalent to the fwscanf(), swscanf(), and wscanf() functions, respectively, except that instead of being called with a variable number of arguments, they are called with an argument list as defined";
+html_clause "vswscanf#2" "These functions shall not invoke the va_end macro.";

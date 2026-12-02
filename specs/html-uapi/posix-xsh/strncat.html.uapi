@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strncat.html
+html_synopsis "strncat" "#include <string.h>\n\n\n\nchar *strncat(char *restrict s1, const char *restrict s2, size_t n);";
+html_clause "strncat#1" "The strncat() function shall append not more than n bytes (a NUL character and bytes that follow it are not appended) from the array pointed to by s2 to the end of the string pointed to by s1.";
+html_clause "strncat#2" "[CX] The strncat() function shall not change the setting of errno on valid input.";

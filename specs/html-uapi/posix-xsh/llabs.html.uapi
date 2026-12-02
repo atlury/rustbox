@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: llabs.html
+html_synopsis "llabs" "#include <stdlib.h>\n\n\n\nlong labs(long i);\n\nlong long llabs(long long i);";
+html_clause "llabs#1" "The labs() function shall compute the absolute value of the long integer operand i.";
+html_clause "llabs#2" "The llabs() function shall compute the absolute value of the long long integer operand i.";

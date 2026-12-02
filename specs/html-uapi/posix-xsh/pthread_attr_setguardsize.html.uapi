@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_setguardsize.html
+html_synopsis "pthread_attr_setguardsize" "#include <pthread.h>\n\n\n\nint pthread_attr_getguardsize(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t *restrict guardsize);\n\nint pthread_attr_setguardsize(pthread_attr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t guardsize);";
+html_errno "pthread_attr_setguardsize" "[EINVAL]": "The parameter guardsize is invalid.";
+html_clause "pthread_attr_setguardsize#1" "The pthread_attr_getguardsize() function shall get the guardsize attribute in the attr object.";
+html_clause "pthread_attr_setguardsize#2" "This attribute shall be returned in the guardsize parameter.";
+html_clause "pthread_attr_setguardsize#3" "The pthread_attr_setguardsize() function shall set the guardsize attribute in the attr object.";
+html_clause "pthread_attr_setguardsize#4" "The new value of this attribute shall be obtained from the guardsize parameter.";
+html_clause "pthread_attr_setguardsize#5" "If guardsize is zero, a guard area shall not be provided for threads created with attr.";
+html_clause "pthread_attr_setguardsize#6" "If guardsize is greater than zero, a guard area of at least size guardsize bytes shall be provided for each thread created with attr.";
+html_clause "pthread_attr_setguardsize#7" "If an application overflows into this buffer an error shall result (possibly in a SIGSEGV signal being delivered to the thread).";
+html_clause "pthread_attr_setguardsize#8" "If an implementation rounds up the value of guardsize to a multiple of {PAGESIZE}, a call to pthread_attr_getguardsize() specifying attr shall store in the guardsize parameter the guard size specified by the previous pthread_attr_setguardsize() function call.";
+html_clause "pthread_attr_setguardsize#9" "If the stackaddr attribute has been set (that is, the caller is allocating and managing its own thread stacks), the guardsize attribute shall be ignored and no protection shall be provided by the implementation.";

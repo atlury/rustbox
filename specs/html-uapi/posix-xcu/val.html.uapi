@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: val.html
+html_synopsis val "[XSI]  val -\n\n\n\nval [-s] [-m name] [-r SID] [-y\ntype] file...";
+html_opt val -m reqarg "-m name" "Specify a name, which is compared with the SCCS %M% keyword in file; see get.";
+html_opt val -r reqarg "-r SID" "Specify a SID (SCCS Identification String), an SCCS delta number. A check shall be made to determine whether the SID is ambiguous (for example, -r 1 is ambiguous because it physically does not exist but implies 1.1, 1.2, and so on, which ma";
+html_opt val -s noarg "-s" "Silence the diagnostic message normally written to standard output for any error that is detected while processing each named file on a given command line.";
+html_opt val -y reqarg "-y type" "Specify a type, which shall be compared with the SCCS %Y% keyword in file; see get.";
+html_env val "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env val "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env val "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env val "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.";
+html_env val "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_subcmd val "file" "A pathname of an existing SCCS file. If exactly one file operand appears, and it is '-', the standard input shall be read: each line shall be independently processed as if it were a command line argument list. (However, ";
+html_clause val "val:DESCRIPTION#1" "The val utility shall determine whether the specified file is an SCCS file meeting the characteristics specified by the options.";
+html_clause val "val:OPTIONS#1" "The val utility shall conform to XBD 12.2 Utility Syntax Guidelines, except that the usage of the '-' operand is not strictly as intended by the guidelines (that is, reading options and operands from standard input).";
+html_clause val "val:OPTIONS#2" "The following options shall be supported: -m name Specify a name, which is compared with the SCCS %M% keyword in file; see get.";
+html_clause val "val:OPTIONS#3" "A check shall be made to determine whether the SID is ambiguous (for example, -r 1 is ambiguous because it physically does not exist but implies 1.1, 1.2, and so on, which may exist) or invalid (for example, -r 1.0 or -r 1.1.0 are invalid because neither case ";
+html_clause val "val:OPTIONS#4" "If the SID is valid and not ambiguous, a check shall be made to determine whether it actually exists.";
+html_clause val "val:OPTIONS#5" "-y type Specify a type, which shall be compared with the SCCS %Y% keyword in file; see get.";
+html_clause val "val:OPERANDS#1" "The following operands shall be supported: file A pathname of an existing SCCS file.";
+html_clause val "val:OPERANDS#2" "If exactly one file operand appears, and it is '-', the standard input shall be read: each line shall be independently processed as if it were a command line argument list.";
+html_example val 1 "val - <<EOF\n-y source s.x\n-m y s.y\ns.z\nEOF\n-y source s.x\n\n    s.x: %Y%, -y mismatch\ns.z\n\n    s.z: corrupted SCCS file";

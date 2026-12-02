@@ -1,0 +1,27 @@
+# POSIX.1-2024 XBD HTML denominator: dirent.h.html
+html_synopsis "dirent.h" "#include <dirent.h>";
+html_symbol "dirent.h" "DIR": "A type representing a directory stream. The DIR type may be an incomplete type.";
+html_symbol "dirent.h" "DT_BLK": "Block special.";
+html_symbol "dirent.h" "DT_CHR": "Character special.";
+html_symbol "dirent.h" "DT_DIR": "Directory.";
+html_symbol "dirent.h" "DT_FIFO": "FIFO special.";
+html_symbol "dirent.h" "DT_LNK": "Symbolic link.";
+html_symbol "dirent.h" "DT_REG": "Regular.";
+html_symbol "dirent.h" "DT_SOCK": "Socket.";
+html_symbol "dirent.h" "DT_UNKNOWN": "Unknown file type.";
+html_symbol "dirent.h" "DT_MQ": "Message queue.";
+html_symbol "dirent.h" "DT_SEM": "Semaphore.";
+html_symbol "dirent.h" "DT_SHM": "Shared memory object.";
+html_symbol "dirent.h" "DT_TMO": "[TYM] Typed memory object.";
+html_clause "dirent.h#1" "The <dirent.h> header shall define the following type: DIR A type representing a directory stream.";
+html_clause "dirent.h#2" "It shall also define the structure dirent which shall include the following members: ino_t d_ino File serial number.";
+html_clause "dirent.h#3" "and the structure posix_dent which shall include the following members: ino_t d_ino File serial number.";
+html_clause "dirent.h#4" "The array d_name in each of these structures is of unspecified size, but shall contain a filename of at most {NAME_MAX} bytes followed by a terminating null byte.";
+html_clause "dirent.h#5" "The <dirent.h> header shall define the ino_t, reclen_t, size_t, and ssize_t types as described in <sys/types.h>.";
+html_clause "dirent.h#6" "The <dirent.h> header shall define the following symbolic constants for the file types and unknown-file-type indicator returned in the d_type member of the posix_dent structure.";
+html_clause "dirent.h#7" "The values shall be distinct and shall be suitable for use in #if preprocessing directives: DT_BLK Block special.";
+html_clause "dirent.h#8" "The following macros shall be provided to represent these types.";
+html_clause "dirent.h#9" "The values shall be distinct from each other and from the above symbolic constants beginning with DT_, except when a distinct file type is not implemented, in which case the corresponding constant shall have a value that is never returned in d_type by posix_ge";
+html_clause "dirent.h#10" "The values shall be suitable for use in #if preprocessing directives: DT_MQ Message queue.";
+html_clause "dirent.h#11" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "dirent.h#12" "Function prototypes shall be provided.";

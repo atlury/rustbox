@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: getsubopt.html
+html_synopsis "getsubopt" "[CX]  #include <stdlib.h>\n\n\n\nint getsubopt(char **restrict optionp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char * const *restrict keylistp, char **restrict valuep);";
+html_clause "getsubopt#1" "The getsubopt() function shall parse suboption arguments in a flag argument.";
+html_clause "getsubopt#2" "The suboption arguments shall be separated by <comma> characters and each may consist of either a single token, or a token-value pair separated by an <equals-sign>.";
+html_clause "getsubopt#3" "The keylistp argument shall be a pointer to a vector of strings.";
+html_clause "getsubopt#4" "The getsubopt() function shall not modify the keylistp vector.";
+html_clause "getsubopt#5" "If a <comma> appears in optionp, it shall be interpreted as a suboption separator.";
+html_clause "getsubopt#6" "After <comma> characters have been processed, if there are one or more <equals-sign> characters in a suboption string, the first <equals-sign> in any suboption string shall be interpreted as a separator between a token and a value.";
+html_clause "getsubopt#7" "Subsequent <equals-sign> characters in a suboption string shall be interpreted as part of the value.";
+html_clause "getsubopt#8" "If the string at *optionp contains only one suboption argument (equivalently, no <comma> characters), getsubopt() shall update *optionp to point to the null character at the end of the string.";
+html_clause "getsubopt#9" "Otherwise, it shall isolate the suboption argument by replacing the <comma> separator with a null character, and shall update *optionp to point to the start of the next suboption argument.";
+html_clause "getsubopt#10" "If the suboption argument has an associated value (equivalently, contains an <equals-sign>), getsubopt() shall update *valuep to point to the value's first character.";
+html_clause "getsubopt#11" "Otherwise, it shall set *valuep to a null pointer.";

@@ -1,0 +1,2 @@
+# POSIX.1-2024 XBD HTML denominator: V1_chap13.html
+html_clause "V1_chap13#1" "Neither implementations nor applications shall introduce objects in this namespace.";

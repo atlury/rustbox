@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: fflush.html
+html_synopsis "fflush" "#include <stdio.h>\n\n\n\nint fflush(FILE *stream);";
+html_errno "fflush" "[EAGAIN]": "[CX] The O_NONBLOCK flag is set for the file descriptor underlying stream and the thread would be delayed in the write operation.";
+html_errno "fflush" "[EBADF]": "[CX] The file descriptor underlying stream is not valid.";
+html_errno "fflush" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the maximum file size.";
+html_errno "fflush" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the file size limit of the process. [XSI] A SIGXFSZ signal shall also be generated for the thread.";
+html_errno "fflush" "[EFBIG]": "[CX] The file is a regular file and an attempt was made to write at or beyond the offset maximum associated with the corresponding stream.";
+html_errno "fflush" "[EINTR]": "[CX] The fflush() function was interrupted by a signal.";
+html_errno "fflush" "[EIO]": "[CX] The process is a member of a background process group attempting to write to its controlling terminal, TOSTOP is set, the calling thread is not blocking SIGTTOU, the process is not ignoring SIGTT";
+html_errno "fflush" "[ENOMEM]": "[CX] The underlying stream was created by open_memstream() or open_wmemstream() and insufficient memory is available.";
+html_errno "fflush" "[ENOSPC]": "[CX] There was no free space remaining on the device containing the file or in the buffer used by the fmemopen() function.";
+html_errno "fflush" "[EPIPE]": "[CX] An attempt is made to write to a pipe or FIFO that is not open for reading by any process. A SIGPIPE signal shall also be sent to the thread.";
+html_errno "fflush" "[ENXIO]": "[CX] A request was made of a nonexistent device, or the request was outside the capabilities of the device.";
+html_clause "fflush#1" "If stream points to an output stream or an update stream in which the most recent operation was not input, fflush() shall cause any unwritten data for that stream to be written to the file, [CX] and the last data modification and last file status change timest";
+html_clause "fflush#2" "For a stream open for reading with an underlying file description, if the file is not already at EOF, and the file is one capable of seeking, the file offset of the underlying open file description shall be set to the file position of the stream, and any chara";
+html_clause "fflush#3" "If stream is a null pointer, fflush() shall perform this flushing action on all streams for which the behavior is defined above.";

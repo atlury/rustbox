@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_cleanup_pop.html
+html_synopsis "pthread_cleanup_pop" "#include <pthread.h>\n\n\n\nvoid pthread_cleanup_pop(int execute);\n\nvoid pthread_cleanup_push(void (*routine)(void*), void *arg);";
+html_clause "pthread_cleanup_pop#1" "The pthread_cleanup_pop() function shall remove the routine at the top of the calling thread's cancellation cleanup stack and optionally invoke it (if execute is non-zero).";
+html_clause "pthread_cleanup_pop#2" "The pthread_cleanup_push() function shall push the specified cancellation cleanup handler routine onto the calling thread's cancellation cleanup stack.";
+html_clause "pthread_cleanup_pop#3" "The cancellation cleanup handler shall be popped from the cancellation cleanup stack and invoked with the argument arg when: The thread exits (that is, calls pthread_exit()).";
+html_clause "pthread_cleanup_pop#4" "The application shall ensure that they appear as statements, and in pairs within the same lexical scope (that is, the pthread_cleanup_push() macro may be thought to expand to a token list whose first token is '{' with pthread_cleanup_pop() expanding to a token";

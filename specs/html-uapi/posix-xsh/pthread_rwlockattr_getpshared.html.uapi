@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_rwlockattr_getpshared.html
+html_synopsis "pthread_rwlockattr_getpshared" "[TSH]  #include <pthread.h>\n\n\n\nint pthread_rwlockattr_getpshared(const pthread_rwlockattr_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict attr, int *restrict pshared);\n\nint pthread_rwlockattr_setpshared(pthread_rwlockattr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int pshared);";
+html_errno "pthread_rwlockattr_getpshared" "[EINVAL]": "The new value specified for the attribute is outside the range of legal values for that attribute.";
+html_clause "pthread_rwlockattr_getpshared#1" "The pthread_rwlockattr_getpshared() function shall obtain the value of the process-shared attribute from the initialized attributes object referenced by attr.";
+html_clause "pthread_rwlockattr_getpshared#2" "The pthread_rwlockattr_setpshared() function shall set the process-shared attribute in an initialized attributes object referenced by attr.";
+html_clause "pthread_rwlockattr_getpshared#3" "The process-shared attribute shall be set to PTHREAD_PROCESS_SHARED to permit a read-write lock to be operated upon by any thread that has access to the memory where the read-write lock is allocated, even if the read-write lock is allocated in memory that is s";
+html_clause "pthread_rwlockattr_getpshared#4" "The default value of the process-shared attribute shall be PTHREAD_PROCESS_PRIVATE.";

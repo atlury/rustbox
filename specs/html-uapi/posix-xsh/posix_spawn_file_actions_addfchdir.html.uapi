@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawn_file_actions_addfchdir.html
+html_synopsis "posix_spawn_file_actions_addfchdir" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawn_file_actions_addchdir(posix_spawn_file_actions_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict file_actions, const char *restrict path);\n\nint posix_spawn_file_actions_addfchdir(posix_spawn_file_actions_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *file_actions, int fildes);";
+html_errno "posix_spawn_file_actions_addfchdir" "[EBADF]": "The value specified by fildes is negative.";
+html_errno "posix_spawn_file_actions_addfchdir" "[ENOMEM]": "Insufficient memory exists to add to the spawn file actions object.";
+html_errno "posix_spawn_file_actions_addfchdir" "[EINVAL]": "The value specified by file_actions is invalid.";
+html_clause "posix_spawn_file_actions_addfchdir#1" "The posix_spawn_file_actions_addchdir() function shall add a chdir action to the object referenced by file_actions that shall cause the working directory to be set to path (as if chdir(path) had been called) when a new process is spawned using this file action";
+html_clause "posix_spawn_file_actions_addfchdir#2" "A relative path shall be interpreted in relation to the working directory determined by any prior actions.";
+html_clause "posix_spawn_file_actions_addfchdir#3" "The string pointed to by path shall be copied by the posix_spawn_file_actions_addchdir() function.";
+html_clause "posix_spawn_file_actions_addfchdir#4" "The posix_spawn_file_actions_addfchdir() function shall add an fchdir action to the object referenced by file_actions that shall cause the working directory to be set to fildes (as if fchdir(fildes) had been called) when a new process is spawned using this fil";

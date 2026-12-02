@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: localtime_r.html
+html_synopsis "localtime_r" "#include <time.h>\n\n\n\nstruct tm *localtime(const time_t *timer);\n\n[CX]  struct tm *localtime_r(const time_t *restrict timer,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct tm *restrict result);";
+html_errno "localtime_r" "[EOVERFLOW]": "[CX] The result cannot be represented.";
+html_clause "localtime_r#1" "The localtime() function shall convert the time in seconds since the Epoch pointed to by timer into a broken-down time, expressed as a local time.";
+html_clause "localtime_r#2" "[CX] Local timezone information shall be set as though localtime() calls tzset().";
+html_clause "localtime_r#3" "The relationship between a time in seconds since the Epoch used as an argument to localtime() and the tm structure (defined in the <time.h> header) is that the result shall be as specified in the expression given in the definition of seconds since the Epoch (s";
+html_clause "localtime_r#4" "The same relationship shall apply for localtime_r().";
+html_clause "localtime_r#5" "The localtime() function need not be thread-safe; however, localtime() shall avoid data races with all functions other than itself, asctime(), ctime(), and gmtime().";
+html_clause "localtime_r#6" "The asctime(), ctime(), gmtime(), and localtime() functions shall return values in one of two static objects: a broken-down time structure and an array of type char.";
+html_clause "localtime_r#7" "[CX] The localtime_r() function shall convert the time in seconds since the Epoch pointed to by timer into a broken-down time stored in the structure to which result points.";
+html_clause "localtime_r#8" "The localtime_r() function shall also return a pointer to that same structure.";
+html_clause "localtime_r#9" "If localtime_r() sets tzname, it shall also set daylight and timezone.";
+html_clause "localtime_r#10" "If localtime_r() does not set tzname, it shall not set daylight and shall not set timezone.";

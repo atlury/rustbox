@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: mbstowcs.html
+html_synopsis "mbstowcs" "#include <stdlib.h>\n\n\n\nsize_t mbstowcs(wchar_t *restrict pwcs, const char *restrict s,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);";
+html_errno "mbstowcs" "[EILSEQ]": "[CX] An invalid character sequence is detected. In the POSIX locale an [EILSEQ] error cannot occur since all byte values are valid characters.";
+html_clause "mbstowcs#1" "The mbstowcs() function shall convert a sequence of characters that begins in the initial shift state from the array pointed to by s into a sequence of corresponding wide-character codes and shall store not more than n wide-character codes into the array point";
+html_clause "mbstowcs#2" "No characters that follow a null byte (which is converted into a wide-character code with value 0) shall be examined or converted.";
+html_clause "mbstowcs#3" "Each character shall be converted as if by a call to mbtowc(), except that the shift state of mbtowc() is not affected.";
+html_clause "mbstowcs#4" "No more than n elements shall be modified in the array pointed to by pwcs.";
+html_clause "mbstowcs#5" "The behavior of this function shall be affected by the LC_CTYPE category of the current locale.";
+html_clause "mbstowcs#6" "[XSI] If pwcs is a null pointer, mbstowcs() shall return the length required to convert the entire array regardless of the value of n, but no values are stored.";

@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_rwlock_clockrdlock.html
+html_synopsis "pthread_rwlock_clockrdlock" "#include <pthread.h>\n\n\n\nint pthread_rwlock_clockrdlock(pthread_rwlock_t *restrict rwlock,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 clockid_t clock_id, const struct timespec *restrict\nabstime);\n\nint pthread_rwlock_timedrdlock(pthread_rwlock_t *restrict rwlock,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict abstime);";
+html_errno "pthread_rwlock_clockrdlock" "[ETIMEDOUT]": "The lock could not be acquired before the specified timeout expired.";
+html_errno "pthread_rwlock_clockrdlock" "[EAGAIN]": "The read lock could not be acquired because the maximum number of read locks for lock would be exceeded.";
+html_errno "pthread_rwlock_clockrdlock" "[EDEADLK]": "A deadlock condition was detected or the calling thread already holds a write lock on rwlock.";
+html_errno "pthread_rwlock_clockrdlock" "[EINVAL]": "The abstime nanosecond value is less than zero or greater than or equal to 1000 million, or the pthread_rwlock_clockrdlock() function was passed an invalid or unsupported clock_id value.";
+html_clause "pthread_rwlock_clockrdlock#1" "The pthread_rwlock_clockrdlock() and pthread_rwlock_timedrdlock() functions shall apply a read lock to the read-write lock referenced by rwlock as in the pthread_rwlock_rdlock() function.";
+html_clause "pthread_rwlock_clockrdlock#2" "However, if the lock cannot be acquired without waiting for other threads to unlock the lock, this wait shall be terminated when the specified timeout expires.";
+html_clause "pthread_rwlock_clockrdlock#3" "The timeout shall expire when the absolute time specified by abstime passes, as measured by the clock on which timeouts are based (that is, when the value of that clock equals or exceeds abstime), or if the absolute time specified by abstime has already been p";
+html_clause "pthread_rwlock_clockrdlock#4" "For pthread_rwlock_timedrdlock(), the timeout shall be based on the CLOCK_REALTIME clock.";
+html_clause "pthread_rwlock_clockrdlock#5" "For pthread_rwlock_clockrdlock(), the timeout shall be based on the clock specified by the clock_id argument.";
+html_clause "pthread_rwlock_clockrdlock#6" "The resolution of the timeout shall be the resolution of the clock on which it is based.";
+html_clause "pthread_rwlock_clockrdlock#7" "Implementations shall support passing CLOCK_REALTIME and CLOCK_MONOTONIC to pthread_rwlock_clockrdlock() as the clock_id argument.";
+html_clause "pthread_rwlock_clockrdlock#8" "Under no circumstances shall the function fail with a timeout if the lock can be acquired immediately.";
+html_clause "pthread_rwlock_clockrdlock#9" "If a signal that causes a signal handler to be executed is delivered to a thread blocked on a read-write lock via a call to pthread_rwlock_clockrdlock() or pthread_rwlock_timedrdlock(), upon return from the signal handler the thread shall resume waiting for th";

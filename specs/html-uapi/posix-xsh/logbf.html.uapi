@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: logbf.html
+html_synopsis "logbf" "#include <math.h>\n\n\n\ndouble logb(double x);\n\nfloat logbf(float x);\n\nlong double logbl(long double x);";
+html_errno "logbf" "Pole Error": "[MX] The value of x is \u00b10. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is ";
+html_errno "logbf" "Pole Error": "The value of x is 0. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-ze";
+html_clause "logbf#1" "These functions shall compute the exponent of x, which is the integral part of logr |x|, as a signed floating-point value, for non-zero x, where r is the radix of the machine's floating-point arithmetic, which is the value of FLT_RADIX defined in the <float.h>";

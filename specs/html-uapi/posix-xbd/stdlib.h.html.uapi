@@ -1,0 +1,20 @@
+# POSIX.1-2024 XBD HTML denominator: stdlib.h.html
+html_synopsis "stdlib.h" "#include <stdlib.h>";
+html_symbol "stdlib.h" "EXIT_FAILURE": "Unsuccessful termination for exit(); [CX] the value shall be between 1 and 125 inclusive.";
+html_symbol "stdlib.h" "EXIT_SUCCESS": "Successful termination for exit(); the value shall be 0.";
+html_symbol "stdlib.h" "{RAND_MAX}": "Maximum value returned by rand(); at least 32767.";
+html_symbol "stdlib.h" "{MB_CUR_MAX}": "Maximum number of bytes in a character specified by the current locale (category LC_CTYPE ).";
+html_symbol "stdlib.h" "div_t": "Structure type returned by the div() function.";
+html_symbol "stdlib.h" "ldiv_t": "Structure type returned by the ldiv() function.";
+html_symbol "stdlib.h" "lldiv_t": "Structure type returned by the lldiv() function.";
+html_symbol "stdlib.h" "size_t": "As described in <stddef.h>.";
+html_symbol "stdlib.h" "wchar_t": "As described in <stddef.h>.";
+html_clause "stdlib.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "stdlib.h#2" "The <stdlib.h> header shall define the following macros which shall expand to integer constant expressions: EXIT_FAILURE Unsuccessful termination for exit(); [CX] the value shall be between 1 and 125 inclusive.";
+html_clause "stdlib.h#3" "EXIT_SUCCESS Successful termination for exit(); the value shall be 0.";
+html_clause "stdlib.h#4" "The <stdlib.h> header shall define the following macro which shall expand to a positive integer expression with type size_t: {MB_CUR_MAX} Maximum number of bytes in a character specified by the current locale (category LC_CTYPE ).";
+html_clause "stdlib.h#5" "[CX] In the POSIX locale the value of {MB_CUR_MAX} shall be 1.";
+html_clause "stdlib.h#6" "The <stdlib.h> header shall define NULL as described in <stddef.h>.";
+html_clause "stdlib.h#7" "The <stdlib.h> header shall define the following data types through typedef: div_t Structure type returned by the div() function.";
+html_clause "stdlib.h#8" "[CX] In addition, the <stdlib.h> header shall define the following symbolic constants and macros as described in <sys/wait.h>: WCOREDUMP WEXITSTATUS WIFEXITED WIFSIGNALED WIFSTOPPED WNOHANG WSTOPSIG WTERMSIG WUNTRACED [CX] The <stdlib.h> header shall define th";
+html_clause "stdlib.h#9" "Function prototypes shall be provided.";

@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: getservbyport.html
+html_synopsis "getservbyport" "#include <netdb.h>\n\n\n\nvoid endservent(void);\n\nstruct servent *getservbyname(const char *name, const char *proto);\n\nstruct servent *getservbyport(int port, const char *proto);\n\nstruct servent *getservent(void);\n\nvoid setservent(int stayopen);";
+html_errno "getservbyport" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getservbyport" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "getservbyport#1" "These functions shall retrieve information about network services.";
+html_clause "getservbyport#2" "The setservent() function shall open a connection to the database, and set the next entry to the first entry.";
+html_clause "getservbyport#3" "If the stayopen argument is non-zero, the net database shall not be closed after each call to the getservent() function (either directly, or indirectly through one of the other getserv*() functions), and the implementation may maintain an open file descriptor ";
+html_clause "getservbyport#4" "If a file descriptor is used, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";
+html_clause "getservbyport#5" "The getservent() function shall read the next entry of the database, opening and closing a connection to the database as necessary.";
+html_clause "getservbyport#6" "The getservbyname() function shall search the database from the beginning and find the first entry for which the service name specified by name matches the s_name member and the protocol name specified by proto matches the s_proto member, opening and closing a";
+html_clause "getservbyport#7" "If proto is a null pointer, any value of the s_proto member shall be matched.";
+html_clause "getservbyport#8" "The getservbyport() function shall search the database from the beginning and find the first entry for which the port specified by port matches the s_port member and the protocol name specified by proto matches the s_proto member, opening and closing a connect";
+html_clause "getservbyport#9" "If proto is a null pointer, any value of the s_proto member shall be matched.";
+html_clause "getservbyport#10" "The port argument shall be a value obtained by converting a uint16_t in network byte order to int.";
+html_clause "getservbyport#11" "The getservbyname(), getservbyport(), and getservent() functions shall each return a pointer to a servent structure, the members of which shall contain the fields of an entry in the network services database.";
+html_clause "getservbyport#12" "The endservent() function shall close the database, releasing any open file descriptor.";

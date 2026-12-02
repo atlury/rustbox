@@ -1,0 +1,28 @@
+# POSIX.1-2024 XSH HTML denominator: fchmodat.html
+html_synopsis "fchmodat" "#include <sys/stat.h>\n\n\n\nint chmod(const char *path, mode_t mode);\n\n\n\n[OH] #include\n<fcntl.h>\n\n\n\nint fchmodat(int fd, const char *path, mode_t mode, int\nflag);";
+html_errno "fchmodat" "[EACCES]": "Search permission is denied on a component of the path prefix.";
+html_errno "fchmodat" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "fchmodat" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "fchmodat" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "fchmodat" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "fchmodat" "[EPERM]": "The effective user ID does not match the owner of the file and the process does not have appropriate privileges.";
+html_errno "fchmodat" "[EROFS]": "The named file resides on a read-only file system.";
+html_errno "fchmodat" "[EACCES]": "The access mode of the open file description associated with fd is not O_SEARCH and the permissions of the directory underlying fd do not permit directory searches.";
+html_errno "fchmodat" "[EBADF]": "The path argument does not specify an absolute path and the fd argument is neither AT_FDCWD nor a valid file descriptor open for reading or searching.";
+html_errno "fchmodat" "[ENOTDIR]": "The path argument is not an absolute path and fd is a file descriptor associated with a non-directory file.";
+html_errno "fchmodat" "[EINTR]": "A signal was caught during execution of the function.";
+html_errno "fchmodat" "[EINVAL]": "The value of the mode argument, ignoring read-only st_mode bits (see the DESCRIPTION), is invalid.";
+html_errno "fchmodat" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "fchmodat" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "fchmodat" "[EINVAL]": "The value of the flag argument is invalid.";
+html_errno "fchmodat" "[EOPNOTSUPP]": "The AT_SYMLINK_NOFOLLOW bit is set in the flag argument, path names a symbolic link, and the system does not support changing the mode of a symbolic link.";
+html_clause "fchmodat#1" "The chmod() function shall change S_ISUID, S_ISGID, [XSI] S_ISVTX, and the file permission bits of the file named by the pathname pointed to by the path argument to the corresponding bits in the mode argument.";
+html_clause "fchmodat#2" "If any bits that can be set in the st_mode value returned by lstat() or stat() but cannot be changed using chmod(), such as the bits that are used to encode the file type, are set in the mode argument, these read-only st_mode bits shall be ignored.";
+html_clause "fchmodat#3" "If the effective user ID of the process does not match the owner of the file and the process does not have appropriate privileges, the chmod() function shall fail.";
+html_clause "fchmodat#4" "If the calling process does not have appropriate privileges, and if the group ID of the file does not match the effective group ID or one of the supplementary group IDs and if the file is a regular file, bit S_ISGID (set-group-ID on execution) in the file's mo";
+html_clause "fchmodat#5" "Upon successful completion, chmod() shall mark for update the last file status change timestamp of the file.";
+html_clause "fchmodat#6" "The fchmodat() function shall be equivalent to the chmod() function except in the case where path specifies a relative path.";
+html_clause "fchmodat#7" "If the access mode of the open file description associated with the file descriptor is not O_SEARCH, the function shall check whether directory searches are permitted using the current permissions of the directory underlying the file descriptor.";
+html_clause "fchmodat#8" "If the access mode is O_SEARCH, the function shall not perform the check.";
+html_clause "fchmodat#9" "If fchmodat() is passed the special value AT_FDCWD in the fd parameter, the current working directory shall be used.";
+html_clause "fchmodat#10" "If also flag is zero, the behavior shall be identical to a call to chmod().";

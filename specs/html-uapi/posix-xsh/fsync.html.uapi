@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: fsync.html
+html_synopsis "fsync" "[FSC]  #include <unistd.h>\n\n\n\nint fsync(int fildes);";
+html_errno "fsync" "[EBADF]": "The fildes argument is not a valid descriptor.";
+html_errno "fsync" "[EINTR]": "The fsync() function was interrupted by a signal.";
+html_errno "fsync" "[EINVAL]": "The fildes argument does not refer to a file on which this operation is possible.";
+html_errno "fsync" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_clause "fsync#1" "The fsync() function shall request that all data for the open file descriptor named by fildes is to be transferred to the storage device associated with the file described by fildes.";
+html_clause "fsync#2" "The fsync() function shall not return until the system has completed that action or until an error is detected.";
+html_clause "fsync#3" "[SIO] If _POSIX_SYNCHRONIZED_IO is defined, the fsync() function shall force all currently queued I/O operations associated with the file indicated by file descriptor fildes to the synchronized I/O completion state.";
+html_clause "fsync#4" "All I/O operations shall be completed as defined for synchronized I/O file integrity completion.";

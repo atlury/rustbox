@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawn_file_actions_addopen.html
+html_synopsis "posix_spawn_file_actions_addopen" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawn_file_actions_addclose(posix_spawn_file_actions_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *file_actions, int fildes);\n\nint posix_spawn_file_actions_addopen(posix_spawn_file_actions_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict file_actions, int fildes,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const char *restrict path, int oflag, mode_t\nmode);";
+html_errno "posix_spawn_file_actions_addopen" "[EBADF]": "The value specified by fildes is negative or greater than or equal to {OPEN_MAX}.";
+html_errno "posix_spawn_file_actions_addopen" "[EBADF]": "The value specified by fildes is negative.";
+html_errno "posix_spawn_file_actions_addopen" "[ENOMEM]": "Insufficient memory exists to add to the spawn file actions object.";
+html_errno "posix_spawn_file_actions_addopen" "[EINVAL]": "The value specified by file_actions is invalid.";
+html_clause "posix_spawn_file_actions_addopen#1" "These functions shall add a close or open action to a spawn file actions object.";
+html_clause "posix_spawn_file_actions_addopen#2" "A spawn file actions object, when passed to posix_spawn() or posix_spawnp(), shall specify how the set of open file descriptors in the calling process is transformed into a set of potentially open file descriptors for the spawned process.";
+html_clause "posix_spawn_file_actions_addopen#3" "This transformation shall be as if the specified sequence of actions was performed exactly once, in the context of the spawned process (prior to execution of the new process image), in the order in which the actions were added to the object; additionally, when";
+html_clause "posix_spawn_file_actions_addopen#4" "The posix_spawn_file_actions_addclose() function shall add a close action to the object referenced by file_actions that shall cause the file descriptor fildes to be closed (as if close(fildes) had been called) when a new process is spawned using this file acti";
+html_clause "posix_spawn_file_actions_addopen#5" "The posix_spawn_file_actions_addopen() function shall add an open action to the object referenced by file_actions that shall cause the file named by path to be opened (as if open(path, oflag, mode) had been called, and the returned file descriptor, if not fild";
+html_clause "posix_spawn_file_actions_addopen#6" "If fildes was already an open file descriptor, it shall be closed before the new file is opened.";
+html_clause "posix_spawn_file_actions_addopen#7" "A relative path shall be interpreted in relation to the working directory determined by any prior actions.";
+html_clause "posix_spawn_file_actions_addopen#8" "The string pointed to by path shall be copied by the posix_spawn_file_actions_addopen() function.";

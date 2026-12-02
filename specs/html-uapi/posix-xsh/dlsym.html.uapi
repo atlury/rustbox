@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: dlsym.html
+html_synopsis "dlsym" "#include <dlfcn.h>\n\n\n\nvoid *dlsym(void *restrict handle, const char *restrict name);";
+html_clause "dlsym#1" "The dlsym() function shall obtain the address of a symbol (a function identifier or a data object identifier) defined in the symbol table identified by the handle argument.";
+html_clause "dlsym#2" "The dlsym() function shall search for the named symbol in the symbol table referenced by handle.";
+html_clause "dlsym#3" "If the symbol table was created with lazy loading (see RTLD_LAZY in dlopen()), load ordering shall be used in dlsym() operations to relocate executable object files needed to resolve the symbol.";
+html_clause "dlsym#4" "The symbol resolution algorithm used shall be dependency order as described in dlopen().";

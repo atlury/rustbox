@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: ctype.h.html
+html_synopsis "ctype.h" "#include <ctype.h>";
+html_clause "ctype.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "ctype.h#2" "The <ctype.h> header shall define the locale_t type as described in <locale.h>, representing a locale object.";
+html_clause "ctype.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "ctype.h#4" "Function prototypes shall be provided for use with ISO C standard compilers.";

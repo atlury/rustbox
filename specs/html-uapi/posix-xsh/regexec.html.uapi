@@ -1,0 +1,26 @@
+# POSIX.1-2024 XSH HTML denominator: regexec.html
+html_synopsis "regexec" "#include <regex.h>\n\n\n\nint regcomp(regex_t *restrict preg, const char *restrict pattern,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int cflags);\n\nsize_t regerror(int errcode, const regex_t *restrict preg,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char *restrict errbuf, size_t errbuf_size);\n\nint regexec(const regex_t *restrict preg, const char *restrict string,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t nmatch, regmatch_t pmatch[restrict], int\neflags);\n\nvoid regfree(regex_t *preg);";
+html_clause "regexec#1" "The regcomp() function shall compile the regular expression contained in the string pointed to by the pattern argument and place the results in the structure pointed to by preg.";
+html_clause "regexec#2" "If the REG_NOSUB flag was not set in cflags, then regcomp() shall set re_nsub to the number of parenthesized subexpressions (delimited by \"\\(\\)\" in basic regular expressions or \"()\" in extended regular expressions) found in pattern.";
+html_clause "regexec#3" "If it finds a match, regexec() shall return 0; otherwise, it shall return non-zero indicating either no match or an error.";
+html_clause "regexec#4" "Therefore, the <circumflex> character ('^'), when taken as a special character, shall not match the beginning of string.";
+html_clause "regexec#5" "Therefore, the <dollar-sign> ('$'), when taken as a special character, shall not match the end of string.";
+html_clause "regexec#6" "If nmatch is 0 or REG_NOSUB was set in the cflags argument to regcomp(), then regexec() shall ignore the pmatch argument.";
+html_clause "regexec#7" "Otherwise, the application shall ensure that the pmatch argument points to an array with at least nmatch elements, and regexec() shall fill in the elements of that array with offsets of the substrings of string that correspond to the parenthesized subexpressio";
+html_clause "regexec#8" "Unused elements of pmatch up to pmatch[nmatch-1] shall be filled with -1.";
+html_clause "regexec#9" "If there are more than nmatch subexpressions in pattern (pattern itself counts as a subexpression), then regexec() shall still do the match, but shall record only the first nmatch substrings.";
+html_clause "regexec#10" "The following rules shall be used to determine which substrings to report in pmatch when matching regular expressions: If subexpression i in a regular expression is not contained within another subexpression, and it participated in the match several times, the";
+html_clause "regexec#11" "If subexpression i is not contained within another subexpression, and it did not participate in an otherwise successful match, the byte offsets in pmatch[i] shall be -1.";
+html_clause "regexec#12" "If subexpression i is contained within another subexpression j, and i is not contained within any other subexpression that is contained within j, and a match of subexpression j is reported in pmatch[j], then the match or non-match of subexpression i reported i";
+html_clause "regexec#13" "If subexpression i is contained in subexpression j, and the byte offsets in pmatch[j] are -1, then the pointers in pmatch[i] shall also be -1.";
+html_clause "regexec#14" "If subexpression i matched a zero-length string, then both byte offsets in pmatch[i] shall be the byte offset of the character or null terminator immediately following the zero-length string.";
+html_clause "regexec#15" "If REG_NEWLINE is not set in cflags, then a <newline> in pattern or string shall be treated as an ordinary character.";
+html_clause "regexec#16" "If REG_NEWLINE is set, then <newline> shall be treated as an ordinary character except as follows: A <newline> in string shall not be matched by a <period> outside a bracket expression or by any form of a non-matching list (see XBD 9.";
+html_clause "regexec#17" "A <circumflex> ('^') in pattern, when used to specify expression anchoring (see XBD 9.3.8 BRE Expression Anchoring), shall match the zero-length string immediately after a <newline> in string, regardless of the setting of REG_NOTBOL.";
+html_clause "regexec#18" "A <dollar-sign> ('$') in pattern, when used to specify expression anchoring, shall match the zero-length string immediately before a <newline> in string, regardless of the setting of REG_NOTEOL.";
+html_clause "regexec#19" "The regfree() function shall free any memory allocated by regcomp() associated with preg.";
+html_clause "regexec#20" "The regfree() function shall not modify errno if preg was previously returned by regcomp() and not yet freed.";
+html_clause "regexec#21" "It generates a string corresponding to the value of the errcode argument, which the application shall ensure is the last non-zero value returned by regcomp() or regexec() with the given value of preg.";
+html_clause "regexec#22" "If the errbuf_size argument is not 0, regerror() shall place the generated string into the buffer of size errbuf_size bytes pointed to by errbuf.";
+html_clause "regexec#23" "If the string (including the terminating null) cannot fit in the buffer, regerror() shall truncate the string and null-terminate the result.";
+html_clause "regexec#24" "If errbuf_size is 0, regerror() shall ignore the errbuf argument, and return the size of the buffer needed to hold the generated string.";

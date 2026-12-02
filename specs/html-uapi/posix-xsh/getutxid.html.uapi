@@ -1,0 +1,22 @@
+# POSIX.1-2024 XSH HTML denominator: getutxid.html
+html_synopsis "getutxid" "[XSI]  #include <utmpx.h>\n\n\n\nvoid endutxent(void);\n\nstruct utmpx *getutxent(void);\n\nstruct utmpx *getutxid(const struct utmpx *id);\n\nstruct utmpx *getutxline(const struct utmpx *line);\n\nstruct utmpx *pututxline(const struct utmpx *utmpx);\n\nvoid setutxent(void);";
+html_errno "getutxid" "[EPERM]": "The process does not have appropriate privileges.";
+html_clause "getutxid#1" "These functions shall provide access to the user accounting database.";
+html_clause "getutxid#2" "The getutxent() function shall read the next entry from the user accounting database.";
+html_clause "getutxid#3" "If the database is not already open, it shall open it.";
+html_clause "getutxid#4" "If it reaches the end of the database, it shall fail.";
+html_clause "getutxid#5" "The getutxid() function shall search forward from the current point in the database.";
+html_clause "getutxid#6" "If the ut_type value of the utmpx structure pointed to by id is BOOT_TIME, OLD_TIME, or NEW_TIME, then it shall stop when it finds an entry with a matching ut_type value.";
+html_clause "getutxid#7" "If the ut_type value is INIT_PROCESS, LOGIN_PROCESS, USER_PROCESS, or DEAD_PROCESS, then it shall stop when it finds an entry whose type is one of these four and whose ut_id member matches the ut_id member of the utmpx structure pointed to by id.";
+html_clause "getutxid#8" "If the end of the database is reached without a match, getutxid() shall fail.";
+html_clause "getutxid#9" "The getutxline() function shall search forward from the current point in the database until it finds an entry of the type LOGIN_PROCESS or USER_PROCESS which also has a ut_line value matching that in the utmpx structure pointed to by line.";
+html_clause "getutxid#10" "If the end of the database is reached without a match, getutxline() shall fail.";
+html_clause "getutxid#11" "For this reason, to use getutxline() to search for multiple occurrences, the application shall zero out the static data after each success, or getutxline() may return a pointer to the same utmpx structure.";
+html_clause "getutxid#12" "The implicit read done by pututxline() (if it finds that it is not already at the correct place in the user accounting database) shall not modify the static structure returned by getutxent(), getutxid(), or getutxline(), if the application has modified this st";
+html_clause "getutxid#13" "Other members of the entry shall contain meaningful data based on the value of the ut_type member as follows: ut_type Member Other Members with Meaningful Data EMPTY No others BOOT_TIME ut_tv OLD_TIME ut_tv NEW_TIME ut_tv USER_PROCESS ut_id, ut_user (login nam";
+html_clause "getutxid#14" "If the process has appropriate privileges, the pututxline() function shall write out the structure into the user accounting database.";
+html_clause "getutxid#15" "It shall search for a record as if by getutxid() that satisfies the request.";
+html_clause "getutxid#16" "If this search succeeds, then the entry shall be replaced.";
+html_clause "getutxid#17" "Otherwise, a new entry shall be made at the end of the user accounting database.";
+html_clause "getutxid#18" "The endutxent() function shall close the user accounting database.";
+html_clause "getutxid#19" "The setutxent() function shall reset the input to the beginning of the database.";

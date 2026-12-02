@@ -1,0 +1,23 @@
+# POSIX.1-2024 XSH HTML denominator: iconv.html
+html_synopsis "iconv" "#include <iconv.h>\n\n\n\nsize_t iconv(iconv_t cd, char **restrict inbuf,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t *restrict inbytesleft, char **restrict outbuf,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t *restrict outbytesleft);";
+html_errno "iconv" "[EILSEQ]": "Input conversion stopped due to an input byte that does not belong to the input codeset.";
+html_errno "iconv" "[E2BIG]": "Input conversion stopped due to lack of space in the output buffer.";
+html_errno "iconv" "[EINVAL]": "Input conversion stopped due to an incomplete character or shift sequence at the end of the input buffer.";
+html_errno "iconv" "[EBADF]": "The cd argument is not a valid open conversion descriptor.";
+html_clause "iconv#1" "The iconv() function shall convert the sequence of characters from one codeset, in the array specified by inbuf, into a sequence of corresponding characters in another codeset, in the array specified by outbuf.";
+html_clause "iconv#2" "When iconv() is called in this way, and if outbuf is not a null pointer or a pointer to a null pointer, and outbytesleft points to a positive value, iconv() shall place, into the output buffer, the byte sequence to change the output buffer to its initial shift";
+html_clause "iconv#3" "If the output buffer is not large enough to hold the entire reset sequence, iconv() shall fail and set errno to [E2BIG].";
+html_clause "iconv#4" "If a sequence of input bytes does not form a valid character or shift sequence in the input codeset: If the //IGNORE indicator suffix was specified when the conversion descriptor cd was opened and the byte sequence is immediately followed by a valid character ";
+html_clause "iconv#5" "This shall not be treated as an error.";
+html_clause "iconv#6" "If the //IGNORE indicator suffix was not specified when the conversion descriptor cd was opened, conversion shall stop after the previous successfully converted character or shift sequence.";
+html_clause "iconv#7" "If the input buffer ends with an incomplete character or shift sequence, conversion shall stop after the previous successfully converted bytes.";
+html_clause "iconv#8" "If the output buffer is not large enough to hold the entire converted input, conversion shall stop just prior to the input bytes that would cause the output buffer to overflow.";
+html_clause "iconv#9" "The variable pointed to by inbuf shall be updated to point to the byte following the last byte successfully used in the conversion.";
+html_clause "iconv#10" "The value pointed to by inbytesleft shall be decremented to reflect the number of bytes still not converted in the input buffer.";
+html_clause "iconv#11" "The variable pointed to by outbuf shall be updated to point to the byte following the last byte of converted output data.";
+html_clause "iconv#12" "The value pointed to by outbytesleft shall be decremented to reflect the number of bytes still available in the output buffer.";
+html_clause "iconv#13" "For state-dependent encodings, the conversion descriptor shall be updated to reflect the shift state in effect at the end of the last successfully converted byte sequence.";
+html_clause "iconv#14" "If iconv() encounters a character in the input buffer that is valid, but for which an identical character does not exist in the output codeset: If either the //IGNORE or the //NON_IDENTICAL_DISCARD indicator suffix was specified when the conversion descriptor ";
+html_clause "iconv#15" "If the //TRANSLIT indicator suffix was specified when the conversion descriptor cd was opened, an implementation-defined transliteration shall be performed, if possible, to convert the character into one or more characters of the output codeset that best resem";
+html_clause "iconv#16" "The character shall be counted as one character in the return value of the iconv() call, regardless of the number of output characters.";
+html_clause "iconv#17" "If no indicator suffix was specified when the conversion descriptor cd was opened, or the //TRANSLIT indicator suffix was specified but no transliteration of the character is possible, iconv() shall perform an implementation-defined conversion on the character";

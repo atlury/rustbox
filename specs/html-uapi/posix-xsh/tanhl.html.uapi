@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: tanhl.html
+html_synopsis "tanhl" "#include <math.h>\n\n\n\ndouble tanh(double x);\n\nfloat tanhf(float x);\n\nlong double tanhl(long double x);";
+html_errno "tanhl" "Range Error": "[MX] The value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCE";
+html_clause "tanhl#1" "These functions shall compute the hyperbolic tangent of their argument x.";

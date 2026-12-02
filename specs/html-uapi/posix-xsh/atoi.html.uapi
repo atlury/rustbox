@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: atoi.html
+html_synopsis "atoi" "#include <stdlib.h>\n\n\n\nint atoi(const char *str);";
+html_clause "atoi#1" "The call atoi(str) shall be equivalent to: (int) strtol(str, (char **)NULL, 10) except that the handling of errors may differ.";

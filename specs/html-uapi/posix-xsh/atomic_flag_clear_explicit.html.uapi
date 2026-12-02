@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_flag_clear_explicit.html
+html_synopsis "atomic_flag_clear_explicit" "#include <stdatomic.h>\n\n\n\nvoid atomic_flag_clear(volatile atomic_flag *object);\n\nvoid atomic_flag_clear_explicit(volatile atomic_flag *object,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 memory_order order);";
+html_clause "atomic_flag_clear_explicit#1" "The atomic_flag_clear_explicit() function shall atomically place the atomic flag pointed to by object into the clear state.";
+html_clause "atomic_flag_clear_explicit#2" "Memory shall be affected according to the value of order, which the application shall ensure is not memory_order_acquire nor memory_order_acq_rel.";
+html_clause "atomic_flag_clear_explicit#3" "The atomic_flag_clear() function shall be equivalent to atomic_flag_clear_explicit() called with order set to memory_order_seq_cst.";

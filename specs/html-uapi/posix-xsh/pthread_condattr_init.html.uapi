@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_condattr_init.html
+html_synopsis "pthread_condattr_init" "#include <pthread.h>\n\n\n\nint pthread_condattr_destroy(pthread_condattr_t *attr);\n\nint pthread_condattr_init(pthread_condattr_t *attr);";
+html_errno "pthread_condattr_init" "[ENOMEM]": "Insufficient memory exists to initialize the condition variable attributes object.";
+html_clause "pthread_condattr_init#1" "The pthread_condattr_destroy() function shall destroy a condition variable attributes object; the object becomes, in effect, uninitialized.";
+html_clause "pthread_condattr_init#2" "The pthread_condattr_init() function shall initialize a condition variable attributes object attr with the default value for all of the attributes defined by the implementation.";
+html_clause "pthread_condattr_init#3" "After a condition variable attributes object has been used to initialize one or more condition variables, any function affecting the attributes object (including destruction) shall not affect any previously initialized condition variables.";

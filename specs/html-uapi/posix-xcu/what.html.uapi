@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: what.html
+html_synopsis what "[XSI]  what [-s] file...";
+html_opt what -s noarg "-s" "Write at most one identification string for each file. After locating and writing to standard output the identification string following the first pattern (if any) in a file, no further data shall be read from that file and the search shall";
+html_env what "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env what "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env what "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env what "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env what "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit what "0" "One or more matches were found and the output specified in STDOUT was successfully written to standard output.";
+html_exit what "1" "No matches were found or an error occurred.";
+html_subcmd what "file" "A pathname of a file to search.";
+html_clause what "what:DESCRIPTION#1" "The what utility shall search the given files for all occurrences of the pattern that get (see get) substitutes for the %Z% keyword (\"@(#)\").";
+html_clause what "what:DESCRIPTION#2" "The what utility shall write to standard output the identification string that follows up to, but not including, the first occurrence of one of the following: <double-quote> ('\"' ), <greater-than-sign> ('>'), <newline>, <backslash> ('\\\\'), <NUL> ('\\0'), or an ";
+html_clause what "what:DESCRIPTION#3" "If not at end-of-file, the what utility shall then look for the next occurrence of \"@(#)\" after one of those characters.";
+html_clause what "what:OPTIONS#1" "The what utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause what "what:OPTIONS#2" "The following option shall be supported: -s Write at most one identification string for each file.";
+html_clause what "what:OPTIONS#3" "After locating and writing to standard output the identification string following the first pattern (if any) in a file, no further data shall be read from that file and the search shall recommence from the beginning of the next file, if any.";
+html_clause what "what:OPERANDS#1" "The following operands shall be supported: file A pathname of a file to search.";
+html_example what 1 "char ident[] = \"@(#)identification information\";";
+html_example what 2 "what f.c f.o a.out";
+html_example what 3 "f.c:\n    identification information\n    ...\nf.o:\n    identification information\n    ...\na.out:\n    identification information\n    ...";

@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: mbtowc.html
+html_synopsis "mbtowc" "#include <stdlib.h>\n\n\n\nint mbtowc(wchar_t *restrict pwc, const char *restrict s, size_t n);";
+html_errno "mbtowc" "[EILSEQ]": "[CX] An invalid character sequence is detected. In the POSIX locale an [EILSEQ] error cannot occur since all byte values are valid characters.";
+html_clause "mbtowc#1" "If s is not a null pointer, mbtowc() shall determine the number of bytes that constitute the character pointed to by s.";
+html_clause "mbtowc#2" "It shall then determine the wide-character code for the value of type wchar_t that corresponds to that character.";
+html_clause "mbtowc#3" "(The value of the wide-character code corresponding to the null byte is 0.) If the character is valid and pwc is not a null pointer, mbtowc() shall store the wide-character code in the object pointed to by pwc.";
+html_clause "mbtowc#4" "For a state-dependent encoding, this function shall be placed into its initial state at program startup and can be returned to that state by a call for which its character pointer argument, s, is a null pointer.";
+html_clause "mbtowc#5" "Subsequent calls with s as other than a null pointer shall cause the internal state of the function to be altered as necessary.";
+html_clause "mbtowc#6" "A call with s as a null pointer shall cause this function to return a non-zero value if encodings have state dependency, and 0 otherwise.";
+html_clause "mbtowc#7" "If the implementation employs special bytes to change the shift state, these bytes shall not produce separate wide-character codes, but shall be grouped with an adjacent character.";
+html_clause "mbtowc#8" "At most n bytes of the array pointed to by s shall be examined.";
+html_clause "mbtowc#9" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls mbtowc().";
+html_clause "mbtowc#10" "The mbtowc() function [CX] need not be thread-safe; however, it shall avoid data races with all other functions.";

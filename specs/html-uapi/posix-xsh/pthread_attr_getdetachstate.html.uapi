@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_getdetachstate.html
+html_synopsis "pthread_attr_getdetachstate" "#include <pthread.h>\n\n\n\nint pthread_attr_getdetachstate(const pthread_attr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *detachstate);\n\nint pthread_attr_setdetachstate(pthread_attr_t *attr, int detachstate);";
+html_errno "pthread_attr_getdetachstate" "[EINVAL]": "The value of detachstate was not valid";
+html_clause "pthread_attr_getdetachstate#1" "The pthread_attr_getdetachstate() and pthread_attr_setdetachstate() functions, respectively, shall get and set the detachstate attribute in the attr object.";
+html_clause "pthread_attr_getdetachstate#2" "For pthread_attr_getdetachstate(), detachstate shall be set to either PTHREAD_CREATE_DETACHED or PTHREAD_CREATE_JOINABLE.";
+html_clause "pthread_attr_getdetachstate#3" "For pthread_attr_setdetachstate(), the application shall set detachstate to either PTHREAD_CREATE_DETACHED or PTHREAD_CREATE_JOINABLE.";
+html_clause "pthread_attr_getdetachstate#4" "A value of PTHREAD_CREATE_DETACHED shall cause all threads created with attr to be in the detached state, whereas using a value of PTHREAD_CREATE_JOINABLE shall cause all threads created with attr to be in the joinable state.";
+html_clause "pthread_attr_getdetachstate#5" "The default value of the detachstate attribute shall be PTHREAD_CREATE_JOINABLE.";

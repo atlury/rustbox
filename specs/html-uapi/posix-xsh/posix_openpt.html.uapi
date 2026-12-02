@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: posix_openpt.html
+html_synopsis "posix_openpt" "[XSI]  #include <stdlib.h>\n\n\n\nint posix_openpt(int oflag);";
+html_errno "posix_openpt" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "posix_openpt" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "posix_openpt" "[EINVAL]": "The value of oflag is not valid.";
+html_errno "posix_openpt" "[EAGAIN]": "Out of pseudo-terminal resources.";
+html_clause "posix_openpt#1" "The posix_openpt() function shall establish a connection between a manager device for a pseudo-terminal and a file descriptor.";
+html_clause "posix_openpt#2" "The file descriptor shall be allocated as described in 2.6 File Descriptor Allocation and can be used by other I/O functions that refer to that pseudo-terminal.";
+html_clause "posix_openpt#3" "The file status flags and file access modes of the open file description shall be set according to the value of oflag.";
+html_clause "posix_openpt#4" "O_NOCTTY If set posix_openpt() shall not cause the terminal device to become the controlling terminal for the process.";

@@ -1,0 +1,25 @@
+# POSIX.1-2024 XBD HTML denominator: fmtmsg.h.html
+html_synopsis "fmtmsg.h" "[XSI]  #include <fmtmsg.h>";
+html_symbol "fmtmsg.h" "MM_HARD": "Source of the condition is hardware.";
+html_symbol "fmtmsg.h" "MM_SOFT": "Source of the condition is software.";
+html_symbol "fmtmsg.h" "MM_FIRM": "Source of the condition is firmware.";
+html_symbol "fmtmsg.h" "MM_APPL": "Condition detected by application.";
+html_symbol "fmtmsg.h" "MM_UTIL": "Condition detected by utility.";
+html_symbol "fmtmsg.h" "MM_OPSYS": "Condition detected by operating system.";
+html_symbol "fmtmsg.h" "MM_RECOVER": "Recoverable error.";
+html_symbol "fmtmsg.h" "MM_NRECOV": "Non-recoverable error.";
+html_symbol "fmtmsg.h" "MM_HALT": "Error causing application to halt.";
+html_symbol "fmtmsg.h" "MM_ERROR": "Application has encountered a non-fatal fault.";
+html_symbol "fmtmsg.h" "MM_WARNING": "Application has detected unusual non-error condition.";
+html_symbol "fmtmsg.h" "MM_INFO": "Informative message.";
+html_symbol "fmtmsg.h" "MM_NOSEV": "No severity level provided for the message.";
+html_symbol "fmtmsg.h" "MM_PRINT": "Display message on standard error.";
+html_symbol "fmtmsg.h" "MM_CONSOLE": "Display message on system console.";
+html_symbol "fmtmsg.h" "MM_OK": "The function succeeded.";
+html_symbol "fmtmsg.h" "MM_NOTOK": "The function failed completely.";
+html_symbol "fmtmsg.h" "MM_NOMSG": "The function was unable to generate a message on standard error, but otherwise succeeded.";
+html_symbol "fmtmsg.h" "MM_NOCON": "The function was unable to generate a console message, but otherwise succeeded.";
+html_clause "fmtmsg.h#1" "The <fmtmsg.h> header shall define the following symbolic constants: MM_HARD Source of the condition is hardware.";
+html_clause "fmtmsg.h#2" "The <fmtmsg.h> header shall define the symbolic constants in the Identifier column, which shall have the type indicated in the Type column: Argument Type Null-Value Identifier label char * (char*)0 MM_NULLLBL severity int 0 MM_NULLSEV class long 0L MM_NULLMC t";
+html_clause "fmtmsg.h#3" "The following shall be declared as a function and may also be defined as a macro.";
+html_clause "fmtmsg.h#4" "A function prototype shall be provided.";

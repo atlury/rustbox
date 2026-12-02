@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: getgrgid_r.html
+html_synopsis "getgrgid_r" "#include <grp.h>\n\n\n\nstruct group *getgrgid(gid_t gid);\n\nint getgrgid_r(gid_t gid, struct group *grp, char *buffer,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t bufsize, struct group **result);";
+html_errno "getgrgid_r" "[EIO]": "An I/O error has occurred.";
+html_errno "getgrgid_r" "[EINTR]": "A signal was caught during getgrgid().";
+html_errno "getgrgid_r" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getgrgid_r" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "getgrgid_r" "[ERANGE]": "Insufficient storage was supplied via buffer and bufsize to contain the data to be referenced by the resulting group structure.";
+html_clause "getgrgid_r#1" "The getgrgid() function shall search the group database for an entry with a matching gid.";
+html_clause "getgrgid_r#2" "The getgrgid_r() function shall update the group structure pointed to by grp and store a pointer to that structure at the location pointed to by result.";
+html_clause "getgrgid_r#3" "The structure shall contain an entry from the group database with a matching gid.";
+html_clause "getgrgid_r#4" "A null pointer shall be returned at the location pointed to by result on error or if the requested entry is not found.";

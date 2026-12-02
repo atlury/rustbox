@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: insque.html
+html_synopsis "insque" "[XSI]  #include <search.h>\n\n\n\nvoid insque(void *element, void *pred);\n\nvoid remque(void *element);";
+html_clause "insque#1" "The insque() and remque() functions shall manipulate queues built from doubly-linked lists.";
+html_clause "insque#2" "An application using insque() or remque() shall ensure it defines a structure in which the first two members of the structure are pointers to the same type of structure, and any further members are application-specific.";
+html_clause "insque#3" "The insque() function shall insert the element pointed to by element into a queue immediately after the element pointed to by pred.";
+html_clause "insque#4" "The remque() function shall remove the element pointed to by element from a queue.";
+html_clause "insque#5" "If the queue is to be used as a linear list, invoking insque(&element, NULL), where element is the initial element of the queue, shall initialize the forward and backward pointers of element to null pointers.";
+html_clause "insque#6" "If the queue is to be used as a circular list, the application shall ensure it initializes the forward pointer and the backward pointer of the initial element of the queue to the element's own address.";

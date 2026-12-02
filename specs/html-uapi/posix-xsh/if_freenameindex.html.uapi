@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: if_freenameindex.html
+html_synopsis "if_freenameindex" "#include <net/if.h>\n\n\n\nvoid if_freenameindex(struct if_nameindex *ptr);";
+html_clause "if_freenameindex#1" "The if_freenameindex() function shall free the memory allocated by if_nameindex().";
+html_clause "if_freenameindex#2" "The ptr argument shall be a pointer that was returned by if_nameindex().";
+html_clause "if_freenameindex#3" "After if_freenameindex() has been called, the application shall not use the array of which ptr is the address.";
+html_clause "if_freenameindex#4" "The if_freenameindex() function shall not modify errno if ptr was previously returned by if_nameindex() and not yet freed.";

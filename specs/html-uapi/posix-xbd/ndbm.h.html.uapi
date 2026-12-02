@@ -1,0 +1,11 @@
+# POSIX.1-2024 XBD HTML denominator: ndbm.h.html
+html_synopsis "ndbm.h" "[XSI]  #include <ndbm.h>";
+html_symbol "ndbm.h" "DBM_INSERT": "Insertion of new entries only.";
+html_symbol "ndbm.h" "DBM_REPLACE": "Allow replacing existing entries.";
+html_clause "ndbm.h#1" "The <ndbm.h> header shall define the datum type as a structure, which shall include at least the following members: void *dptr A pointer to the application's data.";
+html_clause "ndbm.h#2" "The <ndbm.h> header shall define the size_t type as described in <stddef.h>.";
+html_clause "ndbm.h#3" "The <ndbm.h> header shall define the DBM type.";
+html_clause "ndbm.h#4" "The <ndbm.h> header shall define the following symbolic constants as possible values for the store_mode argument to dbm_store(): DBM_INSERT Insertion of new entries only.";
+html_clause "ndbm.h#5" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "ndbm.h#6" "Function prototypes shall be provided.";
+html_clause "ndbm.h#7" "int dbm_clearerr(DBM *); void dbm_close(DBM *); int dbm_delete(DBM *, datum); int dbm_error(DBM *); datum dbm_fetch(DBM *, datum); datum dbm_firstkey(DBM *); datum dbm_nextkey(DBM *); DBM *dbm_open(const char *, int, mode_t); int dbm_store(DBM *, datum, datum,";

@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: getdate_err.html
+html_synopsis "getdate_err" "[XSI]  #include <time.h>\n\n\n\nstruct tm *getdate(const char *string);";
+html_clause "getdate_err#1" "The getdate() function shall convert a string representation of a date or time into a broken-down time.";
+html_clause "getdate_err#2" "The following conversion specifications shall be supported: %% Equivalent to %.";
+html_clause "getdate_err#3" "In the POSIX locale, this shall be equivalent to %I:%M:%S %p.";
+html_clause "getdate_err#4" "When a century is not otherwise specified, values in the range [69,99] shall refer to years 1969 to 1999 inclusive, and values in the range [00,68] shall refer to years 2000 to 2068 inclusive.";
+html_clause "getdate_err#5" "If the timezone supplied by %Z is not the timezone that getdate() expects, an invalid input specification error shall result.";
+html_clause "getdate_err#6" "The match between the template and input specification performed by getdate() shall be case-insensitive.";
+html_clause "getdate_err#7" "Extra white space in either the template file or in string shall be ignored.";
+html_clause "getdate_err#8" "The following rules apply for converting the input specification into the internal format: If %Z is being scanned, then getdate() shall initialize the broken-down time to be the current time in the scanned timezone.";
+html_clause "getdate_err#9" "Otherwise, it shall initialize the broken-down time based on the current local time as if localtime() had been called.";
+html_clause "getdate_err#10" "If only the weekday is given, the day chosen shall be the day, starting with today and moving into the future, which first matches the named day.";
+html_clause "getdate_err#11" "If only the month (and no year) is given, the month chosen shall be the month, starting with the current month and moving into the future, which first matches the named month.";
+html_clause "getdate_err#12" "The first day of the month shall be assumed if no day is given.";
+html_clause "getdate_err#13" "If no hour, minute, and second are given, the current hour, minute, and second shall be assumed.";
+html_clause "getdate_err#14" "If no date is given, the hour chosen shall be the hour, starting with the current hour and moving into the future, which first matches the named hour.";

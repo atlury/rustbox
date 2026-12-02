@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: posix_devctl.html
+html_synopsis "posix_devctl" "[DC]  #include <devctl.h>\n\n\n\nint posix_devctl(int fildes, int dcmd, void *restrict dev_data_ptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t nbyte, int *restrict dev_info_ptr);";
+html_errno "posix_devctl" "[EBADF]": "The fildes argument is not a valid open file descriptor.";
+html_errno "posix_devctl" "[EINTR]": "The posix_devctl() function was interrupted by a signal.";
+html_errno "posix_devctl" "[EINVAL]": "The nbyte argument exceeds an implementation-defined maximum or is less than the minimum number of bytes required for this command.";
+html_errno "posix_devctl" "[EINVAL]": "The dcmd argument is not valid for this device.";
+html_errno "posix_devctl" "[ENOTTY]": "The fildes argument is not associated with a character special file that accepts control functions.";
+html_errno "posix_devctl" "[EPERM]": "The requesting process does not have the appropriate privilege to request the device to perform the specified command.";
+html_clause "posix_devctl#1" "The posix_devctl() function shall cause the device control command dcmd to be passed to the driver identified by fildes.";
+html_clause "posix_devctl#2" "Associated data shall be passed to and/or from the driver depending on direction information encoded in the dcmd argument or as implied in the dcmd argument by the design and implementation of the driver.";
+html_clause "posix_devctl#3" "If the dev_data_ptr argument is not a null pointer, it shall be a pointer to a buffer that is provided by the caller and that contains data bytes to be passed to the driver or provides space for receiving data bytes to be passed back from the driver, or both.";
+html_clause "posix_devctl#4" "If the data bytes are to be passed to the driver, at least nbyte bytes of associated data shall be made available to the driver; if the data bytes are to be passed from the driver, no more than nbyte bytes shall be passed.";
+html_clause "posix_devctl#5" "If dev_data_ptr is a null pointer, there shall be no data bytes passed between the caller and the driver other than the data specified in the rest of the arguments to posix_devctl() and in its return value.";

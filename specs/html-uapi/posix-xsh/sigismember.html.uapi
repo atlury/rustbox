@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: sigismember.html
+html_synopsis "sigismember" "[CX]  #include <signal.h>\n\n\n\nint sigismember(const sigset_t *set, int signo);";
+html_errno "sigismember" "[EINVAL]": "The signo argument is not a valid signal number, or is an unsupported signal number.";
+html_clause "sigismember#1" "The sigismember() function shall test whether the signal specified by signo is a member of the set pointed to by set.";

@@ -1,0 +1,19 @@
+# POSIX.1-2024 XBD HTML denominator: ftw.h.html
+html_synopsis "ftw.h" "[XSI]  #include <ftw.h>";
+html_symbol "ftw.h" "FTW_F": "Non-directory file.";
+html_symbol "ftw.h" "FTW_D": "Directory.";
+html_symbol "ftw.h" "FTW_DNR": "Directory without read permission.";
+html_symbol "ftw.h" "FTW_DP": "Directory with subdirectories visited.";
+html_symbol "ftw.h" "FTW_NS": "Unknown type; stat() failed.";
+html_symbol "ftw.h" "FTW_SL": "Symbolic link.";
+html_symbol "ftw.h" "FTW_SLN": "Symbolic link that names a nonexistent file.";
+html_symbol "ftw.h" "FTW_PHYS": "Physical walk, does not follow symbolic links. Otherwise, nftw() follows links but does not walk down any path that crosses itself.";
+html_symbol "ftw.h" "FTW_MOUNT": "The walk only reports files that have the same device ID as the starting directory and does not descend below directories that have a different device ID than the starting directory.";
+html_symbol "ftw.h" "FTW_XDEV": "The walk does not descend below directories that have a different device ID than the starting directory.";
+html_symbol "ftw.h" "FTW_DEPTH": "All subdirectories are visited before the directory itself.";
+html_symbol "ftw.h" "FTW_CHDIR": "The walk changes to each directory before reading it.";
+html_clause "ftw.h#1" "The <ftw.h> header shall define the FTW structure, which shall include at least the following members: int base int level The <ftw.h> header shall define the following symbolic constants for use as values of the third argument to the application-supplied funct";
+html_clause "ftw.h#2" "The <ftw.h> header shall define the following symbolic constants for use as values of the fourth argument to nftw(): FTW_PHYS Physical walk, does not follow symbolic links.";
+html_clause "ftw.h#3" "The following shall be declared as a function and may also be defined as a macro.";
+html_clause "ftw.h#4" "A function prototype shall be provided.";
+html_clause "ftw.h#5" "int nftw(const char *, int (*)(const char *, const struct stat *, int, struct FTW *), int, int); The <ftw.h> header shall define the stat structure and the symbolic names for st_mode and the file type test macros as described in <sys/stat.h>.";

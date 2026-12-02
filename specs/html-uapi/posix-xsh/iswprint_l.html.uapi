@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: iswprint_l.html
+html_synopsis "iswprint_l" "#include <wctype.h>\n\n\n\nint iswprint(wint_t wc);\n\n[CX]  int iswprint_l(wint_t wc, locale_t locale);";
+html_clause "iswprint_l#1" "The iswprint() [CX] and iswprint_l() functions shall test whether wc is a wide-character code representing a character of class print in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "iswprint_l#2" "The wc argument is a wint_t, the value of which the application shall ensure is a wide-character code corresponding to a valid character in the locale used by the function, or equal to the value of the macro WEOF.";

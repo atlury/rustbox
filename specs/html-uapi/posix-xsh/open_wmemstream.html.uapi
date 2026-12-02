@@ -1,0 +1,18 @@
+# POSIX.1-2024 XSH HTML denominator: open_wmemstream.html
+html_synopsis "open_wmemstream" "[CX]  #include <stdio.h>\n\n\n\nFILE *open_memstream(char **bufp, size_t *sizep);\n\n\n\n\n\n#include <wchar.h>\n\nFILE *open_wmemstream(wchar_t **bufp, size_t *sizep);";
+html_errno "open_wmemstream" "[EMFILE]": "{STREAM_MAX} streams are currently open in the calling process.";
+html_errno "open_wmemstream" "[EINVAL]": "bufp or sizep are NULL.";
+html_errno "open_wmemstream" "[EMFILE]": "{FOPEN_MAX} streams are currently open in the calling process.";
+html_errno "open_wmemstream" "[ENOMEM]": "Memory for the stream or the buffer could not be allocated.";
+html_clause "open_wmemstream#1" "The open_memstream() and open_wmemstream() functions shall create an I/O stream associated with a dynamically allocated memory buffer.";
+html_clause "open_wmemstream#2" "The stream shall be opened for writing and shall be seekable.";
+html_clause "open_wmemstream#3" "The stream associated with a call to open_memstream() shall be byte-oriented.";
+html_clause "open_wmemstream#4" "The stream associated with a call to open_wmemstream() shall be wide-oriented.";
+html_clause "open_wmemstream#5" "The stream shall maintain a current position in the allocated buffer and a current buffer length.";
+html_clause "open_wmemstream#6" "The position shall be initially set to zero (the start of the buffer).";
+html_clause "open_wmemstream#7" "Each write to the stream shall start at the current position and move this position by the number of successfully written bytes for open_memstream() or the number of successfully written wide characters for open_wmemstream().";
+html_clause "open_wmemstream#8" "The length shall be initially set to zero.";
+html_clause "open_wmemstream#9" "If a write moves the position to a value larger than the current length, the current length shall be set to this position.";
+html_clause "open_wmemstream#10" "In this case a null character for open_memstream() or a null wide character for open_wmemstream() shall be appended to the current buffer.";
+html_clause "open_wmemstream#11" "After a successful fflush() or fclose(), the pointer referenced by bufp shall contain the address of the buffer, and the variable pointed to by sizep shall contain the smaller of the current buffer length and the number of bytes for open_memstream(), or the nu";
+html_clause "open_wmemstream#12" "If it extends the buffer, the added buffer contents shall be set to null bytes for open_memstream(), or null wide characters for open_wmemstream(); if it does not extend the buffer, then if data is later written at this point, the buffer contents in the gap sh";

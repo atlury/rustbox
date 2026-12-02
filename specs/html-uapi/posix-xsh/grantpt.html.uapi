@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: grantpt.html
+html_synopsis "grantpt" "[XSI]  #include <stdlib.h>\n\n\n\nint grantpt(int fildes);";
+html_errno "grantpt" "[EACCES]": "The corresponding subsidiary pseudo-terminal device could not be accessed.";
+html_errno "grantpt" "[EBADF]": "The fildes argument is not a valid open file descriptor.";
+html_errno "grantpt" "[EINVAL]": "The fildes argument is not associated with a manager pseudo-terminal device.";
+html_clause "grantpt#1" "The grantpt() function shall change the mode and ownership of the subsidiary pseudo-terminal device associated with its manager pseudo-terminal counterpart.";
+html_clause "grantpt#2" "The user ID of the subsidiary shall be set to the real UID of the calling process and the group ID shall be set to an unspecified group ID.";
+html_clause "grantpt#3" "The permission mode of the subsidiary pseudo-terminal shall be set to readable and writable by the owner, and writable by the group.";

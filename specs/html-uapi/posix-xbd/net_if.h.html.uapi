@@ -1,0 +1,7 @@
+# POSIX.1-2024 XBD HTML denominator: net_if.h.html
+html_synopsis "net_if.h" "#include <net/if.h>";
+html_symbol "net_if.h" "IF_NAMESIZE": "Interface name length.";
+html_clause "net_if.h#1" "The <net/if.h> header shall define the if_nameindex structure, which shall include at least the following members: unsigned if_index Numeric index of the interface.";
+html_clause "net_if.h#2" "The <net/if.h> header shall define the following symbolic constant for the length of a buffer containing an interface name (including the terminating NULL character): IF_NAMESIZE Interface name length.";
+html_clause "net_if.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "net_if.h#4" "Function prototypes shall be provided.";

@@ -1,0 +1,25 @@
+# POSIX.1-2024 XSH HTML denominator: faccessat.html
+html_synopsis "faccessat" "#include <unistd.h>\n\n\n\nint access(const char *path, int amode);\n\n\n\n[OH] #include\n<fcntl.h>\n\n\n\nint faccessat(int fd, const char *path, int amode, int\nflag);";
+html_errno "faccessat" "[EACCES]": "Permission bits of the file mode do not permit the requested access, or search permission is denied on a component of the path prefix.";
+html_errno "faccessat" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "faccessat" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "faccessat" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "faccessat" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "faccessat" "[EROFS]": "Write access is requested for a file on a read-only file system.";
+html_errno "faccessat" "[EACCES]": "The access mode of the open file description associated with fd is not O_SEARCH and the permissions of the directory underlying fd do not permit directory searches.";
+html_errno "faccessat" "[EBADF]": "The path argument does not specify an absolute path and the fd argument is neither AT_FDCWD nor a valid file descriptor open for reading or searching.";
+html_errno "faccessat" "[ENOTDIR]": "The path argument is not an absolute path and fd is a file descriptor associated with a non-directory file.";
+html_errno "faccessat" "[EINVAL]": "The value of the amode argument is invalid.";
+html_errno "faccessat" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "faccessat" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "faccessat" "[ETXTBSY]": "Write access is requested for a pure procedure (shared text) file that is being executed.";
+html_errno "faccessat" "[EINVAL]": "The value of the flag argument is not valid.";
+html_clause "faccessat#1" "The access() function shall check the file named by the pathname pointed to by the path argument for accessibility according to the bit pattern contained in amode.";
+html_clause "faccessat#2" "The checks for accessibility (including directory permissions checked during pathname resolution) shall be performed using the real user ID in place of the effective user ID and the real group ID in place of the effective group ID.";
+html_clause "faccessat#3" "If any access permissions are checked, each shall be checked individually, as described in XBD 4.7 File Access Permissions, except that where that description refers to execute permission for a process with appropriate privileges, an implementation may indicat";
+html_clause "faccessat#4" "The faccessat() function, when called with a flag value of zero, shall be equivalent to the access() function, except in the case where path specifies a relative path.";
+html_clause "faccessat#5" "In this case the file whose accessibility is to be determined shall be located relative to the directory associated with the file descriptor fd instead of the current working directory.";
+html_clause "faccessat#6" "If the access mode of the open file description associated with the file descriptor is not O_SEARCH, the function shall check whether directory searches are permitted using the current permissions of the directory underlying the file descriptor.";
+html_clause "faccessat#7" "If the access mode is O_SEARCH, the function shall not perform the check.";
+html_clause "faccessat#8" "If faccessat() is passed the special value AT_FDCWD in the fd parameter, the current working directory shall be used and, if flag is zero, the behavior shall be identical to a call to access().";
+html_clause "faccessat#9" "Values for flag are constructed by a bitwise-inclusive OR of flags from the following list, defined in <fcntl.h>: AT_EACCESS The checks for accessibility (including directory permissions checked during pathname resolution) shall be performed using the effectiv";

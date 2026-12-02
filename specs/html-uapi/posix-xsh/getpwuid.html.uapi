@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: getpwuid.html
+html_synopsis "getpwuid" "#include <pwd.h>\n\n\n\nstruct passwd *getpwuid(uid_t uid);\n\nint getpwuid_r(uid_t uid, struct passwd *pwd, char *buffer,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t bufsize, struct passwd **result);";
+html_errno "getpwuid" "[EIO]": "An I/O error has occurred.";
+html_errno "getpwuid" "[EINTR]": "A signal was caught during getpwuid().";
+html_errno "getpwuid" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getpwuid" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "getpwuid" "[ERANGE]": "Insufficient storage was supplied via buffer and bufsize to contain the data to be referenced by the resulting passwd structure.";
+html_clause "getpwuid#1" "The getpwuid() function shall search the user database for an entry with a matching uid.";
+html_clause "getpwuid#2" "The getpwuid_r() function shall update the passwd structure pointed to by pwd and store a pointer to that structure at the location pointed to by result.";
+html_clause "getpwuid#3" "The structure shall contain an entry from the user database with a matching uid.";
+html_clause "getpwuid#4" "A null pointer shall be returned at the location pointed to by result on error or if the requested entry is not found.";

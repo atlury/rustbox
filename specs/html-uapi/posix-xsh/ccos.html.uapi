@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: ccos.html
+html_synopsis "ccos" "#include <complex.h>\n\n\n\ndouble complex ccos(double complex z);\n\nfloat complex ccosf(float complex z);\n\nlong double complex ccosl(long double complex z);";
+html_clause "ccos#1" "These functions shall compute the complex cosine of z.";

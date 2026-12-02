@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: fread.html
+html_synopsis "fread" "#include <stdio.h>\n\n\n\nsize_t fread(void *restrict ptr, size_t size, size_t nitems,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 FILE *restrict stream);";
+html_clause "fread#1" "The fread() function shall read into the array pointed to by ptr up to nitems elements whose size is specified by size in bytes, from the stream pointed to by stream.";
+html_clause "fread#2" "For each object, size calls shall be made to the fgetc() function and the results stored, in the order read, in an array of unsigned char exactly overlaying the object.";
+html_clause "fread#3" "The file position indicator for the stream (if defined) shall be advanced by the number of bytes successfully read.";
+html_clause "fread#4" "The last data access timestamp shall be marked for update by the first successful execution of fgetc(), fgets(), fread(), fscanf(), getc(), getchar(), getdelim(), getline(), or scanf() using stream that returns data not supplied by a prior call to ungetc().";

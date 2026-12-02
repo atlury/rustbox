@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: lldiv.html
+html_synopsis "lldiv" "#include <stdlib.h>\n\n\n\nldiv_t ldiv(long numer, long denom);\n\nlldiv_t lldiv(long long numer, long long denom);";
+html_clause "lldiv#1" "These functions shall compute the quotient and remainder of the division of the numerator numer by the denominator denom.";
+html_clause "lldiv#2" "If the result cannot be represented, the behavior is undefined; otherwise, quot * denom+rem shall equal numer.";

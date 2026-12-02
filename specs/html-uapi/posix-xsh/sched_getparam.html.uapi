@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: sched_getparam.html
+html_synopsis "sched_getparam" "[PS]  #include <sched.h>\n\n\n\nint sched_getparam(pid_t pid, struct sched_param *param);";
+html_errno "sched_getparam" "[EPERM]": "The requesting process does not have permission to obtain the scheduling parameters of the specified process.";
+html_errno "sched_getparam" "[ESRCH]": "No process can be found corresponding to that specified by pid.";
+html_clause "sched_getparam#1" "The sched_getparam() function shall return the scheduling parameters of a process specified by pid in the sched_param structure pointed to by param.";
+html_clause "sched_getparam#2" "If a process specified by pid exists, and if the calling process has permission, the scheduling parameters for the process whose process ID is equal to pid shall be returned.";
+html_clause "sched_getparam#3" "If pid is zero, the scheduling parameters for the calling process shall be returned.";

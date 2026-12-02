@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: difftime.html
+html_synopsis "difftime" "#include <time.h>\n\n\n\ndouble difftime(time_t time1, time_t time0);";
+html_clause "difftime#1" "The difftime() function shall compute the difference between two calendar times (as returned by time()): time1- time0.";

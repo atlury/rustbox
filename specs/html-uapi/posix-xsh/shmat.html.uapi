@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: shmat.html
+html_synopsis "shmat" "[XSI]  #include <sys/shm.h>\n\n\n\nvoid *shmat(int shmid, const void *shmaddr, int shmflg);";
+html_errno "shmat" "[EACCES]": "Operation permission is denied to the calling process; see 2.7 XSI Interprocess Communication.";
+html_errno "shmat" "[EINVAL]": "The value of shmid is not a valid shared memory identifier, the shmaddr is not a null pointer, and the value of ((char *)shmaddr - ((uintptr_t)shmaddr % SHMLBA)) is an illegal address for attaching sh";
+html_errno "shmat" "[EMFILE]": "The number of shared memory segments attached to the calling process would exceed the system-imposed limit.";
+html_errno "shmat" "[ENOMEM]": "The available data space is not large enough to accommodate the shared memory segment.";

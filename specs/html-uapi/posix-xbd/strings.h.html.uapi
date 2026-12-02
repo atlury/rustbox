@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: strings.h.html
+html_synopsis "strings.h" "#include <strings.h>";
+html_clause "strings.h#1" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "strings.h#2" "Function prototypes shall be provided for use with ISO C standard compilers.";
+html_clause "strings.h#3" "[XSI] int ffs(int); int ffsl(long); int ffsll(long long); int strcasecmp(const char *, const char *); int strcasecmp_l(const char *, const char *, locale_t); int strncasecmp(const char *, const char *, size_t); int strncasecmp_l(const char *, const char *, siz";
+html_clause "strings.h#4" "The <strings.h> header shall define the size_t type as described in <sys/types.h>.";

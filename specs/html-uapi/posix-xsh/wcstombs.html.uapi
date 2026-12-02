@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: wcstombs.html
+html_synopsis "wcstombs" "#include <stdlib.h>\n\n\n\nsize_t wcstombs(char *restrict s, const wchar_t *restrict pwcs,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);";
+html_errno "wcstombs" "[EILSEQ]": "[CX] A wide-character code does not correspond to a valid character.";
+html_clause "wcstombs#1" "The wcstombs() function shall convert the sequence of wide-character codes that are in the array pointed to by pwcs into a sequence of characters that begins in the initial shift state and store these characters into the array pointed to by s, stopping if a ch";
+html_clause "wcstombs#2" "Each wide-character code shall be converted as if by a call to wctomb(), except that the shift state of wctomb() shall not be affected.";
+html_clause "wcstombs#3" "The behavior of this function shall be affected by the LC_CTYPE category of the current locale.";
+html_clause "wcstombs#4" "No more than n bytes shall be modified in the array pointed to by s.";
+html_clause "wcstombs#5" "[CX] If s is a null pointer, wcstombs() shall return the length required to convert the entire array regardless of the value of n, but no values are stored.";

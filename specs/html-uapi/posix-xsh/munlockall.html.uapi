@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: munlockall.html
+html_synopsis "munlockall" "[ML]  #include <sys/mman.h>\n\n\n\nint mlockall(int flags);\n\nint munlockall(void);";
+html_errno "munlockall" "[EAGAIN]": "Some or all of the memory identified by the operation could not be locked when the call was made.";
+html_errno "munlockall" "[EINVAL]": "The flags argument is zero, or includes unimplemented flags.";
+html_errno "munlockall" "[ENOMEM]": "Locking all of the pages currently mapped into the address space of the process would exceed an implementation-defined limit on the amount of memory that the process may lock.";
+html_errno "munlockall" "[EPERM]": "The calling process does not have appropriate privileges to perform the requested operation.";
+html_clause "munlockall#1" "The mlockall() function shall cause all of the pages mapped by the address space of a process to be memory-resident until unlocked or until the process exits or execs another process image.";
+html_clause "munlockall#2" "The munlockall() function shall unlock all currently mapped pages of the address space of the process.";
+html_clause "munlockall#3" "Any pages that become mapped into the address space of the process after a call to munlockall() shall not be locked, unless there is an intervening call to mlockall() specifying MCL_FUTURE or a subsequent call to mlockall() specifying MCL_CURRENT.";
+html_clause "munlockall#4" "If pages mapped into the address space of the process are also mapped into the address spaces of other processes and are locked by those processes, the locks established by the other processes shall be unaffected by a call by this process to munlockall().";
+html_clause "munlockall#5" "Upon successful return from the mlockall() function that specifies MCL_CURRENT, all currently mapped pages of the address space of the process shall be memory-resident and locked.";
+html_clause "munlockall#6" "Upon return from the munlockall() function, all currently mapped pages of the address space of the process shall be unlocked with respect to the address space of the process.";

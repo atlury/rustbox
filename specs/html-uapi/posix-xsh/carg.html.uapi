@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: carg.html
+html_synopsis "carg" "#include <complex.h>\n\n\n\ndouble carg(double complex z);\n\nfloat cargf(float complex z);\n\nlong double cargl(long double complex z);";
+html_clause "carg#1" "These functions shall compute the argument (also called phase angle) of z, with a branch cut along the negative real axis.";

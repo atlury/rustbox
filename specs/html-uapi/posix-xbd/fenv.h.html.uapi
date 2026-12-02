@@ -1,0 +1,17 @@
+# POSIX.1-2024 XBD HTML denominator: fenv.h.html
+html_synopsis "fenv.h" "#include <fenv.h>";
+html_symbol "fenv.h" "fenv_t": "Represents the entire floating-point environment. The floating-point environment refers collectively to any floating-point status flags and control modes supported by the implementation.";
+html_symbol "fenv.h" "fexcept_t": "Represents the floating-point status flags collectively, including any status the implementation associates with the flags. A floating-point status flag is a system variable whose value is set (but never cleared) when a floating-point excep";
+html_clause "fenv.h#1" "The <fenv.h> header shall define the following data types through typedef: fenv_t Represents the entire floating-point environment.";
+html_clause "fenv.h#2" "The <fenv.h> header shall define each of the following macros if and only if the implementation supports the floating-point exception by means of the floating-point functions feclearexcept(), fegetexceptflag(), feraiseexcept(), fesetexceptflag(), and fetestexc";
+html_clause "fenv.h#3" "The defined macros shall expand to integer constant expressions with values that are bitwise-distinct.";
+html_clause "fenv.h#4" "FE_DIVBYZERO FE_INEXACT FE_INVALID FE_OVERFLOW FE_UNDERFLOW [MX] If the implementation supports the IEC 60559 Floating-Point option, all five macros shall be defined.";
+html_clause "fenv.h#5" "The <fenv.h> header shall define the macro FE_ALL_EXCEPT as the bitwise-inclusive OR of all floating-point exception macros defined by the implementation, if any.";
+html_clause "fenv.h#6" "If no such macros are defined, then the macro FE_ALL_EXCEPT shall be defined as zero.";
+html_clause "fenv.h#7" "The <fenv.h> header shall define each of the following macros if and only if the implementation supports getting and setting the represented rounding direction by means of the fegetround() and fesetround() functions.";
+html_clause "fenv.h#8" "The defined macros shall expand to integer constant expressions whose values are distinct non-negative values.";
+html_clause "fenv.h#9" "FE_DOWNWARD FE_TONEAREST FE_TOWARDZERO FE_UPWARD [MX] If the implementation supports the IEC 60559 Floating-Point option, all four macros shall be defined.";
+html_clause "fenv.h#10" "The <fenv.h> header shall define the following macro, which represents the default floating-point environment (that is, the one installed at program startup) and has type pointer to const-qualified fenv_t.";
+html_clause "fenv.h#11" "FE_DFL_ENV The following shall be declared as functions and may also be defined as macros.";
+html_clause "fenv.h#12" "Function prototypes shall be provided.";
+html_clause "fenv.h#13" "The pragma shall occur either outside external declarations or preceding all explicit declarations and statements inside a compound statement.";

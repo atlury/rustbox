@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: atexit.html
+html_synopsis "atexit" "#include <stdlib.h>\n\n\n\nint atexit(void (*func)(void));";
+html_clause "atexit#1" "The atexit() function shall register the function pointed to by func, to be called without arguments from exit(), or after return from the initial call to main(), or on the last thread termination.";

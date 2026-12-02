@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: sigqueue.html
+html_synopsis "sigqueue" "[CX]  #include <signal.h>\n\n\n\nint sigqueue(pid_t pid, int signo, union sigval value);";
+html_errno "sigqueue" "[EAGAIN]": "No resources are available to queue the signal. The process has already queued {SIGQUEUE_MAX} signals that are still pending at the receiver(s), or a system-wide resource limit has been exceeded.";
+html_errno "sigqueue" "[EINVAL]": "The value of the signo argument is an invalid or unsupported signal number.";
+html_errno "sigqueue" "[EPERM]": "The process does not have appropriate privileges to send the signal to the receiving process.";
+html_errno "sigqueue" "[ESRCH]": "The process pid does not exist.";
+html_clause "sigqueue#1" "The sigqueue() function shall cause the signal specified by signo to be sent with the value specified by value to the process specified by pid.";
+html_clause "sigqueue#2" "The sigqueue() function shall return immediately.";
+html_clause "sigqueue#3" "If SA_SIGINFO is set for signo and if the resources were available to queue the signal, the signal shall be queued and sent to the receiving process.";
+html_clause "sigqueue#4" "If SA_SIGINFO is not set for signo, then signo shall be sent at least once to the receiving process; it is unspecified whether value shall be sent to the receiving process as a result of this call.";
+html_clause "sigqueue#5" "If the value of pid causes signo to be generated for the sending process, and if signo is not blocked for the calling thread and if no other thread has signo unblocked or is waiting in a sigwait() function for signo, either signo or at least the pending, unblo";
+html_clause "sigqueue#6" "Should any multiple pending signals in the range SIGRTMIN to SIGRTMAX be selected for delivery, it shall be the lowest numbered one.";

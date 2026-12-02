@@ -1,0 +1,24 @@
+# POSIX.1-2024 XSH HTML denominator: send.html
+html_synopsis "send" "#include <sys/socket.h>\n\n\n\nssize_t send(int socket, const void *buffer, size_t length, int\nflags);";
+html_errno "send" "[EAGAIN] or [EWOULDBLOCK]": "The socket's file descriptor is marked O_NONBLOCK and the requested operation would block. See also SO_SNDTIMEO in 2.10.16 Use of Options.";
+html_errno "send" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "send" "[ECONNRESET]": "A connection was forcibly closed by a peer.";
+html_errno "send" "[EDESTADDRREQ]": "The socket is not connection-mode and no peer address is set.";
+html_errno "send" "[EINTR]": "A signal interrupted send() before any data was transmitted.";
+html_errno "send" "[EMSGSIZE]": "The message is too large to be sent all at once, as the socket requires.";
+html_errno "send" "[ENOTCONN]": "The socket is not connected.";
+html_errno "send" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "send" "[EOPNOTSUPP]": "The socket argument is associated with a socket that does not support one or more of the values set in flags.";
+html_errno "send" "[EPIPE]": "The socket is shut down for writing, or the socket is connection-mode and is no longer connected. In the latter case, and if the socket is of type SOCK_STREAM or SOCK_SEQPACKET and the MSG_NOSIGNAL fl";
+html_errno "send" "[EACCES]": "The calling process does not have appropriate privileges.";
+html_errno "send" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_errno "send" "[ENETDOWN]": "The local network interface used to reach the destination is down.";
+html_errno "send" "[ENETUNREACH]": "No route to the network is present.";
+html_errno "send" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_clause "send#1" "The send() function shall initiate transmission of a message from the specified socket to its peer.";
+html_clause "send#2" "The send() function shall send a message only when the socket is connected.";
+html_clause "send#3" "If the socket is a connectionless-mode socket, the message shall be sent to the pre-specified peer address.";
+html_clause "send#4" "The [EPIPE] error shall still be returned.";
+html_clause "send#5" "If the message is too long to pass through the underlying protocol, send() shall fail and no data shall be transmitted.";
+html_clause "send#6" "If space is not available at the sending socket to hold the message to be transmitted, and the socket file descriptor does not have O_NONBLOCK set, send() shall block until space is available or a timeout occurs (see SO_SNDTIMEO in 2.10.16 Use of Options).";
+html_clause "send#7" "If space is not available at the sending socket to hold the message to be transmitted, and the socket file descriptor does have O_NONBLOCK set, send() shall fail.";

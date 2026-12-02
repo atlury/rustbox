@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: acosl.html
+html_synopsis "acosl" "#include <math.h>\n\n\n\ndouble acos(double x);\n\nfloat acosf(float x);\n\nlong double acosl(long double x);";
+html_errno "acosl" "Domain Error": "The x argument is finite and is not in the range [-1,1], [MX] or is \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expre";
+html_clause "acosl#1" "These functions shall compute the principal value of the arc cosine of their argument x.";

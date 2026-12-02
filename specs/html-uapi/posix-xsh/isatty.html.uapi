@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: isatty.html
+html_synopsis "isatty" "#include <unistd.h>\n\n\n\nint isatty(int fildes);";
+html_errno "isatty" "[EBADF]": "The fildes argument is not a valid open file descriptor.";
+html_errno "isatty" "[ENOTTY]": "The file associated with the fildes argument is not a terminal.";
+html_clause "isatty#1" "The isatty() function shall test whether fildes, an open file descriptor, is associated with a terminal device.";

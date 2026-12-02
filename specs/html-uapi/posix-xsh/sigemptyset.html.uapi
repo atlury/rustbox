@@ -1,0 +1,2 @@
+# POSIX.1-2024 XSH HTML denominator: sigemptyset.html
+html_synopsis "sigemptyset" "[CX]  #include <signal.h>\n\n\n\nint sigemptyset(sigset_t *set);";

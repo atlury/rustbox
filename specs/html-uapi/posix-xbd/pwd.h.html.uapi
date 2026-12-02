@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: pwd.h.html
+html_synopsis "pwd.h" "#include <pwd.h>";
+html_clause "pwd.h#1" "The <pwd.h> header shall define the struct passwd, structure, which shall include at least the following members: char *pw_name User's login name.";
+html_clause "pwd.h#2" "The <pwd.h> header shall define the gid_t, uid_t, and size_t types as described in <sys/types.h>.";
+html_clause "pwd.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "pwd.h#4" "Function prototypes shall be provided.";

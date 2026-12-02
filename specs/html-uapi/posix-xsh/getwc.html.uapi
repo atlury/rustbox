@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getwc.html
+html_synopsis "getwc" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nwint_t getwc(FILE *stream);";
+html_clause "getwc#1" "The getwc() function shall be equivalent to fgetwc(), except that if it is implemented as a macro it may evaluate stream more than once, so the argument should never be an expression with side-effects.";

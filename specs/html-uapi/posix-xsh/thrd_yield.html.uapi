@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_yield.html
+html_synopsis "thrd_yield" "#include <threads.h>\n\n\n\nvoid thrd_yield(void);";
+html_clause "thrd_yield#1" "[CX] The thrd_yield() function shall force the running thread to relinquish the processor until it again becomes the head of its thread list.";

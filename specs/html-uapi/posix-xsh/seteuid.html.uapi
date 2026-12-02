@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: seteuid.html
+html_synopsis "seteuid" "#include <unistd.h>\n\n\n\nint seteuid(uid_t uid);";
+html_errno "seteuid" "[EINVAL]": "The value of the uid argument is invalid and is not supported by the implementation.";
+html_errno "seteuid" "[EPERM]": "The process does not have appropriate privileges and uid does not match the real user ID or the saved set-user-ID.";
+html_clause "seteuid#1" "If uid is equal to the real user ID or the saved set-user-ID, or if the process has appropriate privileges, seteuid() shall set the effective user ID of the calling process to uid; the real user ID and saved set-user-ID shall remain unchanged.";
+html_clause "seteuid#2" "The seteuid() function shall not affect the supplementary group list in any way.";

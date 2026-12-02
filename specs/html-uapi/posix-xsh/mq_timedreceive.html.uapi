@@ -1,0 +1,21 @@
+# POSIX.1-2024 XSH HTML denominator: mq_timedreceive.html
+html_synopsis "mq_timedreceive" "[MSG]  #include <mqueue.h>\n\n\n\nssize_t mq_receive(mqd_t mqdes, char *msg_ptr, size_t msg_len,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 unsigned *msg_prio);\n\nssize_t mq_timedreceive(mqd_t mqdes, char *restrict msg_ptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t msg_len, unsigned *restrict msg_prio,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict abstime);";
+html_errno "mq_timedreceive" "[EAGAIN]": "O_NONBLOCK was set in the message description associated with mqdes, and the specified message queue is empty.";
+html_errno "mq_timedreceive" "[EBADF]": "The mqdes argument is not a valid message queue descriptor open for reading.";
+html_errno "mq_timedreceive" "[EMSGSIZE]": "The specified message buffer size, msg_len, is less than the message size attribute of the message queue.";
+html_errno "mq_timedreceive" "[EINTR]": "The mq_receive() or mq_timedreceive() operation was interrupted by a signal.";
+html_errno "mq_timedreceive" "[EINVAL]": "The process or thread would have blocked, and the abstime parameter specified a nanoseconds field value less than zero or greater than or equal to 1000 million.";
+html_errno "mq_timedreceive" "[ETIMEDOUT]": "The O_NONBLOCK flag was not set when the message queue was opened, but no message arrived on the queue before the specified timeout expired.";
+html_errno "mq_timedreceive" "[EBADMSG]": "The implementation has detected a data corruption problem with the message.";
+html_clause "mq_timedreceive#1" "The mq_receive() function shall receive the oldest of the highest priority message(s) from the message queue specified by mqdes.";
+html_clause "mq_timedreceive#2" "If the size of the buffer in bytes, specified by the msg_len argument, is less than the mq_msgsize attribute of the message queue, the function shall fail and return an error.";
+html_clause "mq_timedreceive#3" "Otherwise, the selected message shall be removed from the queue and copied to the buffer pointed to by the msg_ptr argument.";
+html_clause "mq_timedreceive#4" "If the argument msg_prio is not NULL, the priority of the selected message shall be stored in the location referenced by msg_prio.";
+html_clause "mq_timedreceive#5" "If the specified message queue is empty and O_NONBLOCK is not set in the message queue description associated with mqdes, mq_receive() shall block until a message is enqueued on the message queue or until mq_receive() is interrupted by a signal.";
+html_clause "mq_timedreceive#6" "If more than one thread is waiting to receive a message when a message arrives at an empty queue and the Priority Scheduling option is supported, then the thread of highest priority that has been waiting the longest shall be selected to receive the message.";
+html_clause "mq_timedreceive#7" "If the specified message queue is empty and O_NONBLOCK is set in the message queue description associated with mqdes, no message shall be removed from the queue, and mq_receive() shall return an error.";
+html_clause "mq_timedreceive#8" "The mq_timedreceive() function shall receive the oldest of the highest priority messages from the message queue specified by mqdes as described for the mq_receive() function.";
+html_clause "mq_timedreceive#9" "However, if O_NONBLOCK was not specified when the message queue was opened via the mq_open() function, and no message exists on the queue to satisfy the receive, the wait for such a message shall be terminated when the specified timeout expires.";
+html_clause "mq_timedreceive#10" "The timeout shall be based on the CLOCK_REALTIME clock.";
+html_clause "mq_timedreceive#11" "The resolution of the timeout shall be the resolution of the clock on which it is based.";
+html_clause "mq_timedreceive#12" "Under no circumstance shall the operation fail with a timeout if a message can be removed from the message queue immediately.";

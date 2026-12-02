@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: l64a.html
+html_synopsis "l64a" "[XSI]  #include <stdlib.h>\n\n\n\nlong a64l(const char *s);\n\nchar *l64a(long value);";
+html_clause "l64a#1" "If the type long contains more than 32 bits, only the low-order 32 bits shall be used for these operations.";
+html_clause "l64a#2" "The a64l() function shall take a pointer to a radix-64 representation, in which the first digit is the least significant, and return the corresponding long value.";
+html_clause "l64a#3" "If the string pointed to by s contains more than six characters, a64l() shall use the first six.";
+html_clause "l64a#4" "If the first six characters of the string contain a null terminator, a64l() shall use only characters preceding the null terminator.";
+html_clause "l64a#5" "The a64l() function shall scan the character string from left to right with the least significant digit on the left, decoding each character as a 6-bit radix-64 number.";
+html_clause "l64a#6" "The l64a() function shall take a long argument and return a pointer to the corresponding radix-64 representation.";

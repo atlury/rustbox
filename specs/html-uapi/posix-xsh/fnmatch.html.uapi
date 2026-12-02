@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: fnmatch.html
+html_synopsis "fnmatch" "#include <fnmatch.h>\n\n\n\nint fnmatch(const char *pattern, const char *string, int flags);";
+html_clause "fnmatch#1" "The fnmatch() function shall match patterns as described in XCU 2.14.1 Patterns Matching a Single Character and 2.14.2 Patterns Matching Multiple Characters.";
+html_clause "fnmatch#2" "The flags argument shall modify the interpretation of pattern and string.";
+html_clause "fnmatch#3" "If the FNM_PATHNAME flag is set in flags, then a <slash> character ('/') in string shall be explicitly matched by a <slash> in pattern; it shall not be matched by either the <asterisk> or <question-mark> special characters, nor by a bracket expression.";
+html_clause "fnmatch#4" "If the FNM_PATHNAME flag is not set, the <slash> character shall be treated as an ordinary character.";
+html_clause "fnmatch#5" "If FNM_NOESCAPE is set, a <backslash> character shall be treated as an ordinary character.";
+html_clause "fnmatch#6" "If FNM_PERIOD is set in flags, then a leading <period> ('.') in string shall match a <period> in pattern; as described by rule 2 in XCU 2.14.3 Patterns Used for Filename Expansion where the location of \"leading\" is indicated by the value of FNM_PATHNAME: If FN";
+html_clause "fnmatch#7" "If FNM_CASEFOLD or FNM_IGNORECASE is set, string and pattern shall be compared in a case-insensitive manner.";

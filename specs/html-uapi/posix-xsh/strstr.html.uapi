@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strstr.html
+html_synopsis "strstr" "#include <string.h>\n\n\n\nchar *strstr(const char *s1, const char *s2);";
+html_clause "strstr#1" "The strstr() function shall locate the first occurrence in the string pointed to by s1 of the sequence of bytes (excluding the terminating NUL character) in the string pointed to by s2.";
+html_clause "strstr#2" "[CX] The strstr() function shall not change the setting of errno on valid input.";

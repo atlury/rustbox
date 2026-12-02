@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: tcgetpgrp.html
+html_synopsis "tcgetpgrp" "#include <unistd.h>\n\n\n\npid_t tcgetpgrp(int fildes);";
+html_errno "tcgetpgrp" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcgetpgrp" "[ENOTTY]": "The calling process does not have a controlling terminal, or the file is not the controlling terminal.";
+html_clause "tcgetpgrp#1" "The tcgetpgrp() function shall return the value of the process group ID of the foreground process group associated with the terminal.";
+html_clause "tcgetpgrp#2" "If there is no foreground process group, tcgetpgrp() shall return a value greater than 1 that does not match the process group ID of any existing process group.";

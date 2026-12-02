@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: getgrnam_r.html
+html_synopsis "getgrnam_r" "#include <grp.h>\n\n\n\nstruct group *getgrnam(const char *name);\n\nint getgrnam_r(const char *name, struct group *grp, char *buffer,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t bufsize, struct group **result);";
+html_errno "getgrnam_r" "[EIO]": "An I/O error has occurred.";
+html_errno "getgrnam_r" "[EINTR]": "A signal was caught during getgrnam().";
+html_errno "getgrnam_r" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getgrnam_r" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "getgrnam_r" "[ERANGE]": "Insufficient storage was supplied via buffer and bufsize to contain the data to be referenced by the resulting group structure.";
+html_clause "getgrnam_r#1" "The getgrnam() function shall search the group database for an entry with a matching name.";
+html_clause "getgrnam_r#2" "The getgrnam_r() function shall update the group structure pointed to by grp and store a pointer to that structure at the location pointed to by result.";
+html_clause "getgrnam_r#3" "The structure shall contain an entry from the group database with a matching name.";

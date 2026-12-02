@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: cosh.html
+html_synopsis "cosh" "#include <math.h>\n\n\n\ndouble cosh(double x);\n\nfloat coshf(float x);\n\nlong double coshl(long double x);";
+html_errno "cosh" "Range Error": "The result would cause an overflow. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREX";
+html_clause "cosh#1" "These functions shall compute the hyperbolic cosine of their argument x.";

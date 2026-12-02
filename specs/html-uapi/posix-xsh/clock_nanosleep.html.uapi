@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: clock_nanosleep.html
+html_synopsis "clock_nanosleep" "[CX]  #include <time.h>\n\n\n\nint clock_nanosleep(clockid_t clock_id, int flags,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *rqtp, struct timespec *rmtp);";
+html_errno "clock_nanosleep" "[EINTR]": "The clock_nanosleep() function was interrupted by a signal.";
+html_errno "clock_nanosleep" "[EINVAL]": "The rqtp argument specified a nanosecond value less than zero or greater than or equal to 1000 million; or the TIMER_ABSTIME flag was specified in flags and the rqtp argument is outside the range for ";
+html_errno "clock_nanosleep" "[ENOTSUP]": "The clock_id argument specifies a clock for which clock_nanosleep() is not supported, such as a CPU-time clock.";
+html_clause "clock_nanosleep#1" "If the flag TIMER_ABSTIME is not set in the flags argument, the clock_nanosleep() function shall cause the current thread to be suspended from execution until either the time interval specified by the rqtp argument has elapsed, or a signal is delivered to the ";
+html_clause "clock_nanosleep#2" "The clock used to measure the time shall be the clock specified by clock_id.";
+html_clause "clock_nanosleep#3" "If the flag TIMER_ABSTIME is set in the flags argument, the clock_nanosleep() function shall cause the current thread to be suspended from execution until either the time value of the clock specified by clock_id reaches the absolute time specified by the rqtp ";
+html_clause "clock_nanosleep#4" "If, at the time of the call, the time value specified by rqtp is less than or equal to the time value of the specified clock, then clock_nanosleep() shall return immediately and the calling process shall not be suspended.";
+html_clause "clock_nanosleep#5" "But, except for the case of being interrupted by a signal, the suspension time for the relative clock_nanosleep() function (that is, with the TIMER_ABSTIME flag not set) shall not be less than the time interval specified by rqtp, as measured by the correspondi";
+html_clause "clock_nanosleep#6" "The suspension for the absolute clock_nanosleep() function (that is, with the TIMER_ABSTIME flag set) shall be in effect at least until the value of the corresponding clock reaches the absolute time specified by rqtp, except for the case of being interrupted b";
+html_clause "clock_nanosleep#7" "The use of the clock_nanosleep() function shall have no effect on the action or blockage of any signal.";
+html_clause "clock_nanosleep#8" "The clock_nanosleep() function shall fail if the clock_id argument refers to the CPU-time clock of the calling thread.";

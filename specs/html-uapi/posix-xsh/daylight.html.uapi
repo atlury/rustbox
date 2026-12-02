@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: daylight.html
+html_synopsis "daylight" "#include <time.h>\n\n\n\n[XSI]  extern int daylight;\n\nextern long timezone;\n\n\n[CX]  extern char *tzname[2];\n\nvoid tzset(void);";
+html_clause "daylight#1" "The tzset() function shall use the value of the environment variable TZ to set time conversion information used by ctime(), localtime(), mktime(), and strftime().";
+html_clause "daylight#2" "If TZ is absent from the environment, implementation-defined default timezone information shall be used.";
+html_clause "daylight#3" "The tzset() function shall set the external variable tzname as follows: tzname[0] = \"std\"; tzname[1] = \"dst\"; where std and dst are as described in XBD 8.";
+html_clause "daylight#4" "[XSI] The tzset() function also shall set the external variable daylight to 0 if Daylight Saving Time conversions should never be applied for the timezone in use; otherwise, non-zero.";
+html_clause "daylight#5" "The external variable timezone shall be set to the difference, in seconds, between Coordinated Universal Time (UTC) and local standard time.";

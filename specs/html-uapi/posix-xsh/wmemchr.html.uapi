@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wmemchr.html
+html_synopsis "wmemchr" "#include <wchar.h>\n\n\n\nwchar_t *wmemchr(const wchar_t *ws, wchar_t wc, size_t n);";
+html_clause "wmemchr#1" "The wmemchr() function shall locate the first occurrence of wc in the initial n wide characters of the object pointed to by ws.";
+html_clause "wmemchr#2" "This function shall not be affected by locale and all wchar_t values shall be treated identically.";
+html_clause "wmemchr#3" "The null wide character and wchar_t values not corresponding to valid characters shall not be treated specially.";
+html_clause "wmemchr#4" "If n is zero, the application shall ensure that ws is a valid pointer and the function behaves as if no valid occurrence of wc is found.";
+html_clause "wmemchr#5" "[CX] The wmemchr() function shall not change the setting of errno on valid input.";

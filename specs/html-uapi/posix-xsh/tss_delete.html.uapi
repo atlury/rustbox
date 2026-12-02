@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: tss_delete.html
+html_synopsis "tss_delete" "#include <threads.h>\n\n\n\nvoid tss_delete(tss_t key);";
+html_clause "tss_delete#1" "The tss_delete() function shall release any resources used by the thread-specific storage identified by key.";
+html_clause "tss_delete#2" "The application shall ensure that the tss_delete() function is only called with a value for key that was returned by a call to tss_create() before the thread commenced executing destructors.";
+html_clause "tss_delete#3" "The tss_delete() function shall be callable from within destructor functions.";
+html_clause "tss_delete#4" "Calling tss_delete() shall not result in the invocation of any destructors.";
+html_clause "tss_delete#5" "Any destructor function that was associated with key shall no longer be called upon thread exit.";
+html_clause "tss_delete#6" "[CX] The tss_delete() function shall not be affected if the calling thread executes a signal handler during the call.";

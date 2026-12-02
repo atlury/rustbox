@@ -1,0 +1,12 @@
+# POSIX.1-2024 XBD HTML denominator: endian.h.html
+html_synopsis "endian.h" "#include <endian.h>";
+html_symbol "endian.h" "BYTE_ORDER": "This macro shall have a value equal to one of the *_ENDIAN macros in this header.";
+html_symbol "endian.h" "LITTLE_ENDIAN": "If BYTE_ORDER == LITTLE_ENDIAN, the host byte order is from least significant to most significant.";
+html_symbol "endian.h" "BIG_ENDIAN": "If BYTE_ORDER == BIG_ENDIAN, the host byte order is from most significant to least significant.";
+html_clause "endian.h#1" "The <endian.h> header shall define at least the following macros for use in determining host byte order for integer types.";
+html_clause "endian.h#2" "BYTE_ORDER This macro shall have a value equal to one of the *_ENDIAN macros in this header.";
+html_clause "endian.h#3" "These macros shall be suitable for use in #if preprocessing directives.";
+html_clause "endian.h#4" "The macros BIG_ENDIAN and LITTLE_ENDIAN shall have distinct values.";
+html_clause "endian.h#5" "The following shall be declared as functions, or defined as macros, or both.";
+html_clause "endian.h#6" "If functions are declared, function prototypes shall be provided.";
+html_clause "endian.h#7" "uint16_t be16toh(uint16_t); uint32_t be32toh(uint32_t); uint64_t be64toh(uint64_t); uint16_t htobe16(uint16_t); uint32_t htobe32(uint32_t); uint64_t htobe64(uint64_t); uint16_t htole16(uint16_t); uint32_t htole32(uint32_t); uint64_t htole64(uint64_t); uint16_t";

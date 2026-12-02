@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: ctermid.html
+html_synopsis "ctermid" "[CX]  #include <stdio.h>\n\n\n\nchar *ctermid(char *s);";
+html_clause "ctermid#1" "The ctermid() function shall generate a string that, when used as a pathname, refers to the current controlling terminal for the current process.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fegetenv.html
+html_synopsis "fegetenv" "#include <fenv.h>\n\n\n\nint fegetenv(fenv_t *envp);\n\nint fesetenv(const fenv_t *envp);";
+html_clause "fegetenv#1" "The fegetenv() function shall attempt to store the current floating-point environment in the object pointed to by envp.";
+html_clause "fegetenv#2" "The fesetenv() function shall attempt to establish the floating-point environment represented by the object pointed to by envp.";
+html_clause "fegetenv#3" "The argument envp shall point to an object set by a call to fegetenv() or feholdexcept(), or equal a floating-point environment macro.";

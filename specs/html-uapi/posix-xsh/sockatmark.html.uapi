@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: sockatmark.html
+html_synopsis "sockatmark" "#include <sys/socket.h>\n\n\n\nint sockatmark(int s);";
+html_errno "sockatmark" "[EBADF]": "The s argument is not a valid file descriptor.";
+html_errno "sockatmark" "[ENOTTY]": "The file associated with the s argument is not a socket.";
+html_clause "sockatmark#1" "The sockatmark() function shall determine whether the socket specified by the descriptor s is at the out-of-band data mark (see 2.10.12 Socket Out-of-Band Data State).";
+html_clause "sockatmark#2" "If the protocol for the socket supports out-of-band data by marking the stream with an out-of-band data mark, the sockatmark() function shall return 1 when all data preceding the mark has been read and the out-of-band data mark is the first element in the rece";
+html_clause "sockatmark#3" "The sockatmark() function shall not remove the mark from the stream.";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: psignal.html
+html_synopsis "psignal" "[CX]  #include <signal.h>\n\n\n\nvoid psiginfo(const siginfo_t *pinfo, const char *message);\n\nvoid psignal(int signum, const char *message);";
+html_clause "psignal#1" "The psiginfo() and psignal() functions shall write a language-dependent message associated with a signal number to the standard error stream as follows: First, if message is not a null pointer and is not the empty string, the string pointed to by the message a";
+html_clause "psignal#2" "Then the signal description string associated with signum or with the signal indicated by pinfo shall be written, followed by a <newline>.";
+html_clause "psignal#3" "For psiginfo(), the application shall ensure that the argument pinfo references a valid siginfo_t structure.";
+html_clause "psignal#4" "The psiginfo() and psignal() functions shall not change the orientation of the standard error stream.";
+html_clause "psignal#5" "The psiginfo() and psignal() functions shall mark for update the last data modification and last file status change timestamps of the file associated with the standard error stream at some time between their successful completion and exit(), abort(), or the co";
+html_clause "psignal#6" "The psiginfo() and psignal() functions shall not change the setting of errno if successful.";
+html_clause "psignal#7" "On error, the psiginfo() and psignal() functions shall set the error indicator for the stream to which stderr points, and shall set errno to indicate the error.";

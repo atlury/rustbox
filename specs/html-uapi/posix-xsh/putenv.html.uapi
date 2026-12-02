@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: putenv.html
+html_synopsis "putenv" "[XSI]  #include <stdlib.h>\n\n\n\nint putenv(char *string);";
+html_errno "putenv" "[EINVAL]": "The string argument points to a string that is not of the form \"name=value\", where name is a valid name.";
+html_errno "putenv" "[ENOMEM]": "Insufficient memory was available.";
+html_clause "putenv#1" "The putenv() function shall use the string argument to set, or optionally unset, an environment variable value: If the string argument points to a string of the form \"name=value\", where name is a valid name, the putenv() function shall make the value of the en";
+html_clause "putenv#2" "In either case, the string pointed to by string shall become part of the environment, so altering the string shall change the environment.";
+html_clause "putenv#3" "If the string argument points to a string containing a valid name, the putenv() function shall either remove the environment variable with that name (if it exists) from the environment or fail with errno set to [EINVAL].";

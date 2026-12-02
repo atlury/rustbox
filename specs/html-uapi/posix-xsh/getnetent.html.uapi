@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: getnetent.html
+html_synopsis "getnetent" "#include <netdb.h>\n\n\n\nvoid endnetent(void);\n\nstruct netent *getnetbyaddr(uint32_t net, int type);\n\nstruct netent *getnetbyname(const char *name);\n\nstruct netent *getnetent(void);\n\nvoid setnetent(int stayopen);";
+html_errno "getnetent" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getnetent" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "getnetent#1" "These functions shall retrieve information about networks.";
+html_clause "getnetent#2" "The setnetent() function shall open and rewind the database.";
+html_clause "getnetent#3" "If the stayopen argument is non-zero, the connection to the net database shall not be closed after each call to getnetent() (either directly, or indirectly through one of the other getnet*() functions), and the implementation may maintain an open file descript";
+html_clause "getnetent#4" "If a file descriptor is used, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";
+html_clause "getnetent#5" "The getnetent() function shall read the next entry of the database, opening and closing a connection to the database as necessary.";
+html_clause "getnetent#6" "The getnetbyaddr() function shall search the database from the beginning, and find the first entry for which the address family specified by type matches the n_addrtype member and the network number net matches the n_net member, opening and closing a connectio";
+html_clause "getnetent#7" "The net argument shall be the network number in host byte order.";
+html_clause "getnetent#8" "The getnetbyname() function shall search the database from the beginning and find the first entry for which the network name specified by name matches the n_name member, opening and closing a connection to the database as necessary.";
+html_clause "getnetent#9" "The getnetbyaddr(), getnetbyname(), and getnetent() functions shall each return a pointer to a netent structure, the members of which shall contain the fields of an entry in the network database.";
+html_clause "getnetent#10" "The endnetent() function shall close the database, releasing any open file descriptor.";

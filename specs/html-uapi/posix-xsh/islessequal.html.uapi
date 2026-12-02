@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: islessequal.html
+html_synopsis "islessequal" "#include <math.h>\n\n\n\nint isgreater(real-floating x, real-floating y);\n\nint isgreaterequal(real-floating x, real-floating y);\n\nint isless(real-floating x, real-floating y);\n\nint islessequal(real-floating x, real-floating y);\n\nint islessgreater(real-floating x, real-floating y);";
+html_clause "islessequal#1" "The isgreater() macro shall determine whether its first argument is greater than its second argument.";
+html_clause "islessequal#2" "The value of isgreater(x, y) shall be equal to (x) > (y); however, unlike (x) > (y), isgreater(x, y) shall not raise the invalid floating-point exception when x and y are unordered.";
+html_clause "islessequal#3" "The isgreaterequal() macro shall determine whether its first argument is greater than or equal to its second argument.";
+html_clause "islessequal#4" "The value of isgreaterequal(x, y) shall be equal to (x) >= (y); however, unlike (x) >= (y), isgreaterequal(x, y) shall not raise the invalid floating-point exception when x and y are unordered.";
+html_clause "islessequal#5" "The isless() macro shall determine whether its first argument is less than its second argument.";
+html_clause "islessequal#6" "The value of isless(x, y) shall be equal to (x) < (y); however, unlike (x) < (y), isless(x, y) shall not raise the invalid floating-point exception when x and y are unordered.";
+html_clause "islessequal#7" "The islessequal() macro shall determine whether its first argument is less than or equal to its second argument.";
+html_clause "islessequal#8" "The value of islessequal(x, y) shall be equal to (x) <= (y); however, unlike (x) <= (y), islessequal(x, y) shall not raise the invalid floating-point exception when x and y are unordered.";
+html_clause "islessequal#9" "The islessgreater() macro shall determine whether its first argument is less than or greater than its second argument.";
+html_clause "islessequal#10" "The islessgreater(x, y) macro is similar to (x) < (y) || (x) > (y); however, islessgreater(x, y) shall not raise the invalid floating-point exception when x and y are unordered (nor shall it evaluate x and y twice).";
+html_clause "islessequal#11" "[MX] Relational operators and their corresponding comparison macros shall produce equivalent result values, even if argument values are represented in wider formats.";
+html_clause "islessequal#12" "Thus, comparison macro arguments represented in formats wider than their semantic types shall not be converted to the semantic types, unless the wide evaluation method converts operands of relational operators to their semantic types.";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: powf.html
+html_synopsis "powf" "#include <math.h>\n\n\n\ndouble pow(double x, double y);\n\nfloat powf(float x, float y);\n\nlong double powl(long double x, long double y);";
+html_errno "powf" "Domain Error": "The value of x is negative and y is a finite non-integer. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errh";
+html_errno "powf" "Pole Error": "[MX] The value of x is zero and y is negative. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling &";
+html_errno "powf" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "powf" "Pole Error": "The value of x is zero and y is negative. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH";
+html_errno "powf" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "powf#1" "These functions shall compute the value of x raised to the power y, xy.";
+html_clause "powf#2" "If x is negative, the application shall ensure that y is an integer value.";

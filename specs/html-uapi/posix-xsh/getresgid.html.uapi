@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getresgid.html
+html_synopsis "getresgid" "[XSI]  #include <unistd.h>\n\n\n\nint getresgid(gid_t *restrict rgid, gid_t *restrict egid,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 gid_t *restrict sgid);";
+html_clause "getresgid#1" "The getresgid() function shall store the real group ID, effective group ID, and saved set-group-ID of the calling process in the locations pointed to by the arguments rgid, egid, and sgid, respectively.";

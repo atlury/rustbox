@@ -1,0 +1,18 @@
+# POSIX.1-2024 XCU HTML denominator: dirname.html
+html_synopsis dirname "dirname string";
+html_env dirname "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env dirname "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env dirname "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env dirname "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env dirname "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit dirname "0" "Successful completion.";
+html_exit dirname ">0" "An error occurred.";
+html_subcmd dirname "string" "A string.";
+html_clause dirname "dirname:DESCRIPTION#1" "The string operand shall be treated as a pathname, as defined in XBD 3.254 Pathname, and shall be converted to a pathname of the directory containing the entry of the final pathname component.";
+html_clause dirname "dirname:DESCRIPTION#2" "The resulting string shall be written to standard output.";
+html_clause dirname "dirname:DESCRIPTION#3" "The dirname utility shall not perform pathname resolution; the result shall not be affected by whether or not a file with the pathname string exists or by its file type.";
+html_clause dirname "dirname:DESCRIPTION#4" "Trailing '/' characters in string that are not also leading '/' characters shall not be counted as part of the pathname.";
+html_clause dirname "dirname:DESCRIPTION#5" "If the pathname does not contain a '/', the resulting string shall be \".\".";
+html_clause dirname "dirname:DESCRIPTION#6" "If string is an empty string, the resulting string shall be \".\".";
+html_clause dirname "dirname:DESCRIPTION#7" "However, \"..\" pathname components occurring prior to the final component shall not be removed.";
+html_clause dirname "dirname:OPERANDS#1" "The following operand shall be supported: string A string.";

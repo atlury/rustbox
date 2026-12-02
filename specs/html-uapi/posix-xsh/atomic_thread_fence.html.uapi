@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_thread_fence.html
+html_synopsis "atomic_thread_fence" "#include <stdatomic.h>\n\n\n\nvoid atomic_signal_fence(memory_order order);\n\nvoid atomic_thread_fence(memory_order order);";
+html_clause "atomic_thread_fence#1" "Depending on the value of order, the operation performed by atomic_thread_fence() shall: have no effects, if order is equal to memory_order_relaxed; be an acquire fence, if order is equal to memory_order_acquire or memory_order_consume; be a release fence, if ";
+html_clause "atomic_thread_fence#2" "The atomic_signal_fence() function shall be equivalent to atomic_thread_fence(), except that the resulting ordering constraints shall be established only between a thread and a signal handler executed in the same thread.";

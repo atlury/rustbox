@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: ferror.html
+html_synopsis "ferror" "#include <stdio.h>\n\n\n\nint ferror(FILE *stream);";
+html_clause "ferror#1" "The ferror() function shall test the error indicator for the stream pointed to by stream.";
+html_clause "ferror#2" "[CX] The ferror() function shall not change the setting of errno if stream is valid.";

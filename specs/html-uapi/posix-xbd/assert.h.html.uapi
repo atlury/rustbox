@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: assert.h.html
+html_synopsis "assert.h" "#include <assert.h>";
+html_clause "assert.h#1" "The <assert.h> header shall define the assert() macro.";
+html_clause "assert.h#2" "If NDEBUG is defined as a macro name before the inclusion of this header, the assert() macro shall be defined simply as: #define assert(ignore)((void) 0) Otherwise, the macro behaves as described in assert().";
+html_clause "assert.h#3" "The assert() macro shall be redefined according to the current state of NDEBUG each time <assert.h> is included.";
+html_clause "assert.h#4" "The assert() macro shall be implemented as a macro, not as a function.";

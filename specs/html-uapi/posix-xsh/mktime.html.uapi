@@ -1,0 +1,28 @@
+# POSIX.1-2024 XSH HTML denominator: mktime.html
+html_synopsis "mktime" "#include <time.h>\n\n\n\ntime_t mktime(struct tm *timeptr);";
+html_errno "mktime" "[EOVERFLOW]": "[CX] The result cannot be represented.";
+html_clause "mktime#1" "The mktime() function shall convert the broken-down time, expressed as local time, in some members of the structure pointed to by timeptr, into a time since the Epoch value with the same encoding as that of the values returned by time().";
+html_clause "mktime#2" "The mktime() function shall make use of only the tm_year, tm_mon, tm_mday, tm_hour, tm_min, tm_sec, and tm_isdst members of the structure pointed to by timeptr; the values of these members shall not be restricted to the ranges described in <time.h>.";
+html_clause "mktime#3" "[CX] Local timezone information shall be set as though mktime() called tzset().";
+html_clause "mktime#4" "The mktime() function shall calculate the time in seconds since the Epoch to be returned as if by manipulating the members of the tm structure according to the following steps.";
+html_clause "mktime#5" "For each 60 seconds added to or subtracted from tm_sec, a decrement or increment, respectively, of 1 minute shall be saved for later application.";
+html_clause "mktime#6" "The tm_min member shall be brought into the range 0 to 59, inclusive, and any saved decrement or increment of minutes shall then be applied, repeating the range adjustment afterwards if necessary.";
+html_clause "mktime#7" "For each 60 minutes added to or subtracted from tm_min, a decrement or increment, respectively, of 1 hour shall be saved for later application.";
+html_clause "mktime#8" "The tm_hour member shall be brought into the range 0 to 23, inclusive, and any saved decrement or increment of hours shall then be applied, repeating the range adjustment afterwards if necessary.";
+html_clause "mktime#9" "For each 24 hours added to or subtracted from tm_hour, a decrement or increment, respectively, of 1 day shall be saved for later application.";
+html_clause "mktime#10" "The tm_mon member shall be brought into the range 0 to 11, inclusive.";
+html_clause "mktime#11" "For each 12 months added to or subtracted from tm_mon, a decrement or increment, respectively, of 1 year shall be saved for later use.";
+html_clause "mktime#12" "The tm_mday member shall be brought into the range 1 to 31, inclusive, and any saved decrement or increment of days shall then be applied, repeating the range adjustment afterwards if necessary.";
+html_clause "mktime#13" "Adjustments downwards shall be applied by subtracting the number of days (according to the Gregorian calendar) in month tm_mon+1 of the year obtained by adding/subtracting any saved increment/decrement of years to the value tm_year+1900, and then incrementing ";
+html_clause "mktime#14" "Adjustments upwards shall be applied by adding the number of days in the month before month tm_mon+1 of the year obtained by adding/subtracting any saved increment/decrement of years to the value tm_year+1900, and then decrementing tm_mon by 1, repeated as nec";
+html_clause "mktime#15" "During these adjustments, the tm_mon value shall be kept within the range 0 to 11, inclusive, by applying step 4 as necessary.";
+html_clause "mktime#16" "If the tm_mday member is greater than the number of days in month tm_mon+1 of the year obtained by adding/subtracting any saved increment/decrement of years to the value tm_year+1900, that number of days shall be subtracted from tm_mday, and tm_mon shall be in";
+html_clause "mktime#17" "If this results in tm_mon having the value 12, step 4 shall be applied.";
+html_clause "mktime#18" "The number of seconds since the Epoch in Coordinated Universal Time shall be calculated from the range-corrected values of the relevant tm structure members (or the original value where a member was not range corrected) as specified in the expression given in ";
+html_clause "mktime#19" "The time since the Epoch shall be corrected for the offset of the local timezone's standard time from Coordinated Universal Time.";
+html_clause "mktime#20" "The time since the Epoch shall be further corrected (if applicable\u2014see below) for Daylight Saving Time.";
+html_clause "mktime#21" "If the timezone is one that includes Daylight Saving Time (DST) adjustments, the value of tm_isdst in the tm structure controls whether or not mktime() adjusts the calculated seconds since the Epoch value by the DST offset (after it has made the timezone adjus";
+html_clause "mktime#22" "If tm_isdst is positive, mktime() shall further adjust the seconds since the Epoch by the DST offset.";
+html_clause "mktime#23" "If tm_isdst is negative, mktime() shall attempt to determine whether DST is in effect for the specified time; if it determines that DST is in effect it shall produce the same result as an equivalent call with a positive tm_isdst value, otherwise it shall produ";
+html_clause "mktime#24" "If the TZ environment variable specifies a geographical timezone for which the implementation's timezone database includes historical or future changes to the offset from Coordinated Universal Time of the timezone's standard time, and the broken-down time corr";
+html_clause "mktime#25" "Upon successful completion, the members of the structure shall be set to the values that would be returned by a call to localtime() with the calculated time since the Epoch as its argument.";

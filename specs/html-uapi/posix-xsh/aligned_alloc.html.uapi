@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: aligned_alloc.html
+html_synopsis "aligned_alloc" "#include <stdlib.h>\n\n\n\nvoid *aligned_alloc(size_t alignment, size_t size);";
+html_errno "aligned_alloc" "[EINVAL]": "[CX] The value of alignment is not a valid alignment supported by the implementation.";
+html_errno "aligned_alloc" "[ENOMEM]": "[CX] Insufficient storage space is available.";
+html_errno "aligned_alloc" "[EINVAL]": "[CX] size is 0 and the implementation does not support 0 sized allocations.";
+html_clause "aligned_alloc#1" "The aligned_alloc() function shall allocate unused space for an object whose alignment is specified by alignment, whose size in bytes is specified by size, and whose value is indeterminate.";
+html_clause "aligned_alloc#2" "Each such allocation shall yield a pointer to an object disjoint from any other object.";
+html_clause "aligned_alloc#3" "The pointer returned shall point to the start (lowest byte address) of the allocated space.";
+html_clause "aligned_alloc#4" "If the value of alignment is not a valid alignment supported by the implementation, a null pointer shall be returned.";
+html_clause "aligned_alloc#5" "If the space cannot be allocated, a null pointer shall be returned.";
+html_clause "aligned_alloc#6" "If the size of the space requested is 0, the behavior is implementation-defined: either a null pointer shall be returned to indicate an error, or the behavior shall be as if the size were some non-zero value, except that the behavior is undefined if the return";
+html_clause "aligned_alloc#7" "For purposes of determining the existence of a data race, aligned_alloc() shall behave as though it accessed only memory locations accessible through its arguments and not other static duration storage.";
+html_clause "aligned_alloc#8" "Calls to aligned_alloc(), calloc(), free(), malloc(), [ADV] posix_memalign(), [CX] reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see 4.15.1 Memory Ordering), and each such deallocat";

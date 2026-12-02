@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: tolower_l.html
+html_synopsis "tolower_l" "#include <ctype.h>\n\n\n\nint tolower(int c);\n\n[CX]  int tolower_l(int c, locale_t locale);";
+html_clause "tolower_l#1" "If the argument of tolower() [CX] or tolower_l() represents an uppercase letter, and there exists a corresponding lowercase letter as defined by character type information in the current locale [CX] or in the locale represented by locale, respectively (categor";

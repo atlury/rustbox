@@ -1,0 +1,8 @@
+# POSIX.1-2024 XBD HTML denominator: stdbool.h.html
+html_synopsis "stdbool.h" "#include <stdbool.h>";
+html_symbol "stdbool.h" "bool": "Expands to _Bool.";
+html_symbol "stdbool.h" "true": "Expands to the integer constant 1.";
+html_symbol "stdbool.h" "false": "Expands to the integer constant 0.";
+html_symbol "stdbool.h" "__bool_true_false_are_defined": "Expands to the integer constant 1.";
+html_clause "stdbool.h#1" "The <stdbool.h> header shall define the following macros: bool Expands to _Bool.";
+html_clause "stdbool.h#2" "The macros true, false and __bool_true_false_are_defined shall be suitable for use in #if preprocessing directives.";

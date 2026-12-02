@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_detach.html
+html_synopsis "pthread_detach" "#include <pthread.h>\n\n\n\nint pthread_detach(pthread_t thread);";
+html_clause "pthread_detach#1" "The pthread_detach() function shall change the thread thread from joinable to detached, indicating to the implementation that storage for the thread can be reclaimed when the thread terminates.";
+html_clause "pthread_detach#2" "If thread has not terminated, pthread_detach() shall not cause it to terminate, but shall prevent the thread from becoming a zombie thread when it does terminate.";

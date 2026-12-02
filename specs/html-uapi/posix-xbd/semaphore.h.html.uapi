@@ -1,0 +1,8 @@
+# POSIX.1-2024 XBD HTML denominator: semaphore.h.html
+html_synopsis "semaphore.h" "#include <semaphore.h>";
+html_clause "semaphore.h#1" "The <semaphore.h> header shall define the sem_t type, used in performing semaphore operations.";
+html_clause "semaphore.h#2" "The <semaphore.h> header shall define the timespec structure as described in <time.h>.";
+html_clause "semaphore.h#3" "The <semaphore.h> header shall define the symbolic constant SEM_FAILED which shall have type sem_t *.";
+html_clause "semaphore.h#4" "The <semaphore.h> header shall define O_CREAT and O_EXCL as described in <fcntl.h>.";
+html_clause "semaphore.h#5" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "semaphore.h#6" "Function prototypes shall be provided.";

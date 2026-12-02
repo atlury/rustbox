@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_barrier_destroy.html
+html_synopsis "pthread_barrier_destroy" "#include <pthread.h>\n\n\n\nint pthread_barrier_destroy(pthread_barrier_t *barrier);\n\nint pthread_barrier_init(pthread_barrier_t *restrict barrier,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const pthread_barrierattr_t *restrict attr, unsigned\ncount);";
+html_errno "pthread_barrier_destroy" "[EAGAIN]": "The system lacks the necessary resources to initialize another barrier.";
+html_errno "pthread_barrier_destroy" "[EINVAL]": "The value specified by count is equal to zero.";
+html_errno "pthread_barrier_destroy" "[ENOMEM]": "Insufficient memory exists to initialize the barrier.";
+html_clause "pthread_barrier_destroy#1" "The pthread_barrier_destroy() function shall destroy the barrier referenced by barrier and release any resources used by the barrier.";
+html_clause "pthread_barrier_destroy#2" "The pthread_barrier_init() function shall allocate any resources required to use the barrier referenced by barrier and shall initialize the barrier with attributes referenced by attr.";
+html_clause "pthread_barrier_destroy#3" "If attr is NULL, the default barrier attributes shall be used; the effect is the same as passing the address of a default barrier attributes object.";
+html_clause "pthread_barrier_destroy#4" "If the pthread_barrier_init() function fails, the barrier shall not be initialized and the contents of barrier are undefined.";

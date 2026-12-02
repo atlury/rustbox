@@ -1,0 +1,14 @@
+# POSIX.1-2024 XBD HTML denominator: sched.h.html
+html_synopsis "sched.h" "#include <sched.h>";
+html_symbol "sched.h" "SCHED_FIFO": "[PS|TPS] First in-first out (FIFO) scheduling policy.";
+html_symbol "sched.h" "SCHED_RR": "[PS|TPS] Round robin scheduling policy.";
+html_symbol "sched.h" "SCHED_SPORADIC": "[SS|TSP] Sporadic server scheduling policy.";
+html_symbol "sched.h" "SCHED_OTHER": "[PS|TPS] Another scheduling policy.";
+html_clause "sched.h#1" "[PS] The <sched.h> header shall define the pid_t type as described in <sys/types.h>.";
+html_clause "sched.h#2" "[SS|TSP] The <sched.h> header shall define the time_t type as described in <sys/types.h>.";
+html_clause "sched.h#3" "The <sched.h> header shall define the timespec structure as described in <time.h>.";
+html_clause "sched.h#4" "The <sched.h> header shall define the sched_param structure, which shall include the scheduling parameters required for implementation of each supported scheduling policy.";
+html_clause "sched.h#5" "This structure shall include at least the following member: int sched_priority Process or thread execution scheduling priority.";
+html_clause "sched.h#6" "[SS|TSP] The sched_param structure defined in <sched.h> shall include the following members in addition to those specified above: int sched_ss_low_priority Low scheduling priority for sporadic server.";
+html_clause "sched.h#7" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sched.h#8" "Function prototypes shall be provided.";

@@ -1,0 +1,24 @@
+# POSIX.1-2024 XSH HTML denominator: getnameinfo.html
+html_synopsis "getnameinfo" "#include <sys/socket.h>\n\n#include <netdb.h>\n\n\n\nint getnameinfo(const struct sockaddr *restrict sa, socklen_t salen,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char *restrict node, socklen_t nodelen, char *restrict\nservice,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 socklen_t servicelen, int flags);";
+html_errno "getnameinfo" "[EAI_AGAIN]": "The name could not be resolved at this time. Future attempts may succeed.";
+html_errno "getnameinfo" "[EAI_BADFLAGS]": "The flags had an invalid value.";
+html_errno "getnameinfo" "[EAI_FAIL]": "A non-recoverable error occurred.";
+html_errno "getnameinfo" "[EAI_FAMILY]": "The address family was not recognized or the address length was invalid for the specified family.";
+html_errno "getnameinfo" "[EAI_MEMORY]": "There was a memory allocation failure.";
+html_errno "getnameinfo" "[EAI_NONAME]": "The name does not resolve for the supplied parameters. NI_NAMEREQD is set and the host's name cannot be located, or both nodename and servname were null.";
+html_errno "getnameinfo" "[EAI_OVERFLOW]": "An argument buffer overflowed. The buffer pointed to by the node argument or the service argument was too small.";
+html_errno "getnameinfo" "[EAI_SYSTEM]": "A system error occurred. The error code can be found in errno.";
+html_clause "getnameinfo#1" "The getnameinfo() function shall translate a socket address to a node name and service location, all of which are defined as in freeaddrinfo().";
+html_clause "getnameinfo#2" "[IP6] If the socket address structure contains an IPv4-mapped IPv6 address or an IPv4-compatible IPv6 address, the implementation shall extract the embedded IPv4 address and lookup the node name for that IPv4 address.";
+html_clause "getnameinfo#3" "If the address is the IPv6 unspecified address (\"::\"), a lookup shall not be performed and the behavior shall be the same as when the node's name cannot be located.";
+html_clause "getnameinfo#4" "If the node argument is NULL or the nodelen argument is zero, the node name shall not be returned.";
+html_clause "getnameinfo#5" "If the service argument is NULL or the servicelen argument is zero, the service name shall not be returned.";
+html_clause "getnameinfo#6" "If the service's name cannot be located, the numeric form of the service address (for example, its port number) shall be returned instead of its name.";
+html_clause "getnameinfo#7" "By default the fully-qualified domain name (FQDN) for the host shall be returned, but: If the flag bit NI_NOFQDN is set, only the node name portion of the FQDN shall be returned for local hosts.";
+html_clause "getnameinfo#8" "If the flag bit NI_NUMERICHOST is set, the numeric form of the address contained in the socket address structure pointed to by the sa argument shall be returned instead of its name.";
+html_clause "getnameinfo#9" "If the flag bit NI_NAMEREQD is set, an error shall be returned if the host's name cannot be located.";
+html_clause "getnameinfo#10" "If the flag bit NI_NUMERICSERV is set, the numeric form of the service address shall be returned (for example, its port number) instead of its name.";
+html_clause "getnameinfo#11" "If the flag bit NI_NUMERICSCOPE is set, the numeric form of the scope identifier shall be returned (for example, interface index) instead of its name.";
+html_clause "getnameinfo#12" "This flag shall be ignored if the sa argument is not an IPv6 address.";
+html_clause "getnameinfo#13" "The default behavior shall assume that the service is a stream service (SOCK_STREAM).";
+html_clause "getnameinfo#14" "The getnameinfo() function shall be thread-safe.";

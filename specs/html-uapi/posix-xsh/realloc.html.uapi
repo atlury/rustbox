@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: realloc.html
+html_synopsis "realloc" "#include <stdlib.h>\n\n\n\nvoid *realloc(void *ptr, size_t size);\n\n[CX]  void *reallocarray(void *ptr, size_t nelem, size_t\nelsize);";
+html_errno "realloc" "[ENOMEM]": "[CX] Insufficient memory is available.";
+html_errno "realloc" "[ENOMEM]": "The calculation nelem * elsize would overflow.";
+html_errno "realloc" "[EINVAL]": "[CX] The requested allocation size is 0 and the implementation does not support 0 sized allocations.";
+html_clause "realloc#1" "The realloc() function shall deallocate the old object pointed to by ptr and return a pointer to a new object that has the size specified by size.";
+html_clause "realloc#2" "The contents of the new object shall be the same as that of the old object prior to deallocation, up to the lesser of the new and old sizes.";
+html_clause "realloc#3" "[CX] The reallocarray() function shall be equivalent to the call realloc(ptr, nelem * elsize) except that overflow in the multiplication shall be an error.";
+html_clause "realloc#4" "If ptr is a null pointer, realloc() [CX] or reallocarray() shall be equivalent to malloc() for the specified size.";
+html_clause "realloc#5" "If size is non-zero and memory for the new object is not allocated, the old object shall not be deallocated.";
+html_clause "realloc#6" "The pointer returned if the allocation succeeds shall be suitably aligned so that it may be assigned to a pointer to any type of object with a fundamental alignment requirement and then used to access such an object in the space allocated (until the space is e";
+html_clause "realloc#7" "Each such allocation shall yield a pointer to an object disjoint from any other object.";
+html_clause "realloc#8" "The pointer returned shall point to the start (lowest byte address) of the allocated space.";
+html_clause "realloc#9" "If the space cannot be allocated, a null pointer shall be returned.";
+html_clause "realloc#10" "For purposes of determining the existence of a data race, realloc() [CX] and reallocarray() shall each behave as though it accessed only memory locations accessible through its argument and not other static duration storage.";
+html_clause "realloc#11" "Calls to aligned_alloc(), calloc(), free(), malloc(), [ADV] posix_memalign(), [CX] reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see 4.15.1 Memory Ordering), and each such deallocat";

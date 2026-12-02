@@ -1,0 +1,18 @@
+# POSIX.1-2024 XSH HTML denominator: wcsnrtombs.html
+html_synopsis "wcsnrtombs" "#include <wchar.h>\n\n\n\n[CX]  size_t wcsnrtombs(char *restrict dst, const wchar_t **restrict\nsrc,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t nwc, size_t len, mbstate_t *restrict\nps);\n\n\nsize_t wcsrtombs(char *restrict dst, const wchar_t **restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t len, mbstate_t *restrict ps);";
+html_errno "wcsnrtombs" "[EILSEQ]": "A wide-character code does not correspond to a valid character.";
+html_errno "wcsnrtombs" "[EINVAL]": "[CX] ps points to an object that contains an invalid conversion state.";
+html_clause "wcsnrtombs#1" "The wcsrtombs() function shall convert a sequence of wide characters from the array indirectly pointed to by src into a sequence of corresponding characters, beginning in the conversion state described by the object pointed to by ps.";
+html_clause "wcsnrtombs#2" "If dst is not a null pointer, the converted characters shall then be stored into the array pointed to by dst.";
+html_clause "wcsnrtombs#3" "Conversion continues up to and including a terminating null wide character, which shall also be stored.";
+html_clause "wcsnrtombs#4" "Conversion shall stop earlier in the following cases: When a code is reached that does not correspond to a valid character When the next character would exceed the limit of len total bytes to be stored in the array pointed to by dst (and dst is not a null poin";
+html_clause "wcsnrtombs#5" "If dst is not a null pointer, the pointer object pointed to by src shall be assigned either a null pointer (if conversion stopped due to reaching a terminating null wide character) or the address just past the last wide character converted (if any).";
+html_clause "wcsnrtombs#6" "If conversion stopped due to reaching a terminating null wide character, the resulting state described shall be the initial conversion state.";
+html_clause "wcsnrtombs#7" "If ps is a null pointer, the wcsrtombs() function shall use its own internal mbstate_t object, which is initialized at program start-up to the initial conversion state.";
+html_clause "wcsnrtombs#8" "Otherwise, the mbstate_t object pointed to by ps shall be used to completely describe the current conversion state of the associated character sequence.";
+html_clause "wcsnrtombs#9" "If called with a null ps argument, the wcsrtombs() function need not be thread-safe; however, such calls shall avoid data races with calls to wcsrtombs() with a non-null argument and with calls to all other functions.";
+html_clause "wcsnrtombs#10" "[CX] The wcsnrtombs() function shall be equivalent to the wcsrtombs() function, except that the conversion is limited to the first nwc wide characters.";
+html_clause "wcsnrtombs#11" "If called with a null ps argument, the wcsnrtombs() function need not be thread-safe; however, such calls shall avoid data races with calls to wcsnrtombs() with a non-null argument and with calls to all other functions.";
+html_clause "wcsnrtombs#12" "These functions shall not change the setting of errno if successful.";
+html_clause "wcsnrtombs#13" "The behavior of these functions shall be affected by the LC_CTYPE category of the current locale.";
+html_clause "wcsnrtombs#14" "The implementation shall behave as if no function defined in System Interfaces volume of POSIX.1-2024 calls these functions.";

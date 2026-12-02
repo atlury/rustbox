@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: dlerror.html
+html_synopsis "dlerror" "#include <dlfcn.h>\n\n\n\nchar *dlerror(void);";
+html_clause "dlerror#1" "The dlerror() function shall return a null-terminated character string (with no trailing <newline>) that describes the last error that occurred during dynamic linking processing.";
+html_clause "dlerror#2" "If no dynamic linking errors have occurred since the last invocation of dlerror(), dlerror() shall return NULL.";
+html_clause "dlerror#3" "Thus, invoking dlerror() a second time, immediately following a prior invocation, shall result in NULL being returned.";
+html_clause "dlerror#4" "A thread-safe implementation shall return only errors that occur on the current thread.";

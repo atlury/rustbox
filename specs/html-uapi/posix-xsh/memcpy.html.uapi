@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: memcpy.html
+html_synopsis "memcpy" "#include <string.h>\n\n\n\nvoid *memcpy(void *restrict s1, const void *restrict s2, size_t n);";
+html_clause "memcpy#1" "The memcpy() function shall copy n bytes from the object pointed to by s2 into the object pointed to by s1.";
+html_clause "memcpy#2" "[CX] The memcpy() function shall not change the setting of errno on valid input.";

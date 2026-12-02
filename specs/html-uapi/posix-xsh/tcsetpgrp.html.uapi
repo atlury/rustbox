@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: tcsetpgrp.html
+html_synopsis "tcsetpgrp" "#include <unistd.h>\n\n\n\nint tcsetpgrp(int fildes, pid_t pgid_id);";
+html_errno "tcsetpgrp" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcsetpgrp" "[EINTR]": "A signal interrupted tcsetpgrp().";
+html_errno "tcsetpgrp" "[EINVAL]": "This implementation does not support the value in the pgid_id argument.";
+html_errno "tcsetpgrp" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcsetpgrp" "[ENOTTY]": "The calling process does not have a controlling terminal, or the file is not the controlling terminal, or the controlling terminal is no longer associated with the session of the calling process.";
+html_errno "tcsetpgrp" "[EPERM]": "The value of pgid_id is a value supported by the implementation, but does not match the process group ID of a process in the same session as the calling process.";
+html_clause "tcsetpgrp#1" "If the process has a controlling terminal, tcsetpgrp() shall set the foreground process group ID associated with the terminal to pgid_id.";
+html_clause "tcsetpgrp#2" "The application shall ensure that the file associated with fildes is the controlling terminal of the calling process and the controlling terminal is currently associated with the session of the calling process.";
+html_clause "tcsetpgrp#3" "The application shall ensure that the value of pgid_id matches a process group ID of a process in the same session as the calling process.";
+html_clause "tcsetpgrp#4" "Attempts to use tcsetpgrp() from a process which is a member of a background process group on a fildes associated with its controlling terminal shall cause the process group to be sent a SIGTTOU signal.";
+html_clause "tcsetpgrp#5" "If the calling thread is blocking SIGTTOU signals or the process is ignoring SIGTTOU signals, the process shall be allowed to perform the operation, and no signal is sent.";

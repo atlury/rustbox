@@ -1,0 +1,21 @@
+# POSIX.1-2024 XSH HTML denominator: truncate.html
+html_synopsis "truncate" "#include <unistd.h>\n\n\n\nint truncate(const char *path, off_t length);";
+html_errno "truncate" "[EACCES]": "A component of the path prefix denies search permission, or write permission is denied on the file.";
+html_errno "truncate" "[EFBIG] or [EINVAL]": "The length argument is greater than the maximum file size.";
+html_errno "truncate" "[EFBIG]": "The length argument exceeds the file size limit of the process. [XSI] A SIGFSZ signal shall also be generated for the thread.";
+html_errno "truncate" "[EINTR]": "A signal was caught during execution.";
+html_errno "truncate" "[EINVAL]": "The length argument is less than 0 or the path argument refers to a file, other than a directory, on which this operation is not possible (for example, a FIFO or socket).";
+html_errno "truncate" "[EIO]": "An I/O error occurred while reading from or writing to a file system.";
+html_errno "truncate" "[EISDIR]": "The named file is a directory.";
+html_errno "truncate" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "truncate" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "truncate" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "truncate" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "truncate" "[EROFS]": "The named file resides on a read-only file system.";
+html_errno "truncate" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "truncate" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "truncate#1" "The truncate() function shall cause the regular file named by path to have a size which shall be equal to length bytes.";
+html_clause "truncate#2" "The application shall ensure that the process has write permission for the file.";
+html_clause "truncate#3" "If the request would cause the file size to exceed the soft file size limit for the process, the request shall fail [XSI] and the implementation shall generate a SIGXFSZ signal for the thread.";
+html_clause "truncate#4" "The truncate() function shall not modify the file offset for any open file descriptions associated with the file.";
+html_clause "truncate#5" "Upon successful completion, truncate() shall mark for update the last data modification and last file status change timestamps of the file, and the S_ISUID and S_ISGID bits of the file mode may be cleared.";

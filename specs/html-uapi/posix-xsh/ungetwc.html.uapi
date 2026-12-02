@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: ungetwc.html
+html_synopsis "ungetwc" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nwint_t ungetwc(wint_t wc, FILE *stream);";
+html_errno "ungetwc" "[EILSEQ]": "[CX] An invalid character sequence is detected, or a wide-character code does not correspond to a valid character.";
+html_clause "ungetwc#1" "The ungetwc() function shall push the character corresponding to the wide-character code specified by wc back onto the input stream pointed to by stream.";
+html_clause "ungetwc#2" "The pushed-back characters shall be returned by subsequent reads on that stream in the reverse order of their pushing.";
+html_clause "ungetwc#3" "A successful intervening call (with the stream pointed to by stream) to a file-positioning function (fseek(), [CX] fseeko(), fsetpos(), or rewind()) [CX] or fflush() shall discard any pushed-back characters for the stream.";
+html_clause "ungetwc#4" "At least one character of push-back shall be provided.";
+html_clause "ungetwc#5" "If the value of wc equals that of the macro WEOF, the operation shall fail and the input stream shall be left unchanged.";
+html_clause "ungetwc#6" "A successful call to ungetwc() shall clear the end-of-file indicator for the stream.";
+html_clause "ungetwc#7" "The value of the file-position indicator for the stream after a successful call to ungetwc() is unspecified until all pushed-back wide characters are read or discarded; its value after all pushed-back wide characters have been read shall be the same as it was ";

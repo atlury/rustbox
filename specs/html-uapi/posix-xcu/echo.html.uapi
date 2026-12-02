@@ -1,0 +1,26 @@
+# POSIX.1-2024 XCU HTML denominator: echo.html
+html_synopsis echo "echo [string...]";
+html_env echo "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env echo "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env echo "LC_CTYPE" "[XSI] Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env echo "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env echo "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit echo "0" "Successful completion.";
+html_exit echo ">0" "An error occurred.";
+html_subcmd echo "string" "A string to be written to standard output. If the first operand consists of a '-' followed by one or more characters from the set {'e', 'E', 'n'}, or if any of the operands contain a <backslash> character, the results ar";
+html_subcmd echo "\\a" "Write an <alert>.";
+html_subcmd echo "\\b" "Write a <backspace>.";
+html_subcmd echo "\\c" "Suppress the <newline> that otherwise follows the final argument in the output. All characters following the '\\c' in the arguments shall be ignored.";
+html_subcmd echo "\\f" "Write a <form-feed>.";
+html_subcmd echo "\\n" "Write a <newline>.";
+html_subcmd echo "\\r" "Write a <carriage-return>.";
+html_subcmd echo "\\t" "Write a <tab>.";
+html_subcmd echo "\\v" "Write a <vertical-tab>.";
+html_subcmd echo "\\\\" "Write a <backslash> character.";
+html_subcmd echo "\\0num" "Write an 8-bit value that is the zero, one, two, or three-digit octal number num.";
+html_clause echo "echo:OPTIONS#1" "The echo utility shall not recognize the \"--\" argument in the manner specified by Guideline 10 of XBD 12.2 Utility Syntax Guidelines; \"--\" shall be recognized as a string operand.";
+html_clause echo "echo:OPTIONS#2" "Implementations shall not support any options.";
+html_clause echo "echo:OPERANDS#1" "The following operands shall be supported: string A string to be written to standard output.";
+html_clause echo "echo:OPERANDS#2" "[XSI] On XSI-conformant systems, if the first operand consists of a '-' followed by one or more characters from the set {'e', 'E', 'n'}, it shall be treated as a string to be written.";
+html_clause echo "echo:OPERANDS#3" "The following character sequences shall be recognized on XSI-conformant systems within any of the arguments: \\a Write an <alert>.";
+html_clause echo "echo:OPERANDS#4" "All characters following the '\\c' in the arguments shall be ignored.";

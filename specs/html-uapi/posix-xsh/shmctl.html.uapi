@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: shmctl.html
+html_synopsis "shmctl" "[XSI]  #include <sys/shm.h>\n\n\n\nint shmctl(int shmid, int cmd, struct shmid_ds *buf);";
+html_errno "shmctl" "[EACCES]": "The argument cmd is equal to IPC_STAT and the calling process does not have read permission; see 2.7 XSI Interprocess Communication.";
+html_errno "shmctl" "[EINVAL]": "The value of shmid is not a valid shared memory identifier, or the value of cmd is not a valid command.";
+html_errno "shmctl" "[EPERM]": "The argument cmd is equal to IPC_RMID or IPC_SET and the effective user ID of the calling process is not equal to that of a process with appropriate privileges and it is not equal to the value of shm_";
+html_errno "shmctl" "[EOVERFLOW]": "The cmd argument is IPC_STAT and the gid or uid value is too large to be stored in the structure pointed to by the buf argument.";
+html_clause "shmctl#1" "Also, the shm_ctime timestamp shall be set to the current time, as described in 2.7.1 IPC General Description.";
+html_clause "shmctl#2" "The shared memory segment and shmid_ds data structure associated with it shall be destroyed when all processes with the segment attached have either detached the segment or terminated.";
+html_clause "shmctl#3" "If the segment is not attached to any process, it shall be destroyed immediately.";

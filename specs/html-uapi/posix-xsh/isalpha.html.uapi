@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: isalpha.html
+html_synopsis "isalpha" "#include <ctype.h>\n\n\n\nint isalpha(int c);\n\n[CX]  int isalpha_l(int c, locale_t locale);";
+html_clause "isalpha#1" "The isalpha() [CX] and isalpha_l() functions shall test whether c is a character of class alpha in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "isalpha#2" "The c argument is an int, the value of which the application shall ensure is representable as an unsigned char or equal to the value of the macro EOF.";

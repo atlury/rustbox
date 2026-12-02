@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: dirfd.html
+html_synopsis "dirfd" "#include <dirent.h>\n\n\n\nint dirfd(DIR *dirp);";
+html_errno "dirfd" "[EMFILE]": "A new file descriptor is required and all file descriptors available to the process are currently open.";
+html_errno "dirfd" "[ENFILE]": "A new file descriptor is required and the maximum allowable number of files is currently open in the system.";
+html_errno "dirfd" "[EINVAL]": "The dirp argument does not refer to a valid directory stream.";
+html_clause "dirfd#1" "If the directory stream referenced by dirp has an associated file descriptor, dirfd() shall return that file descriptor.";
+html_clause "dirfd#2" "Otherwise, dirfd() shall open a new file description referring to the directory associated with the directory stream as if by calling: open(DirectoryName, O_RDONLY | O_DIRECTORY | O_CLOEXEC); except that no pathname for use as DirectoryName need exist or be ac";
+html_clause "dirfd#3" "It shall then associate the new file descriptor with the directory stream, and return that file descriptor.";
+html_clause "dirfd#4" "Upon calling closedir() the file descriptor shall be closed.";

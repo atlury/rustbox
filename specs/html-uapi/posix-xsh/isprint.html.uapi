@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: isprint.html
+html_synopsis "isprint" "#include <ctype.h>\n\n\n\nint isprint(int c);\n\n[CX]  int isprint_l(int c, locale_t locale);";
+html_clause "isprint#1" "The isprint() [CX] and isprint_l() functions shall test whether c is a character of class print in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "isprint#2" "The c argument is an int, the value of which the application shall ensure is a character representable as an unsigned char or equal to the value of the macro EOF.";

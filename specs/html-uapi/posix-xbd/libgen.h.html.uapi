@@ -1,0 +1,4 @@
+# POSIX.1-2024 XBD HTML denominator: libgen.h.html
+html_synopsis "libgen.h" "[XSI]  #include <libgen.h>";
+html_clause "libgen.h#1" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "libgen.h#2" "Function prototypes shall be provided.";

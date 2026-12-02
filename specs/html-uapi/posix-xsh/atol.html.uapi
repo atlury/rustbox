@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: atol.html
+html_synopsis "atol" "#include <stdlib.h>\n\n\n\nlong atol(const char *nptr);\n\nlong long atoll(const char *nptr);";
+html_clause "atol#1" "Except as noted below, the call atol(nptr) shall be equivalent to: strtol(nptr, (char **)NULL, 10) Except as noted below, the call to atoll(nptr) shall be equivalent to: strtoll(nptr, (char **)NULL, 10) The handling of errors may differ.";

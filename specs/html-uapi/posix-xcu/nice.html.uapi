@@ -1,0 +1,20 @@
+# POSIX.1-2024 XCU HTML denominator: nice.html
+html_synopsis nice "nice [-n increment] utility [argument...]";
+html_opt nice -n reqarg "-n increment" "A positive or negative decimal integer which shall have the same effect on the execution of the utility as if the utility had called the nice() function with the numeric value of the increment option-argument.";
+html_env nice "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env nice "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env nice "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env nice "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env nice "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env nice "PATH" "Determine the search path used to locate the utility to be invoked. See XBD 8. Environment Variables.";
+html_exit nice "1-125" "An error occurred in the nice utility.";
+html_exit nice "126" "The utility specified by utility was found but could not be invoked.";
+html_exit nice "127" "The utility specified by utility could not be found.";
+html_subcmd nice "utility" "The name of a utility that is to be invoked. If the utility operand names any of the special built-in utilities in 2.15 Special Built-In Utilities, the results are undefined.";
+html_subcmd nice "argument" "Any string to be supplied as an argument when invoking the utility named by the utility operand.";
+html_clause nice "nice:DESCRIPTION#1" "The nice utility shall invoke a utility, requesting that it be run with a different nice value (see XBD 3.225 Nice Value).";
+html_clause nice "nice:DESCRIPTION#2" "With no options, the executed utility shall be run with a nice value that is some implementation-defined quantity greater than or equal to the nice value of the current process.";
+html_clause nice "nice:DESCRIPTION#3" "If the user lacks appropriate privileges to affect the nice value in the requested manner, the nice utility shall not affect the nice value; in this case, a warning message may be written to standard error, but this shall not prevent the invocation of utility ";
+html_clause nice "nice:OPTIONS#1" "The nice utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause nice "nice:OPTIONS#2" "The following option is supported: -n increment A positive or negative decimal integer which shall have the same effect on the execution of the utility as if the utility had called the nice() function with the numeric value of the increment option-argument.";
+html_clause nice "nice:OPERANDS#1" "The following operands shall be supported: utility The name of a utility that is to be invoked.";

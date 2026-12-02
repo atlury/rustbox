@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: nanosleep.html
+html_synopsis "nanosleep" "[CX]  #include <time.h>\n\n\n\nint nanosleep(const struct timespec *rqtp, struct timespec *rmtp);";
+html_errno "nanosleep" "[EINTR]": "The nanosleep() function was interrupted by a signal.";
+html_errno "nanosleep" "[EINVAL]": "The rqtp argument specified a nanosecond value less than zero or greater than or equal to 1000 million.";
+html_clause "nanosleep#1" "The nanosleep() function shall cause the current thread to be suspended from execution until either the time interval specified by the rqtp argument has elapsed or a signal is delivered to the calling thread, and its action is to invoke a signal-catching funct";
+html_clause "nanosleep#2" "But, except for the case of being interrupted by a signal, the suspension time shall not be less than the time specified by rqtp, as measured by the system clock CLOCK_REALTIME.";

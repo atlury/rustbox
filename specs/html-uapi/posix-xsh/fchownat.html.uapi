@@ -1,0 +1,27 @@
+# POSIX.1-2024 XSH HTML denominator: fchownat.html
+html_synopsis "fchownat" "#include <unistd.h>\n\n\n\nint chown(const char *path, uid_t owner, gid_t group);\n\n\n\n[OH] #include\n<fcntl.h>\n\n\n\nint fchownat(int fd, const char *path, uid_t owner, gid_t\ngroup,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int flag);";
+html_errno "fchownat" "[EACCES]": "Search permission is denied on a component of the path prefix.";
+html_errno "fchownat" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "fchownat" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "fchownat" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "fchownat" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "fchownat" "[EPERM]": "The effective user ID does not match the owner of the file, or the calling process does not have appropriate privileges and _POSIX_CHOWN_RESTRICTED indicates that such privilege is required.";
+html_errno "fchownat" "[EROFS]": "The named file resides on a read-only file system.";
+html_errno "fchownat" "[EACCES]": "The access mode of the open file description associated with fd is not O_SEARCH and the permissions of the directory underlying fd do not permit directory searches.";
+html_errno "fchownat" "[EBADF]": "The path argument does not specify an absolute path and the fd argument is neither AT_FDCWD nor a valid file descriptor open for reading or searching.";
+html_errno "fchownat" "[ENOTDIR]": "The path argument is not an absolute path and fd is a file descriptor associated with a non-directory file.";
+html_errno "fchownat" "[EIO]": "An I/O error occurred while reading or writing to the file system.";
+html_errno "fchownat" "[EINTR]": "The chown() function was interrupted by a signal which was caught.";
+html_errno "fchownat" "[EINVAL]": "The owner or group ID supplied is not a value supported by the implementation.";
+html_errno "fchownat" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "fchownat" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "fchownat" "[EINVAL]": "The value of the flag argument is not valid.";
+html_clause "fchownat#1" "The chown() function shall change the user and group ownership of a file.";
+html_clause "fchownat#2" "The user ID and group ID of the named file shall be set to the numeric values contained in owner and group, respectively.";
+html_clause "fchownat#3" "If the specified file is a regular file, one or more of the S_IXUSR, S_IXGRP, or S_IXOTH bits of the file mode are set, and the process does not have appropriate privileges, the set-user-ID (S_ISUID) and set-group-ID (S_ISGID) bits of the file mode shall be cl";
+html_clause "fchownat#4" "If owner or group is specified as (uid_t)-1 or (gid_t)-1, respectively, the corresponding ID of the file shall not be changed.";
+html_clause "fchownat#5" "Upon successful completion, chown() shall mark for update the last file status change timestamp of the file, except that if owner is (uid_t)-1 and group is (gid_t)-1, the file status change timestamp need not be marked for update.";
+html_clause "fchownat#6" "The fchownat() function shall be equivalent to the chown() and lchown() functions except in the case where path specifies a relative path.";
+html_clause "fchownat#7" "If the access mode of the open file description associated with the file descriptor is not O_SEARCH, the function shall check whether directory searches are permitted using the current permissions of the directory underlying the file descriptor.";
+html_clause "fchownat#8" "If the access mode is O_SEARCH, the function shall not perform the check.";
+html_clause "fchownat#9" "If fchownat() is passed the special value AT_FDCWD in the fd parameter, the current working directory shall be used and the behavior shall be identical to a call to chown() or lchown() respectively, depending on whether or not the AT_SYMLINK_NOFOLLOW bit is se";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: mq_unlink.html
+html_synopsis "mq_unlink" "[MSG]  #include <mqueue.h>\n\n\n\nint mq_unlink(const char *name);";
+html_errno "mq_unlink" "[EACCES]": "Permission is denied to unlink the named message queue.";
+html_errno "mq_unlink" "[EINTR]": "The call to mq_unlink() blocked waiting for all references to the named message queue to be closed and a signal interrupted the call.";
+html_errno "mq_unlink" "[ENOENT]": "The named message queue does not exist.";
+html_errno "mq_unlink" "[ENAMETOOLONG]": "The length of the name argument exceeds {_POSIX_PATH_MAX} on systems that do not support the XSI option [XSI] or exceeds {_XOPEN_PATH_MAX} on XSI systems, or has a pathname component that is longer th";
+html_clause "mq_unlink#1" "The mq_unlink() function shall remove the message queue named by the string name.";
+html_clause "mq_unlink#2" "If one or more processes have the message queue open when mq_unlink() is called, destruction of the message queue shall be postponed until all references to the message queue have been closed.";
+html_clause "mq_unlink#3" "After a successful call to mq_unlink(), reuse of the name shall subsequently cause mq_open() to behave as if no message queue of this name exists (that is, mq_open() shall fail if O_CREAT is not set, or shall create a new message queue if O_CREAT is set).";

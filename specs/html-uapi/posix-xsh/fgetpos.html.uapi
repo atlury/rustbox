@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: fgetpos.html
+html_synopsis "fgetpos" "#include <stdio.h>\n\n\n\nint fgetpos(FILE *restrict stream, fpos_t *restrict pos);";
+html_errno "fgetpos" "[EBADF]": "[CX] The file descriptor underlying stream is not valid.";
+html_errno "fgetpos" "[EOVERFLOW]": "[CX] The current value of the file position cannot be represented correctly in an object of type fpos_t.";
+html_errno "fgetpos" "[ESPIPE]": "[CX] The file descriptor underlying stream is associated with a pipe, FIFO, or socket.";
+html_clause "fgetpos#1" "The fgetpos() function shall store the current values of the parse state (if any) and file position indicator for the stream pointed to by stream in the object pointed to by pos.";
+html_clause "fgetpos#2" "The fgetpos() function shall not change the setting of errno if successful.";

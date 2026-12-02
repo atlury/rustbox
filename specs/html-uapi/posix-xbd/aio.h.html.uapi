@@ -1,0 +1,17 @@
+# POSIX.1-2024 XBD HTML denominator: aio.h.html
+html_synopsis "aio.h" "#include <aio.h>";
+html_symbol "aio.h" "AIO_ALLDONE": "A return value indicating that none of the requested operations could be canceled since they are already complete.";
+html_symbol "aio.h" "AIO_CANCELED": "A return value indicating that all requested operations have been canceled.";
+html_symbol "aio.h" "AIO_NOTCANCELED": "A return value indicating that some of the requested operations could not be canceled since they are in progress.";
+html_symbol "aio.h" "LIO_NOP": "A lio_listio() element operation option indicating that no transfer is requested.";
+html_symbol "aio.h" "LIO_NOWAIT": "A lio_listio() synchronization operation indicating that the calling thread is to continue execution while the lio_listio() operation is being performed, and no notification is given when the operation is complete.";
+html_symbol "aio.h" "LIO_READ": "A lio_listio() element operation option requesting a read.";
+html_symbol "aio.h" "LIO_WAIT": "A lio_listio() synchronization operation indicating that the calling thread is to suspend until the lio_listio() operation is complete.";
+html_symbol "aio.h" "LIO_WRITE": "A lio_listio() element operation option requesting a write.";
+html_clause "aio.h#1" "The <aio.h> header shall define the aiocb structure, which shall include at least the following members: int aio_fildes File descriptor.";
+html_clause "aio.h#2" "The <aio.h> header shall define the off_t, pthread_attr_t, size_t, and ssize_t types as described in <sys/types.h>.";
+html_clause "aio.h#3" "The <aio.h> header shall define the struct timespec structure as described in <time.h>.";
+html_clause "aio.h#4" "The <aio.h> header shall define the sigevent structure and sigval union as described in <signal.h>.";
+html_clause "aio.h#5" "The <aio.h> header shall define the following symbolic constants: AIO_ALLDONE A return value indicating that none of the requested operations could be canceled since they are already complete.";
+html_clause "aio.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "aio.h#7" "Function prototypes shall be provided.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_mutex_consistent.html
+html_synopsis "pthread_mutex_consistent" "#include <pthread.h>\n\n\n\nint pthread_mutex_consistent(pthread_mutex_t *mutex);";
+html_errno "pthread_mutex_consistent" "[EINVAL]": "The mutex object referenced by mutex is not robust or does not protect an inconsistent state.";
+html_clause "pthread_mutex_consistent#1" "If an owner of a robust mutex terminates while holding the mutex, the mutex becomes inconsistent and the next thread that acquires the mutex lock shall be notified of the state by the return value [EOWNERDEAD].";
+html_clause "pthread_mutex_consistent#2" "If the thread which acquired the mutex lock with the return value [EOWNERDEAD] terminates before calling either pthread_mutex_consistent() or pthread_mutex_unlock(), the next thread that acquires the mutex lock shall be notified about the state of the mutex by";

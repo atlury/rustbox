@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: getrusage.html
+html_synopsis "getrusage" "[XSI]  #include <sys/resource.h>\n\n\n\nint getrusage(int who, struct rusage *r_usage);";
+html_errno "getrusage" "[EINVAL]": "The value of the who argument is not valid.";
+html_clause "getrusage#1" "The getrusage() function shall provide measures of the resources used by the current process or its terminated and waited-for child processes.";
+html_clause "getrusage#2" "If the value of the who argument is RUSAGE_SELF, information shall be returned about resources used by the current process.";
+html_clause "getrusage#3" "If the value of the who argument is RUSAGE_CHILDREN, information shall be returned about resources used by the children of the current process that have terminated and been waited-for and their children that have terminated and been waited-for, recursively.";

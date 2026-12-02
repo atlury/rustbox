@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: wcsspn.html
+html_synopsis "wcsspn" "#include <wchar.h>\n\n\n\nsize_t wcsspn(const wchar_t *ws1, const wchar_t *ws2);";
+html_clause "wcsspn#1" "The wcsspn() function shall compute the length (in wide characters) of the maximum initial segment of the wide-character string pointed to by ws1 which consists entirely of wide-character codes from the wide-character string pointed to by ws2.";
+html_clause "wcsspn#2" "[CX] The wcsspn() function shall not change the setting of errno on valid input.";

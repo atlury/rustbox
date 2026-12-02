@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: grp.h.html
+html_synopsis "grp.h" "#include <grp.h>";
+html_clause "grp.h#1" "The <grp.h> header shall declare the group structure, which shall include the following members: char *gr_name The name of the group.";
+html_clause "grp.h#2" "The <grp.h> header shall define the gid_t and size_t types as described in <sys/types.h>.";
+html_clause "grp.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "grp.h#4" "Function prototypes shall be provided.";

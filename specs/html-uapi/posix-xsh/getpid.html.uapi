@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getpid.html
+html_synopsis "getpid" "#include <unistd.h>\n\n\n\npid_t getpid(void);";
+html_clause "getpid#1" "The getpid() function shall return the process ID of the calling process.";

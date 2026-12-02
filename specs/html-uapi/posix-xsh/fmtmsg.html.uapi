@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: fmtmsg.html
+html_synopsis "fmtmsg" "[XSI]  #include <fmtmsg.h>\n\n\n\nint fmtmsg(long classification, const char *label, int severity,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const char *text, const char *action, const char\n*tag);";
+html_clause "fmtmsg#1" "The fmtmsg() function shall display messages in a specified format instead of the traditional printf() function.";
+html_clause "fmtmsg#2" "Based on a message's classification component, fmtmsg() shall write a formatted message either to standard error, to the console, or to both.";
+html_clause "fmtmsg#3" "The MSGVERB environment variable (for message verbosity) shall determine for fmtmsg() which message components it is to select when writing messages to standard error.";
+html_clause "fmtmsg#4" "The value of MSGVERB shall be a <colon>-separated list of optional keywords.";
+html_clause "fmtmsg#5" "If MSGVERB contains a keyword for a component and the component's value is not the component's null value, fmtmsg() shall include that component in the message when writing the message to standard error.";
+html_clause "fmtmsg#6" "If MSGVERB does not include a keyword for a message component, that component shall not be included in the display of the message.";
+html_clause "fmtmsg#7" "If MSGVERB is not defined, if its value is the null string, if its value is not of the correct format, or if it contains keywords other than the valid ones listed above, fmtmsg() shall select all components.";
+html_clause "fmtmsg#8" "MSGVERB shall determine which components are selected for display to standard error.";
+html_clause "fmtmsg#9" "All message components shall be included in console messages.";

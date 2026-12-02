@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: wcstok.html
+html_synopsis "wcstok" "#include <wchar.h>\n\n\n\nwchar_t *wcstok(wchar_t *restrict ws1, const wchar_t *restrict ws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 wchar_t **restrict ptr);";
+html_clause "wcstok#1" "A sequence of calls to wcstok() shall break the wide-character string pointed to by ws1 into a sequence of tokens, each of which shall be delimited by a wide-character code from the wide-character string pointed to by ws2.";
+html_clause "wcstok#2" "The ptr argument points to a caller-provided wchar_t pointer into which the wcstok() function shall store information necessary for it to continue scanning the same wide-character string.";
+html_clause "wcstok#3" "The first call in the sequence shall search the wide-character string pointed to by ws1 for the first wide-character code that is not contained in the current separator string pointed to by ws2.";
+html_clause "wcstok#4" "If no such wide-character code is found, then there are no tokens in the wide-character string pointed to by ws1 and wcstok() shall return a null pointer.";
+html_clause "wcstok#5" "If such a wide-character code is found, it shall be the start of the first token.";
+html_clause "wcstok#6" "The wcstok() function shall then search from there for a wide-character code that is contained in the current separator string.";
+html_clause "wcstok#7" "If no such wide-character code is found, the current token extends to the end of the wide-character string pointed to by ws1, and subsequent searches for a token shall return a null pointer.";
+html_clause "wcstok#8" "If such a wide-character code is found, it shall be overwritten by a null wide character, which terminates the current token.";
+html_clause "wcstok#9" "The wcstok() function shall save a pointer to the following wide-character code, from which the next search for a token shall start.";
+html_clause "wcstok#10" "Each subsequent call, with a null pointer as the value of the first argument, shall start searching from the saved pointer and behave as described above.";
+html_clause "wcstok#11" "The implementation shall behave as if no function calls wcstok().";
+html_clause "wcstok#12" "[CX] The wcstok() function shall not change the setting of errno on valid input.";

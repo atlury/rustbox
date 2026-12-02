@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fputws.html
+html_synopsis "fputws" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nint fputws(const wchar_t *restrict ws, FILE *restrict stream);";
+html_clause "fputws#1" "The fputws() function shall write a character string corresponding to the (null-terminated) wide-character string pointed to by ws to the stream pointed to by stream.";
+html_clause "fputws#2" "No character corresponding to the terminating null wide-character code shall be written.";
+html_clause "fputws#3" "[CX] The last data modification and last file status change timestamps of the file shall be marked for update between the successful execution of fputws() and the next successful completion of a call to fflush() or fclose() on the same stream or a call to exit";

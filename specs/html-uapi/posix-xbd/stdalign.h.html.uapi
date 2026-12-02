@@ -1,0 +1,7 @@
+# POSIX.1-2024 XBD HTML denominator: stdalign.h.html
+html_synopsis "stdalign.h" "#include <stdalign.h>";
+html_symbol "stdalign.h" "alignas": "Expands to _Alignas";
+html_symbol "stdalign.h" "alignof": "Expands to _Alignof";
+html_symbol "stdalign.h" "__alignas_is_defined": "Expands to the integer constant 1";
+html_symbol "stdalign.h" "__alignof_is_defined": "Expands to the integer constant 1";
+html_clause "stdalign.h#1" "The <stdalign.h> header shall define the following macros: alignas Expands to _Alignas alignof Expands to _Alignof __alignas_is_defined Expands to the integer constant 1 __alignof_is_defined Expands to the integer constant 1 The __alignas_is_defined and __alig";

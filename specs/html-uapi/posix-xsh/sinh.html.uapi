@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: sinh.html
+html_synopsis "sinh" "#include <math.h>\n\n\n\ndouble sinh(double x);\n\nfloat sinhf(float x);\n\nlong double sinhl(long double x);";
+html_errno "sinh" "Range Error": "The result would cause an overflow. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREX";
+html_errno "sinh" "Range Error": "[MX] The value x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT)";
+html_clause "sinh#1" "These functions shall compute the hyperbolic sine of their argument x.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: remquo.html
+html_synopsis "remquo" "#include <math.h>\n\n\n\ndouble remquo(double x, double y, int *quo);\n\nfloat remquof(float x, float y, int *quo);\n\nlong double remquol(long double x, long double y, int *quo);";
+html_errno "remquo" "Domain Error": "[MX] The x argument is \u00b1Inf, or the y argument is \u00b10 and the other argument is non-NaN. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the";
+html_errno "remquo" "Domain Error": "The y argument is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_clause "remquo#1" "The remquo(), remquof(), and remquol() functions shall compute the same remainder as the remainder(), remainderf(), and remainderl() functions, respectively.";

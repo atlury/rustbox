@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: stpncpy.html
+html_synopsis "stpncpy" "#include <string.h>\n\n\n\n[CX]  char *stpncpy(char *restrict s1, const char *restrict s2, size_t\nn);\n\n\nchar *strncpy(char *restrict s1, const char *restrict s2, size_t\nn);";
+html_clause "stpncpy#1" "The [CX] stpncpy() and strncpy() functions shall copy not more than n bytes (bytes that follow a NUL character are not copied) from the array pointed to by s2 to the array pointed to by s1.";
+html_clause "stpncpy#2" "If the array pointed to by s2 is a string that is shorter than n bytes, NUL characters shall be appended to the copy in the array pointed to by s1, until n bytes in all are written.";
+html_clause "stpncpy#3" "[CX] The strncpy() and stpncpy() functions shall not change the setting of errno on valid input.";

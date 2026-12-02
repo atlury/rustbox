@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: tcdrain.html
+html_synopsis "tcdrain" "#include <termios.h>\n\n\n\nint tcdrain(int fildes);";
+html_errno "tcdrain" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcdrain" "[EINTR]": "A signal interrupted tcdrain().";
+html_errno "tcdrain" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcdrain" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcdrain#1" "The tcdrain() function shall block until all output written to the object referred to by fildes is transmitted.";
+html_clause "tcdrain#2" "Any attempts to use tcdrain() from a process which is a member of a background process group on a fildes associated with its controlling terminal, shall cause the process group to be sent a SIGTTOU signal.";
+html_clause "tcdrain#3" "If the calling thread is blocking SIGTTOU signals or the process is ignoring SIGTTOU signals, the process shall be allowed to perform the operation, and no signal is sent.";

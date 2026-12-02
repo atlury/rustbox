@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: wctob.html
+html_synopsis "wctob" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nint wctob(wint_t c);";
+html_clause "wctob#1" "The wctob() function shall determine whether c corresponds to a member of the extended character set whose character representation is a single byte when in the initial shift state.";
+html_clause "wctob#2" "The behavior of this function shall be affected by the LC_CTYPE category of the current locale.";
+html_clause "wctob#3" "[CX] The wctob() function shall not change the setting of errno on valid input.";

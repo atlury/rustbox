@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: puts.html
+html_synopsis "puts" "#include <stdio.h>\n\n\n\nint puts(const char *s);";
+html_clause "puts#1" "The puts() function shall write the string pointed to by s, followed by a <newline>, to the standard output stream stdout.";
+html_clause "puts#2" "The terminating null byte shall not be written.";
+html_clause "puts#3" "[CX] The last data modification and last file status change timestamps of the file shall be marked for update between the successful execution of puts() and the next successful completion of a call to fflush() or fclose() on the same stream or a call to exit()";

@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: ptsname_r.html
+html_synopsis "ptsname_r" "[XSI]  #include <stdlib.h>\n\n\n\nchar *ptsname(int fildes);\n\nint ptsname_r(int fildes, char *name, size_t namesize);";
+html_errno "ptsname_r" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "ptsname_r" "[EINVAL]": "The name argument is a null pointer.";
+html_errno "ptsname_r" "[ERANGE]": "The value of namesize is smaller than the length of the string to be returned including the terminating null character.";
+html_errno "ptsname_r" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "ptsname_r" "[EINVAL] or [ENOTTY]": "The file associated with the fildes argument is not a manager pseudo-terminal device.";
+html_clause "ptsname_r#1" "The ptsname() function shall return the name of the subsidiary pseudo-terminal device associated with a manager pseudo-terminal device.";
+html_clause "ptsname_r#2" "The ptsname() function shall return a pointer to a string containing the pathname of the corresponding subsidiary device.";
+html_clause "ptsname_r#3" "The ptsname_r() function shall store the name of the subsidiary pseudo-terminal device corresponding to fildes in the character array referenced by name.";
+html_clause "ptsname_r#4" "The maximum length of the terminal name shall be {TTY_NAME_MAX}.";

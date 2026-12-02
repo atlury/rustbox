@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: aio_read.html
+html_synopsis "aio_read" "#include <aio.h>\n\n\n\nint aio_read(struct aiocb *aiocbp);";
+html_errno "aio_read" "[EAGAIN]": "The requested asynchronous I/O operation was not queued due to system resource limitations.";
+html_errno "aio_read" "[EBADF]": "The aiocbp->aio_fildes argument is not a valid file descriptor open for reading.";
+html_errno "aio_read" "[EINVAL]": "The file offset value implied by aiocbp->aio_offset would be invalid, [PIO] aiocbp->aio_reqprio is not a valid value, or aiocbp->aio_nbytes is an invalid value.";
+html_errno "aio_read" "[EBADF]": "The aiocbp->aio_fildes argument is not a valid file descriptor open for reading.";
+html_errno "aio_read" "[ECANCELED]": "The requested I/O was canceled before the I/O completed due to an explicit aio_cancel() request.";
+html_errno "aio_read" "[EINVAL]": "The file offset value implied by aiocbp->aio_offset would be invalid.";
+html_errno "aio_read" "[EOVERFLOW]": "The file is a regular file, aiobcp->aio_nbytes is greater than 0, and the starting offset in aiobcp->aio_offset is before the end-of-file and is at or beyond the offset maximum in the open file descri";
+html_clause "aio_read#1" "The aio_read() function shall read aiocbp->aio_nbytes from the file associated with aiocbp->aio_fildes into the buffer pointed to by aiocbp->aio_buf.";
+html_clause "aio_read#2" "The function call shall return when the read request has been initiated or queued to the file or device (even when the data cannot be delivered immediately).";
+html_clause "aio_read#3" "[PIO] If prioritized I/O is supported for this file, then the asynchronous operation shall be submitted at a priority equal to a base scheduling priority minus aiocbp->aio_reqprio.";
+html_clause "aio_read#4" "If an error condition is encountered during queuing, the function call shall return without having initiated or queued the request.";
+html_clause "aio_read#5" "The aiocbp->aio_lio_opcode field shall be ignored by aio_read().";
+html_clause "aio_read#6" "[SIO] If synchronized I/O is enabled on the file associated with aiocbp->aio_fildes, the behavior of this function shall be according to the definitions of synchronized I/O data integrity completion and synchronized I/O file integrity completion.";
+html_clause "aio_read#7" "For regular files, no data transfer shall occur past the offset maximum established in the open file description associated with aiocbp->aio_fildes.";

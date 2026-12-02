@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: bsearch.html
+html_synopsis "bsearch" "#include <stdlib.h>\n\n\n\nvoid *bsearch(const void *key, const void *base, size_t nel,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t width, int (*compar)(const void *, const void\n*));";
+html_clause "bsearch#1" "The bsearch() function shall search an array of nel objects, the initial element of which is pointed to by base, for an element that matches the object pointed to by key.";
+html_clause "bsearch#2" "If the nel argument has the value zero, the comparison function pointed to by compar shall not be called and no match shall be found.";
+html_clause "bsearch#3" "The comparison function pointed to by compar shall be called with two arguments that point to the key object and to an array element, in that order.";
+html_clause "bsearch#4" "The application shall ensure that the comparison function pointed to by compar does not alter the contents of the array.";
+html_clause "bsearch#5" "The implementation may reorder elements of the array between calls to the comparison function, but shall not alter the contents of any individual element.";
+html_clause "bsearch#6" "The implementation shall ensure that the first argument is always a pointer to the key.";
+html_clause "bsearch#7" "When the same objects (consisting of width bytes, irrespective of their current positions in the array) are passed more than once to the comparison function, the results shall be consistent with one another.";
+html_clause "bsearch#8" "That is, the same object shall always compare the same way with the key.";
+html_clause "bsearch#9" "The application shall ensure that the function returns an integer less than, equal to, or greater than 0 if the key object is considered, respectively, to be less than, to match, or to be greater than the array element.";
+html_clause "bsearch#10" "The application shall ensure that the array consists of all the elements that compare less than, all the elements that compare equal to, and all the elements that compare greater than the key object, in that order.";

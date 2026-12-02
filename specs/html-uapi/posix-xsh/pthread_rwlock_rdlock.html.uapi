@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_rwlock_rdlock.html
+html_synopsis "pthread_rwlock_rdlock" "#include <pthread.h>\n\n\n\nint pthread_rwlock_rdlock(pthread_rwlock_t *rwlock);\n\nint pthread_rwlock_tryrdlock(pthread_rwlock_t *rwlock);";
+html_errno "pthread_rwlock_rdlock" "[EBUSY]": "The read-write lock could not be acquired for reading because a writer holds the lock or a writer with the appropriate priority was blocked on it.";
+html_errno "pthread_rwlock_rdlock" "[EAGAIN]": "The read lock could not be acquired because the maximum number of read locks for rwlock has been exceeded.";
+html_errno "pthread_rwlock_rdlock" "[EDEADLK]": "A deadlock condition was detected or the current thread already owns the read-write lock for writing.";
+html_clause "pthread_rwlock_rdlock#1" "The pthread_rwlock_rdlock() function shall apply a read lock to the read-write lock referenced by rwlock.";
+html_clause "pthread_rwlock_rdlock#2" "[TPS] If the Thread Execution Scheduling option is supported, and the threads that hold or are blocked on the lock are executing with the scheduling policies SCHED_FIFO or SCHED_RR, the calling thread shall not acquire the lock if a writer holds the lock or if";
+html_clause "pthread_rwlock_rdlock#3" "[TPS TSP] If the Thread Execution Scheduling option is supported, and the threads that hold or are blocked on the lock are executing with the SCHED_SPORADIC scheduling policy, the calling thread shall not acquire the lock if a writer holds the lock or if the c";
+html_clause "pthread_rwlock_rdlock#4" "If a writer holds the lock, the calling thread shall not acquire the read lock.";
+html_clause "pthread_rwlock_rdlock#5" "Whether the Thread Execution Scheduling option is supported or not, if the read lock is not acquired, the calling thread shall block until it can acquire the lock.";
+html_clause "pthread_rwlock_rdlock#6" "If so, the application shall ensure that the thread performs matching unlocks (that is, it calls the pthread_rwlock_unlock() function n times).";
+html_clause "pthread_rwlock_rdlock#7" "The maximum number of simultaneous read locks that an implementation guarantees can be applied to a read-write lock shall be implementation-defined.";
+html_clause "pthread_rwlock_rdlock#8" "The pthread_rwlock_tryrdlock() function shall apply a read lock as in the pthread_rwlock_rdlock() function, with the exception that the function shall fail if the equivalent pthread_rwlock_rdlock() call would have blocked the calling thread.";
+html_clause "pthread_rwlock_rdlock#9" "In no case shall the pthread_rwlock_tryrdlock() function ever block; it always either acquires the lock or fails and returns immediately.";

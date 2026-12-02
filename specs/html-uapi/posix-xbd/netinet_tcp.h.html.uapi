@@ -1,0 +1,4 @@
+# POSIX.1-2024 XBD HTML denominator: netinet_tcp.h.html
+html_synopsis "netinet_tcp.h" "#include <netinet/tcp.h>";
+html_symbol "netinet_tcp.h" "TCP_NODELAY": "Avoid coalescing of small segments.";
+html_clause "netinet_tcp.h#1" "The <netinet/tcp.h> header shall define the following symbolic constant for use as a socket option at the IPPROTO_TCP level: TCP_NODELAY Avoid coalescing of small segments.";

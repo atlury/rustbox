@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: sigsetjmp.html
+html_synopsis "sigsetjmp" "[CX]  #include <setjmp.h>\n\n\n\nint sigsetjmp(sigjmp_buf env, int savemask);";
+html_clause "sigsetjmp#1" "The sigsetjmp() function shall be equivalent to the setjmp() function, except as follows: References to setjmp() are equivalent to sigsetjmp().";
+html_clause "sigsetjmp#2" "If the value of the savemask argument is not 0, sigsetjmp() shall also save the current signal mask of the calling thread as part of the calling environment.";

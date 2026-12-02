@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: yn.html
+html_synopsis "yn" "[XSI]  #include <math.h>\n\n\n\ndouble y0(double x);\n\ndouble y1(double x);\n\ndouble yn(int n, double x);";
+html_errno "yn" "Domain Error": "The value of x is negative. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is n";
+html_errno "yn" "Pole Error": "The value of x is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non";
+html_errno "yn" "Range Error": "The value of x is too large in magnitude, or the correct result would cause underflow. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If th";
+html_errno "yn" "Range Error": "The correct result would cause overflow. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_";
+html_clause "yn#1" "The y0(), y1(), and yn() functions shall compute Bessel functions of x of the second kind of orders 0, 1, and n, respectively.";
+html_clause "yn#2" "y0(x) shall be equivalent to yn(0, x), and y1(x) shall be equivalent to yn(1, x).";

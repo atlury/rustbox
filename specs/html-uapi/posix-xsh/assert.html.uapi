@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: assert.html
+html_synopsis "assert" "#include <assert.h>\n\n\n\nvoid assert(scalar expression);";
+html_clause "assert#1" "The assert() macro shall insert diagnostics into programs; it shall expand to a void expression.";
+html_clause "assert#2" "When it is executed, if expression (which shall have a scalar type) is false (that is, compares equal to 0), assert() shall write information about the particular call that failed on stderr and shall call abort().";
+html_clause "assert#3" "The information written about the call that failed shall include the text of the argument, the name of the source file, the source file line number, and the name of the enclosing function; the latter are, respectively, the values of the preprocessing macros __";
+html_clause "assert#4" "Forcing a definition of the name NDEBUG, either from the compiler command line or with the preprocessor control statement #define NDEBUG ahead of the #include <assert.h> statement, shall stop assertions from being compiled into the program.";

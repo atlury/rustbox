@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: ilogbf.html
+html_synopsis "ilogbf" "#include <math.h>\n\n\n\nint ilogb(double x);\n\nint ilogbf(float x);\n\nint ilogbl(long double x);";
+html_errno "ilogbf" "Domain Error": "[XSI|MX] The correct value is not representable as an integer. The x argument is zero, NaN, or \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [";
+html_errno "ilogbf" "Domain Error": "The x argument is zero, NaN, or \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREX";
+html_clause "ilogbf#1" "These functions shall return the exponent part of their argument x.";

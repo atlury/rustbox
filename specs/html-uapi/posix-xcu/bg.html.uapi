@@ -1,0 +1,15 @@
+# POSIX.1-2024 XCU HTML denominator: bg.html
+html_synopsis bg "[UP]  bg [job_id...]";
+html_env bg "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env bg "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env bg "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env bg "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env bg "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit bg "0" "Successful completion.";
+html_exit bg ">0" "An error occurred.";
+html_subcmd bg "job_id" "Specify the job to be resumed as a background job. If no job_id operand is given, the most recently suspended job shall be used. The format of job_id is described in XBD 3.182 Job ID .";
+html_clause bg "bg:DESCRIPTION#1" "If job control is enabled (see the description of set -m), the shell is interactive, and the current shell execution environment (see 2.13 Shell Execution Environment) is not a subshell environment, the bg utility shall resume suspended jobs from the current s";
+html_clause bg "bg:DESCRIPTION#2" "If the job specified by job_id is already a running background job, the bg utility shall have no effect and shall exit successfully.";
+html_clause bg "bg:OPERANDS#1" "The following operand shall be supported: job_id Specify the job to be resumed as a background job.";
+html_clause bg "bg:OPERANDS#2" "If no job_id operand is given, the most recently suspended job shall be used.";
+html_clause bg "bg:CONSEQUENCES OF ERRORS#1" "If job control is disabled, the bg utility shall exit with an error and no job shall be placed in the background.";

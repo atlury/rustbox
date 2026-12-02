@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU HTML denominator: tput.html
+html_synopsis tput "tput [-T type] operand...";
+html_opt tput -T reqarg "-T type" "Indicate the type of terminal. If this option is not supplied and the TERM variable is unset or null, an unspecified default terminal type shall be used. The setting of type shall take precedence over the value in TERM .";
+html_env tput "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env tput "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env tput "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env tput "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env tput "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env tput "TERM" "Determine the terminal type. If this variable is unset or null, and if the -T option is not specified, an unspecified default terminal type shall be used.";
+html_exit tput "0" "The requested string was written successfully.";
+html_exit tput "1" "Unspecified.";
+html_exit tput "2" "Usage error.";
+html_exit tput "3" "No information is available about the specified terminal type.";
+html_exit tput "4" "The specified operand is invalid.";
+html_exit tput ">4" "An error occurred.";
+html_subcmd tput "clear" "Display the clear-screen sequence.";
+html_subcmd tput "init" "Display the sequence that initializes the user's terminal in an implementation-defined manner.";
+html_subcmd tput "reset" "Display the sequence that resets the user's terminal in an implementation-defined manner.";
+html_clause tput "tput:DESCRIPTION#1" "The tput utility shall display terminal-dependent information.";
+html_clause tput "tput:DESCRIPTION#2" "The information displayed shall clear the terminal screen, initialize the user's terminal, or reset the user's terminal, depending on the operand given.";
+html_clause tput "tput:OPTIONS#1" "The tput utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause tput "tput:OPTIONS#2" "The following option shall be supported: -T type Indicate the type of terminal.";
+html_clause tput "tput:OPTIONS#3" "If this option is not supplied and the TERM variable is unset or null, an unspecified default terminal type shall be used.";
+html_clause tput "tput:OPTIONS#4" "The setting of type shall take precedence over the value in TERM .";
+html_clause tput "tput:OPERANDS#1" "The following strings shall be supported as operands by the implementation in the POSIX locale: clear Display the clear-screen sequence.";
+html_clause tput "tput:OPERANDS#2" "If a terminal does not support any of the operations described by these operands, this shall not be considered an error condition.";
+html_example tput 1 "tput init";
+html_example tput 2 "tput -T 450 reset";

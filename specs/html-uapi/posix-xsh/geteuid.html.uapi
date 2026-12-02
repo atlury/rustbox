@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: geteuid.html
+html_synopsis "geteuid" "#include <unistd.h>\n\n\n\nuid_t geteuid(void);";
+html_clause "geteuid#1" "The geteuid() function shall return the effective user ID of the calling process.";
+html_clause "geteuid#2" "The geteuid() function shall not modify errno.";

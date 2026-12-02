@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: cnd_init.html
+html_synopsis "cnd_init" "#include <threads.h>\n\n\n\nvoid cnd_destroy(cnd_t *cond);\n\nint cnd_init(cnd_t *cond);";
+html_clause "cnd_init#1" "The cnd_destroy() function shall release all resources used by the condition variable pointed to by cond.";
+html_clause "cnd_init#2" "It shall be safe to destroy an initialized condition variable upon which no threads are currently blocked.";
+html_clause "cnd_init#3" "The cnd_init() function shall initialize a condition variable.";
+html_clause "cnd_init#4" "If it succeeds it shall set the variable pointed to by cond to a value that uniquely identifies the newly initialized condition variable.";
+html_clause "cnd_init#5" "A thread that calls cnd_wait() on a newly initialized condition variable shall block.";
+html_clause "cnd_init#6" "These functions shall not be affected if the calling thread executes a signal handler during the call.";

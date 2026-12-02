@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: pathchk.html
+html_synopsis pathchk "pathchk [-p] [-P] pathname...";
+html_opt pathchk -p noarg "-p" "Instead of performing checks based on the underlying file system, write a diagnostic for each pathname operand that: Is longer than {_POSIX_PATH_MAX} bytes (see Minimum Values in XBD <limits.h>) Contains any component longer than {_POSIX_NA";
+html_opt pathchk -P noarg "-P" "Write a diagnostic for each pathname operand that: Contains a component whose first character is the <hyphen-minus> character Is empty";
+html_env pathchk "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables the precedence of internationalization variables used to determine th";
+html_env pathchk "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env pathchk "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env pathchk "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env pathchk "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit pathchk "0" "All pathname operands passed all of the checks.";
+html_exit pathchk ">0" "An error occurred.";
+html_subcmd pathchk "pathname" "A pathname to be checked.";
+html_clause pathchk "pathchk:DESCRIPTION#1" "The pathchk utility shall check that one or more pathnames are valid (that is, they could be used to access or create a file without causing syntax errors) and portable (that is, no filename truncation results).";
+html_clause pathchk "pathchk:DESCRIPTION#2" "By default, the pathchk utility shall check each component of each pathname operand based on the underlying file system.";
+html_clause pathchk "pathchk:DESCRIPTION#3" "A diagnostic shall be written for each pathname operand that: Is longer than {PATH_MAX} bytes (see Pathname Variable Values in XBD <limits.h>) Contains any component longer than {NAME_MAX} bytes in its containing directory Contains any component in a directory";
+html_clause pathchk "pathchk:DESCRIPTION#4" "It shall not be considered an error if one or more components of a pathname operand do not exist as long as a file matching the pathname specified by the missing components could be created that does not violate any of the checks specified above.";
+html_clause pathchk "pathchk:OPTIONS#1" "The pathchk utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause pathchk "pathchk:OPTIONS#2" "The following option shall be supported: -p Instead of performing checks based on the underlying file system, write a diagnostic for each pathname operand that: Is longer than {_POSIX_PATH_MAX} bytes (see Minimum Values in XBD <limits.h>) Contains any componen";
+html_clause pathchk "pathchk:OPERANDS#1" "The following operand shall be supported: pathname A pathname to be checked.";
+html_example pathchk 1 "# This example assumes that no pathnames in the archive\n# contain <newline> characters.\npax -f archive | sed -e 's/[^[:alnum:]]/\\\\&/g' | xargs pathchk --\nif [ $? -eq 0 ]\nthen\n    pax -r -f archive\nelse\n    echo Investigate problems before importing files.\n    ";
+html_example pathchk 2 "find . -exec pathchk -p -P {} +\nif [ $? -eq 0 ]\nthen\n    pax -w -f ../archive .\nelse\n    echo Portable archive cannot be created.\n    exit 1\nfi";
+html_example pathchk 3 "case $- in\n    *C*)    reset=\"\";;\n    *)      reset=\"set +C\"\n            set -C;;\nesac\ntest -r \"$path\" && pathchk \"$path.out\" &&\n    rm \"$path.out\" > \"$path.out\"\nif [ $? -ne 0 ]; then\n    printf \"%s: %s not found or %s.out fails \\\ncreation checks.\\n\" $0 \"$path";
+html_example pathchk 4 "rm \"$path.out\" > \"$path.out\"";
+html_example pathchk 5 "rm \"$path.out\" > \"$path.out\"";
+html_example pathchk 6 "> \"$path.out\"";

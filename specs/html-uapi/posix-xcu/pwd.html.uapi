@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: pwd.html
+html_synopsis pwd "pwd [-L|-P]";
+html_opt pwd -L noarg "-L" "If the PWD environment variable contains an absolute pathname of the current directory and the pathname does not contain any components that are dot or dot-dot, pwd shall write this pathname to standard output, except that if the PWD enviro";
+html_opt pwd -P noarg "-P" "The pathname written to standard output shall not contain any components that refer to files of type symbolic link. If there are multiple pathnames that the pwd utility could write to standard output, one beginning with a single <slash> cha";
+html_env pwd "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables the precedence of internationalization variables used to determine th";
+html_env pwd "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env pwd "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env pwd "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env pwd "PWD" "An absolute pathname of the current working directory. If an application sets or unsets the value of PWD , the behavior of pwd is unspecified.";
+html_exit pwd "0" "Successful completion.";
+html_exit pwd ">0" "An error occurred.";
+html_clause pwd "pwd:DESCRIPTION#1" "The pwd utility shall write to standard output an absolute pathname of the current working directory, which does not contain the filenames dot or dot-dot.";
+html_clause pwd "pwd:OPTIONS#1" "The pwd utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause pwd "pwd:OPTIONS#2" "The following options shall be supported by the implementation: -L If the PWD environment variable contains an absolute pathname of the current directory and the pathname does not contain any components that are dot or dot-dot, pwd shall write this pathname to";
+html_clause pwd "pwd:OPTIONS#3" "Otherwise, the -L option shall behave as the -P option.";
+html_clause pwd "pwd:OPTIONS#4" "-P The pathname written to standard output shall not contain any components that refer to files of type symbolic link.";
+html_clause pwd "pwd:OPTIONS#5" "If there are multiple pathnames that the pwd utility could write to standard output, one beginning with a single <slash> character and one or more beginning with two <slash> characters, then it shall write the pathname beginning with a single <slash> character";
+html_clause pwd "pwd:OPTIONS#6" "The pathname shall not contain any unnecessary <slash> characters after the leading one or two <slash> characters.";
+html_clause pwd "pwd:OPTIONS#7" "If both -L and -P are specified, the last one shall apply.";
+html_clause pwd "pwd:OPTIONS#8" "If neither -L nor -P is specified, the pwd utility shall behave as if -L had been specified.";
+html_clause pwd "pwd:CONSEQUENCES OF ERRORS#1" "If an error is detected other than a write error when writing to standard output, no output shall be written to standard output, a diagnostic message shall be written to standard error, and the exit status shall be non-zero.";

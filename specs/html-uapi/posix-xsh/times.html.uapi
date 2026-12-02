@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: times.html
+html_synopsis "times" "#include <sys/times.h>\n\n\n\nclock_t times(struct tms *buffer);";
+html_errno "times" "[EOVERFLOW]": "The return value would overflow the range of clock_t.";
+html_clause "times#1" "The times() function shall fill the tms structure pointed to by buffer with time-accounting information.";
+html_clause "times#2" "The times of a terminated child process shall be included in the tms_cutime and tms_cstime elements of the parent when wait(), waitid(), or waitpid() returns the process ID of this terminated child.";
+html_clause "times#3" "If a child process has not waited for its children, their times shall not be included in its times.";

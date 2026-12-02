@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: isunordered.html
+html_synopsis "isunordered" "#include <math.h>\n\n\n\nint isunordered(real-floating x, real-floating y);";
+html_clause "isunordered#1" "The isunordered() macro shall determine whether its arguments are unordered.";

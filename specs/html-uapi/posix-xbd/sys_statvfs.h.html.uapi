@@ -1,0 +1,9 @@
+# POSIX.1-2024 XBD HTML denominator: sys_statvfs.h.html
+html_synopsis "sys_statvfs.h" "#include <sys/statvfs.h>";
+html_symbol "sys_statvfs.h" "ST_RDONLY": "Read-only file system.";
+html_symbol "sys_statvfs.h" "ST_NOSUID": "Does not support the semantics of the ST_ISUID and ST_ISGID file mode bits.";
+html_clause "sys_statvfs.h#1" "The <sys/statvfs.h> header shall define the statvfs structure, which shall include at least the following members: unsigned long f_bsize File system block size.";
+html_clause "sys_statvfs.h#2" "The <sys/statvfs.h> header shall define the fsblkcnt_t and fsfilcnt_t types as described in <sys/types.h>.";
+html_clause "sys_statvfs.h#3" "The <sys/statvfs.h> header shall define the following symbolic constants for the f_flag member: ST_RDONLY Read-only file system.";
+html_clause "sys_statvfs.h#4" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sys_statvfs.h#5" "Function prototypes shall be provided.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: dlclose.html
+html_synopsis "dlclose" "#include <dlfcn.h>\n\n\n\nint dlclose(void *handle);";
+html_clause "dlclose#1" "The dlclose() function shall inform the system that the symbol table handle specified by handle is no longer needed by the application.";
+html_clause "dlclose#2" "The only restriction on such a removal is that no function nor data object shall be removed to which references have been relocated, until or unless all such references are removed.";
+html_clause "dlclose#3" "For instance, an executable object file that had been loaded with a dlopen() operation specifying the RTLD_GLOBAL flag might provide a target for dynamic relocations performed in the processing of other relocatable objects\u2014in such environments, an application ";

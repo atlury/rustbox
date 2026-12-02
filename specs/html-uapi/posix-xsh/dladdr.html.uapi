@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: dladdr.html
+html_synopsis "dladdr" "#include <dlfcn.h>\n\n\n\nint dladdr(const void *restrict addr, Dl_info_t *restrict dlip);";
+html_clause "dladdr#1" "The dladdr() function shall determine whether the address specified by addr is located within the address range occupied by a mapped object.";
+html_clause "dladdr#2" "The mapped objects examined shall include any executable object files that have previously been loaded by a call to dlopen() and for which dlclose() has not subsequently been called, and any shared library files that were loaded as dependencies of the executab";
+html_clause "dladdr#3" "If the specified address is within the mapped address range of one of these mapped objects and the object contains a symbol table, the symbol table shall be searched for a symbol (a function identifier or a data object identifier) that has the largest address ";
+html_clause "dladdr#4" "If the address specified by addr is within the mapped address range of one of the examined mapped objects, the structure pointed to by dlip shall be populated as follows: The value of the dli_fname member shall be set to point to the pathname of the mapped obj";
+html_clause "dladdr#5" "(This might no longer resolve to the file that was mapped, for example if it was a link that has subsequently been removed or renamed.) The value of the dli_fbase member shall be set to the base of the address range occupied by the mapped object.";
+html_clause "dladdr#6" "The value of the dli_sname member shall be set to point to the name of the symbol that has the largest address less than or equal to the specified address, or to a null pointer if no such symbol was found.";
+html_clause "dladdr#7" "If dli_sname is set to a null pointer, the value of the dli_saddr member shall also be set to a null pointer.";
+html_clause "dladdr#8" "Otherwise, if dli_sname names a function identifier, dli_saddr shall be set to the address of the function converted from type pointer to function to type pointer to void; otherwise, dli_saddr shall be set to the address of the data object named by dli_sname c";

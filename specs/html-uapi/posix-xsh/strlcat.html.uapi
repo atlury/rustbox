@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: strlcat.html
+html_synopsis "strlcat" "[CX]  #include <string.h>\n\n\n\nsize_t strlcat(char *restrict dst, const char *restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t dstsize);\n\nsize_t strlcpy(char *restrict dst, const char *restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t dstsize);";
+html_clause "strlcat#1" "The strlcpy() function shall copy not more than dstsize - 1 bytes from the string pointed to by src to the array pointed to by dst; a NUL byte in src and bytes that follow it shall not be copied.";
+html_clause "strlcat#2" "A terminating NUL byte shall be appended to the result, unless dstsize is 0.";
+html_clause "strlcat#3" "The strlcat() function shall append not more than dstsize - strlen(dst) - 1 bytes from the string pointed to by src to the end of the string pointed to by dst; a NUL byte in src and bytes that follow it shall not be appended.";
+html_clause "strlcat#4" "The initial byte of src shall overwrite the NUL byte at the end of dst.";
+html_clause "strlcat#5" "A terminating NUL byte shall be appended to the result, unless its location would be at or beyond dst + dstsize.";
+html_clause "strlcat#6" "The strlcpy() and strlcat() functions shall not change the setting of errno on valid input.";

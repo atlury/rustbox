@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: inet_pton.html
+html_synopsis "inet_pton" "#include <arpa/inet.h>\n\n\n\nconst char *inet_ntop(int af, const void *restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char *restrict dst, socklen_t size);\n\nint inet_pton(int af, const char *restrict src, void *restrict dst);";
+html_errno "inet_pton" "[EAFNOSUPPORT]": "The af argument is invalid.";
+html_errno "inet_pton" "[ENOSPC]": "The size of the inet_ntop() result buffer is inadequate.";
+html_clause "inet_pton#1" "The inet_ntop() function shall convert a numeric address into a text string suitable for presentation.";
+html_clause "inet_pton#2" "The af argument shall specify the family of the address.";
+html_clause "inet_pton#3" "The dst argument points to a buffer where the function stores the resulting text string; it shall not be NULL.";
+html_clause "inet_pton#4" "The size argument specifies the size of this buffer, which shall be large enough to hold the text string (INET_ADDRSTRLEN characters for IPv4, [IP6] INET6_ADDRSTRLEN characters for IPv6).";
+html_clause "inet_pton#5" "The inet_pton() function shall convert an address in its standard text presentation form into its numeric binary form.";
+html_clause "inet_pton#6" "The af argument shall specify the family of the address.";
+html_clause "inet_pton#7" "The AF_INET [IP6] and AF_INET6 address families shall be supported.";
+html_clause "inet_pton#8" "The dst argument points to a buffer into which the function stores the numeric address; this shall be large enough to hold the numeric address (32 bits for AF_INET, [IP6] 128 bits for AF_INET6).";
+html_clause "inet_pton#9" "If the af argument of inet_pton() is AF_INET, the src string shall be in the standard IPv4 dotted-decimal form: ddd.ddd.ddd.ddd where \"ddd\" is a one to three digit decimal number between 0 and 255.";
+html_clause "inet_pton#10" "Leading zeros shall be allowed.";
+html_clause "inet_pton#11" "[IP6] If the af argument of inet_pton() is AF_INET6, the src string shall be in one of the following standard IPv6 text forms: The preferred form is \"x:x:x:x:x:x:x:x\", where the 'x's are the hexadecimal values of the eight 16-bit pieces of the address.";
+html_clause "inet_pton#12" "Leading zeros in individual fields can be omitted, but there shall be one to four hexadecimal digits in every field.";

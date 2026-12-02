@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fdiml.html
+html_synopsis "fdiml" "#include <math.h>\n\n\n\ndouble fdim(double x, double y);\n\nfloat fdimf(float x, float y);\n\nlong double fdiml(long double x, long double y);";
+html_errno "fdiml" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "fdiml" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "fdiml#1" "These functions shall determine the positive difference between their arguments.";

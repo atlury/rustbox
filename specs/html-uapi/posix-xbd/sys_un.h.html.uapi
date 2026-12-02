@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: sys_un.h.html
+html_synopsis "sys_un.h" "#include <sys/un.h>";
+html_clause "sys_un.h#1" "The <sys/un.h> header shall define the sockaddr_un structure, which shall include at least the following members: sa_family_t sun_family Address family.";
+html_clause "sys_un.h#2" "The sun_path member shall be the last member of the sockaddr_un structure, where size shall be an implementation-provided constant size of at least 92 bytes.";
+html_clause "sys_un.h#3" "Pointers to this type shall be cast by applications to struct sockaddr * for use with socket functions.";
+html_clause "sys_un.h#4" "The <sys/un.h> header shall define the sa_family_t type as described in <sys/socket.h>.";

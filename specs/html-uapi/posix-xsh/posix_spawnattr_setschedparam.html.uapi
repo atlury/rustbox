@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_setschedparam.html
+html_synopsis "posix_spawnattr_setschedparam" "[SPN PS]  #include <spawn.h>\n\n#include <sched.h>\n\n\n\nint posix_spawnattr_getschedparam(const posix_spawnattr_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict attr, struct sched_param *restrict schedparam);\n\nint posix_spawnattr_setschedparam(posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct sched_param *restrict schedparam);";
+html_errno "posix_spawnattr_setschedparam" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_setschedparam" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_setschedparam#1" "The posix_spawnattr_getschedparam() function shall obtain the value of the spawn-schedparam attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_setschedparam#2" "The posix_spawnattr_setschedparam() function shall set the spawn-schedparam attribute in an initialized attributes object referenced by attr.";

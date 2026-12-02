@@ -1,0 +1,25 @@
+# POSIX.1-2024 XSH HTML denominator: mq_send.html
+html_synopsis "mq_send" "[MSG]  #include <mqueue.h>\n\n\n\nint mq_send(mqd_t mqdes, const char *msg_ptr, size_t msg_len,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 unsigned msg_prio);\n\nint mq_timedsend(mqd_t mqdes, const char *msg_ptr, size_t msg_len,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 unsigned msg_prio, const struct timespec *abstime);";
+html_errno "mq_send" "[EAGAIN]": "The O_NONBLOCK flag is set in the message queue description associated with mqdes, and the specified message queue is full.";
+html_errno "mq_send" "[EBADF]": "The mqdes argument is not a valid message queue descriptor open for writing.";
+html_errno "mq_send" "[EINTR]": "A signal interrupted the call to mq_send() or mq_timedsend().";
+html_errno "mq_send" "[EINVAL]": "The value of msg_prio was outside the valid range.";
+html_errno "mq_send" "[EINVAL]": "The process or thread would have blocked, and the abstime parameter specified a nanoseconds field value less than zero or greater than or equal to 1000 million.";
+html_errno "mq_send" "[EMSGSIZE]": "The specified message length, msg_len, exceeds the message size attribute of the message queue.";
+html_errno "mq_send" "[ETIMEDOUT]": "The O_NONBLOCK flag was not set when the message queue was opened, but the timeout expired before the message could be added to the queue.";
+html_clause "mq_send#1" "The mq_send() function shall add the message pointed to by the argument msg_ptr to the message queue specified by mqdes.";
+html_clause "mq_send#2" "The value of msg_len shall be less than or equal to the mq_msgsize attribute of the message queue, or mq_send() shall fail.";
+html_clause "mq_send#3" "If the specified message queue is not full, mq_send() shall behave as if the message is inserted into the message queue at the position indicated by the msg_prio argument.";
+html_clause "mq_send#4" "A message with a larger numeric value of msg_prio shall be inserted before messages with lower values of msg_prio.";
+html_clause "mq_send#5" "A message shall be inserted after other messages in the queue, if any, with equal msg_prio.";
+html_clause "mq_send#6" "The value of msg_prio shall be less than {MQ_PRIO_MAX}.";
+html_clause "mq_send#7" "If the specified message queue is full and O_NONBLOCK is not set in the message queue description associated with mqdes, mq_send() shall block until space becomes available to enqueue the message, or until mq_send() is interrupted by a signal.";
+html_clause "mq_send#8" "If more than one thread is waiting to send when space becomes available in the message queue and the Priority Scheduling option is supported, then the thread of the highest priority that has been waiting the longest shall be unblocked to send its message.";
+html_clause "mq_send#9" "If the specified message queue is full and O_NONBLOCK is set in the message queue description associated with mqdes, the message shall not be queued and mq_send() shall return an error.";
+html_clause "mq_send#10" "The mq_timedsend() function shall add a message to the message queue specified by mqdes in the manner defined for the mq_send() function.";
+html_clause "mq_send#11" "However, if the specified message queue is full and O_NONBLOCK is not set in the message queue description associated with mqdes, the wait for sufficient room in the queue shall be terminated when the specified timeout expires.";
+html_clause "mq_send#12" "If O_NONBLOCK is set in the message queue description, this function shall be equivalent to mq_send().";
+html_clause "mq_send#13" "The timeout shall expire when the absolute time specified by abstime passes, as measured by the clock on which timeouts are based (that is, when the value of that clock equals or exceeds abstime), or if the absolute time specified by abstime has already been p";
+html_clause "mq_send#14" "The timeout shall be based on the CLOCK_REALTIME clock.";
+html_clause "mq_send#15" "The resolution of the timeout shall be the resolution of the clock on which it is based.";
+html_clause "mq_send#16" "Under no circumstance shall the operation fail with a timeout if there is sufficient room in the queue to add the message immediately.";

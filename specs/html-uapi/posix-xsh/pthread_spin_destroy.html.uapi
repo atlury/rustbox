@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_spin_destroy.html
+html_synopsis "pthread_spin_destroy" "#include <pthread.h>\n\n\n\nint pthread_spin_destroy(pthread_spinlock_t *lock);\n\nint pthread_spin_init(pthread_spinlock_t *lock, int pshared);";
+html_errno "pthread_spin_destroy" "[EAGAIN]": "The system lacks the necessary resources to initialize another spin lock.";
+html_errno "pthread_spin_destroy" "[ENOMEM]": "Insufficient memory exists to initialize the lock.";
+html_clause "pthread_spin_destroy#1" "The pthread_spin_destroy() function shall destroy the spin lock referenced by lock and release any resources used by the lock.";
+html_clause "pthread_spin_destroy#2" "The pthread_spin_init() function shall allocate any resources required to use the spin lock referenced by lock and initialize the lock to an unlocked state.";
+html_clause "pthread_spin_destroy#3" "[TSH] If the Thread Process-Shared Synchronization option is supported and the value of pshared is PTHREAD_PROCESS_SHARED, the implementation shall permit the spin lock to be operated upon by any thread that has access to the memory where the spin lock is allo";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: confstr.html
+html_synopsis "confstr" "#include <unistd.h>\n\n\n\nsize_t confstr(int name, char *buf, size_t len);";
+html_errno "confstr" "[EINVAL]": "The value of the name argument is invalid.";
+html_clause "confstr#1" "The confstr() function shall return configuration-defined string values.";
+html_clause "confstr#2" "The implementation shall support the following name values, defined in <unistd.h>.";
+html_clause "confstr#3" "It may support others: _CS_PATH _CS_POSIX_V8_ILP32_OFF32_CFLAGS _CS_POSIX_V8_ILP32_OFF32_LDFLAGS _CS_POSIX_V8_ILP32_OFF32_LIBS _CS_POSIX_V8_ILP32_OFFBIG_CFLAGS _CS_POSIX_V8_ILP32_OFFBIG_LDFLAGS _CS_POSIX_V8_ILP32_OFFBIG_LIBS _CS_POSIX_V8_LP64_OFF64_CFLAGS _CS_";
+html_clause "confstr#4" "If the string to be returned is longer than len bytes, including the terminating null, then confstr() shall truncate the string to len-1 bytes and null-terminate the result.";
+html_clause "confstr#5" "If len is 0 and buf is a null pointer, then confstr() shall still return the integer value as defined below, but shall not return a string.";
+html_clause "confstr#6" "After a call to: confstr(_CS_V8_ENV, buf, sizeof(buf)) the string stored in buf shall contain a <space>-separated list of the variable=value environment variable pairs an implementation requires as part of specifying a conforming environment, as described in t";

@@ -1,0 +1,26 @@
+# POSIX.1-2024 XSH HTML denominator: wordfree.html
+html_synopsis "wordfree" "#include <wordexp.h>\n\n\n\nint wordexp(const char *restrict words, wordexp_t *restrict pwordexp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int flags);\n\nvoid wordfree(wordexp_t *pwordexp);";
+html_clause "wordfree#1" "The wordexp() function shall perform word expansions as described in XCU 2.6 Word Expansions, subject to quoting as described in XCU 2.2 Quoting, and place the list of expanded words into the structure pointed to by pwordexp.";
+html_clause "wordfree#2" "The expansions shall be the same as would be performed by the command line interpreter if words were the part of a command line representing the arguments to a utility.";
+html_clause "wordfree#3" "Therefore, the application shall ensure that words does not contain an unquoted <newline> character or any of the unquoted shell special characters '|', '&', ';', '<', '>' except in the context of command substitution as specified in XCU 2.6.3 Command Substitu";
+html_clause "wordfree#4" "It also shall not contain unquoted parentheses or braces, except in the context of command or variable substitution.";
+html_clause "wordfree#5" "The application shall ensure that every member of words which it expects to have expanded by wordexp() does not contain an unquoted initial comment character.";
+html_clause "wordfree#6" "The application shall also ensure that any words which it intends to be ignored (because they begin or continue a comment) are deleted from words.";
+html_clause "wordfree#7" "If the argument words contains an unquoted comment character (<number-sign>) that is the beginning of a token, wordexp() shall either treat the comment character as a regular character, or interpret it as a comment indicator and ignore the remainder of words.";
+html_clause "wordfree#8" "The wordexp() function shall store the number of generated words into pwordexp->we_wordc and a pointer to a list of pointers to words in pwordexp->we_wordv.";
+html_clause "wordfree#9" "Each individual field created during field splitting (see XCU 2.6.5 Field Splitting) or pathname expansion (see XCU 2.6.6 Pathname Expansion) shall be a separate word in the pwordexp->we_wordv list.";
+html_clause "wordfree#10" "The words shall be in order as described in XCU 2.6 Word Expansions.";
+html_clause "wordfree#11" "The first pointer after the last word pointer shall be a null pointer.";
+html_clause "wordfree#12" "The wordexp() function shall allocate other space as needed, including memory pointed to by pwordexp->we_wordv.";
+html_clause "wordfree#13" "The wordfree() function shall free any memory associated with pwordexp from a previous call to wordexp().";
+html_clause "wordfree#14" "The wordfree() function shall not modify errno if pwordexp was previously modified by wordexp() and not yet freed.";
+html_clause "wordfree#15" "In other words, pwordexp->we_wordv shall point to pwordexp->we_offs null pointers, followed by pwordexp->we_wordc word pointers, followed by a null pointer.";
+html_clause "wordfree#16" "The result shall be the same as if the application had called wordfree() and then called wordexp() without WRDE_REUSE.";
+html_clause "wordfree#17" "The following rules apply to applications when two or more calls to wordexp() are made with the same value of pwordexp and without intervening calls to wordfree(): The first such call shall not set WRDE_APPEND.";
+html_clause "wordfree#18" "All subsequent calls shall set it.";
+html_clause "wordfree#19" "All of the calls shall set WRDE_DOOFFS, or all shall not set it.";
+html_clause "wordfree#20" "After the second and each subsequent call, pwordexp->we_wordv shall point to a list containing the following: Zero or more null pointers, as specified by WRDE_DOOFFS and pwordexp->we_offs Pointers to the words that were in the pwordexp->we_wordv list before th";
+html_clause "wordfree#21" "The application can change any of the fields after a call to wordexp(), but if it does it shall reset them to the original value before a subsequent call, using the same pwordexp value, to wordfree() or wordexp() with the WRDE_APPEND or WRDE_REUSE flag.";
+html_clause "wordfree#22" "If the implementation supports the utilities defined in the Shell and Utilities volume of POSIX.1-2024, and words contains an unquoted character\u2014<newline>, '|', '&', ';', '<', '>', '(', ')', '{', '}'\u2014in an inappropriate context, wordexp() shall fail, and the n";
+html_clause "wordfree#23" "Unless WRDE_SHOWERR is set in flags, wordexp() shall redirect stderr to /dev/null for any utilities executed as a result of command substitution while expanding words.";
+html_clause "wordfree#24" "The application shall ensure that if WRDE_DOOFFS is set, then pwordexp->we_offs has the same value for each wordexp() call and wordfree() call using a given pwordexp.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: cacosl.html
+html_synopsis "cacosl" "#include <complex.h>\n\n\n\ndouble complex cacos(double complex z);\n\nfloat complex cacosf(float complex z);\n\nlong double complex cacosl(long double complex z);";
+html_clause "cacosl#1" "These functions shall compute the complex arc cosine of z, with branch cuts outside the interval [-1, +1] along the real axis.";

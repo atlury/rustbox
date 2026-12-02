@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: feupdateenv.html
+html_synopsis "feupdateenv" "#include <fenv.h>\n\n\n\nint feupdateenv(const fenv_t *envp);";
+html_clause "feupdateenv#1" "The feupdateenv() function shall attempt to save the currently raised floating-point exceptions in its automatic storage, attempt to install the floating-point environment represented by the object pointed to by envp, and then attempt to raise the saved floati";
+html_clause "feupdateenv#2" "The argument envp shall point to an object set by a call to feholdexcept() or fegetenv(), or equal a floating-point environment macro.";

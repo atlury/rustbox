@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: getsockopt.html
+html_synopsis "getsockopt" "#include <sys/socket.h>\n\n\n\nint getsockopt(int socket, int level, int option_name,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void *restrict option_value, socklen_t *restrict\noption_len);";
+html_errno "getsockopt" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "getsockopt" "[EINVAL]": "The specified option is invalid at the specified socket level.";
+html_errno "getsockopt" "[ENOPROTOOPT]": "The option is not supported by the protocol.";
+html_errno "getsockopt" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "getsockopt" "[EACCES]": "The calling process does not have appropriate privileges.";
+html_errno "getsockopt" "[EINVAL]": "The socket has been shut down.";
+html_errno "getsockopt" "[ENOBUFS]": "Insufficient resources are available in the system to complete the function.";
+html_clause "getsockopt#1" "The getsockopt() function shall retrieve the value for the option specified by the option_name argument for the socket specified by the socket argument.";
+html_clause "getsockopt#2" "If the size of the option value is greater than option_len, the value stored in the object pointed to by the option_value argument shall be silently truncated.";
+html_clause "getsockopt#3" "Otherwise, the object pointed to by the option_len argument shall be modified to indicate the actual length of the value.";

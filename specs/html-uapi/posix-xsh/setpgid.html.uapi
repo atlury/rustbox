@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: setpgid.html
+html_synopsis "setpgid" "#include <unistd.h>\n\n\n\nint setpgid(pid_t pid, pid_t pgid);";
+html_errno "setpgid" "[EACCES]": "The value of the pid argument matches the process ID of a child process of the calling process and the child process has successfully executed one of the exec functions.";
+html_errno "setpgid" "[EINVAL]": "The value of the pgid argument is less than 0, or is not a value supported by the implementation.";
+html_errno "setpgid" "[EPERM]": "The process indicated by the pid argument is a session leader.";
+html_errno "setpgid" "[EPERM]": "The value of the pid argument matches the process ID of a child process of the calling process and the child process is not in the same session as the calling process.";
+html_errno "setpgid" "[EPERM]": "The value of the pgid argument is valid but does not match the process ID of the process indicated by the pid argument and there is no process with a process group ID that matches the value of the pgi";
+html_errno "setpgid" "[ESRCH]": "The value of the pid argument does not match the process ID of the calling process or of a child process of the calling process.";
+html_clause "setpgid#1" "The setpgid() function shall either join an existing process group or create a new process group within the session of the calling process.";
+html_clause "setpgid#2" "The process group ID of a session leader shall not change.";
+html_clause "setpgid#3" "Upon successful completion, the process group ID of the process with a process ID that matches pid shall be set to pgid.";
+html_clause "setpgid#4" "As a special case, if pid is 0, the process ID of the calling process shall be used.";
+html_clause "setpgid#5" "Also, if pgid is 0, the process ID of the indicated process shall be used.";

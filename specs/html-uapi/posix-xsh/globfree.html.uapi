@@ -1,0 +1,25 @@
+# POSIX.1-2024 XSH HTML denominator: globfree.html
+html_synopsis "globfree" "#include <glob.h>\n\n\n\nint glob(const char *restrict pattern, int flags,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int(*errfunc)(const char *epath, int\neerrno),\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 glob_t *restrict pglob);\n\nvoid globfree(glob_t *pglob);";
+html_errno "globfree" "GLOB_ABORTED": "The scan was stopped because (*errfunc()) was called and returned non-zero, or, optionally, errfunc was a null pointer and an attempt to open, read, or search a directory failed because of an error co";
+html_errno "globfree" "GLOB_NOMATCH": "The pattern does not match any existing pathname, and GLOB_NOCHECK was not set in flags.";
+html_errno "globfree" "GLOB_NOSPACE": "An attempt to allocate memory failed.";
+html_clause "globfree#1" "The glob() function is a pathname generator that shall implement the rules defined in XCU 2.14 Pattern Matching Notation, with optional support for rule 3 in XCU 2.14.3 Patterns Used for Filename Expansion.";
+html_clause "globfree#2" "The glob() function shall match all accessible pathnames against this pattern and develop a list of all pathnames that match.";
+html_clause "globfree#3" "The glob() function shall store the number of matched pathnames into pglob->gl_pathc and a pointer to a list of pointers to pathnames into pglob->gl_pathv.";
+html_clause "globfree#4" "The pathnames shall be in sort order as defined by the current setting of the LC_COLLATE category; see XBD 7.3.2 LC_COLLATE.";
+html_clause "globfree#5" "The first pointer after the last pathname shall be a null pointer.";
+html_clause "globfree#6" "The glob() function shall allocate other space as needed, including the memory pointed to by gl_pathv.";
+html_clause "globfree#7" "The globfree() function shall free any space associated with pglob from a previous call to glob().";
+html_clause "globfree#8" "The globfree() function shall not modify errno if pglob was previously used by glob() and not yet freed.";
+html_clause "globfree#9" "In other words, pglob->gl_pathv shall point to pglob->gl_offs null pointers, followed by pglob->gl_pathc pathname pointers, followed by a null pointer.";
+html_clause "globfree#10" "If this flag is not set, glob() shall not treat such conditions as an error, and shall continue to look for matches.";
+html_clause "globfree#11" "If pattern does not match any pathname, then glob() shall return a list consisting of only pattern, and the number of matched pathnames is 1.";
+html_clause "globfree#12" "The following rules apply to applications when two or more calls to glob() are made with the same value of pglob and without intervening calls to globfree(): The first such call shall not set GLOB_APPEND.";
+html_clause "globfree#13" "All subsequent calls shall set it.";
+html_clause "globfree#14" "All the calls shall set GLOB_DOOFFS, or all shall not set it.";
+html_clause "globfree#15" "The count returned in pglob->gl_pathc shall be the total number of pathnames from the two calls.";
+html_clause "globfree#16" "If it does, the application shall reset them to the original value before a subsequent call, using the same pglob value, to globfree() or glob() with the GLOB_APPEND flag.";
+html_clause "globfree#17" "(Other values may be used to report other errors not explicitly documented for those functions.) If (*errfunc()) is called and returns non-zero, or, optionally, if errfunc is a null pointer and the attempt failed because of an error condition that is not relat";
+html_clause "globfree#18" "If GLOB_ERR is not set and either errfunc is a null pointer or (*errfunc()) returns 0, the error shall be ignored.";
+html_clause "globfree#19" "The set of error conditions that are considered to prevent glob() from expanding the pattern shall include [EACCES], [ENAMETOOLONG], and [ELOOP].";
+html_clause "globfree#20" "The glob() function shall not fail because of large files.";

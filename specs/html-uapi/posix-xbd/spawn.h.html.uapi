@@ -1,0 +1,8 @@
+# POSIX.1-2024 XBD HTML denominator: spawn.h.html
+html_synopsis "spawn.h" "[SPN]  #include <spawn.h>";
+html_clause "spawn.h#1" "The <spawn.h> header shall define the posix_spawnattr_t and posix_spawn_file_actions_t types used in performing spawn operations.";
+html_clause "spawn.h#2" "The <spawn.h> header shall define the mode_t and pid_t types as described in <sys/types.h>.";
+html_clause "spawn.h#3" "The <spawn.h> header shall define the sigset_t type as described in <signal.h>.";
+html_clause "spawn.h#4" "The tag sched_param shall be declared as naming an incomplete structure type, the contents of which are described in the <sched.h> header.";
+html_clause "spawn.h#5" "The <spawn.h> header shall define the following symbolic constants for use as the flags that may be set in a posix_spawnattr_t object using the posix_spawnattr_setflags() function: POSIX_SPAWN_RESETIDS POSIX_SPAWN_SETPGROUP [PS] POSIX_SPAWN_SETSCHEDPARAM POSIX";
+html_clause "spawn.h#6" "Function prototypes shall be provided.";

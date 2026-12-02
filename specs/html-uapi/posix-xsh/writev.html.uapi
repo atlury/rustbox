@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: writev.html
+html_synopsis "writev" "[XSI]  #include <sys/uio.h>\n\n\n\nssize_t writev(int fildes, const struct iovec *iov, int iovcnt);";
+html_errno "writev" "[EINVAL]": "The sum of the iov_len values in the iov array would overflow an ssize_t.";
+html_errno "writev" "[EINVAL]": "The iovcnt argument was less than or equal to 0, or greater than {IOV_MAX}.";
+html_clause "writev#1" "The writev() function shall be equivalent to write(), except as described below.";
+html_clause "writev#2" "The writev() function shall gather output data from the iovcnt buffers specified by the members of the iov array: iov[0], iov[1], ..., iov[iovcnt-1].";
+html_clause "writev#3" "The writev() function shall always write a complete area before proceeding to the next.";
+html_clause "writev#4" "If fildes refers to a regular file and all of the iov_len members in the array pointed to by iov are 0, writev() shall return 0 and have no other effect.";
+html_clause "writev#5" "If the sum of the iov_len values is greater than {SSIZE_MAX}, the operation shall fail and no data shall be transferred.";

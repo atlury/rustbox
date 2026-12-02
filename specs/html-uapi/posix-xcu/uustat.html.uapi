@@ -1,0 +1,20 @@
+# POSIX.1-2024 XCU HTML denominator: uustat.html
+html_synopsis uustat "[UU]  uustat [-q|-k jobid|-r jobid]\n\n\n\nuustat [-s system] [-u user]";
+html_opt uustat -q noarg "-q" "Write the jobs queued for each machine.";
+html_opt uustat -k reqarg "-k jobid" "Kill the uucp request whose job identification is jobid. The application shall ensure that the killed uucp request belongs to the person invoking uustat unless that user has appropriate privileges.";
+html_opt uustat -r reqarg "-r jobid" "Rejuvenate jobid. The files associated with jobid are touched so that their modification time is set to the current time. This prevents the cleanup program from deleting the job until the jobs modification time reaches the limit imposed by ";
+html_opt uustat -s reqarg "-s system" "Write the status of all uucp requests for remote system system.";
+html_opt uustat -u reqarg "-u user" "Write the status of all uucp requests issued by user.";
+html_env uustat "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env uustat "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env uustat "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env uustat "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.";
+html_env uustat "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit uustat "0" "Successful completion.";
+html_exit uustat ">0" "An error occurred.";
+html_clause uustat "uustat:DESCRIPTION#1" "The uustat utility shall display the status of, or cancel, previously specified uucp requests, or provide general status on uucp connections to other systems.";
+html_clause uustat "uustat:DESCRIPTION#2" "When no options are given, uustat shall write to standard output the status of all uucp requests issued by the current user.";
+html_clause uustat "uustat:DESCRIPTION#3" "On systems where there are no available communications means (either temporarily or permanently), this utility shall write an error message describing the problem and exit with a non-zero exit status.";
+html_clause uustat "uustat:OPTIONS#1" "The uustat utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause uustat "uustat:OPTIONS#2" "The following options shall be supported: -q Write the jobs queued for each machine.";
+html_clause uustat "uustat:OPTIONS#3" "The application shall ensure that the killed uucp request belongs to the person invoking uustat unless that user has appropriate privileges.";

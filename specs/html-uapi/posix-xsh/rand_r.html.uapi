@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: rand_r.html
+html_synopsis "rand_r" "#include <stdlib.h>\n\n\n\nint rand(void);\n\nvoid srand(unsigned seed);";
+html_clause "rand_r#1" "The rand() function shall compute a sequence of pseudo-random integers in the range [0,{RAND_MAX}] [XSI] with a period of at least 232.";
+html_clause "rand_r#2" "The rand() function need not be thread-safe; however, rand() shall avoid data races with all functions other than non-thread-safe pseudo-random sequence generation functions.";
+html_clause "rand_r#3" "If srand() is then called with the same seed value, the sequence of pseudo-random numbers shall be repeated.";
+html_clause "rand_r#4" "If rand() is called before any calls to srand() are made, the same sequence shall be generated as when srand() is first called with a seed value of 1.";
+html_clause "rand_r#5" "The srand() function need not be thread-safe; however, srand() shall avoid data races with all functions other than non-thread-safe pseudo-random sequence generation functions.";
+html_clause "rand_r#6" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls rand() or srand().";

@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_create.html
+html_synopsis "pthread_create" "#include <pthread.h>\n\n\n\nint pthread_create(pthread_t *restrict thread,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void *(*start_routine)(void*), void *restrict\narg);";
+html_errno "pthread_create" "[EAGAIN]": "The system lacked the necessary resources to create another thread, or the system-imposed limit on the total number of threads in a process {PTHREAD_THREADS_MAX} would be exceeded.";
+html_errno "pthread_create" "[EPERM]": "The caller does not have appropriate privileges to set the required scheduling parameters or scheduling policy.";
+html_clause "pthread_create#1" "The pthread_create() function shall create a new thread, with attributes specified by attr, within a process.";
+html_clause "pthread_create#2" "If attr is NULL, the default attributes shall be used.";
+html_clause "pthread_create#3" "If the attributes specified by attr are modified later, the thread's attributes shall not be affected.";
+html_clause "pthread_create#4" "Upon successful completion, pthread_create() shall store the ID of the created thread in the location referenced by thread.";
+html_clause "pthread_create#5" "If the start_routine returns, the effect shall be as if there was an implicit call to pthread_exit() using the return value of start_routine as the exit status.";
+html_clause "pthread_create#6" "When it returns from main(), the effect shall be as if there was an implicit call to exit() using the return value of main() as the exit status.";
+html_clause "pthread_create#7" "The signal state of the new thread shall be initialized as follows: The signal mask shall be inherited from the creating thread.";
+html_clause "pthread_create#8" "The set of signals pending for the new thread shall be empty.";
+html_clause "pthread_create#9" "The thread-local current locale [XSI] and the alternate stack shall not be inherited.";
+html_clause "pthread_create#10" "The floating-point environment shall be inherited from the creating thread.";
+html_clause "pthread_create#11" "[TCT] If _POSIX_THREAD_CPUTIME is defined, the new thread shall have a CPU-time clock accessible, and the initial value of this clock shall be set to zero.";

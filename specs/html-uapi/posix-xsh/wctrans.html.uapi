@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wctrans.html
+html_synopsis "wctrans" "#include <wctype.h>\n\n\n\nwctrans_t wctrans(const char *charclass);\n\n[CX]  wctrans_t wctrans_l(const char *charclass, locale_t locale);";
+html_errno "wctrans" "[EINVAL]": "[CX] The character mapping name pointed to by charclass is not valid in the current locale.";
+html_clause "wctrans#1" "These functions shall return a value of type wctrans_t, which can be used as the second argument to subsequent calls of towctrans() [CX] and towctrans_l().";
+html_clause "wctrans#2" "The wctrans() [CX] and wctrans_l() functions shall determine values of wctrans_t according to the rules of the coded character set defined by character mapping information in the current locale [CX] or in the locale represented by locale, respectively (categor";
+html_clause "wctrans#3" "The values returned by wctrans() shall be valid until a call to setlocale() that modifies the category LC_CTYPE .";
+html_clause "wctrans#4" "[CX] The values returned by wctrans_l() shall be valid only in calls to towctrans_l() with a locale represented by locale with the same LC_CTYPE category value.";

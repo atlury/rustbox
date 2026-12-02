@@ -1,0 +1,26 @@
+# POSIX.1-2024 XCU HTML denominator: realpath.html
+html_synopsis realpath "realpath [-E|-e] file";
+html_opt realpath -E noarg "-E" "Do not treat it as an error if attempting to resolve the last component of the canonicalized form of the file operand results in an [ENOENT] error condition.";
+html_opt realpath -e noarg "-e" "Treat it as an error if attempting to resolve the last component of the canonicalized form of the file operand results in an [ENOENT] error condition.";
+html_env realpath "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env realpath "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env realpath "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env realpath "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env realpath "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit realpath "0" "Successful completion.";
+html_exit realpath ">0" "An error occurred.";
+html_subcmd realpath "file" "A pathname to be canonicalized.";
+html_clause realpath "realpath:DESCRIPTION#1" "The realpath utility shall canonicalize the pathname specified by the file operand as follows: If a call to the realpath() function with the specified pathname as its first argument would succeed, the canonicalized pathname shall be the pathname that would be ";
+html_clause realpath "realpath:DESCRIPTION#2" "Otherwise: If the -e option is specified, the canonicalization shall fail.";
+html_clause realpath "realpath:DESCRIPTION#3" "If the -E option is specified, then if a call to the realpath() function with the specified pathname as its first argument would encounter an error condition other than [ENOENT], the canonicalization shall fail; if the call would encounter an [ENOENT] error, r";
+html_clause realpath "realpath:DESCRIPTION#4" "If this expansion succeeds and the path prefix of the expanded pathname resolves to an existing directory, the canonicalized pathname shall be the expanded pathname.";
+html_clause realpath "realpath:DESCRIPTION#5" "In all other cases, the canonicalization shall fail.";
+html_clause realpath "realpath:DESCRIPTION#6" "If the expanded pathname is not empty, does not begin with a <slash>, and has exactly one pathname component, it shall be treated as if it had a path prefix of \"./\".";
+html_clause realpath "realpath:DESCRIPTION#7" "If no options are specified, realpath shall canonicalize the specified pathname in an unspecified manner such that the resulting absolute pathname does not contain any components that refer to files of type symbolic link and does not contain any components tha";
+html_clause realpath "realpath:DESCRIPTION#8" "Upon successful canonicalization, realpath shall write the canonicalized pathname, followed by a <newline> character, to standard output.";
+html_clause realpath "realpath:DESCRIPTION#9" "If canonicalization fails, or the canonicalized pathname is empty, nothing shall be written to standard output, a diagnostic message shall be written to standard error, and realpath shall exit with non-zero status.";
+html_clause realpath "realpath:OPTIONS#1" "The realpath utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause realpath "realpath:OPTIONS#2" "The following options shall be supported: -E Do not treat it as an error if attempting to resolve the last component of the canonicalized form of the file operand results in an [ENOENT] error condition.";
+html_clause realpath "realpath:OPTIONS#3" "Specifying more than one of the mutually-exclusive options -E and -e shall not be considered an error.";
+html_clause realpath "realpath:OPTIONS#4" "The last option specified shall determine the behavior of the utility.";
+html_clause realpath "realpath:OPERANDS#1" "The following operand shall be supported: file A pathname to be canonicalized.";

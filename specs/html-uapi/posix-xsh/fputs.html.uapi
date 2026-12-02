@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fputs.html
+html_synopsis "fputs" "#include <stdio.h>\n\n\n\nint fputs(const char *restrict s, FILE *restrict stream);";
+html_clause "fputs#1" "The fputs() function shall write the null-terminated string pointed to by s to the stream pointed to by stream.";
+html_clause "fputs#2" "The terminating null byte shall not be written.";
+html_clause "fputs#3" "[CX] The last data modification and last file status change timestamps of the file shall be marked for update between the successful execution of fputs() and the next successful completion of a call to fflush() or fclose() on the same stream or a call to exit(";

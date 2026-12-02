@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: memmem.html
+html_synopsis "memmem" "[CX]  #include <string.h>\n\n\n\nvoid *memmem(const void *haystack, size_t haystacklen,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const void *needle, size_t needlelen);";
+html_clause "memmem#1" "The memmem() function shall locate the first occurrence of byte sequence needle of length needlelen in byte sequence haystack of length haystacklen.";

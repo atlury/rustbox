@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: basename.html
+html_synopsis "basename" "[XSI]  #include <libgen.h>\n\n\n\nchar *basename(char *path);";
+html_clause "basename#1" "The basename() function shall take the pathname pointed to by path and return a pointer to the final component of the pathname, deleting any trailing '/' characters.";
+html_clause "basename#2" "If the string pointed to by path consists entirely of the '/' character, basename() shall return a pointer to the string \"/\", except that if the string pointed to by path is exactly \"//\", it is implementation-defined whether \"/\" or \"//\" is returned.";
+html_clause "basename#3" "If path is a null pointer or points to an empty string, basename() shall return a pointer to the string \".\".";

@@ -1,0 +1,23 @@
+# POSIX.1-2024 XSH HTML denominator: setrlimit.html
+html_synopsis "setrlimit" "#include <sys/resource.h>\n\n\n\nint getrlimit(int resource, struct rlimit *rlp);\n\nint setrlimit(int resource, const struct rlimit *rlp);";
+html_errno "setrlimit" "[EINVAL]": "An invalid resource was specified; or in a setrlimit() call, the new rlim_cur exceeds the new rlim_max.";
+html_errno "setrlimit" "[EPERM]": "The limit specified to setrlimit() would have raised the maximum limit value, and the calling process does not have appropriate privileges.";
+html_errno "setrlimit" "[EINVAL]": "The limit specified cannot be lowered because current usage is already higher than the limit.";
+html_clause "setrlimit#1" "The getrlimit() function shall get, and the setrlimit() function shall set, limits on the consumption of a variety of resources.";
+html_clause "setrlimit#2" "The value RLIM_INFINITY, defined in <sys/resource.h>, shall be considered to be larger than any other limit value.";
+html_clause "setrlimit#3" "If a call to getrlimit() returns RLIM_INFINITY for a resource, it means the implementation shall not enforce limits on that resource.";
+html_clause "setrlimit#4" "Specifying RLIM_INFINITY as any resource limit value on a successful call to setrlimit() shall inhibit enforcement of that resource limit.";
+html_clause "setrlimit#5" "A limit of 0 shall prevent the creation of such a file.";
+html_clause "setrlimit#6" "If this limit is exceeded, the writing of a file containing a core image shall terminate at this size.";
+html_clause "setrlimit#7" "If this limit is exceeded, SIGXCPU shall be generated for the process.";
+html_clause "setrlimit#8" "If this limit is exceeded, the malloc() function shall fail with errno set to [ENOMEM].";
+html_clause "setrlimit#9" "If a write or truncate operation would cause this limit to be exceeded, [XSI] a SIGXFSZ shall be generated for the thread; if the thread is blocking, or the process is catching or ignoring SIGXFSZ, the operation shall fail with an [EFBIG] error.";
+html_clause "setrlimit#10" "RLIMIT_NOFILE This is a number one greater than the maximum value that the system shall assign to a newly-created descriptor.";
+html_clause "setrlimit#11" "If this limit is exceeded, functions that allocate a file descriptor shall fail with errno set to [EMFILE].";
+html_clause "setrlimit#12" "If this limit is exceeded, SIGSEGV shall be generated for the thread.";
+html_clause "setrlimit#13" "If the thread is blocking SIGSEGV, or the process is ignoring or catching SIGSEGV and has not made arrangements to use an alternate stack, the disposition of SIGSEGV shall be set to SIG_DFL before it is generated.";
+html_clause "setrlimit#14" "If this limit is exceeded, the malloc() and mmap() functions shall fail with errno set to [ENOMEM].";
+html_clause "setrlimit#15" "When using the getrlimit() function, if a resource limit can be represented correctly in an object of type rlim_t, then its representation is returned; otherwise, if the value of the resource limit is equal to that of the corresponding saved hard limit, the va";
+html_clause "setrlimit#16" "When using the setrlimit() function, if the requested new limit is RLIM_INFINITY, the new limit shall be \"no limit\"; otherwise, if the requested new limit is RLIM_SAVED_MAX, the new limit shall be the corresponding saved hard limit; otherwise, if the requested";
+html_clause "setrlimit#17" "In addition, if the corresponding saved limit can be represented correctly in an object of type rlim_t then it shall be overwritten with the new limit.";
+html_clause "setrlimit#18" "The exec family of functions shall cause resource limits to be saved.";

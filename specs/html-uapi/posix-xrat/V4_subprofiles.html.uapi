@@ -1,0 +1,4 @@
+# POSIX.1-2024 XRAT HTML denominator: V4_subprofiles.html
+html_rationale "V4_subprofiles" "E. Subprofiling Considerations (Informative)";
+html_rationale "V4_subprofiles" "E.1 Subprofiling Option Groups";
+html_rationale "V4_subprofiles" "Footnotes";

@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: sem_timedwait.html
+html_synopsis "sem_timedwait" "#include <semaphore.h>\n\n\n\nint sem_clockwait(sem_t *restrict sem, clockid_t clock_id,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict abstime);\n\nint sem_timedwait(sem_t *restrict sem,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict abstime);";
+html_errno "sem_timedwait" "[EINVAL]": "The process or thread would have blocked, and either the abstime parameter specified a nanoseconds field value less than zero or greater than or equal to 1000 million, or the sem_clockwait() function ";
+html_errno "sem_timedwait" "[ETIMEDOUT]": "The semaphore could not be locked before the specified timeout expired.";
+html_errno "sem_timedwait" "[EDEADLK]": "A deadlock condition was detected.";
+html_errno "sem_timedwait" "[EINTR]": "A signal interrupted the function.";
+html_errno "sem_timedwait" "[EINVAL]": "The sem argument does not refer to a valid semaphore.";
+html_clause "sem_timedwait#1" "The sem_clockwait() and sem_timedwait() functions shall lock the semaphore referenced by sem as in the sem_wait() function.";
+html_clause "sem_timedwait#2" "However, if the semaphore cannot be locked without waiting for another process or thread to unlock the semaphore by performing a sem_post() function, this wait shall be terminated when the specified timeout expires.";
+html_clause "sem_timedwait#3" "The timeout shall expire when the absolute time specified by abstime passes, as measured by the clock on which timeouts are based (that is, when the value of that clock equals or exceeds abstime), or if the absolute time specified by abstime has already been p";
+html_clause "sem_timedwait#4" "For sem_timedwait(), the timeout shall be based on the CLOCK_REALTIME clock.";
+html_clause "sem_timedwait#5" "For sem_clockwait(), the timeout shall be based on the clock specified by the clock_id argument.";
+html_clause "sem_timedwait#6" "The resolution of the timeout shall be the resolution of the clock on which it is based.";
+html_clause "sem_timedwait#7" "Implementations shall support passing CLOCK_REALTIME and CLOCK_MONOTONIC to sem_clockwait() as the clock_id argument.";
+html_clause "sem_timedwait#8" "Under no circumstance shall the function fail with a timeout if the semaphore can be locked immediately.";

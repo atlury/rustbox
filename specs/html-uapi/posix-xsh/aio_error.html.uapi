@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: aio_error.html
+html_synopsis "aio_error" "#include <aio.h>\n\n\n\nint aio_error(const struct aiocb *aiocbp);";
+html_errno "aio_error" "[EINVAL]": "The aiocbp argument does not refer to an asynchronous operation whose return status has not yet been retrieved.";
+html_clause "aio_error#1" "The aio_error() function shall return the error status associated with the aiocb structure referenced by the aiocbp argument.";
+html_clause "aio_error#2" "If the operation has not yet completed, then the error status shall be equal to [EINPROGRESS].";

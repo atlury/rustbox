@@ -1,0 +1,26 @@
+# POSIX.1-2024 XCU HTML denominator: expr.html
+html_synopsis expr "expr operand...";
+html_env expr "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env expr "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env expr "LC_COLLATE" "Determine the locale for the behavior of ranges, equivalence classes, and multi-character collating elements within regular expressions and by the string comparison operators.";
+html_env expr "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments) and the behavior of character c";
+html_env expr "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env expr "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit expr "0" "The expression evaluated to neither null nor zero, and the output specified in STDOUT was successfully written to standard output.";
+html_exit expr "1" "The expression evaluated to null or zero, and the output specified in STDOUT was successfully written to standard output.";
+html_exit expr "2" "Invalid expression error.";
+html_exit expr ">2" "Another error occurred.";
+html_clause expr "expr:DESCRIPTION#1" "The expr utility shall evaluate an expression and write the result to standard output.";
+html_clause expr "expr:OPERANDS#1" "The single expression evaluated by expr shall be formed from the operand operands, as described in the EXTENDED DESCRIPTION section.";
+html_clause expr "expr:OPERANDS#2" "The application shall ensure that each of the expression operator symbols: ( ) | & = > >= < <= != + - * / % : and the symbols integer and string in the table are provided as separate arguments to expr.";
+html_clause expr "expr:EXTENDED DESCRIPTION#1" "All of the operators shall be left-associative.";
+html_clause expr "expr:EXTENDED DESCRIPTION#2" "Matching Expression The ':' matching operator shall compare the string resulting from the evaluation of expr1 with the regular expression pattern resulting from the evaluation of expr2.";
+html_clause expr "expr:EXTENDED DESCRIPTION#3" "Regular expression syntax shall be that defined in XBD 9.3 Basic Regular Expressions, except that all patterns are anchored to the beginning of the string (that is, only sequences starting at the first character of a string are matched by the regular expressio";
+html_clause expr "expr:EXTENDED DESCRIPTION#4" "Usually, the matching operator shall return a string representing the number of characters matched ('0' on failure).";
+html_clause expr "expr:EXTENDED DESCRIPTION#5" "Alternatively, if the pattern contains at least one regular expression subexpression \"\\(...\\)\", the string matched by the back-reference expression \"\\1\" shall be returned.";
+html_clause expr "expr:EXTENDED DESCRIPTION#6" "If the back-reference expression \"\\1\" does not match, then the null string shall be returned.";
+html_clause expr "expr:EXTENDED DESCRIPTION#7" "Otherwise, the argument or subexpression value shall be treated as a string.";
+html_example expr 1 "a=$(expr \"$a\" + 1)";
+html_example expr 2 "expr $a : '.*/\\(.*\\)' \\| $a";
+html_example expr 3 "expr \"//$a\" : '.*/\\(.*\\)'";
+html_example expr 4 "expr \"X$VAR\" : '.*' - 1";

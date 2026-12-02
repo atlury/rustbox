@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: realpath.html
+html_synopsis "realpath" "#include <stdlib.h>\n\n\n\nchar *realpath(const char *restrict file_name,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char *restrict resolved_name);";
+html_errno "realpath" "[EACCES]": "Search permission was denied for a component of the path prefix of file_name.";
+html_errno "realpath" "[EINVAL]": "The file_name argument is a null pointer.";
+html_errno "realpath" "[EIO]": "An error occurred while reading from the file system.";
+html_errno "realpath" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the file_name argument.";
+html_errno "realpath" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "realpath" "[ENOENT]": "A component of file_name does not name an existing file or file_name points to an empty string.";
+html_errno "realpath" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the file_name argument contains at least one non-<slash> character and ends wit";
+html_errno "realpath" "[EACCES]": "The file_name argument does not begin with a <slash> and none of the symbolic links (if any) processed during pathname resolution of file_name had contents that began with a <slash>, and either search";
+html_errno "realpath" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the file_name argument.";
+html_errno "realpath" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "realpath" "[ENOMEM]": "Insufficient storage space is available.";
+html_clause "realpath#1" "The realpath() function shall derive, from the pathname pointed to by file_name, an absolute pathname that resolves to the same directory entry, whose resolution does not involve '.', '..', or symbolic links.";
+html_clause "realpath#2" "If resolved_name is a null pointer, the generated pathname shall be stored as a null-terminated string in a buffer allocated as if by a call to malloc().";
+html_clause "realpath#3" "Otherwise, if {PATH_MAX} is defined as a constant in the <limits.h> header, then the generated pathname shall be stored as a null-terminated string, up to a maximum of {PATH_MAX} bytes, in the buffer pointed to by resolved_name.";

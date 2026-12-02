@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: cfgetispeed.html
+html_synopsis "cfgetispeed" "#include <termios.h>\n\n\n\nspeed_t cfgetispeed(const struct termios *termios_p);";
+html_clause "cfgetispeed#1" "The cfgetispeed() function shall extract the input baud rate from the termios structure to which the termios_p argument points.";
+html_clause "cfgetispeed#2" "This function shall return exactly the value in the termios data structure, without interpretation.";

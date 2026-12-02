@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strcspn.html
+html_synopsis "strcspn" "#include <string.h>\n\n\n\nsize_t strcspn(const char *s1, const char *s2);";
+html_clause "strcspn#1" "The strcspn() function shall compute the length (in bytes) of the maximum initial segment of the string pointed to by s1 which consists entirely of bytes not from the string pointed to by s2.";
+html_clause "strcspn#2" "[CX] The strcspn() function shall not change the setting of errno on valid input.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getchar.html
+html_synopsis "getchar" "#include <stdio.h>\n\n\n\nint getchar(void);";
+html_clause "getchar#1" "The getchar() function shall be equivalent to getc(stdin).";

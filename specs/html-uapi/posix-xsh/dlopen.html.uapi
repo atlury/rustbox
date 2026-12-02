@@ -1,0 +1,17 @@
+# POSIX.1-2024 XSH HTML denominator: dlopen.html
+html_synopsis "dlopen" "#include <dlfcn.h>\n\n\n\nvoid *dlopen(const char *file, int mode);";
+html_clause "dlopen#1" "The dlopen() function shall make the symbols (function identifiers and data object identifiers) in the executable object file specified by file available to the calling program.";
+html_clause "dlopen#2" "In such cases, a dlopen() operation shall load those dependencies in addition to the executable object file specified by file.";
+html_clause "dlopen#3" "A successful dlopen() shall return a symbol table handle which the caller may use on subsequent calls to dlsym() and dlclose().";
+html_clause "dlopen#4" "If file is a null pointer, dlopen() shall return a global symbol table handle for the currently running process image.";
+html_clause "dlopen#5" "This symbol table handle shall provide access to the symbols from an ordered set of executable object files consisting of the original program image file, any executable object files loaded at program start-up as specified by that process file (for example, sh";
+html_clause "dlopen#6" "Only a single copy of an executable object file shall be brought into the address space, even if dlopen() is invoked multiple times in reference to the executable object file, and even if different pathnames are used to reference the executable object file.";
+html_clause "dlopen#7" "The mode parameter describes how dlopen() shall operate upon file with respect to the processing of relocations and the scope of visibility of the symbols provided within file.";
+html_clause "dlopen#8" "These references shall be relocated before the symbols can be accessed.";
+html_clause "dlopen#9" "The mode parameter governs when these relocations take place and may have the following values: RTLD_LAZY Relocations shall be performed at an implementation-defined time, ranging from the time of the dlopen() call until the first reference to a given symbol o";
+html_clause "dlopen#10" "RTLD_NOW All necessary relocations shall be performed when the executable object file is first loaded.";
+html_clause "dlopen#11" "To determine the scope of visibility for the symbols loaded with a dlopen() invocation, the mode parameter should be a bitwise-inclusive OR with one of the following values: RTLD_GLOBAL The executable object file's symbols shall be made available for relocatio";
+html_clause "dlopen#12" "RTLD_LOCAL The executable object file's symbols shall not be made available for relocation processing of any other executable object file.";
+html_clause "dlopen#13" "If RTLD_NOW has been specified, all relocations shall have been completed rendering further RTLD_NOW operations redundant and any further RTLD_LAZY operations irrelevant.";
+html_clause "dlopen#14" "If RTLD_GLOBAL has been specified, the executable object file shall maintain the RTLD_GLOBAL status regardless of any previous or future specification of RTLD_LOCAL, as long as the executable object file remains in the address space (see dlclose()).";
+html_clause "dlopen#15" "Typically, such identifiers shall be those that were specified in (for example) C source code as having extern linkage.";

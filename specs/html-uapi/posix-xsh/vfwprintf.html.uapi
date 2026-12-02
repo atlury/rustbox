@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: vfwprintf.html
+html_synopsis "vfwprintf" "#include <stdarg.h>\n\n#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nint vfwprintf(FILE *restrict stream, const wchar_t *restrict format,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 va_list arg);\n\nint vswprintf(wchar_t *restrict ws, size_t n,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const wchar_t *restrict format, va_list arg);\n\nint vwprintf(const wchar_t *restrict format, va_list arg);";
+html_clause "vfwprintf#1" "The vfwprintf(), vswprintf(), and vwprintf() functions shall be equivalent to fwprintf(), swprintf(), and wprintf() respectively, except that instead of being called with a variable number of arguments, they are called with an argument list as defined by <stda";
+html_clause "vfwprintf#2" "These functions shall not invoke the va_end macro.";

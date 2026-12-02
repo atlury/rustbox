@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: setsockopt.html
+html_synopsis "setsockopt" "#include <sys/socket.h>\n\n\n\nint setsockopt(int socket, int level, int option_name,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const void *option_value, socklen_t option_len);";
+html_errno "setsockopt" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "setsockopt" "[EDOM]": "The send and receive timeout values are too big to fit into the timeout fields in the socket structure.";
+html_errno "setsockopt" "[EINVAL]": "The specified option is invalid at the specified socket level or the socket has been shut down.";
+html_errno "setsockopt" "[EISCONN]": "The socket is already connected, and a specified option cannot be set while the socket is connected.";
+html_errno "setsockopt" "[ENOPROTOOPT]": "The option is not supported by the protocol.";
+html_errno "setsockopt" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "setsockopt" "[ENOMEM]": "There was insufficient memory available for the operation to complete.";
+html_errno "setsockopt" "[ENOBUFS]": "Insufficient resources are available in the system to complete the call.";
+html_clause "setsockopt#1" "The setsockopt() function shall set the option specified by the option_name argument, at the protocol level specified by the level argument, to the value pointed to by the option_value argument for the socket associated with the file descriptor specified by th";

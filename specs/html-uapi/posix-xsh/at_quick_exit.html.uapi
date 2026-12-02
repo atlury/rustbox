@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: at_quick_exit.html
+html_synopsis "at_quick_exit" "#include <stdlib.h>\n\n\n\nint at_quick_exit(void (*func)(void));";
+html_clause "at_quick_exit#1" "The at_quick_exit() function shall register the function pointed to by func, to be called without arguments should quick_exit() be called.";

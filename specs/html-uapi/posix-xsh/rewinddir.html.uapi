@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: rewinddir.html
+html_synopsis "rewinddir" "#include <dirent.h>\n\n\n\nvoid rewinddir(DIR *dirp);";
+html_clause "rewinddir#1" "The rewinddir() function shall reset the position of the directory stream to which dirp refers to the beginning of the directory.";
+html_clause "rewinddir#2" "It shall also cause the directory stream to refer to the current state of the corresponding directory, as a call to opendir() would have done.";

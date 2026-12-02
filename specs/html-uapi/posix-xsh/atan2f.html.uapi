@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: atan2f.html
+html_synopsis "atan2f" "#include <math.h>\n\n\n\ndouble atan2(double y, double x);\n\nfloat atan2f(float y, float x);\n\nlong double atan2l(long double y, long double x);";
+html_errno "atan2f" "Range Error": "[MX] The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is";
+html_clause "atan2f#1" "These functions shall compute the principal value of the arc tangent of y/x, using the signs of both arguments to determine the quadrant of the return value.";

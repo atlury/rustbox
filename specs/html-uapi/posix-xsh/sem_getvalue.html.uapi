@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: sem_getvalue.html
+html_synopsis "sem_getvalue" "#include <semaphore.h>\n\n\n\nint sem_getvalue(sem_t *restrict sem, int *restrict sval);";
+html_errno "sem_getvalue" "[EINVAL]": "The sem argument does not refer to a valid semaphore.";
+html_clause "sem_getvalue#1" "The sem_getvalue() function shall update the location referenced by the sval argument to have the value of the semaphore referenced by sem without affecting the state of the semaphore.";
+html_clause "sem_getvalue#2" "If sem is locked, then the object to which sval points shall either be set to zero or to a negative number whose absolute value represents the number of processes waiting for the semaphore at some unspecified time during the call.";

@@ -1,0 +1,24 @@
+# POSIX.1-2024 XSH HTML denominator: rmdir.html
+html_synopsis "rmdir" "#include <unistd.h>\n\n\n\nint rmdir(const char *path);";
+html_errno "rmdir" "[EACCES]": "Search permission is denied on a component of the path prefix, or write permission is denied on the parent directory of the directory to be removed.";
+html_errno "rmdir" "[EBUSY]": "The directory to be removed is currently in use by the system or some process and the implementation considers this to be an error.";
+html_errno "rmdir" "[EEXIST] or [ENOTEMPTY]": "The path argument names a directory that is not an empty directory, or there are hard links to the directory other than dot or a single entry in dot-dot.";
+html_errno "rmdir" "[EINVAL]": "The path argument contains a last component that is dot.";
+html_errno "rmdir" "[EIO]": "A physical I/O error has occurred.";
+html_errno "rmdir" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "rmdir" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "rmdir" "[ENOENT]": "A component of path does not name an existing file, or the path argument names a nonexistent directory or points to an empty string.";
+html_errno "rmdir" "[ENOTDIR]": "A component of path names an existing file that is neither a directory nor a symbolic link to a directory.";
+html_errno "rmdir" "[EPERM] or [EACCES]": "[XSI] The S_ISVTX flag is set on the directory containing the file referred to by the path argument and the process does not satisfy the criteria specified in XBD 4.5 Directory Protection.";
+html_errno "rmdir" "[EROFS]": "The directory entry to be removed resides on a read-only file system.";
+html_errno "rmdir" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "rmdir" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "rmdir#1" "The rmdir() function shall remove a directory whose name is given by path.";
+html_clause "rmdir#2" "The directory shall be removed only if it is an empty directory.";
+html_clause "rmdir#3" "If the directory is the root directory or the current working directory of any process, it is unspecified whether the function succeeds, or whether it shall fail and set errno to [EBUSY].";
+html_clause "rmdir#4" "If path names a symbolic link, then rmdir() shall fail and set errno to [ENOTDIR].";
+html_clause "rmdir#5" "If the path argument refers to a path whose final component is either dot or dot-dot, rmdir() shall fail.";
+html_clause "rmdir#6" "If the directory's link count becomes 0 and no process has the directory open, the space occupied by the directory shall be freed and the directory shall no longer be accessible.";
+html_clause "rmdir#7" "If one or more processes have the directory open when the last link is removed, the dot and dot-dot entries, if present, shall be removed before rmdir() returns and no new entries may be created in the directory, but the directory shall not be removed until al";
+html_clause "rmdir#8" "If the directory is not an empty directory, rmdir() shall fail and set errno to [EEXIST] or [ENOTEMPTY].";
+html_clause "rmdir#9" "Upon successful completion, rmdir() shall mark for update the last data modification and last file status change timestamps of the parent directory.";

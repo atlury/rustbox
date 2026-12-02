@@ -1,0 +1,20 @@
+# POSIX.1-2024 XSH HTML denominator: tcsetattr.html
+html_synopsis "tcsetattr" "#include <termios.h>\n\n\n\nint tcsetattr(int fildes, int optional_actions,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct termios *termios_p);";
+html_errno "tcsetattr" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcsetattr" "[EINTR]": "A signal interrupted tcsetattr().";
+html_errno "tcsetattr" "[EINVAL]": "The optional_actions argument is not a supported value, or an attempt was made to change an attribute represented in the termios structure to an unsupported value.";
+html_errno "tcsetattr" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcsetattr" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcsetattr#1" "The tcsetattr() function shall set the parameters associated with the terminal referred to by the open file descriptor fildes (an open file descriptor associated with a terminal) from the termios structure referenced by termios_p as follows: If optional_action";
+html_clause "tcsetattr#2" "If optional_actions is TCSADRAIN, the change shall occur after all output written to fildes is transmitted.";
+html_clause "tcsetattr#3" "If optional_actions is TCSAFLUSH, the change shall occur after all output written to fildes is transmitted, and all input so far received but not read shall be discarded before the change is made.";
+html_clause "tcsetattr#4" "If the output baud rate stored in the termios structure pointed to by termios_p is the zero baud rate, B0, the modem control lines shall no longer be asserted.";
+html_clause "tcsetattr#5" "Normally, this shall disconnect the line.";
+html_clause "tcsetattr#6" "The tcsetattr() function shall return successfully if it was able to perform any of the requested actions, even if some of the requested actions could not be performed.";
+html_clause "tcsetattr#7" "It shall set all the attributes that the implementation supports as requested and leave all the attributes not supported by the implementation unchanged.";
+html_clause "tcsetattr#8" "If no part of the request can be honored, it shall return -1 and set errno to [EINVAL].";
+html_clause "tcsetattr#9" "If the input and output baud rates differ and are a combination that is not supported, neither baud rate shall be changed.";
+html_clause "tcsetattr#10" "A subsequent call to tcgetattr() shall return the actual state of the terminal device (reflecting both the changes made and not made in the previous tcsetattr() call).";
+html_clause "tcsetattr#11" "The tcsetattr() function shall not change the values found in the termios structure under any circumstances.";
+html_clause "tcsetattr#12" "No actions defined by this volume of POSIX.1-2024, other than a call to tcsetattr(), a close of the last file descriptor in the system associated with this terminal device, or an open of the first file descriptor in the system associated with this terminal dev";
+html_clause "tcsetattr#13" "Otherwise, a SIGTTOU signal shall be sent to the process group.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: catanl.html
+html_synopsis "catanl" "#include <complex.h>\n\n\n\ndouble complex catan(double complex z);\n\nfloat complex catanf(float complex z);\n\nlong double complex catanl(long double complex z);";
+html_clause "catanl#1" "These functions shall compute the complex arc tangent of z, with branch cuts outside the interval [-i, +i] along the imaginary axis.";

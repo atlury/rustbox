@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: sigsuspend.html
+html_synopsis "sigsuspend" "[CX]  #include <signal.h>\n\n\n\nint sigsuspend(const sigset_t *sigmask);";
+html_errno "sigsuspend" "[EINTR]": "A signal is caught by the calling process and control is returned from the signal-catching function.";
+html_clause "sigsuspend#1" "The sigsuspend() function shall atomically both replace the current signal mask of the calling thread with the set of signals pointed to by sigmask and suspend the thread until delivery of a signal whose action is either to execute a signal-catching function o";
+html_clause "sigsuspend#2" "This shall not cause any other signals that may have been pending on the process to become pending on the thread.";
+html_clause "sigsuspend#3" "If the action is to terminate the process then sigsuspend() shall never return.";
+html_clause "sigsuspend#4" "If the action is to execute a signal-catching function, then sigsuspend() shall return after the signal-catching function returns, with the signal mask restored to the set that existed prior to the sigsuspend() call.";

@@ -1,0 +1,15 @@
+# POSIX.1-2024 XBD HTML denominator: sys_shm.h.html
+html_synopsis "sys_shm.h" "[XSI]  #include <sys/shm.h>";
+html_symbol "sys_shm.h" "SHM_RDONLY": "Attach read-only (else read-write).";
+html_symbol "sys_shm.h" "SHM_RND": "Round attach address to SHMLBA.";
+html_symbol "sys_shm.h" "SHMLBA": "Segment low boundary address multiple.";
+html_symbol "sys_shm.h" "shmatt_t": "Unsigned integer used for the number of current attaches that shall be able to store values at least as large as a type unsigned short.";
+html_clause "sys_shm.h#1" "The <sys/shm.h> header shall define the following symbolic constants: SHM_RDONLY Attach read-only (else read-write).";
+html_clause "sys_shm.h#2" "The <sys/shm.h> header shall define the symbolic constant SHM_FAILED which shall evaluate to the same value as ((void *)(intptr_t)-1).";
+html_clause "sys_shm.h#3" "The <sys/shm.h> header shall define the type intptr_t as described in <stdint.h>.";
+html_clause "sys_shm.h#4" "The <sys/shm.h> header shall define the following data type through typedef: shmatt_t Unsigned integer used for the number of current attaches that shall be able to store values at least as large as a type unsigned short.";
+html_clause "sys_shm.h#5" "The <sys/shm.h> header shall define the shmid_ds structure, which shall include the following members: struct ipc_perm shm_perm Operation permission structure.";
+html_clause "sys_shm.h#6" "The <sys/shm.h> header shall define the pid_t, size_t, and time_t types as described in <sys/types.h>.";
+html_clause "sys_shm.h#7" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sys_shm.h#8" "Function prototypes shall be provided.";
+html_clause "sys_shm.h#9" "void *shmat(int, const void *, int); int shmctl(int, int, struct shmid_ds *); int shmdt(const void *); int shmget(key_t, size_t, int); In addition, the <sys/shm.h> header shall include the <sys/ipc.h> header.";

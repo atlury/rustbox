@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: getlogin_r.html
+html_synopsis "getlogin_r" "#include <unistd.h>\n\n\n\nchar *getlogin(void);\n\nint getlogin_r(char *name, size_t namesize);";
+html_errno "getlogin_r" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "getlogin_r" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_errno "getlogin_r" "[ENOTTY]": "None of the file descriptors 0, 1, or 2 is open to the controlling terminal of the current process.";
+html_errno "getlogin_r" "[ENXIO]": "The calling process has no controlling terminal.";
+html_errno "getlogin_r" "[ERANGE]": "The value of namesize is smaller than the length of the string to be returned including the terminating null character.";
+html_clause "getlogin_r#1" "The getlogin() function shall return a pointer to a string containing the user name associated by the login activity with the controlling terminal of the current process.";
+html_clause "getlogin_r#2" "The getlogin_r() function shall put the name associated by the login activity with the controlling terminal of the current process in the character array pointed to by name.";

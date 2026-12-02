@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strpbrk.html
+html_synopsis "strpbrk" "#include <string.h>\n\n\n\nchar *strpbrk(const char *s1, const char *s2);";
+html_clause "strpbrk#1" "The strpbrk() function shall locate the first occurrence in the string pointed to by s1 of any byte from the string pointed to by s2.";
+html_clause "strpbrk#2" "[CX] The strpbrk() function shall not change the setting of errno on valid input.";

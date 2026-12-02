@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: frexp.html
+html_synopsis "frexp" "#include <math.h>\n\n\n\ndouble frexp(double num, int *exp);\n\nfloat frexpf(float num, int *exp);\n\nlong double frexpl(long double num, int *exp);";
+html_clause "frexp#1" "These functions shall break a floating-point number num into a normalized fraction and an integral power of 2.";
+html_clause "frexp#2" "The integer exponent shall be stored in the int object pointed to by exp; if the integer exponent is outside the range of int, the results are unspecified.";

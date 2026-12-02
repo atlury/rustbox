@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: tcflow.html
+html_synopsis "tcflow" "#include <termios.h>\n\n\n\nint tcflow(int fildes, int action);";
+html_errno "tcflow" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcflow" "[EINVAL]": "The action argument is not a supported value.";
+html_errno "tcflow" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcflow" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcflow#1" "The tcflow() function shall suspend or restart transmission or reception of data on the object referred to by fildes, depending on the value of action.";
+html_clause "tcflow#2" "If action is TCOOFF, output shall be suspended.";
+html_clause "tcflow#3" "If action is TCOON, suspended output shall be restarted.";
+html_clause "tcflow#4" "If action is TCIOFF and fildes refers to a terminal device, the system shall transmit a STOP character, which is intended to cause the terminal device to stop transmitting data to the system.";
+html_clause "tcflow#5" "If action is TCION and fildes refers to a terminal device, the system shall transmit a START character, which is intended to cause the terminal device to start transmitting data to the system.";
+html_clause "tcflow#6" "Attempts to use tcflow() from a process which is a member of a background process group on a fildes associated with its controlling terminal, shall cause the process group to be sent a SIGTTOU signal.";
+html_clause "tcflow#7" "If the calling thread is blocking SIGTTOU signals or the process is ignoring SIGTTOU signals, the process shall be allowed to perform the operation, and no signal is sent.";

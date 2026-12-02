@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: mq_close.html
+html_synopsis "mq_close" "[MSG]  #include <mqueue.h>\n\n\n\nint mq_close(mqd_t mqdes);";
+html_errno "mq_close" "[EBADF]": "The mqdes argument is not a valid message queue descriptor.";
+html_clause "mq_close#1" "The mq_close() function shall remove the association between the message queue descriptor, mqdes, and its message queue.";
+html_clause "mq_close#2" "If a message queue descriptor is implemented using a file descriptor, mq_close() shall close the file descriptor.";
+html_clause "mq_close#3" "If the process has successfully attached a notification request to the message queue via this mqdes, this attachment shall be removed, and the message queue is available for another process to attach for notification.";

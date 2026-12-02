@@ -1,0 +1,28 @@
+# POSIX.1-2024 XBD HTML denominator: math.h.html
+html_synopsis "math.h" "#include <math.h>";
+html_symbol "math.h" "float_t": "A real-floating type at least as wide as float.";
+html_symbol "math.h" "double_t": "A real-floating type at least as wide as double, and at least as wide as float_t.";
+html_symbol "math.h" "HUGE_VAL": "A positive double constant expression, not necessarily representable as a float. Used as an error value returned by the mathematics library. HUGE_VAL evaluates to +infinity on systems supporting IEEE Std 754-1985.";
+html_symbol "math.h" "HUGE_VALF": "A positive float constant expression. Used as an error value returned by the mathematics library. HUGE_VALF evaluates to +infinity on systems supporting IEEE Std 754-1985.";
+html_symbol "math.h" "HUGE_VALL": "A positive long double constant expression. Used as an error value returned by the mathematics library. HUGE_VALL evaluates to +infinity on systems supporting IEEE Std 754-1985.";
+html_symbol "math.h" "INFINITY": "A constant expression of type float representing positive or unsigned infinity, if available; else a positive constant of type float that overflows at translation time.";
+html_symbol "math.h" "NAN": "A constant expression of type float representing a quiet NaN. This macro is only defined if the implementation supports quiet NaNs for the float type.";
+html_clause "math.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "math.h#2" "The <math.h> header shall define at least the following types: float_t A real-floating type at least as wide as float.";
+html_clause "math.h#3" "If FLT_EVAL_METHOD equals 0, float_t and double_t shall be float and double, respectively; if FLT_EVAL_METHOD equals 1, they shall both be double; if FLT_EVAL_METHOD equals 2, they shall both be long double; for other values of FLT_EVAL_METHOD, they are otherw";
+html_clause "math.h#4" "The <math.h> header shall define the following macros, where real-floating indicates that the argument shall be an expression of real-floating type: int fpclassify(real-floating x); int isfinite(real-floating x); int isgreater(real-floating x, real-floating y)";
+html_clause "math.h#5" "Where the constant name ends in 'l' (lower case ell), the values shall have type long double; otherwise the values shall have type double.";
+html_clause "math.h#6" "The values shall be accurate to the precision of their type.";
+html_clause "math.h#7" "If the implementation supports FLT_EVAL_METHOD values other than 0 or 1, the values shall either include an explicit cast for that type, or be expressed as hexadecimal floating constants.";
+html_clause "math.h#8" "Double Long Double Value M_E M_El Value of \\(e\\) M_EGAMMA M_EGAMMAl Value of \\(\\gamma\\), Euler-Mascheroni constant M_LOG2E M_LOG2El Value of \\(\\log _2 e\\) M_LOG10E M_LOG10El Value of \\(log _{10} e\\) M_LN2 M_LN2l Value of \\(log _e 2\\) M_LN10 M_LN10l Value of \\(";
+html_clause "math.h#9" "The following macros shall be defined for number classification.";
+html_clause "math.h#10" "FP_INFINITE FP_NAN FP_NORMAL FP_SUBNORMAL FP_ZERO The following optional macros indicate whether the fma() family of functions are fast compared with direct code: FP_FAST_FMA FP_FAST_FMAF FP_FAST_FMAL If defined, the FP_FAST_FMA macro shall expand to the integ";
+html_clause "math.h#11" "The following macros shall expand to integer constant expressions whose values are returned by ilogb( x) if x is zero or NaN, respectively.";
+html_clause "math.h#12" "The value of FP_ILOGB0 shall be either {INT_MIN} or - {INT_MAX}.";
+html_clause "math.h#13" "The value of FP_ILOGBNAN shall be either {INT_MAX} or {INT_MIN}.";
+html_clause "math.h#14" "FP_ILOGB0 FP_ILOGBNAN The following macros shall expand to the integer constants 1 and 2, respectively; MATH_ERRNO MATH_ERREXCEPT The following macro shall expand to an expression that has type int and the value MATH_ERRNO, MATH_ERREXCEPT, or the bitwise-inclu";
+html_clause "math.h#15" "If the expression (math_errhandling & MATH_ERREXCEPT) can be non-zero, the implementation shall define the macros FE_DIVBYZERO, FE_INVALID, and FE_OVERFLOW in <fenv.h>.";
+html_clause "math.h#16" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "math.h#17" "Function prototypes shall be provided.";
+html_clause "math.h#18" "double acos(double); float acosf(float); double acosh(double); float acoshf(float); long double acoshl(long double); long double acosl(long double); double asin(double); float asinf(float); double asinh(double); float asinhf(float); long double asinhl(long dou";
+html_clause "math.h#19" "Each function shall execute as if it were a single operation without generating any externally visible exceptional conditions.";

@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_cond_init.html
+html_synopsis "pthread_cond_init" "#include <pthread.h>\n\n\n\nint pthread_cond_destroy(pthread_cond_t *cond);\n\nint pthread_cond_init(pthread_cond_t *restrict cond,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const pthread_condattr_t *restrict attr);\n\npthread_cond_t cond = PTHREAD_COND_INITIALIZER;";
+html_errno "pthread_cond_init" "[EAGAIN]": "The system lacked the necessary resources (other than memory) to initialize another condition variable.";
+html_errno "pthread_cond_init" "[ENOMEM]": "Insufficient memory exists to initialize the condition variable.";
+html_clause "pthread_cond_init#1" "The pthread_cond_destroy() function shall destroy the given condition variable specified by cond; the object becomes, in effect, uninitialized.";
+html_clause "pthread_cond_init#2" "It shall be safe to destroy an initialized condition variable upon which no threads are currently blocked.";
+html_clause "pthread_cond_init#3" "The pthread_cond_init() function shall initialize the condition variable referenced by cond with attributes referenced by attr.";
+html_clause "pthread_cond_init#4" "If attr is NULL, the default condition variable attributes shall be used; the effect is the same as passing the address of a default condition variable attributes object.";
+html_clause "pthread_cond_init#5" "Upon successful initialization, the state of the condition variable shall become initialized.";
+html_clause "pthread_cond_init#6" "The effect shall be equivalent to dynamic initialization by a call to pthread_cond_init() with parameter attr specified as NULL, except that no error checks are performed.";

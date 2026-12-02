@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU HTML denominator: mkdir.html
+html_synopsis mkdir "mkdir [-p] [-m mode] dir...";
+html_opt mkdir -m reqarg "-m mode" "Set the file permission bits of the newly-created directory to the specified mode value. The mode option-argument shall be the same as the mode operand defined for the chmod utility. In the symbolic_mode strings, the op characters '+' and '";
+html_opt mkdir -p noarg "-p" "Create any missing intermediate pathname components. For each dir operand that does not name an existing directory, before performing the actions described in the DESCRIPTION above, the mkdir utility shall create any pathname components of ";
+html_env mkdir "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env mkdir "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env mkdir "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env mkdir "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env mkdir "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit mkdir "0" "All the specified directories were created successfully, or the -p option was specified and all the specified directories either already existed or were created successfully.";
+html_exit mkdir ">0" "An error occurred.";
+html_subcmd mkdir "dir" "A pathname of a directory to be created.";
+html_clause mkdir "mkdir:DESCRIPTION#1" "The mkdir utility shall create the directories specified by the operands, in the order specified.";
+html_clause mkdir "mkdir:DESCRIPTION#2" "For each dir operand, the mkdir utility shall perform actions equivalent to the mkdir() function defined in the System Interfaces volume of POSIX.1-2024, called with the following arguments: The dir operand is used as the path argument.";
+html_clause mkdir "mkdir:DESCRIPTION#3" "(If the -m option is specified, the value of the mkdir() mode argument is unspecified, but the directory shall at no time have permissions less restrictive than the -m mode option-argument.)";
+html_clause mkdir "mkdir:OPTIONS#1" "The mkdir utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause mkdir "mkdir:OPTIONS#2" "The following options shall be supported: -m mode Set the file permission bits of the newly-created directory to the specified mode value.";
+html_clause mkdir "mkdir:OPTIONS#3" "The mode option-argument shall be the same as the mode operand defined for the chmod utility.";
+html_clause mkdir "mkdir:OPTIONS#4" "In the symbolic_mode strings, the op characters '+' and '-' shall be interpreted relative to an assumed initial mode of a=rwx; '+' shall add permissions to the default mode, '-' shall delete permissions from the default mode.";
+html_clause mkdir "mkdir:OPTIONS#5" "For each dir operand that does not name an existing directory, before performing the actions described in the DESCRIPTION above, the mkdir utility shall create any pathname components of the path prefix of dir that do not name an existing directory by performi";
+html_clause mkdir "mkdir:OPERANDS#1" "The following operand shall be supported: dir A pathname of a directory to be created.";

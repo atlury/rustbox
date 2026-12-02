@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: tss_create.html
+html_synopsis "tss_create" "#include <threads.h>\n\n\n\nint tss_create(tss_t *key, tss_dtor_t dtor);";
+html_clause "tss_create#1" "The tss_create() function shall create a thread-specific storage pointer with destructor dtor, which can be null.";
+html_clause "tss_create#2" "A null pointer value shall be associated with the newly created key in all existing threads.";
+html_clause "tss_create#3" "Upon subsequent thread creation, the value associated with all keys shall be initialized to a null pointer value in the new thread.";
+html_clause "tss_create#4" "Destructors associated with thread-specific storage shall not be invoked at process termination.";
+html_clause "tss_create#5" "[CX] The tss_create() function shall not be affected if the calling thread executes a signal handler during the call.";

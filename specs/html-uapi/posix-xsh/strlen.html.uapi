@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: strlen.html
+html_synopsis "strlen" "#include <string.h>\n\n\n\nsize_t strlen(const char *s);\n\n[CX]  size_t strnlen(const char *s, size_t maxlen);";
+html_clause "strlen#1" "The strlen() function shall compute the number of bytes in the string to which s points, not including the terminating NUL character.";
+html_clause "strlen#2" "[CX] The strnlen() function shall compute the smaller of the number of bytes in the array to which s points, not including any terminating NUL character, or the value of the maxlen argument.";
+html_clause "strlen#3" "The strnlen() function shall never examine more than maxlen bytes of the array pointed to by s.";
+html_clause "strlen#4" "[CX] The strlen() and strnlen() functions shall not change the setting of errno on valid input.";

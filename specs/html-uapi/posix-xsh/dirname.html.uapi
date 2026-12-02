@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: dirname.html
+html_synopsis "dirname" "[XSI]  #include <libgen.h>\n\n\n\nchar *dirname(char *path);";
+html_clause "dirname#1" "The dirname() function shall take a pointer to a character string that contains a pathname, and return a pointer to a string that is a pathname of the directory containing the entry of the final pathname component.";
+html_clause "dirname#2" "The dirname() function shall not perform pathname resolution; the result shall not be affected by whether or not path exists or by its file type.";
+html_clause "dirname#3" "Trailing '/' characters in the pathname that are not also leading '/' characters shall not be counted as part of the pathname.";
+html_clause "dirname#4" "If the pathname does not contain a '/', then dirname() shall return a pointer to the string \".\".";
+html_clause "dirname#5" "If path is a null pointer or points to an empty string, dirname() shall return a pointer to the string \".\".";
+html_clause "dirname#6" "However, \"..\" pathname components occurring prior to the final component shall not be removed.";

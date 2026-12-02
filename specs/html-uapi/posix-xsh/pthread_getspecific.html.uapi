@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_getspecific.html
+html_synopsis "pthread_getspecific" "#include <pthread.h>\n\n\n\nvoid *pthread_getspecific(pthread_key_t key);\n\nint pthread_setspecific(pthread_key_t key, const void *value);";
+html_errno "pthread_getspecific" "[ENOMEM]": "Insufficient memory exists to associate the non-NULL value with the key.";
+html_clause "pthread_getspecific#1" "The pthread_getspecific() function shall return the value currently bound to the specified key on behalf of the calling thread.";
+html_clause "pthread_getspecific#2" "The pthread_setspecific() function shall associate a thread-specific value with a key obtained via a previous call to pthread_key_create().";
+html_clause "pthread_getspecific#3" "A call to pthread_getspecific() for the thread-specific data key being destroyed shall return the value NULL, unless the value is changed (after the destructor starts) by a call to pthread_setspecific().";

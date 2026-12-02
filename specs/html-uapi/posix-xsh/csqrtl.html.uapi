@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: csqrtl.html
+html_synopsis "csqrtl" "#include <complex.h>\n\n\n\ndouble complex csqrt(double complex z);\n\nfloat complex csqrtf(float complex z);\n\nlong double complex csqrtl(long double complex z);";
+html_clause "csqrtl#1" "These functions shall compute the complex square root of z, with a branch cut along the negative real axis.";

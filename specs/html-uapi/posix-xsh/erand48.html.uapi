@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: erand48.html
+html_synopsis "erand48" "[XSI]  #include <stdlib.h>\n\n\n\ndouble drand48(void);\n\ndouble erand48(unsigned short xsubi[3]);\n\nlong jrand48(unsigned short xsubi[3]);\n\nvoid lcong48(unsigned short param[7]);\n\nlong lrand48(void);\n\nlong mrand48(void);\n\nlong nrand48(unsigned short xsubi[3]);\n\nunsigned short *seed48(unsigned short seed16v[3]);\n\nvoid srand48(long seedval);";
+html_clause "erand48#1" "This family of functions shall generate pseudo-random numbers using a linear congruential algorithm and 48-bit integer arithmetic.";
+html_clause "erand48#2" "The drand48() and erand48() functions shall return non-negative, double-precision, floating-point values, uniformly distributed over the interval [0.0,1.0).";
+html_clause "erand48#3" "The lrand48() and nrand48() functions shall return non-negative, long integers, uniformly distributed over the interval [0,231).";
+html_clause "erand48#4" "The mrand48() and jrand48() functions shall return signed long integers uniformly distributed over the interval [-231,231).";
+html_clause "erand48#5" "(Although it is not recommended practice, constant default initializer values shall be supplied automatically if drand48(), lrand48(), or mrand48() is called without a prior call to an initialization entry point.) The erand48(), nrand48(), and jrand48() functi";
+html_clause "erand48#6" "\\(X_{i}\\) is then converted to the return value as follows: For drand48() and erand48() the value shall be 2-48 times \\(X_{i}\\).";
+html_clause "erand48#7" "For jrand48() and mrand48() the value shall be the largest integer not greater than 2-16 times \\(X_{i}\\).";
+html_clause "erand48#8" "For lrand48() and nrand48() the value shall be the largest integer not greater than 2-17 times \\(X_{i}\\).";
+html_clause "erand48#9" "The drand48(), lrand48(), and mrand48() functions store the last 48-bit \\(X_{i}\\) generated in an internal buffer; that is why the application shall ensure that these are initialized prior to being invoked.";
+html_clause "erand48#10" "By using different arguments, erand48(), nrand48(), and jrand48() allow separate modules of a large program to generate several independent streams of pseudo-random numbers; that is, the sequence of numbers in each stream shall not depend upon how many times t";
+html_clause "erand48#11" "After lcong48() is called, a subsequent call to either srand48() or seed48() shall restore the standard multiplier and addend values, a and c, specified above.";

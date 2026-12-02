@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: wctomb.html
+html_synopsis "wctomb" "#include <stdlib.h>\n\n\n\nint wctomb(char *s, wchar_t wchar);";
+html_errno "wctomb" "[EILSEQ]": "[CX] An invalid wide-character code is detected.";
+html_clause "wctomb#1" "The wctomb() function shall determine the number of bytes needed to represent the character corresponding to the wide-character code whose value is wchar (including any change in the shift state).";
+html_clause "wctomb#2" "It shall store the character representation (possibly multiple bytes and any special bytes to change shift state) in the array object pointed to by s (if s is not a null pointer).";
+html_clause "wctomb#3" "At most {MB_CUR_MAX} bytes shall be stored.";
+html_clause "wctomb#4" "If wchar is 0, a null byte shall be stored, preceded by any shift sequence needed to restore the initial shift state, and wctomb() shall be left in the initial shift state.";
+html_clause "wctomb#5" "For a state-dependent encoding, this function shall be placed into its initial state by a call for which its character pointer argument, s, is a null pointer.";
+html_clause "wctomb#6" "Subsequent calls with s as other than a null pointer shall cause the internal state of the function to be altered as necessary.";
+html_clause "wctomb#7" "A call with s as a null pointer shall cause this function to return a non-zero value if encodings have state dependency, and 0 otherwise.";
+html_clause "wctomb#8" "The wctomb() function [CX] need not be thread-safe; however, it shall avoid data races with all other functions.";
+html_clause "wctomb#9" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls wctomb().";

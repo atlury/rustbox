@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: tan.html
+html_synopsis "tan" "#include <math.h>\n\n\n\ndouble tan(double x);\n\nfloat tanf(float x);\n\nlong double tanl(long double x);";
+html_errno "tan" "Domain Error": "[MX] The value of x is \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is ";
+html_errno "tan" "Range Error": "[XSI] The result overflows If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is ";
+html_errno "tan" "Range Error": "The result underflows, [MX] or the value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_";
+html_clause "tan#1" "These functions shall compute the tangent of their argument x, measured in radians.";

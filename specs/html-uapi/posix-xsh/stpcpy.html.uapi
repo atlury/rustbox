@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: stpcpy.html
+html_synopsis "stpcpy" "#include <string.h>\n\n\n\n[CX]  char *stpcpy(char *restrict s1, const char *restrict s2);\n\n\nchar *strcpy(char *restrict s1, const char *restrict s2);";
+html_clause "stpcpy#1" "The [CX] stpcpy() and strcpy() functions shall copy the string pointed to by s2 (including the terminating NUL character) into the array pointed to by s1.";
+html_clause "stpcpy#2" "[CX] The strcpy() and stpcpy() functions shall not change the setting of errno on valid input.";

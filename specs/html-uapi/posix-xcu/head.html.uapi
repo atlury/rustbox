@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: head.html
+html_synopsis head "head [-c number|-n number] [file...]";
+html_opt head -c reqarg "-c number" "The first number bytes of each input file shall be copied to standard output. The application shall ensure that the number option-argument is a positive decimal integer.";
+html_opt head -n reqarg "-n number" "This option shall be equivalent to -c number, except that the ending location in the file shall be measured in lines instead of bytes.";
+html_env head "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env head "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env head "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env head "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env head "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit head "0" "Successful completion.";
+html_exit head ">0" "An error occurred.";
+html_subcmd head "file" "A pathname of an input file. If no file operands are specified, the standard input shall be used.";
+html_clause head "head:DESCRIPTION#1" "The head utility shall copy its input files to the standard output, ending the output for each file at a designated point.";
+html_clause head "head:DESCRIPTION#2" "Copying shall end at the point in the file indicated by the -c number or -n number options.";
+html_clause head "head:DESCRIPTION#3" "The option-argument number shall be counted in units of lines or bytes, according to the options -n and -c.";
+html_clause head "head:OPTIONS#1" "The head utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause head "head:OPTIONS#2" "The following options shall be supported: -c number The first number bytes of each input file shall be copied to standard output.";
+html_clause head "head:OPTIONS#3" "The application shall ensure that the number option-argument is a positive decimal integer.";
+html_clause head "head:OPTIONS#4" "-n number This option shall be equivalent to -c number, except that the ending location in the file shall be measured in lines instead of bytes.";
+html_clause head "head:OPTIONS#5" "When a file contains less than number bytes or lines, it shall be copied to standard output in its entirety.";
+html_clause head "head:OPTIONS#6" "This shall not be an error.";
+html_clause head "head:OPTIONS#7" "If no options are specified, head shall act as if -n 10 had been specified.";
+html_clause head "head:OPERANDS#1" "The following operand shall be supported: file A pathname of an input file.";
+html_clause head "head:OPERANDS#2" "If no file operands are specified, the standard input shall be used.";
+html_example head 1 "head -- *";

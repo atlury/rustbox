@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: vfscanf.html
+html_synopsis "vfscanf" "#include <stdarg.h>\n\n#include <stdio.h>\n\n\n\nint vfscanf(FILE *restrict stream, const char *restrict format,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 va_list arg);\n\nint vscanf(const char *restrict format, va_list arg);\n\nint vsscanf(const char *restrict s, const char *restrict format,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 va_list arg);";
+html_clause "vfscanf#1" "The vscanf(), vfscanf(), and vsscanf() functions shall be equivalent to the scanf(), fscanf(), and sscanf() functions, respectively, except that instead of being called with a variable number of arguments, they are called with an argument list as defined in th";
+html_clause "vfscanf#2" "These functions shall not invoke the va_end macro.";

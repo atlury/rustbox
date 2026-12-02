@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: telldir.html
+html_synopsis "telldir" "[XSI]  #include <dirent.h>\n\n\n\nlong telldir(DIR *dirp);";
+html_clause "telldir#1" "The telldir() function shall obtain the current location associated with the directory stream specified by dirp.";
+html_clause "telldir#2" "If the most recent operation on the directory stream was a seekdir(), the directory position returned from the telldir() shall be the same as that supplied as a loc argument for seekdir().";

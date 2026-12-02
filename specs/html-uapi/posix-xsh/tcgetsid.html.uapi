@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: tcgetsid.html
+html_synopsis "tcgetsid" "#include <termios.h>\n\n\n\npid_t tcgetsid(int fildes);";
+html_errno "tcgetsid" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcgetsid" "[ENOTTY]": "The calling process does not have a controlling terminal, or the file is not the controlling terminal.";
+html_clause "tcgetsid#1" "The tcgetsid() function shall obtain the process group ID of the session for which the terminal specified by fildes is the controlling terminal.";

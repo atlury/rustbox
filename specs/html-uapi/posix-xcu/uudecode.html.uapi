@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: uudecode.html
+html_synopsis uudecode "uudecode [-o outfile] [file]";
+html_opt uudecode -o reqarg "-o outfile" "A pathname of a file that shall be used instead of any pathname contained in the input data. Specifying an outfile option-argument of - or /dev/stdout shall indicate standard output.";
+html_env uudecode "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env uudecode "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env uudecode "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env uudecode "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env uudecode "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit uudecode "0" "Successful completion.";
+html_exit uudecode ">0" "An error occurred.";
+html_subcmd uudecode "file" "The pathname of a file containing the output of uuencode.";
+html_clause uudecode "uudecode:DESCRIPTION#1" "The uudecode utility shall read a file, or standard input if no file is specified, that includes data created by the uuencode utility.";
+html_clause uudecode "uudecode:DESCRIPTION#2" "The uudecode utility shall scan the input file, searching for data compatible with one of the formats specified in uuencode, and determine the pathname for the output file from the -o option if given, otherwise from the input data.";
+html_clause uudecode "uudecode:DESCRIPTION#3" "If the pathname for the output file is either of the magic cookies - or /dev/stdout, uudecode shall write the decoded file to standard output, otherwise it shall attempt to create or overwrite the file named by the pathname.";
+html_clause uudecode "uudecode:DESCRIPTION#4" "The file access permission bits and contents for the file to be produced shall be contained in the input data.";
+html_clause uudecode "uudecode:DESCRIPTION#5" "The mode bits of the created file (other than standard output) shall be set from the file access permission bits contained in the data; that is, other attributes of the mode, including the file mode creation mask (see umask), shall not affect the file being pr";
+html_clause uudecode "uudecode:DESCRIPTION#6" "If the pathname of the file resolves to an existing file and the user does not have write permission on that file, uudecode shall terminate with an error.";
+html_clause uudecode "uudecode:DESCRIPTION#7" "If the pathname of the file resolves to an existing file and the user has write permission on that file, the existing file shall be overwritten and, if possible, the mode bits of the file (other than standard output) shall be set as described above; if the mod";
+html_clause uudecode "uudecode:OPTIONS#1" "The uudecode utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause uudecode "uudecode:OPTIONS#2" "The following option shall be supported by the implementation: -o outfile A pathname of a file that shall be used instead of any pathname contained in the input data.";
+html_clause uudecode "uudecode:OPTIONS#3" "Specifying an outfile option-argument of - or /dev/stdout shall indicate standard output.";
+html_clause uudecode "uudecode:OPERANDS#1" "The following operand shall be supported: file The pathname of a file containing the output of uuencode.";

@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: wcrtomb.html
+html_synopsis "wcrtomb" "#include <wchar.h>\n\n\n\nsize_t wcrtomb(char *restrict s, wchar_t wc, mbstate_t *restrict ps);";
+html_errno "wcrtomb" "[EILSEQ]": "An invalid wide-character code is detected.";
+html_errno "wcrtomb" "[EINVAL]": "[CX] ps points to an object that contains an invalid conversion state.";
+html_clause "wcrtomb#1" "If s is a null pointer, the wcrtomb() function shall be equivalent to the call: wcrtomb(buf, L'\\0', ps) where buf is an internal buffer.";
+html_clause "wcrtomb#2" "If s is not a null pointer, the wcrtomb() function shall determine the number of bytes needed to represent the character that corresponds to the wide character given by wc (including any shift sequences), and store the resulting bytes in the array whose first ";
+html_clause "wcrtomb#3" "If wc is a null wide character, a null byte shall be stored, preceded by any shift sequence needed to restore the initial shift state.";
+html_clause "wcrtomb#4" "The resulting state described shall be the initial conversion state.";
+html_clause "wcrtomb#5" "If ps is a null pointer, the wcrtomb() function shall use its own internal mbstate_t object, which is initialized at program start-up to the initial conversion state.";
+html_clause "wcrtomb#6" "Otherwise, the mbstate_t object pointed to by ps shall be used to completely describe the current conversion state of the associated character sequence.";
+html_clause "wcrtomb#7" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls wcrtomb().";
+html_clause "wcrtomb#8" "If called with a null ps argument, the wcrtomb() function need not be thread-safe; however, such calls shall avoid data races with calls to wcrtomb() with a non-null argument and with calls to all other functions.";
+html_clause "wcrtomb#9" "The behavior of this function shall be affected by the LC_CTYPE category of the current locale.";
+html_clause "wcrtomb#10" "The wcrtomb() function shall not change the setting of errno if successful.";

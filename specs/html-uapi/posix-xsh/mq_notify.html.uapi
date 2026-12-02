@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: mq_notify.html
+html_synopsis "mq_notify" "[MSG]  #include <mqueue.h>\n\n\n\nint mq_notify(mqd_t mqdes, const struct sigevent *notification);";
+html_errno "mq_notify" "[EBADF]": "The mqdes argument is not a valid message queue descriptor.";
+html_errno "mq_notify" "[EBUSY]": "A process is already registered for notification by the message queue.";
+html_errno "mq_notify" "[EINVAL]": "The notification argument is NULL and the process is currently not registered.";
+html_clause "mq_notify#1" "If the argument notification is not NULL, this function shall register the calling process to be notified of message arrival at an empty message queue associated with the specified message queue descriptor, mqdes.";
+html_clause "mq_notify#2" "The notification specified by the notification argument shall be sent to the process when the message queue transitions from empty to non-empty.";
+html_clause "mq_notify#3" "If the calling process or any other process has already registered for notification of message arrival at the specified message queue, subsequent attempts to register for that message queue shall fail.";
+html_clause "mq_notify#4" "If notification is NULL and the process is currently registered for notification by the specified message queue, the existing registration shall be removed.";
+html_clause "mq_notify#5" "When the notification is sent to the registered process, its registration shall be removed.";
+html_clause "mq_notify#6" "The message queue shall then be available for registration.";
+html_clause "mq_notify#7" "If a process has registered for notification of message arrival at a message queue and some thread is blocked in mq_receive() or mq_timedreceive() waiting to receive a message when a message arrives at the queue, the arriving message shall satisfy the appropri";
+html_clause "mq_notify#8" "The resulting behavior is as if the message queue remains empty, and no notification shall be sent.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: sigpending.html
+html_synopsis "sigpending" "[CX]  #include <signal.h>\n\n\n\nint sigpending(sigset_t *set);";
+html_clause "sigpending#1" "The sigpending() function shall store, in the location referenced by the set argument, the set of signals that are blocked from delivery to the calling thread and that are pending on the process or the calling thread.";

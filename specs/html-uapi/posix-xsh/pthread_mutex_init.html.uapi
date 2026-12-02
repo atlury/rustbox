@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_mutex_init.html
+html_synopsis "pthread_mutex_init" "#include <pthread.h>\n\n\n\nint pthread_mutex_destroy(pthread_mutex_t *mutex);\n\nint pthread_mutex_init(pthread_mutex_t *restrict mutex,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const pthread_mutexattr_t *restrict attr);\n\npthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;";
+html_errno "pthread_mutex_init" "[EAGAIN]": "The system lacked the necessary resources (other than memory) to initialize another mutex.";
+html_errno "pthread_mutex_init" "[ENOMEM]": "Insufficient memory exists to initialize the mutex.";
+html_errno "pthread_mutex_init" "[EPERM]": "The caller does not have the privilege to perform the operation.";
+html_errno "pthread_mutex_init" "[EINVAL]": "The attributes object referenced by attr has the robust mutex attribute set without the process-shared attribute being set.";
+html_clause "pthread_mutex_init#1" "The pthread_mutex_destroy() function shall destroy the mutex object referenced by mutex; the mutex object becomes, in effect, uninitialized.";
+html_clause "pthread_mutex_init#2" "It shall be safe to destroy an initialized mutex that is unlocked.";
+html_clause "pthread_mutex_init#3" "The pthread_mutex_init() function shall initialize the mutex referenced by mutex with attributes specified by attr.";
+html_clause "pthread_mutex_init#4" "If attr is NULL, the default mutex attributes are used; the effect shall be the same as passing the address of a default mutex attributes object.";
+html_clause "pthread_mutex_init#5" "The effect shall be equivalent to dynamic initialization by a call to pthread_mutex_init() with parameter attr specified as NULL, except that no error checks are performed.";

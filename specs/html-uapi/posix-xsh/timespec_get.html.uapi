@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: timespec_get.html
+html_synopsis "timespec_get" "#include <time.h>\n\n\n\nint timespec_get(struct timespec *ts, int base);";
+html_clause "timespec_get#1" "The timespec_get() function shall set the interval pointed to by ts to hold the current calendar time based on the specified time base.";
+html_clause "timespec_get#2" "[CX] If base is TIME_UTC, the members of ts shall be set to the same values as would be set by a call to clock_gettime(CLOCK_REALTIME, ts).";
+html_clause "timespec_get#3" "If the number of seconds will not fit in an object of type time_t, the function shall return zero.";

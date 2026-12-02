@@ -1,0 +1,19 @@
+# POSIX.1-2024 XBD HTML denominator: glob.h.html
+html_synopsis "glob.h" "#include <glob.h>";
+html_symbol "glob.h" "GLOB_APPEND": "Append generated pathnames to those previously obtained.";
+html_symbol "glob.h" "GLOB_DOOFFS": "Specify how many null pointers to add to the beginning of gl_pathv.";
+html_symbol "glob.h" "GLOB_ERR": "Cause glob() to return on error.";
+html_symbol "glob.h" "GLOB_MARK": "Each pathname that is a directory that matches pattern has a <slash> appended.";
+html_symbol "glob.h" "GLOB_NOCHECK": "If pattern does not match any pathname, then return a list consisting of only pattern.";
+html_symbol "glob.h" "GLOB_NOESCAPE": "Disable backslash escaping.";
+html_symbol "glob.h" "GLOB_NOSORT": "Do not sort the pathnames returned.";
+html_symbol "glob.h" "GLOB_ABORTED": "The scan was stopped because GLOB_ERR was set or (*errfunc)() returned non-zero.";
+html_symbol "glob.h" "GLOB_NOMATCH": "The pattern does not match any existing pathname, and GLOB_NOCHECK was not set in flags.";
+html_symbol "glob.h" "GLOB_NOSPACE": "An attempt to allocate memory failed.";
+html_clause "glob.h#1" "The <glob.h> header shall define the structures and symbolic constants used by the glob() function.";
+html_clause "glob.h#2" "The <glob.h> header shall define the glob_t structure type, which shall include at least the following members: size_t gl_pathc Count of paths matched by pattern.";
+html_clause "glob.h#3" "The <glob.h> header shall define the size_t type as described in <sys/types.h>.";
+html_clause "glob.h#4" "The <glob.h> header shall define the following symbolic constants as values for the flags argument: GLOB_APPEND Append generated pathnames to those previously obtained.";
+html_clause "glob.h#5" "The <glob.h> header shall define the following symbolic constants as error return values: GLOB_ABORTED The scan was stopped because GLOB_ERR was set or (*errfunc)() returned non-zero.";
+html_clause "glob.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "glob.h#7" "Function prototypes shall be provided.";

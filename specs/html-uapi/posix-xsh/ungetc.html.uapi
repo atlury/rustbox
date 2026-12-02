@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: ungetc.html
+html_synopsis "ungetc" "#include <stdio.h>\n\n\n\nint ungetc(int c, FILE *stream);";
+html_clause "ungetc#1" "The ungetc() function shall push the byte specified by c (converted to an unsigned char) back onto the input stream pointed to by stream.";
+html_clause "ungetc#2" "The pushed-back bytes shall be returned by subsequent reads on that stream in the reverse order of their pushing.";
+html_clause "ungetc#3" "A successful intervening call (with the stream pointed to by stream) to a file-positioning function (fseek(), [CX] fseeko(), fsetpos(), or rewind()) [CX] or fflush() shall discard any pushed-back bytes for the stream.";
+html_clause "ungetc#4" "The external storage corresponding to the stream shall be unchanged.";
+html_clause "ungetc#5" "One byte of push-back shall be provided.";
+html_clause "ungetc#6" "If the value of c equals that of the macro EOF, the operation shall fail and the input stream shall be left unchanged.";
+html_clause "ungetc#7" "A successful call to ungetc() shall clear the end-of-file indicator for the stream.";
+html_clause "ungetc#8" "The file-position indicator for the stream shall be decremented by each successful call to ungetc(); if its value was 0 before a call, its value is unspecified after the call.";
+html_clause "ungetc#9" "The value of the file-position indicator after all pushed-back bytes have been read shall be the same as it was before the bytes were pushed back.";

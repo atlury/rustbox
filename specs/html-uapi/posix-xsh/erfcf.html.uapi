@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: erfcf.html
+html_synopsis "erfcf" "#include <math.h>\n\n\n\ndouble erfc(double x);\n\nfloat erfcf(float x);\n\nlong double erfcl(long double x);";
+html_errno "erfcf" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "erfcf#1" "These functions shall compute the complementary error function 1.0 - erf(x).";

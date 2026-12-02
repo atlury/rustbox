@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: imaxabs.html
+html_synopsis "imaxabs" "#include <inttypes.h>\n\n\n\nintmax_t imaxabs(intmax_t j);";
+html_clause "imaxabs#1" "The imaxabs() function shall compute the absolute value of an integer j.";

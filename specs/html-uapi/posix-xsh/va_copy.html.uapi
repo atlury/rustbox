@@ -1,0 +1,2 @@
+# POSIX.1-2024 XSH HTML denominator: va_copy.html
+html_synopsis "va_copy" "#include <stdarg.h>\n\n\n type va_arg(va_list ap, type);\n\nvoid va_copy(va_list dest, va_list src);\n\nvoid va_end(va_list ap);\n\nvoid va_start(va_list ap, argN);";

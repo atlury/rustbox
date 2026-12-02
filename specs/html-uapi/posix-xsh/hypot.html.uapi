@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: hypot.html
+html_synopsis "hypot" "#include <math.h>\n\n\n\ndouble hypot(double x, double y);\n\nfloat hypotf(float x, float y);\n\nlong double hypotl(long double x, long double y);";
+html_errno "hypot" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "hypot" "Range Error": "[MX] The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is";
+html_clause "hypot#1" "These functions shall compute the value of the square root of x2+y2 without undue overflow or underflow.";

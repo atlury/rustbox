@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: alias.html
+html_synopsis alias "alias [alias-name[=string]...]";
+html_env alias "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env alias "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env alias "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env alias "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env alias "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit alias "0" "Successful completion.";
+html_exit alias ">0" "One of the name operands specified did not have an alias definition, or an error occurred.";
+html_subcmd alias "alias-name" "Write the alias definition to standard output.";
+html_subcmd alias "alias-name=string" "Assign the value of string to the alias alias-name.";
+html_clause alias "alias:DESCRIPTION#1" "The alias utility shall create or redefine alias definitions or write the values of existing alias definitions to standard output.";
+html_clause alias "alias:DESCRIPTION#2" "An alias definition provides a string value that shall replace a command name when it is encountered.";
+html_clause alias "alias:DESCRIPTION#3" "An alias definition shall affect the current shell execution environment and the execution environments of the subshells of the current shell.";
+html_clause alias "alias:DESCRIPTION#4" "When used as specified by this volume of POSIX.1-2024, the alias definition shall not affect the parent process of the current shell nor any utility environment invoked by the shell; see 2.13 Shell Execution Environment.";
+html_clause alias "alias:OPERANDS#1" "The following operands shall be supported: alias-name Write the alias definition to standard output.";
+html_clause alias "alias:OPERANDS#2" "If no operands are given, all alias definitions shall be written to standard output.";
+html_example alias 1 "alias lf=\"ls -CF\"";
+html_example alias 2 "alias r='fc -s'";
+html_example alias 3 "alias du=du\\ -k";
+html_example alias 4 "alias nohup=\"nohup \"";
+html_example alias 5 "alias ls='ls -F'\nalias xargs='xargs '\nalias -- -0='-0 '\nfind . [...] -print | xargs ls      # breaks on filenames with \\n\n                                    # (two aliases expanded)\nfind . [...] -print0 | xargs -0 ls  # minimizes \\n issues (three\n            ";

@@ -1,0 +1,22 @@
+# POSIX.1-2024 XSH HTML denominator: textdomain.html
+html_synopsis "textdomain" "#include <libintl.h>\n\n\n\nchar *bindtextdomain(const char *domainname, const char *dirname);\n\nchar *bind_textdomain_codeset(const char *domainname,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const char *codeset);\n\nchar *textdomain(const char *domainname);";
+html_errno "textdomain" "[ENOMEM]": "Insufficient memory available.";
+html_clause "textdomain#1" "The textdomain() function shall set or query the name of the current text domain of the calling process.";
+html_clause "textdomain#2" "The application shall ensure that the domainname argument is either a null pointer (when querying), an empty string, or a string that, when used by the gettext family of functions to construct a pathname to a messages object, results in a valid pathname.";
+html_clause "textdomain#3" "The text domain setting made by the last successful call to textdomain() shall remain in effect across subsequent calls to setlocale(), uselocale(), and the gettext family of functions.";
+html_clause "textdomain#4" "Calling textdomain() with a domainname argument of an empty string shall set the text domain to the default domain, \"messages\".";
+html_clause "textdomain#5" "The bindtextdomain() function shall set or query the binding of a text domain to a dirname that is used by the gettext family of functions to construct a pathname to a messages object in the text domain: If domainname is a null pointer or an empty string, bind";
+html_clause "textdomain#6" "Otherwise, if dirname is a non-empty string: If domainname is not already bound, bindtextdomain() shall bind the text domain specified by domainname to the pathname pointed to by dirname and return the bound directory pathname on success or a null pointer on f";
+html_clause "textdomain#7" "If domainname is already bound, bindtextdomain() shall replace the existing binding with the pathname pointed to by dirname and return the bound directory pathname on success or a null pointer on failure.";
+html_clause "textdomain#8" "On failure, the existing binding shall remain unchanged.";
+html_clause "textdomain#9" "Otherwise, if dirname is a null pointer: If domainname is bound, the function shall return the bound directory pathname.";
+html_clause "textdomain#10" "If domainname is not bound, the function shall return the implementation-defined default directory pathname used by the gettext family of functions.";
+html_clause "textdomain#11" "The bind_textdomain_codeset() function shall set or query the binding of a text domain to the output codeset used by the gettext family of functions for message strings retrieved from messages objects for the text domain specified by domainname: If domainname ";
+html_clause "textdomain#12" "Otherwise, if codeset is a non-empty string: If domainname is not already bound, bind_textdomain_codeset() shall bind the text domain specified by domainname to the codeset pointed to by codeset and return the newly bound codeset on success or a null pointer o";
+html_clause "textdomain#13" "If domainname is already bound, bind_textdomain_codeset() shall replace the existing binding with the codeset pointed to by codeset and return the newly bound codeset on success or a null pointer on failure.";
+html_clause "textdomain#14" "On failure, the existing binding shall remain unchanged.";
+html_clause "textdomain#15" "The application shall ensure that the codeset argument, if non-empty, is a valid codeset name that can be used as the tocode argument of the iconv_open() function, and that in the codeset it specifies, the <NUL> character corresponds to a single null byte.";
+html_clause "textdomain#16" "Otherwise, if codeset is a null pointer: If domainname is bound, the function shall return the bound codeset.";
+html_clause "textdomain#17" "If domainname is not bound, the function shall return the implementation-defined default codeset used by the gettext family of functions.";
+html_clause "textdomain#18" "If codeset is a null pointer and domainname is a non-empty string, bind_textdomain_codeset() shall return the current codeset for the named domain, or a null pointer if a codeset has not yet been set.";
+html_clause "textdomain#19" "If successfully called multiple times with the same domainname argument, the last such call shall override the setting made by the previous such call.";

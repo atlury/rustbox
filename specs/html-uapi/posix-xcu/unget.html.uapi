@@ -1,0 +1,20 @@
+# POSIX.1-2024 XCU HTML denominator: unget.html
+html_synopsis unget "[XSI]  unget [-ns] [-r SID] file...";
+html_opt unget -r reqarg "-r SID" "Uniquely identify which delta is no longer intended. (This would have been specified by get as the new delta.) The use of this option is necessary only if two or more outstanding get commands for editing on the same SCCS file were done by t";
+html_opt unget -s noarg "-s" "Suppress the writing to standard output of the intended delta's SID.";
+html_opt unget -n noarg "-n" "Retain the file that was obtained by get, which would normally be removed from the current directory.";
+html_env unget "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env unget "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env unget "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env unget "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env unget "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit unget "0" "Successful completion.";
+html_exit unget ">0" "An error occurred.";
+html_subcmd unget "file" "A pathname of an existing SCCS file or a directory. If file is a directory, the unget utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component o";
+html_clause unget "unget:DESCRIPTION#1" "The unget utility shall reverse the effect of a get -e done prior to creating the intended new delta.";
+html_clause unget "unget:OPTIONS#1" "The unget utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause unget "unget:OPTIONS#2" "The following options shall be supported: -r SID Uniquely identify which delta is no longer intended.";
+html_clause unget "unget:OPERANDS#1" "The following operands shall be supported: file A pathname of an existing SCCS file or a directory.";
+html_clause unget "unget:OPERANDS#2" "If file is a directory, the unget utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files shall be silently ignored.";
+html_clause unget "unget:OPERANDS#3" "If exactly one file operand appears, and it is '-', the standard input shall be read; each line of the standard input shall be taken to be the name of an SCCS file to be processed.";
+html_clause unget "unget:OPERANDS#4" "Non-SCCS files and unreadable files shall be silently ignored.";

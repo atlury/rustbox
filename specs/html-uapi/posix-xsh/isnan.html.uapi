@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: isnan.html
+html_synopsis "isnan" "#include <math.h>\n\n\n\nint isnan(real-floating x);";
+html_clause "isnan#1" "The isnan() macro shall determine whether its argument value is a NaN.";

@@ -1,0 +1,25 @@
+# POSIX.1-2024 XSH HTML denominator: close.html
+html_synopsis "close" "#include <unistd.h>\n\n\n\nint close(int fildes);\n\nint posix_close(int fildes, int flag);";
+html_errno "close" "[EBADF]": "The fildes argument is not a open file descriptor.";
+html_errno "close" "[EINPROGRESS]": "The function was interrupted by a signal and fildes was closed but the close operation is continuing asynchronously.";
+html_errno "close" "[EINTR]": "The function was interrupted by a signal, POSIX_CLOSE_RESTART is defined as non-zero, and (in the case of posix_close()) the flag argument included POSIX_CLOSE_RESTART, in which case fildes is still o";
+html_errno "close" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_errno "close" "[EINVAL]": "The value of the flag argument is invalid.";
+html_clause "close#1" "The close() function shall deallocate the file descriptor indicated by fildes.";
+html_clause "close#2" "All process-owned file locks that the calling process owns on the file associated with the file descriptor shall be unlocked.";
+html_clause "close#3" "If close() is interrupted by a signal that is to be caught, then it is unspecified whether it returns -1 with errno set to [EINTR] and fildes remaining open, or returns -1 with errno set to [EINPROGRESS] and fildes being closed, or returns 0 to indicate succes";
+html_clause "close#4" "For all other error situations (except for [EBADF] where fildes was invalid), fildes shall be closed.";
+html_clause "close#5" "If fildes was closed even though the close operation is incomplete, the close operation shall continue asynchronously and the process shall have no further ability to track the completion or final status of the close operation.";
+html_clause "close#6" "When all file descriptors associated with a pipe or FIFO special file are closed, any data remaining in the pipe or FIFO shall be discarded.";
+html_clause "close#7" "When all file descriptors associated with an open file description have been closed, the open file description shall be freed.";
+html_clause "close#8" "If the link count of the file is 0, when all file descriptors associated with the file are closed, the space occupied by the file shall be freed and the file shall no longer be accessible.";
+html_clause "close#9" "[XSI] If fildes refers to the manager side of a pseudo-terminal, and this is the last close, a SIGHUP signal shall be sent to the controlling process, if any, for which the subsidiary side of the pseudo-terminal is the controlling terminal.";
+html_clause "close#10" "All operations that are not canceled shall complete as if the close() blocked until the operations completed.";
+html_clause "close#11" "If a memory mapped file [SHM] or a shared memory object remains referenced at the last close (that is, a process has it mapped), then the entire contents of the memory object shall persist until the memory object becomes unreferenced.";
+html_clause "close#12" "If this is the last close of a memory mapped file [SHM] or a shared memory object and the close results in the memory object becoming unreferenced, and the memory object has been unlinked, then the memory object shall be removed.";
+html_clause "close#13" "When all file descriptors associated with a socket have been closed, the socket shall be destroyed.";
+html_clause "close#14" "If the socket is in connection-mode, and the SO_LINGER option is set for the socket with non-zero linger time, and the socket has untransmitted data, then close() shall block for up to the current linger interval until all data is transmitted.";
+html_clause "close#15" "The posix_close() function shall be equivalent to the close() function, except with the modifications based on the flag argument as described below.";
+html_clause "close#16" "If flag is 0, then posix_close() shall not return -1 with errno set to [EINTR], which implies that fildes will always be closed (except for [EBADF], where fildes was invalid).";
+html_clause "close#17" "If flag includes POSIX_CLOSE_RESTART and POSIX_CLOSE_RESTART is defined as a non-zero value, and posix_close() is interrupted by a signal that is to be caught, then posix_close() may return -1 with errno set to [EINTR], in which case fildes shall be left open;";
+html_clause "close#18" "If flag is invalid, posix_close() may fail with errno set to [EINVAL], but shall otherwise behave as if flag had been 0 and close fildes.";

@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: getgroups.html
+html_synopsis "getgroups" "#include <unistd.h>\n\n\n\nint getgroups(int gidsetsize, gid_t grouplist[]);";
+html_errno "getgroups" "[EINVAL]": "The gidsetsize argument is non-zero and less than the number of group IDs that would have been returned.";
+html_clause "getgroups#1" "The getgroups() function shall fill in the array grouplist with the current supplementary group IDs of the calling process.";
+html_clause "getgroups#2" "The actual number of group IDs stored in the array shall be returned.";
+html_clause "getgroups#3" "If gidsetsize is 0, getgroups() shall return the number of group IDs that it would otherwise return without modifying the array pointed to by grouplist.";
+html_clause "getgroups#4" "If the effective group ID of the process is returned with the supplementary group IDs, the value returned shall always be greater than or equal to one and less than or equal to the value of {NGROUPS_MAX}+1.";

@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: atanl.html
+html_synopsis "atanl" "#include <math.h>\n\n\n\ndouble atan(double x);\n\nfloat atanf(float x);\n\nlong double atanl(long double x);";
+html_errno "atanl" "Range Error": "[MX] The value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCE";
+html_clause "atanl#1" "These functions shall compute the principal value of the arc tangent of their argument x.";

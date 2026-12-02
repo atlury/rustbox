@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_equal.html
+html_synopsis "thrd_equal" "#include <threads.h>\n\n\n\nint thrd_equal(thrd_t thr0, thrd_t thr1);";
+html_clause "thrd_equal#1" "The thrd_equal() function shall determine whether the thread identified by thr0 refers to the thread identified by thr1.";
+html_clause "thrd_equal#2" "[CX] The thrd_equal() function shall not be affected if the calling thread executes a signal handler during the call.";

@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: tcgetattr.html
+html_synopsis "tcgetattr" "#include <termios.h>\n\n\n\nint tcgetattr(int fildes, struct termios *termios_p);";
+html_errno "tcgetattr" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcgetattr" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcgetattr#1" "The tcgetattr() function shall get the parameters associated with the terminal referred to by fildes and store them in the termios structure referenced by termios_p.";
+html_clause "tcgetattr#2" "If the terminal device supports different input and output baud rates, the baud rates stored in the termios structure returned by tcgetattr() shall reflect the actual baud rates, even if they are equal.";
+html_clause "tcgetattr#3" "If differing baud rates are not supported, the rate returned as the output baud rate shall be the actual baud rate.";
+html_clause "tcgetattr#4" "If the terminal device does not support split baud rates, the input baud rate stored in the termios structure shall be the output rate (as one of the symbolic values).";

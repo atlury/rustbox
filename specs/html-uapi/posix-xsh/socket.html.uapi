@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: socket.html
+html_synopsis "socket" "#include <sys/socket.h>\n\n\n\nint socket(int domain, int type, int protocol);";
+html_errno "socket" "[EAFNOSUPPORT]": "The implementation does not support the specified address family.";
+html_errno "socket" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "socket" "[ENFILE]": "No more file descriptors are available for the system.";
+html_errno "socket" "[EPROTONOSUPPORT]": "The value of protocol is non-zero and either the protocol is not supported by the address family or the protocol is not supported by the implementation.";
+html_errno "socket" "[EPROTOTYPE]": "The value of protocol is non-zero and the socket type is not supported by the protocol.";
+html_errno "socket" "[ESOCKTNOSUPPORT] [OB] or [EPROTONOSUPPORT] or [EPROTOTYPE] The socket type is n": "The process does not have appropriate privileges.";
+html_errno "socket" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_errno "socket" "[ENOMEM]": "Insufficient memory was available to fulfill the request.";
+html_clause "socket#1" "The socket() function shall create an unbound socket in a communications domain, and return a file descriptor that can be used in later function calls that operate on sockets.";
+html_clause "socket#2" "The file descriptor shall be allocated as described in 2.6 File Descriptor Allocation.";
+html_clause "socket#3" "If the protocol argument is non-zero, it shall specify a protocol that is supported by the address family.";
+html_clause "socket#4" "If the protocol argument is zero, the default protocol for this address family and type shall be used.";

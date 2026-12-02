@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: aio_return.html
+html_synopsis "aio_return" "#include <aio.h>\n\n\n\nssize_t aio_return(struct aiocb *aiocbp);";
+html_errno "aio_return" "[EINVAL]": "The aiocbp argument does not refer to an asynchronous operation whose return status has not yet been retrieved.";
+html_clause "aio_return#1" "The aio_return() function shall return the return status associated with the aiocb structure referenced by the aiocbp argument.";

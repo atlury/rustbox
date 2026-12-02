@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: wcsstr.html
+html_synopsis "wcsstr" "#include <wchar.h>\n\n\n\nwchar_t *wcsstr(const wchar_t *restrict ws1,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const wchar_t *restrict ws2);";
+html_clause "wcsstr#1" "The wcsstr() function shall locate the first occurrence in the wide-character string pointed to by ws1 of the sequence of wide characters (excluding the terminating null wide character) in the wide-character string pointed to by ws2.";
+html_clause "wcsstr#2" "[CX] The wcsstr() function shall not change the setting of errno on valid input.";

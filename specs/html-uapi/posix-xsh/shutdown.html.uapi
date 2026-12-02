@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: shutdown.html
+html_synopsis "shutdown" "#include <sys/socket.h>\n\n\n\nint shutdown(int socket, int how);";
+html_errno "shutdown" "[EBADF]": "The socket argument is not a valid file descriptor.";
+html_errno "shutdown" "[EINVAL]": "The how argument is invalid.";
+html_errno "shutdown" "[ENOTCONN]": "The socket is not connected.";
+html_errno "shutdown" "[ENOTSOCK]": "The socket argument does not refer to a socket.";
+html_errno "shutdown" "[ENOBUFS]": "Insufficient resources were available in the system to perform the operation.";
+html_clause "shutdown#1" "The shutdown() function shall cause all or part of a full-duplex connection on the socket associated with the file descriptor socket to be shut down.";

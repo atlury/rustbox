@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: hcreate.html
+html_synopsis "hcreate" "[XSI]  #include <search.h>\n\n\n\nint hcreate(size_t nel);\n\nvoid hdestroy(void);\n\nENTRY *hsearch(ENTRY item, ACTION action);";
+html_errno "hcreate" "[ENOMEM]": "Insufficient storage space is available.";
+html_clause "hcreate#1" "The hcreate(), hdestroy(), and hsearch() functions shall manage hash search tables.";
+html_clause "hcreate#2" "The hcreate() function shall allocate sufficient space for the table, and the application shall ensure it is called before hsearch() is used.";
+html_clause "hcreate#3" "The nel argument is an estimate of the maximum number of entries that the table shall contain.";
+html_clause "hcreate#4" "The hdestroy() function shall dispose of the search table, and may be followed by another call to hcreate().";
+html_clause "hcreate#5" "It shall return a pointer into a hash table indicating the location at which an entry can be found.";

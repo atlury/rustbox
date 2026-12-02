@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: setenv.html
+html_synopsis "setenv" "[CX]  #include <stdlib.h>\n\n\n\nint setenv(const char *envname, const char *envval, int overwrite);";
+html_errno "setenv" "[EINVAL]": "The envname argument points to an empty string or points to a string containing an '=' character.";
+html_errno "setenv" "[ENOMEM]": "Insufficient memory was available to add a variable or its value to the environment.";
+html_clause "setenv#1" "The setenv() function shall update or add a variable in the environment of the calling process.";
+html_clause "setenv#2" "The environment variable shall be set to the value to which envval points.";
+html_clause "setenv#3" "The function shall fail if envname points to a string which contains an '=' character.";
+html_clause "setenv#4" "If the environment variable named by envname already exists and the value of overwrite is non-zero, the function shall return success and the environment shall be updated.";
+html_clause "setenv#5" "If the environment variable named by envname already exists and the value of overwrite is zero, the function shall return success and the environment shall remain unchanged.";
+html_clause "setenv#6" "The setenv() function shall update the list of pointers to which environ points.";

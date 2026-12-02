@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: mtx_init.html
+html_synopsis "mtx_init" "#include <threads.h>\n\n\n\nvoid mtx_destroy(mtx_t *mtx);\n\nint mtx_init(mtx_t *mtx, int type);";
+html_clause "mtx_init#1" "The mtx_destroy() function shall release any resources used by the mutex pointed to by mtx.";
+html_clause "mtx_init#2" "It shall be safe to destroy an initialized mutex that is unlocked.";
+html_clause "mtx_init#3" "The mtx_init() function shall initialize a mutex object with properties indicated by type, whose valid values include: mtx_plain for a simple non-recursive mutex, mtx_timed for a non-recursive mutex that supports timeout, mtx_plain|mtx_recursive for a simple r";
+html_clause "mtx_init#4" "If the mtx_init() function succeeds, it shall set the mutex pointed to by mtx to a value that uniquely identifies the newly initialized mutex.";
+html_clause "mtx_init#5" "Upon successful initialization, the state of the mutex shall become initialized and unlocked.";
+html_clause "mtx_init#6" "These functions shall not be affected if the calling thread executes a signal handler during the call.";

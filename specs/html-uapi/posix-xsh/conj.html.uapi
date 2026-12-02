@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: conj.html
+html_synopsis "conj" "#include <complex.h>\n\n\n\ndouble complex conj(double complex z);\n\nfloat complex conjf(float complex z);\n\nlong double complex conjl(long double complex z);";
+html_clause "conj#1" "These functions shall compute the complex conjugate of z, by reversing the sign of its imaginary part.";

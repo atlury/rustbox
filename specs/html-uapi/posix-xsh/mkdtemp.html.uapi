@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: mkdtemp.html
+html_synopsis "mkdtemp" "[CX]  #include <stdlib.h>\n\n\n\nchar *mkdtemp(char *template);\n\nint mkostemp(char *template, int flag);\n\nint mkstemp(char *template);";
+html_errno "mkdtemp" "[EINVAL]": "The string pointed to by template does not end in \"XXXXXX\".";
+html_errno "mkdtemp" "[EINVAL]": "The value of the flag argument is invalid.";
+html_clause "mkdtemp#1" "The mkdtemp() function shall create a directory with a unique name derived from template.";
+html_clause "mkdtemp#2" "The application shall ensure that the string provided in template is a pathname ending with at least six trailing 'X' characters.";
+html_clause "mkdtemp#3" "The mkdtemp() function shall modify the contents of template by replacing six or more 'X' characters at the end of the pathname with the same number of characters from the portable filename character set.";
+html_clause "mkdtemp#4" "The characters shall be chosen such that the resulting pathname does not duplicate the name of an existing file at the time of the call to mkdtemp().";
+html_clause "mkdtemp#5" "The mkdtemp() function shall use the resulting pathname to create the new directory as if by a call to: mkdir(pathname, S_IRWXU) The mkstemp() function shall create a regular file with a unique name derived from template and return a file descriptor for the fi";
+html_clause "mkdtemp#6" "The application shall ensure that the string provided in template is a pathname ending with at least six trailing 'X' characters.";
+html_clause "mkdtemp#7" "The mkstemp() function shall modify the contents of template by replacing six or more 'X' characters at the end of the pathname with the same number of characters from the portable filename character set.";
+html_clause "mkdtemp#8" "The characters shall be chosen such that the resulting pathname does not duplicate the name of an existing file at the time of the call to mkstemp().";
+html_clause "mkdtemp#9" "The mkstemp() function shall use the resulting pathname to create the file, and obtain a file descriptor for it, as if by a call to: open(pathname, O_RDWR|O_CREAT|O_EXCL, S_IRUSR|S_IWUSR) By behaving as if the O_EXCL flag for open() is set, the function preven";
+html_clause "mkdtemp#10" "The mkostemp() function shall be equivalent to the mkstemp() function, except that the flag argument can contain additional flags to be used as if by open().";

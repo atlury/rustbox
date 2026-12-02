@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: id.html
+html_synopsis id "id [user]\n\n\n\nid -G [-n] [user]\n\n\n\nid -g [-nr] [user]\n\n\n\nid -u [-nr] [user]";
+html_opt id -G noarg "-G" "Output all different group IDs (effective, real, and supplementary) only, using the format \"%u\\n\". If there is more than one distinct group affiliation, output each such affiliation, using the format \" %u\", before the <newline> is output.";
+html_opt id -g noarg "-g" "Output only the effective group ID, using the format \"%u\\n\".";
+html_opt id -n noarg "-n" "Output the name in the format \"%s\" instead of the numeric ID using the format \"%u\".";
+html_opt id -r noarg "-r" "Output the real ID instead of the effective ID.";
+html_opt id -u noarg "-u" "Output only the effective user ID, using the format \"%u\\n\".";
+html_env id "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env id "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env id "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env id "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env id "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit id "0" "Successful completion.";
+html_exit id ">0" "An error occurred.";
+html_subcmd id "user" "The login name for which information is to be written.";
+html_clause id "id:DESCRIPTION#1" "If no user operand is provided, the id utility shall write the user and group IDs and the corresponding user and group names of the invoking process to standard output.";
+html_clause id "id:DESCRIPTION#2" "If the effective and real IDs do not match, both shall be written.";
+html_clause id "id:DESCRIPTION#3" "If multiple groups are supported by the underlying system (see the description of {NGROUPS_MAX} in the System Interfaces volume of POSIX.1-2024), the supplementary group affiliations of the invoking process shall also be written.";
+html_clause id "id:DESCRIPTION#4" "If a user operand is provided and the process has appropriate privileges, the user and group IDs of the selected user shall be written.";
+html_clause id "id:DESCRIPTION#5" "In this case, effective IDs shall be assumed to be identical to real IDs.";
+html_clause id "id:DESCRIPTION#6" "If the selected user has more than one allowable group membership listed in the group database, these shall be written in the same manner as the supplementary groups described in the preceding paragraph.";
+html_clause id "id:OPTIONS#1" "The id utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause id "id:OPTIONS#2" "The following options shall be supported: -G Output all different group IDs (effective, real, and supplementary) only, using the format \"%u\\n\".";
+html_clause id "id:OPERANDS#1" "The following operand shall be supported: user The login name for which information is to be written.";

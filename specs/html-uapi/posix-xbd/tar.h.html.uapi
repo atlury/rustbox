@@ -1,0 +1,3 @@
+# POSIX.1-2024 XBD HTML denominator: tar.h.html
+html_synopsis "tar.h" "#include <tar.h>";
+html_clause "tar.h#1" "The <tar.h> header shall define the following symbolic constants with the indicated values.";

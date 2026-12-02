@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: ipcs.html
+html_synopsis ipcs "[XSI]  ipcs [-qms] [-a|-bcopt]";
+html_opt ipcs -q noarg "-q" "Write information about active message queues.";
+html_opt ipcs -m noarg "-m" "Write information about active shared memory segments.";
+html_opt ipcs -s noarg "-s" "Write information about active semaphore sets.";
+html_opt ipcs -a noarg "-a" "Use all print options. (This is a shorthand notation for -b, -c, -o, -p, and -t.)";
+html_opt ipcs -b noarg "-b" "Write information on maximum allowable size. (Maximum number of bytes in messages on queue for message queues, size of segments for shared memory, and number of semaphores in each set for semaphores.)";
+html_opt ipcs -c noarg "-c" "Write creator's user name and group name; see below.";
+html_opt ipcs -o noarg "-o" "Write information on outstanding usage. (Number of messages on queue and total number of bytes in messages on queue for message queues, and number of processes attached to shared memory segments.)";
+html_opt ipcs -p noarg "-p" "Write process number information. (Process ID of the last process to send a message and process ID of the last process to receive a message on message queues, process ID of the creating process, and process ID of the last process to attach ";
+html_opt ipcs -t noarg "-t" "Write time information. (Time of the last control operation that changed the access permissions for all facilities, time of the last msgsnd() and msgrcv() operations on message queues, time of the last shmat() and shmdt() operations on shar";
+html_env ipcs "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env ipcs "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env ipcs "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env ipcs "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env ipcs "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_env ipcs "TZ" "Determine the timezone for the date and time strings written by ipcs. If TZ is unset or null, an unspecified default timezone shall be used.";
+html_exit ipcs "0" "Successful completion.";
+html_exit ipcs ">0" "An error occurred.";
+html_clause ipcs "ipcs:DESCRIPTION#1" "The ipcs utility shall write information about active interprocess communication facilities.";
+html_clause ipcs "ipcs:DESCRIPTION#2" "Without options, information shall be written in short format for message queues, shared memory segments, and semaphore sets that are currently active in the system.";
+html_clause ipcs "ipcs:OPTIONS#1" "The ipcs utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause ipcs "ipcs:OPTIONS#2" "If -q, -m, or -s are specified, only information about those facilities shall be written.";
+html_clause ipcs "ipcs:OPTIONS#3" "If none of these three are specified, information about all three shall be written subject to the following options: -a Use all print options.";

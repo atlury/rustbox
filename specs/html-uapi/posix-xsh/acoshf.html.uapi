@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: acoshf.html
+html_synopsis "acoshf" "#include <math.h>\n\n\n\ndouble acosh(double x);\n\nfloat acoshf(float x);\n\nlong double acoshl(long double x);";
+html_errno "acoshf" "Domain Error": "The x argument is finite and less than +1.0, [MX] or is -Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_";
+html_clause "acoshf#1" "These functions shall compute the inverse hyperbolic cosine of their argument x.";

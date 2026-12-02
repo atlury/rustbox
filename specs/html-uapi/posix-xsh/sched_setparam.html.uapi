@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: sched_setparam.html
+html_synopsis "sched_setparam" "[PS]  #include <sched.h>\n\n\n\nint sched_setparam(pid_t pid, const struct sched_param *param);";
+html_errno "sched_setparam" "[EINVAL]": "One or more of the requested scheduling parameters is outside the range defined for the scheduling policy of the specified pid.";
+html_errno "sched_setparam" "[EPERM]": "The requesting process does not have permission to set the scheduling parameters for the specified process, or does not have appropriate privileges to invoke sched_setparam().";
+html_errno "sched_setparam" "[ESRCH]": "No process can be found corresponding to that specified by pid.";
+html_clause "sched_setparam#1" "The sched_setparam() function shall set the scheduling parameters of the process specified by pid to the values specified by the sched_param structure pointed to by param.";
+html_clause "sched_setparam#2" "The value of the sched_priority member in the sched_param structure shall be any integer within the inclusive priority range for the current scheduling policy of the process specified by pid.";
+html_clause "sched_setparam#3" "If a process specified by pid exists, and if the calling process has permission, the scheduling parameters shall be set for the process whose process ID is equal to pid.";
+html_clause "sched_setparam#4" "If pid is zero, the scheduling parameters shall be set for the calling process.";
+html_clause "sched_setparam#5" "[SS] The specified sched_ss_repl_period shall be greater than or equal to the specified sched_ss_init_budget for the function to succeed; if it is not, then the function shall fail.";
+html_clause "sched_setparam#6" "The value of sched_ss_max_repl shall be within the inclusive range [1,{SS_REPL_MAX}] for the function to succeed; if not, the function shall fail.";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_spin_lock.html
+html_synopsis "pthread_spin_lock" "#include <pthread.h>\n\n\n\nint pthread_spin_lock(pthread_spinlock_t *lock);\n\nint pthread_spin_trylock(pthread_spinlock_t *lock);";
+html_errno "pthread_spin_lock" "[EDEADLK]": "A deadlock condition was detected.";
+html_errno "pthread_spin_lock" "[EBUSY]": "A thread currently holds the lock.";
+html_clause "pthread_spin_lock#1" "The pthread_spin_lock() function shall lock the spin lock referenced by lock.";
+html_clause "pthread_spin_lock#2" "The calling thread shall acquire the lock if it is not held by another thread.";
+html_clause "pthread_spin_lock#3" "Otherwise, the thread shall spin (that is, shall not return from the pthread_spin_lock() call) until the lock becomes available.";
+html_clause "pthread_spin_lock#4" "The pthread_spin_trylock() function shall lock the spin lock referenced by lock if it is not held by any thread.";
+html_clause "pthread_spin_lock#5" "Otherwise, the function shall fail.";

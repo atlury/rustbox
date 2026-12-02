@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: sigwait.html
+html_synopsis "sigwait" "[CX]  #include <signal.h>\n\n\n\nint sigwait(const sigset_t *restrict set, int *restrict sig);";
+html_errno "sigwait" "[EINVAL]": "The set argument contains an invalid or unsupported signal number.";
+html_clause "sigwait#1" "The sigwait() function shall select a pending signal from set, atomically clear it from the system's set of pending signals, and return that signal number in the location referenced by sig.";
+html_clause "sigwait#2" "If the implementation supports queued signals and there are multiple signals queued for the signal number selected, the first such queued signal shall cause a return from sigwait() and the remainder shall remain queued.";
+html_clause "sigwait#3" "If no signal in set is pending at the time of the call, the thread shall be suspended until one or more becomes pending.";
+html_clause "sigwait#4" "The signals defined by set shall have been blocked at the time of the call to sigwait(); otherwise, the behavior is undefined.";
+html_clause "sigwait#5" "If more than one thread is using sigwait() to wait for the same signal, no more than one of these threads shall return from sigwait() with the signal number.";
+html_clause "sigwait#6" "If the signal is generated for a specific thread, as by pthread_kill(), only that thread shall return.";
+html_clause "sigwait#7" "Should any of the multiple pending signals in the range SIGRTMIN to SIGRTMAX be selected, it shall be the lowest numbered one.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: swab.html
+html_synopsis "swab" "[XSI]  #include <unistd.h>\n\n\n\nvoid swab(const void *restrict src, void *restrict dest,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 ssize_t nbytes);";
+html_clause "swab#1" "The swab() function shall copy nbytes bytes, which are pointed to by src, to the object pointed to by dest, exchanging adjacent bytes.";

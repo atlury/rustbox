@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_setsigmask.html
+html_synopsis "posix_spawnattr_setsigmask" "[SPN]  #include <signal.h>\n\n#include <spawn.h>\n\n\n\nint posix_spawnattr_getsigmask(const posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 sigset_t *restrict sigmask);\n\nint posix_spawnattr_setsigmask(posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const sigset_t *restrict sigmask);";
+html_errno "posix_spawnattr_setsigmask" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_setsigmask" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_setsigmask#1" "The posix_spawnattr_getsigmask() function shall obtain the value of the spawn-sigmask attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_setsigmask#2" "The posix_spawnattr_setsigmask() function shall set the spawn-sigmask attribute in an initialized attributes object referenced by attr.";

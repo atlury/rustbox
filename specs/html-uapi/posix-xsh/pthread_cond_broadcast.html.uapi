@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_cond_broadcast.html
+html_synopsis "pthread_cond_broadcast" "#include <pthread.h>\n\n\n\nint pthread_cond_broadcast(pthread_cond_t *cond);\n\nint pthread_cond_signal(pthread_cond_t *cond);";
+html_clause "pthread_cond_broadcast#1" "These functions shall unblock threads blocked on a condition variable.";
+html_clause "pthread_cond_broadcast#2" "The pthread_cond_broadcast() function shall, as a single atomic operation, determine which threads, if any, are blocked on the specified condition variable cond and unblock all of these threads.";
+html_clause "pthread_cond_broadcast#3" "The pthread_cond_signal() function shall, as a single atomic operation, determine which threads, if any, are blocked on the specified condition variable cond and unblock at least one of these threads.";
+html_clause "pthread_cond_broadcast#4" "If more than one thread is blocked on a condition variable, the scheduling policy shall determine the order in which threads are unblocked.";
+html_clause "pthread_cond_broadcast#5" "When each thread unblocked as a result of a pthread_cond_broadcast() or pthread_cond_signal() returns from its call to pthread_cond_clockwait(), pthread_cond_timedwait(), or pthread_cond_wait(), the thread shall own the mutex with which it called pthread_cond_";
+html_clause "pthread_cond_broadcast#6" "The thread(s) that are unblocked shall contend for the mutex according to the scheduling policy (if applicable), and as if each had called pthread_mutex_lock().";
+html_clause "pthread_cond_broadcast#7" "The pthread_cond_broadcast() or pthread_cond_signal() functions may be called by a thread whether or not it currently owns the mutex that threads calling pthread_cond_clockwait(), pthread_cond_timedwait(), or pthread_cond_wait() have associated with the condit";
+html_clause "pthread_cond_broadcast#8" "The pthread_cond_broadcast() and pthread_cond_signal() functions shall have no effect if they determine that there are no threads blocked on cond.";

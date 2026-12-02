@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: shmdt.html
+html_synopsis "shmdt" "[XSI]  #include <sys/shm.h>\n\n\n\nint shmdt(const void *shmaddr);";
+html_errno "shmdt" "[EINVAL]": "The value of shmaddr is not the data segment start address of a shared memory segment.";

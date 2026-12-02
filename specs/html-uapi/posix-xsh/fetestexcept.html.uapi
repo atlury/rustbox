@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: fetestexcept.html
+html_synopsis "fetestexcept" "#include <fenv.h>\n\n\n\nint fetestexcept(int excepts);";
+html_clause "fetestexcept#1" "The fetestexcept() function shall determine which of a specified subset of the floating-point exception flags are currently set.";

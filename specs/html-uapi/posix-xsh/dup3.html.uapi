@@ -1,0 +1,17 @@
+# POSIX.1-2024 XSH HTML denominator: dup3.html
+html_synopsis "dup3" "#include <unistd.h>\n\n\n\nint dup(int fildes);\n\nint dup2(int fildes, int fildes2);\n\nint dup3(int fildes, int fildes2, int flag);";
+html_errno "dup3" "[EBADF]": "The fildes argument is not a valid open file descriptor.";
+html_errno "dup3" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "dup3" "[EBADF]": "The fildes argument is not a valid open file descriptor or the argument fildes2 is negative or greater than or equal to {OPEN_MAX}.";
+html_errno "dup3" "[EINTR]": "The function was interrupted by a signal.";
+html_errno "dup3" "[EINVAL]": "The fildes and fildes2 arguments are equal.";
+html_errno "dup3" "[EIO]": "An I/O error occurred while attempting to close fildes2.";
+html_errno "dup3" "[EINVAL]": "The value of the flag argument is invalid.";
+html_clause "dup3#1" "The call dup(fildes) shall be equivalent to: fcntl(fildes, F_DUPFD, 0); The dup2() function shall cause the file descriptor fildes2 to refer to the same open file description as the file descriptor fildes and to share any locks, and shall return fildes2.";
+html_clause "dup3#2" "If fildes2 is already a valid open file descriptor, it shall be closed first, unless fildes is equal to fildes2 in which case dup2() shall return fildes2 without closing it.";
+html_clause "dup3#3" "If the close operation fails to close fildes2, dup2() shall return -1 without changing the open file description to which fildes2 refers.";
+html_clause "dup3#4" "If fildes is not a valid file descriptor, dup2() shall return -1 and shall not close fildes2.";
+html_clause "dup3#5" "If fildes2 is less than 0 or greater than or equal to {OPEN_MAX}, dup2() shall return -1 with errno set to [EBADF].";
+html_clause "dup3#6" "Upon successful completion, if fildes is not equal to fildes2, the FD_CLOEXEC and FD_CLOFORK flags associated with fildes2 shall be cleared.";
+html_clause "dup3#7" "If fildes is equal to fildes2, the FD_CLOEXEC and FD_CLOFORK flags associated with fildes2 shall not be changed.";
+html_clause "dup3#8" "The dup3() function shall be equivalent to the dup2() function, except that it shall be an error if fildes is equal to fildes2, and the state of FD_CLOEXEC and FD_CLOFORK on the fildes2 file descriptor shall be determined solely by the flag argument, which can";

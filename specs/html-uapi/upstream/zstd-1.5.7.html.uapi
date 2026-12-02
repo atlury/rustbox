@@ -1,0 +1,4 @@
+# Mechanical HTML specification denominator for zstd-1.5.7
+html_synopsis zstd "zstdmt is equivalent to zstd -T0 unzstd is equivalent to zstd -d zstdcat is equivalent to zstd -dcf";
+html_synopsis zstdgrep "zstdgrep [grep-flags] [--] pattern [files ...]";
+html_synopsis zstdless "zstdless [flags] [file ...]";

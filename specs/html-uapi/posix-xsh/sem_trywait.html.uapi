@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: sem_trywait.html
+html_synopsis "sem_trywait" "#include <semaphore.h>\n\n\n\nint sem_trywait(sem_t *sem);\n\nint sem_wait(sem_t *sem);";
+html_errno "sem_trywait" "[EAGAIN]": "The semaphore was already locked, so it cannot be immediately locked by the sem_trywait() operation.";
+html_errno "sem_trywait" "[EDEADLK]": "A deadlock condition was detected.";
+html_errno "sem_trywait" "[EINTR]": "A signal interrupted this function.";
+html_errno "sem_trywait" "[EINVAL]": "The sem argument does not refer to a valid semaphore.";
+html_clause "sem_trywait#1" "The sem_trywait() function shall lock the semaphore referenced by sem only if the semaphore is currently not locked; that is, if the semaphore value is currently positive.";
+html_clause "sem_trywait#2" "Otherwise, it shall not lock the semaphore.";
+html_clause "sem_trywait#3" "The sem_wait() function shall lock the semaphore referenced by sem by performing a semaphore lock operation on that semaphore.";
+html_clause "sem_trywait#4" "If the semaphore value is currently zero, then the calling thread shall not return from the call to sem_wait() until it either locks the semaphore or the call is interrupted by a signal.";
+html_clause "sem_trywait#5" "Upon successful return, the state of the semaphore shall be locked and shall remain locked until the sem_post() function is executed and returns successfully.";

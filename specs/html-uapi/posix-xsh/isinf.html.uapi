@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: isinf.html
+html_synopsis "isinf" "#include <math.h>\n\n\n\nint isinf(real-floating x);";
+html_clause "isinf#1" "The isinf() macro shall determine whether its argument value is an infinity (positive or negative).";

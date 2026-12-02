@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: exit.html
+html_synopsis "exit" "#include <stdlib.h>\n\n\n\nvoid exit(int status);";
+html_clause "exit#1" "The exit() function shall cause normal process termination to occur.";
+html_clause "exit#2" "No functions registered by the at_quick_exit() function shall be called.";
+html_clause "exit#3" "The value of status can be 0, EXIT_SUCCESS, EXIT_FAILURE, [CX] or any other value, though only the least significant 8 bits (that is, status & 0377) shall be available from wait() and waitpid(); the full value shall be available from waitid() and in the siginf";
+html_clause "exit#4" "The exit() function shall first call all functions registered by atexit(), in the reverse order of their registration, except that a function is called after any previously registered functions that had already been called at the time it was registered.";
+html_clause "exit#5" "If a function registered by a call to atexit() fails to return, the remaining registered functions shall not be called and the rest of the exit() processing shall not be completed.";
+html_clause "exit#6" "The exit() function shall then flush all open streams with unwritten buffered data.";
+html_clause "exit#7" "[CX] For each stream which is the active handle to its underlying file descriptor, and for which the file is not already at EOF and is capable of seeking, the file offset of the underlying open file description shall be set to the file position of the stream.";
+html_clause "exit#8" "For each open stream, the exit() function shall perform the equivalent of a close() on the file descriptor that is associated with the stream.";
+html_clause "exit#9" "Finally, the process shall be terminated [CX] with the same consequences as described in Consequences of Process Termination().";

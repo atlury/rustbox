@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU HTML denominator: locale.html
+html_synopsis locale "locale [-a|-m]\n\n\n\nlocale [-ck] name...";
+html_opt locale -a noarg "-a" "Write information about all available public locales. The available locales shall include POSIX, representing the POSIX locale. The manner in which the implementation determines what other locales are available is implementation-defined.";
+html_opt locale -c noarg "-c" "Write the names of selected locale categories; see the STDOUT section. The -c option increases readability when more than one category is selected (for example, via more than one keyword name or via a category name). It is valid both with a";
+html_opt locale -k noarg "-k" "Write the names and values of selected keywords. The implementation may omit values for some keywords; see the OPERANDS section.";
+html_opt locale -m noarg "-m" "Write names of available charmaps; see XBD 6.1 Portable Character Set .";
+html_env locale "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env locale "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env locale "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env locale "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env locale "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit locale "0" "All the requested information was found and output successfully.";
+html_exit locale ">0" "An error occurred.";
+html_subcmd locale "name" "The name of a locale category as defined in XBD 7. Locale, the name of a keyword in a locale category, or the reserved name charmap. The named category or keyword shall be selected for output. If a single name represents";
+html_clause locale "locale:DESCRIPTION#1" "The locale utility shall write information about the current locale environment, or all public locales, to the standard output.";
+html_clause locale "locale:DESCRIPTION#2" "When locale is invoked without any arguments, it shall summarize the current locale environment for each locale category as determined by the settings of the environment variables defined in XBD 7.";
+html_clause locale "locale:DESCRIPTION#3" "When invoked with operands, it shall write values that have been assigned to the keywords in the locale categories, as follows: Specifying a keyword name shall select the named keyword and the category containing that keyword.";
+html_clause locale "locale:DESCRIPTION#4" "Specifying a category name shall select the named category and all keywords in that category.";
+html_clause locale "locale:OPTIONS#1" "The locale utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause locale "locale:OPTIONS#2" "The following options shall be supported: -a Write information about all available public locales.";
+html_clause locale "locale:OPTIONS#3" "The available locales shall include POSIX, representing the POSIX locale.";
+html_clause locale "locale:OPERANDS#1" "The following operand shall be supported: name The name of a locale category as defined in XBD 7.";
+html_clause locale "locale:OPERANDS#2" "The named category or keyword shall be selected for output.";
+html_example locale 1 "LANG=locale_x\nLC_COLLATE=locale_y";
+html_example locale 2 "LANG=locale_x\nLC_CTYPE=\"locale_x\"\nLC_COLLATE=locale_y\nLC_TIME=\"locale_x\"\nLC_NUMERIC=\"locale_x\"\nLC_MONETARY=\"locale_x\"\nLC_MESSAGES=\"locale_x\"\nLC_ALL=";
+html_example locale 3 "LC_ALL=POSIX locale -ck decimal_point";
+html_example locale 4 "LC_NUMERIC\ndecimal_point=\".\"";
+html_example locale 5 "printf 'Prompt for response: '\nread response\nif printf \"%s\\n\" \"$response\" | grep -Eq -- \"$(locale yesexpr)\"\nthen\n    affirmative processing goes here\nelse\n    non-affirmative processing goes here\nfi";

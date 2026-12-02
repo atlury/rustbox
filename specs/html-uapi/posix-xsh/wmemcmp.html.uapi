@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wmemcmp.html
+html_synopsis "wmemcmp" "#include <wchar.h>\n\n\n\nint wmemcmp(const wchar_t *ws1, const wchar_t *ws2, size_t n);";
+html_clause "wmemcmp#1" "The wmemcmp() function shall compare the first n wide characters of the object pointed to by ws1 to the first n wide characters of the object pointed to by ws2.";
+html_clause "wmemcmp#2" "This function shall not be affected by locale and all wchar_t values shall be treated identically.";
+html_clause "wmemcmp#3" "The null wide character and wchar_t values not corresponding to valid characters shall not be treated specially.";
+html_clause "wmemcmp#4" "If n is zero, the application shall ensure that ws1 and ws2 are valid pointers, and the function shall behave as if the two objects compare equal.";
+html_clause "wmemcmp#5" "[CX] The wmemcmp() function shall not change the setting of errno on valid input.";

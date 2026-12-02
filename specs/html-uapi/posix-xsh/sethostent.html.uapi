@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: sethostent.html
+html_synopsis "sethostent" "#include <netdb.h>\n\n\n\nvoid endhostent(void);\n\nstruct hostent *gethostent(void);\n\nvoid sethostent(int stayopen);";
+html_errno "sethostent" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "sethostent" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "sethostent#1" "These functions shall retrieve information about hosts.";
+html_clause "sethostent#2" "The sethostent() function shall open a connection to the database and set the next entry for retrieval to the first entry in the database.";
+html_clause "sethostent#3" "If the stayopen argument is non-zero, the connection shall not be closed by a call to gethostent(), and the implementation may maintain an open file descriptor.";
+html_clause "sethostent#4" "If a file descriptor is opened, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";
+html_clause "sethostent#5" "The gethostent() function shall read the next entry in the database, opening and closing a connection to the database as necessary.";
+html_clause "sethostent#6" "Entries shall be returned in hostent structures.";
+html_clause "sethostent#7" "The endhostent() function shall close the connection to the database, releasing any open file descriptor.";

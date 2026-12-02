@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: raise.html
+html_synopsis "raise" "#include <signal.h>\n\n\n\nint raise(int sig);";
+html_errno "raise" "[EINVAL]": "[CX] The value of the sig argument is an invalid signal number.";
+html_clause "raise#1" "The raise() function shall send the signal sig to the executing [CX] thread or process.";
+html_clause "raise#2" "If a signal handler is called, the raise() function shall not return until after the signal handler does.";
+html_clause "raise#3" "[CX] The effect of the raise() function shall be equivalent to calling: pthread_kill(pthread_self(), sig);";

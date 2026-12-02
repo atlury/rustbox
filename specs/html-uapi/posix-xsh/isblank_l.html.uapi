@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: isblank_l.html
+html_synopsis "isblank_l" "#include <ctype.h>\n\n\n\nint isblank(int c);\n\n[CX]  int isblank_l(int c, locale_t locale);";
+html_clause "isblank_l#1" "The isblank() [CX] and isblank_l() functions shall test whether c is a character of class blank in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "isblank_l#2" "The c argument is a type int, the value of which the application shall ensure is a character representable as an unsigned char or equal to the value of the macro EOF.";

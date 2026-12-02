@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: strings.html
+html_synopsis strings "strings [-a] [-t format] [-n number]\n[file...]";
+html_opt strings -a noarg "-a" "Scan files in their entirety. If -a is not specified, it is implementation-defined what portion of each file is scanned for strings.";
+html_opt strings -n reqarg "-n number" "Specify the minimum string length, where the number argument is a positive decimal integer. The default shall be 4.";
+html_opt strings -t reqarg "-t format" "Write each string preceded by its byte offset from the start of the file. The format shall be dependent on the single character used as the format option-argument:";
+html_env strings "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env strings "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env strings "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files) and to identify";
+html_env strings "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env strings "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit strings "0" "Successful completion.";
+html_exit strings ">0" "An error occurred.";
+html_subcmd strings "file" "A pathname of a regular file to be used as input. If no file operand is specified, the strings utility shall read from the standard input.";
+html_clause strings "strings:DESCRIPTION#1" "The strings utility shall look for printable strings in regular files and shall write those strings to standard output.";
+html_clause strings "strings:OPTIONS#1" "The strings utility shall conform to XBD 12.2 Utility Syntax Guidelines, except for the unspecified usage of '-'.";
+html_clause strings "strings:OPTIONS#2" "The following options shall be supported: -a Scan files in their entirety.";
+html_clause strings "strings:OPTIONS#3" "The default shall be 4.";
+html_clause strings "strings:OPTIONS#4" "The format shall be dependent on the single character used as the format option-argument: d The offset shall be written in decimal.";
+html_clause strings "strings:OPTIONS#5" "o The offset shall be written in octal.";
+html_clause strings "strings:OPTIONS#6" "x The offset shall be written in hexadecimal.";
+html_clause strings "strings:OPERANDS#1" "The following operand shall be supported: file A pathname of a regular file to be used as input.";
+html_clause strings "strings:OPERANDS#2" "If no file operand is specified, the strings utility shall read from the standard input.";

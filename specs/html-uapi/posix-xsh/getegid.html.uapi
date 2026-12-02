@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: getegid.html
+html_synopsis "getegid" "#include <unistd.h>\n\n\n\ngid_t getegid(void);";
+html_clause "getegid#1" "The getegid() function shall return the effective group ID of the calling process.";
+html_clause "getegid#2" "The getegid() function shall not modify errno.";

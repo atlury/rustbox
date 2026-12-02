@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: kill_dependency.html
+html_synopsis "kill_dependency" "#include <stdatomic.h>\n\n\n type kill_dependency(type *y);";
+html_clause "kill_dependency#1" "The kill_dependency() macro shall terminate a dependency chain (see XBD 4.15.1 Memory Ordering).";
+html_clause "kill_dependency#2" "The argument shall not carry a dependency to the return value.";

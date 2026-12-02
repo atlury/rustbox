@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: ctan.html
+html_synopsis "ctan" "#include <complex.h>\n\n\n\ndouble complex ctan(double complex z);\n\nfloat complex ctanf(float complex z);\n\nlong double complex ctanl(long double complex z);";
+html_clause "ctan#1" "These functions shall compute the complex tangent of z.";

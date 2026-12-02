@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_setschedparam.html
+html_synopsis "pthread_setschedparam" "[TPS]  #include <pthread.h>\n\n\n\nint pthread_getschedparam(pthread_t thread, int *restrict policy,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct sched_param *restrict param);\n\nint pthread_setschedparam(pthread_t thread, int policy,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct sched_param *param);";
+html_errno "pthread_setschedparam" "[ENOTSUP]": "An attempt was made to set the policy or scheduling parameters to an unsupported value.";
+html_errno "pthread_setschedparam" "[ENOTSUP]": "[TSP] An attempt was made to dynamically change the scheduling policy to SCHED_SPORADIC, and the implementation does not support this change.";
+html_errno "pthread_setschedparam" "[EINVAL]": "The value specified by policy or one of the scheduling parameters associated with the scheduling policy policy is invalid.";
+html_errno "pthread_setschedparam" "[EPERM]": "The caller does not have appropriate privileges to set either the scheduling parameters or the scheduling policy of the specified thread.";
+html_errno "pthread_setschedparam" "[EPERM]": "The implementation does not allow the application to modify one of the parameters to the value specified.";
+html_clause "pthread_setschedparam#1" "The pthread_getschedparam() and pthread_setschedparam() functions shall, respectively, get and set the scheduling policy and parameters of individual threads within a multi-threaded process to be retrieved and set.";
+html_clause "pthread_setschedparam#2" "The pthread_getschedparam() function shall retrieve the scheduling policy and scheduling parameters for the thread whose thread ID is given by thread and shall store those values in policy and param, respectively.";
+html_clause "pthread_setschedparam#3" "The priority value returned from pthread_getschedparam() shall be the value specified by the most recent pthread_setschedparam(), pthread_setschedprio(), or pthread_create() call affecting the target thread.";
+html_clause "pthread_setschedparam#4" "It shall not reflect any temporary adjustments to its priority as a result of any priority inheritance or ceiling functions.";
+html_clause "pthread_setschedparam#5" "The pthread_setschedparam() function shall set the scheduling policy and associated scheduling parameters for the thread whose thread ID is given by thread to the policy and associated parameters provided in policy and param, respectively.";
+html_clause "pthread_setschedparam#6" "The SCHED_FIFO and SCHED_RR policies shall have a single scheduling parameter, priority.";
+html_clause "pthread_setschedparam#7" "The specified sched_ss_repl_period shall be greater than or equal to the specified sched_ss_init_budget for the function to succeed; if it is not, then the function shall fail.";
+html_clause "pthread_setschedparam#8" "The value of sched_ss_max_repl shall be within the inclusive range [1,{SS_REPL_MAX}] for the function to succeed; if not, the function shall fail.";
+html_clause "pthread_setschedparam#9" "If the pthread_setschedparam() function fails, the scheduling parameters shall not be changed for the target thread.";

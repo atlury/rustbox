@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_setstacksize.html
+html_synopsis "pthread_attr_setstacksize" "[TSS]  #include <pthread.h>\n\n\n\nint pthread_attr_getstacksize(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t *restrict stacksize);\n\nint pthread_attr_setstacksize(pthread_attr_t *attr, size_t stacksize);";
+html_errno "pthread_attr_setstacksize" "[EINVAL]": "The value of stacksize is less than {PTHREAD_STACK_MIN} or exceeds a system-imposed limit.";
+html_clause "pthread_attr_setstacksize#1" "The pthread_attr_getstacksize() and pthread_attr_setstacksize() functions, respectively, shall get and set the thread creation stacksize attribute in the attr object.";
+html_clause "pthread_attr_setstacksize#2" "The stacksize attribute shall define the minimum stack size (in bytes) allocated for the created threads stack.";

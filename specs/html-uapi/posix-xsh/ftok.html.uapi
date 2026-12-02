@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: ftok.html
+html_synopsis "ftok" "[XSI]  #include <sys/ipc.h>\n\n\n\nkey_t ftok(const char *path, int id);";
+html_errno "ftok" "[EACCES]": "Search permission is denied for a component of the path prefix.";
+html_errno "ftok" "[EIO]": "An error occurred while reading from the file system.";
+html_errno "ftok" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "ftok" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "ftok" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "ftok" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "ftok" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "ftok" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "ftok#1" "The ftok() function shall return a key based on path and id that is usable in subsequent calls to msgget(), semget(), and shmget().";
+html_clause "ftok#2" "The application shall ensure that the path argument is the pathname of an existing file that the process is able to stat(), with the exception that if stat() would fail with [EOVERFLOW] due to file size, ftok() shall still succeed.";
+html_clause "ftok#3" "The ftok() function shall return the same key value for all paths that name the same file, when called with the same id value, and should return different key values when called with different id values or with paths that name different files existing on the s";
+html_clause "ftok#4" "It is unspecified whether ftok() shall return the same key value when called again after the file named by path is removed and recreated with the same name.";

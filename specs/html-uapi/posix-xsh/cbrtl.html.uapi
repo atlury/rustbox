@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: cbrtl.html
+html_synopsis "cbrtl" "#include <math.h>\n\n\n\ndouble cbrt(double x);\n\nfloat cbrtf(float x);\n\nlong double cbrtl(long double x);";
+html_clause "cbrtl#1" "These functions shall compute the real cube root of their argument x.";

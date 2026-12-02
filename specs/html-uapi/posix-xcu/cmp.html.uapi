@@ -1,0 +1,23 @@
+# POSIX.1-2024 XCU HTML denominator: cmp.html
+html_synopsis cmp "cmp [-l|-s] file1 file2";
+html_opt cmp -l noarg "-l" "(Lowercase ell.) Write the byte number (decimal) and the differing bytes (octal) for each difference.";
+html_opt cmp -s noarg "-s" "Write nothing to standard output or standard error when files differ; indicate differing files through exit status only. It is unspecified whether a diagnostic message is written to standard error when an error is encountered; if a message ";
+html_env cmp "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cmp "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cmp "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env cmp "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env cmp "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit cmp "0" "The files are identical.";
+html_exit cmp "1" "The files are different; this includes the case where one file is identical to the first part of the other.";
+html_exit cmp ">1" "An error occurred.";
+html_subcmd cmp "file1" "A pathname of the first file to be compared. If file1 is '-', the standard input shall be used.";
+html_subcmd cmp "file2" "A pathname of the second file to be compared. If file2 is '-', the standard input shall be used.";
+html_clause cmp "cmp:DESCRIPTION#1" "The cmp utility shall compare two files.";
+html_clause cmp "cmp:DESCRIPTION#2" "The cmp utility shall write no output if the files are the same.";
+html_clause cmp "cmp:DESCRIPTION#3" "Under default options, if they differ, it shall write to standard output the byte and line number at which the first difference occurred.";
+html_clause cmp "cmp:DESCRIPTION#4" "Bytes and lines shall be numbered beginning with 1.";
+html_clause cmp "cmp:OPTIONS#1" "The cmp utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause cmp "cmp:OPTIONS#2" "The following options shall be supported: -l (Lowercase ell.) Write the byte number (decimal) and the differing bytes (octal) for each difference.";
+html_clause cmp "cmp:OPERANDS#1" "The following operands shall be supported: file1 A pathname of the first file to be compared.";
+html_clause cmp "cmp:OPERANDS#2" "If file1 is '-', the standard input shall be used.";
+html_clause cmp "cmp:OPERANDS#3" "If file2 is '-', the standard input shall be used.";

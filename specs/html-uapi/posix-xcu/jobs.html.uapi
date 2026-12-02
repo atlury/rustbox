@@ -1,0 +1,19 @@
+# POSIX.1-2024 XCU HTML denominator: jobs.html
+html_synopsis jobs "[UP]  jobs [-l|-p] [job_id...]";
+html_opt jobs -l noarg "-l" "(The letter ell.) Provide more information about each job listed. See STDOUT for details.";
+html_opt jobs -p noarg "-p" "Display only the process IDs for the process group leaders of job-control background jobs and the process IDs associated with non-job-control background jobs (if supported).";
+html_env jobs "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env jobs "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env jobs "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env jobs "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env jobs "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit jobs "0" "The output specified in STDOUT was successfully written to standard output.";
+html_exit jobs ">0" "An error occurred.";
+html_subcmd jobs "job_id" "Specifies the jobs for which the status is to be displayed. If no job_id is given, the status information for all jobs shall be displayed. The format of job_id is described in XBD 3.182 Job ID.";
+html_clause jobs "jobs:DESCRIPTION#1" "If the current shell execution environment (see 2.13 Shell Execution Environment) is not a subshell environment, the jobs utility shall display the status of background jobs that were created in the current shell execution environment; it may also do so if the";
+html_clause jobs "jobs:DESCRIPTION#2" "When jobs reports the termination status of a job, the shell shall remove the job from the background jobs list and the associated process ID from the list of those \"known in the current shell execution environment\"; see 2.9.3.1 Asynchronous AND-OR Lists.";
+html_clause jobs "jobs:OPTIONS#1" "The jobs utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause jobs "jobs:OPTIONS#2" "The following options shall be supported: -l (The letter ell.) Provide more information about each job listed.";
+html_clause jobs "jobs:OPTIONS#3" "By default, the jobs utility shall display the status of all background jobs, both running and suspended, and all jobs whose status has changed and have not been reported by the shell.";
+html_clause jobs "jobs:OPERANDS#1" "The following operand shall be supported: job_id Specifies the jobs for which the status is to be displayed.";
+html_clause jobs "jobs:OPERANDS#2" "If no job_id is given, the status information for all jobs shall be displayed.";

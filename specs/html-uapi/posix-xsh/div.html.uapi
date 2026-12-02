@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: div.html
+html_synopsis "div" "#include <stdlib.h>\n\n\n\ndiv_t div(int numer, int denom);";
+html_clause "div#1" "The div() function shall compute the quotient and remainder of the division of the numerator numer by the denominator denom.";
+html_clause "div#2" "If the result cannot be represented, the behavior is undefined; otherwise, quot*denom+rem shall equal numer.";

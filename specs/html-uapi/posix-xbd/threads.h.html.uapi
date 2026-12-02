@@ -1,0 +1,15 @@
+# POSIX.1-2024 XBD HTML denominator: threads.h.html
+html_synopsis "threads.h" "#include <threads.h>";
+html_symbol "threads.h" "thread_local": "Expands to _Thread_local.";
+html_symbol "threads.h" "ONCE_FLAG_INIT": "Expands to a value that can be used to initialize an object of type once_flag.";
+html_symbol "threads.h" "TSS_DTOR_ITERATIONS": "Expands to an integer constant expression representing the maximum number of times that destructors will be called when a thread terminates and shall be suitable for use in #if preprocessing directives.";
+html_clause "threads.h#1" "Implementations shall not define the macro __STDC_NO_THREADS__, except for profile implementations that define _POSIX_SUBPROFILE (see 2.1.5.1 Subprofiling Considerations) in <unistd.h>, which may define __STDC_NO_THREADS__ and, if they do so, need not provide ";
+html_clause "threads.h#2" "The <threads.h> header shall define the following macros: thread_local Expands to _Thread_local.";
+html_clause "threads.h#3" "TSS_DTOR_ITERATIONS Expands to an integer constant expression representing the maximum number of times that destructors will be called when a thread terminates and shall be suitable for use in #if preprocessing directives.";
+html_clause "threads.h#4" "[CX] If {PTHREAD_DESTRUCTOR_ITERATIONS} is defined in <limits.h>, the value of TSS_DTOR_ITERATIONS shall be equal to {PTHREAD_DESTRUCTOR_ITERATIONS}; otherwise, the value of TSS_DTOR_ITERATIONS shall be greater than or equal to the value of {_POSIX_THREAD_DEST";
+html_clause "threads.h#5" "The <threads.h> header shall define the types cnd_t, mtx_t, once_flag, thrd_t, and tss_t as complete object types, the type thrd_start_t as the function pointer type int (*)(void*), and the type tss_dtor_t as the function pointer type void (*)(void*).";
+html_clause "threads.h#6" "[CX] The type thrd_t shall be defined to be the same type that pthread_t is defined to be in <pthread.h>.";
+html_clause "threads.h#7" "The <threads.h> header shall define the enumeration constants mtx_plain, mtx_recursive, mtx_timed, thrd_busy, thrd_error, thrd_nomem, thrd_success and thrd_timedout.";
+html_clause "threads.h#8" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "threads.h#9" "Function prototypes shall be provided.";
+html_clause "threads.h#10" "void call_once(once_flag *, void (*)(void)); int cnd_broadcast(cnd_t *); void cnd_destroy(cnd_t *); int cnd_init(cnd_t *); int cnd_signal(cnd_t *); int cnd_timedwait(cnd_t * restrict, mtx_t * restrict, const struct timespec * restrict); int cnd_wait(cnd_t *, m";

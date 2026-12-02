@@ -1,0 +1,28 @@
+# POSIX.1-2024 XSH HTML denominator: posix_getdents.html
+html_synopsis "posix_getdents" "#include <dirent.h>\n\n\n\nssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int\nflags);";
+html_errno "posix_getdents" "[EBADF]": "The fildes argument is not a valid file descriptor open for reading.";
+html_errno "posix_getdents" "[EINVAL]": "The nbyte argument is not large enough to contain the information to be returned about the directory entry located at the current file offset.";
+html_errno "posix_getdents" "[ENOENT]": "The current file offset is not located at a valid directory entry.";
+html_errno "posix_getdents" "[ENOTDIR]": "The fildes argument is associated with a non-directory file.";
+html_errno "posix_getdents" "[EOVERFLOW]": "One of the values in a structure to be placed in buf cannot be represented correctly.";
+html_errno "posix_getdents" "[EIO]": "A physical I/O error has occurred.";
+html_errno "posix_getdents" "[ENOMEM]": "Insufficient memory was available to fulfill the request.";
+html_clause "posix_getdents#1" "The posix_getdents() function shall attempt to read directory entries from the directory associated with the open file descriptor fildes and shall place information about the directory entries and the files they refer to in posix_dent structures in the buffer ";
+html_clause "posix_getdents#2" "The number of posix_dent structures populated in buf may be fewer than the number that will fit in nbyte bytes, but shall be at least one if nbyte is greater than the size of the posix_dent structure plus {NAME_MAX} and fildes is not currently at end-of-file.";
+html_clause "posix_getdents#3" "The application shall ensure that buf is aligned suitably to point to a posix_dent structure.";
+html_clause "posix_getdents#4" "The alignment needed shall not be more restrictive than the alignment provided by malloc().";
+html_clause "posix_getdents#5" "Strictly conforming applications shall ensure that the value of flags is zero; other applications can set it to a value constructed by a bitwise-inclusive OR of implementation-defined bitwise-distinct flag values.";
+html_clause "posix_getdents#6" "Each posix_dent structure returned in buf shall be located at an address that satisfies the implementation's alignment requirements for the posix_dent structure and shall be populated as follows: The value of the d_ino member shall be set to the file serial nu";
+html_clause "posix_getdents#7" "The value of the d_reclen member shall be set to the number of bytes occupied by this entry in buf, including any padding bytes needed before the next entry, if any.";
+html_clause "posix_getdents#8" "If this is the last entry in buf, d_reclen shall include any padding bytes needed to make the address of this entry plus d_reclen bytes satisfy the alignment requirements for the posix_dent structure.";
+html_clause "posix_getdents#9" "The value of the d_type member shall be set to indicate the file type of the named file, if the file type can be determined without needing to use the file serial number to obtain the file's metadata; otherwise it may be set to DT_UNKNOWN.";
+html_clause "posix_getdents#10" "If the file type is determined and it is one of the file types defined in this standard, the value of d_type shall be DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DT_MQ, DT_SEM, DT_SHM, [TYM] or DT_TMO (see <dirent.h>).";
+html_clause "posix_getdents#11" "If it is determined but is not a standard file type, the value of d_type shall not equal any of those listed here.";
+html_clause "posix_getdents#12" "The d_name member shall be a filename string, and (if not dot or dot-dot) shall contain the same byte sequence as the last pathname component of the string used to create the directory entry, plus the terminating NUL byte.";
+html_clause "posix_getdents#13" "If the d_name member names a symbolic link, the values of the d_ino and d_type members shall be set to the values for the symbolic link itself.";
+html_clause "posix_getdents#14" "The posix_getdents() function shall start reading at the current file offset in the open file description associated with fildes.";
+html_clause "posix_getdents#15" "On successful return, the file offset shall be incremented to point to the directory entry immediately following the last entry whose information was returned in buf, or to point to end-of-file if there are no more directory entries.";
+html_clause "posix_getdents#16" "The posix_getdents() function shall not return directory entries containing empty names.";
+html_clause "posix_getdents#17" "If entries for dot or dot-dot exist, a sequence of calls that reads from offset zero to end-of-file shall return one entry for dot and one entry for dot-dot; otherwise, they shall not be returned.";
+html_clause "posix_getdents#18" "Upon successful completion, posix_getdents() shall mark for update the last data access timestamp of the directory.";
+html_clause "posix_getdents#19" "If posix_getdents() is called concurrently with an operation that adds, deletes, or modifies a directory entry, the results from posix_getdents() shall reflect either all of the effects of the concurrent operation or none of them.";

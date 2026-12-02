@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: tmpnam.html
+html_synopsis "tmpnam" "[OB]  #include <stdio.h>\n\n\n\nchar *tmpnam(char *s);";
+html_clause "tmpnam#1" "The tmpnam() function shall generate a string that is a valid pathname that does not name an existing file.";
+html_clause "tmpnam#2" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls tmpnam().";
+html_clause "tmpnam#3" "If called with a null pointer argument, the tmpnam() function need not be thread-safe; however, such calls shall avoid data races with calls to tmpnam() with a non-null argument and with calls to all other functions.";

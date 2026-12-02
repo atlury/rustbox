@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wmemcpy.html
+html_synopsis "wmemcpy" "#include <wchar.h>\n\n\n\nwchar_t *wmemcpy(wchar_t *restrict ws1, const wchar_t *restrict ws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);";
+html_clause "wmemcpy#1" "The wmemcpy() function shall copy n wide characters from the object pointed to by ws2 to the object pointed to by ws1.";
+html_clause "wmemcpy#2" "This function shall not be affected by locale and all wchar_t values shall be treated identically.";
+html_clause "wmemcpy#3" "The null wide character and wchar_t values not corresponding to valid characters shall not be treated specially.";
+html_clause "wmemcpy#4" "If n is zero, the application shall ensure that ws1 and ws2 are valid pointers, and the function shall copy zero wide characters.";
+html_clause "wmemcpy#5" "[CX] The wmemcpy() function shall not change the setting of errno on valid input.";

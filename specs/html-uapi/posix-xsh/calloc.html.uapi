@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: calloc.html
+html_synopsis "calloc" "#include <stdlib.h>\n\n\n\nvoid *calloc(size_t nelem, size_t elsize);";
+html_errno "calloc" "[ENOMEM]": "[CX] Insufficient memory is available, including the case when nelem * elsize would overflow.";
+html_errno "calloc" "[EINVAL]": "[CX] nelem or elsize is 0 and the implementation does not support 0 sized allocations.";
+html_clause "calloc#1" "The calloc() function shall allocate unused space for an array of nelem elements each of whose size in bytes is elsize.";
+html_clause "calloc#2" "The space shall be initialized to all bits 0.";
+html_clause "calloc#3" "The pointer returned if the allocation succeeds shall be suitably aligned so that it may be assigned to a pointer to any type of object with a fundamental alignment requirement and then used to access such an object or an array of such objects in the space all";
+html_clause "calloc#4" "Each such allocation shall yield a pointer to an object disjoint from any other object.";
+html_clause "calloc#5" "The pointer returned shall point to the start (lowest byte address) of the allocated space.";
+html_clause "calloc#6" "If the space cannot be allocated, a null pointer shall be returned.";
+html_clause "calloc#7" "If the size of the space requested is 0, the behavior is implementation-defined: either a null pointer shall be returned, or the behavior shall be as if the size were some non-zero value, except that the behavior is undefined if the returned pointer is used to";
+html_clause "calloc#8" "For purposes of determining the existence of a data race, calloc() shall behave as though it accessed only memory locations accessible through its arguments and not other static duration storage.";
+html_clause "calloc#9" "Calls to aligned_alloc(), calloc(), free(), malloc(), [ADV] posix_memalign(), [CX] reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see 4.15.1 Memory Ordering), and each such deallocat";

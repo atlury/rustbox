@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: setgid.html
+html_synopsis "setgid" "#include <unistd.h>\n\n\n\nint setgid(gid_t gid);";
+html_errno "setgid" "[EINVAL]": "The value of the gid argument is invalid and is not supported by the implementation.";
+html_errno "setgid" "[EPERM]": "The process does not have appropriate privileges and gid does not match the real group ID or the saved set-group-ID.";
+html_clause "setgid#1" "If the process has appropriate privileges, setgid() shall set the real group ID, effective group ID, and the saved set-group-ID of the calling process to gid.";
+html_clause "setgid#2" "If the process does not have appropriate privileges, but gid is equal to the real group ID or the saved set-group-ID, setgid() shall set the effective group ID to gid; the real group ID and saved set-group-ID shall remain unchanged.";
+html_clause "setgid#3" "The setgid() function shall not affect the supplementary group list in any way.";
+html_clause "setgid#4" "Any supplementary group IDs of the calling process shall remain unchanged.";

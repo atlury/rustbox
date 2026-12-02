@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_rwlock_trywrlock.html
+html_synopsis "pthread_rwlock_trywrlock" "#include <pthread.h>\n\n\n\nint pthread_rwlock_trywrlock(pthread_rwlock_t *rwlock);\n\nint pthread_rwlock_wrlock(pthread_rwlock_t *rwlock);";
+html_errno "pthread_rwlock_trywrlock" "[EBUSY]": "The read-write lock could not be acquired for writing because it was already locked for reading or writing.";
+html_errno "pthread_rwlock_trywrlock" "[EDEADLK]": "A deadlock condition was detected or the current thread already owns the read-write lock for writing or reading.";
+html_clause "pthread_rwlock_trywrlock#1" "The pthread_rwlock_trywrlock() function shall apply a write lock like the pthread_rwlock_wrlock() function, with the exception that the function shall fail if any thread currently holds rwlock (for reading or writing).";
+html_clause "pthread_rwlock_trywrlock#2" "The pthread_rwlock_wrlock() function shall apply a write lock to the read-write lock referenced by rwlock.";
+html_clause "pthread_rwlock_trywrlock#3" "The calling thread shall acquire the write lock if no thread (reader or writer) holds the read-write lock rwlock.";
+html_clause "pthread_rwlock_trywrlock#4" "Otherwise, if another thread holds the read-write lock rwlock, the calling thread shall block until it can acquire the lock.";
+html_clause "pthread_rwlock_trywrlock#5" "If a deadlock condition occurs or the calling thread already owns the read-write lock for writing or reading, the call shall either deadlock or return [EDEADLK].";

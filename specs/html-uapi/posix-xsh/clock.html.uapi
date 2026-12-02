@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: clock.html
+html_synopsis "clock" "#include <time.h>\n\n\n\nclock_t clock(void);";
+html_errno "clock" "[EOVERFLOW]": "[CX] The processor time used cannot be represented in an object of type clock_t.";
+html_clause "clock#1" "The clock() function shall return the implementation's best approximation to the processor time used by the process since the beginning of an implementation-defined era related only to the process invocation.";

@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: fgets.html
+html_synopsis "fgets" "#include <stdio.h>\n\n\n\nchar *fgets(char *restrict s, int n, FILE *restrict stream);";
+html_clause "fgets#1" "The fgets() function shall read bytes from stream into the array pointed to by s until n-1 bytes are read, or a <newline> is read and transferred to s, or an end-of-file condition is encountered.";
+html_clause "fgets#2" "A null byte shall be written immediately after the last byte read into the array.";
+html_clause "fgets#3" "If the end-of-file condition is encountered before any bytes are read, the contents of the array pointed to by s shall not be changed.";
+html_clause "fgets#4" "The last data access timestamp shall be marked for update by the first successful execution of fgetc(), fgets(), fread(), fscanf(), getc(), getchar(), getdelim(), getline(), or scanf() using stream that returns data not supplied by a prior call to ungetc().";

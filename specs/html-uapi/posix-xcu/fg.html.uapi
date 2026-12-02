@@ -1,0 +1,14 @@
+# POSIX.1-2024 XCU HTML denominator: fg.html
+html_synopsis fg "[UP]  fg [job_id]";
+html_env fg "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env fg "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env fg "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env fg "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env fg "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit fg ">0" "An error occurred.";
+html_subcmd fg "job_id" "Specify the job to be run as a foreground job. If no job_id operand is given, the job_id for the job that was most recently suspended, placed in the background, or run as a background job shall be used. The format of job";
+html_clause fg "fg:DESCRIPTION#1" "If job control is enabled (see the description of set -m), the shell is interactive, and the current shell execution environment (see 2.13 Shell Execution Environment) is not a subshell environment, the fg utility shall move a background job in the current exe";
+html_clause fg "fg:DESCRIPTION#2" "Using fg to place a job into the foreground shall remove its process ID from the list of those \"known in the current shell execution environment\"; see 2.9.3.1 Asynchronous AND-OR Lists.";
+html_clause fg "fg:OPERANDS#1" "The following operand shall be supported: job_id Specify the job to be run as a foreground job.";
+html_clause fg "fg:OPERANDS#2" "If no job_id operand is given, the job_id for the job that was most recently suspended, placed in the background, or run as a background job shall be used.";
+html_clause fg "fg:CONSEQUENCES OF ERRORS#1" "If job control is disabled, the fg utility shall exit with an error and no job shall be placed in the foreground.";

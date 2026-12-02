@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_sigmask.html
+html_synopsis "pthread_sigmask" "[CX]  #include <signal.h>\n\n\n\nint pthread_sigmask(int how, const sigset_t *restrict set,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 sigset_t *restrict oset);\n\nint sigprocmask(int how, const sigset_t *restrict set,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 sigset_t *restrict oset);";
+html_errno "pthread_sigmask" "[EINVAL]": "The set argument is not a null pointer and the value of the how argument is not equal to one of the defined values.";
+html_clause "pthread_sigmask#1" "The pthread_sigmask() function shall examine or change (or both) the calling thread's signal mask.";
+html_clause "pthread_sigmask#2" "The argument how indicates the way in which the set is changed, and the application shall ensure it consists of one of the following values: SIG_BLOCK The resulting set shall be the union of the current set and the signal set pointed to by set.";
+html_clause "pthread_sigmask#3" "SIG_SETMASK The resulting set shall be the signal set pointed to by set.";
+html_clause "pthread_sigmask#4" "SIG_UNBLOCK The resulting set shall be the intersection of the current set and the complement of the signal set pointed to by set.";
+html_clause "pthread_sigmask#5" "If the argument oset is not a null pointer, the previous mask shall be stored in the location pointed to by oset.";
+html_clause "pthread_sigmask#6" "If set is a null pointer, the value of the argument how is not significant and the thread's signal mask shall be unchanged; thus the call can be used to enquire about currently blocked signals.";
+html_clause "pthread_sigmask#7" "If the argument set is not a null pointer, after pthread_sigmask() changes the currently blocked set of signals it shall determine whether there are any pending unblocked signals; if there are any, then at least one of those signals shall be delivered before t";
+html_clause "pthread_sigmask#8" "This shall be enforced by the system without causing an error to be indicated.";
+html_clause "pthread_sigmask#9" "If pthread_sigmask() fails, the thread's signal mask shall not be changed.";
+html_clause "pthread_sigmask#10" "The sigprocmask() function shall be equivalent to pthread_sigmask(), except that its behavior is unspecified if called from a multi-threaded process, and on error it returns -1 and sets errno to the error number instead of returning the error number directly.";

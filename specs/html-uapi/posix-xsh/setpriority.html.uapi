@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: setpriority.html
+html_synopsis "setpriority" "[XSI]  #include <sys/resource.h>\n\n\n\nint getpriority(int which, id_t who);\n\nint setpriority(int which, id_t who, int value);";
+html_errno "setpriority" "[ESRCH]": "No process could be located using the which and who argument values specified.";
+html_errno "setpriority" "[EINVAL]": "The value of the which argument was not recognized, or the value of the who argument is not a valid process ID, process group ID, or user ID.";
+html_errno "setpriority" "[EPERM]": "A process was located, but neither the real nor effective user ID of the executing process match the effective user ID of the process whose nice value is being changed.";
+html_errno "setpriority" "[EACCES]": "A request was made to change the nice value to a lower numeric value and the current process does not have appropriate privileges.";
+html_clause "setpriority#1" "The getpriority() function shall obtain the nice value of a process, process group, or user.";
+html_clause "setpriority#2" "The setpriority() function shall set the nice value of a process, process group, or user to value+{NZERO}.";
+html_clause "setpriority#3" "The nice value set with setpriority() shall be applied to the process.";
+html_clause "setpriority#4" "If the process is multi-threaded, the nice value shall affect all system scope threads in the process.";
+html_clause "setpriority#5" "If more than one process is specified, getpriority() shall return value {NZERO} less than the lowest nice value pertaining to any of the specified processes, and setpriority() shall set the nice values of all of the specified processes to value+{NZERO}.";
+html_clause "setpriority#6" "The default nice value is {NZERO}; lower nice values shall cause more favorable scheduling.";
+html_clause "setpriority#7" "If value+{NZERO} is less than the system's lowest supported nice value, setpriority() shall set the nice value to the lowest supported value; if value+{NZERO} is greater than the system's highest supported nice value, setpriority() shall set the nice value to ";
+html_clause "setpriority#8" "[PS|TPS] Any processes or threads using SCHED_FIFO or SCHED_RR shall be unaffected by a call to setpriority().";

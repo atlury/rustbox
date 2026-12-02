@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: setvbuf.html
+html_synopsis "setvbuf" "#include <stdio.h>\n\n\n\nint setvbuf(FILE *restrict stream, char *restrict buf, int type,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t size);";
+html_errno "setvbuf" "[EBADF]": "[CX] The stream is not a memory stream and the file descriptor underlying the stream is not valid.";
+html_clause "setvbuf#1" "The argument type determines how stream shall be buffered, as follows: {_IOFBF} shall cause input/output to be fully buffered.";
+html_clause "setvbuf#2" "{_IOLBF} shall cause input/output to be line buffered.";
+html_clause "setvbuf#3" "{_IONBF} shall cause input/output to be unbuffered.";

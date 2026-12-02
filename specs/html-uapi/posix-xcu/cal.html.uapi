@@ -1,0 +1,18 @@
+# POSIX.1-2024 XCU HTML denominator: cal.html
+html_synopsis cal "[XSI]  cal [[month] year]";
+html_env cal "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cal "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cal "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env cal "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.";
+html_env cal "LC_TIME" "Determine the format and contents of the calendar.";
+html_env cal "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_env cal "TZ" "Determine the timezone used to calculate the value of the current month.";
+html_exit cal "0" "Successful completion.";
+html_exit cal ">0" "An error occurred.";
+html_subcmd cal "month" "Specify the month to be displayed, represented as a decimal integer from 1 (January) to 12 (December).";
+html_subcmd cal "year" "Specify the year for which the calendar is displayed, represented as a decimal integer from 1 to 9999.";
+html_clause cal "cal:DESCRIPTION#1" "The cal utility shall write a calendar to standard output using the Julian calendar for dates from January 1, 1 through September 2, 1752 and the Gregorian calendar for dates from September 14, 1752 through December 31, 9999 as though the Gregorian calendar ha";
+html_clause cal "cal:DESCRIPTION#2" "If no operands are given, cal shall produce a one-month calendar for the current month in the current year.";
+html_clause cal "cal:DESCRIPTION#3" "If only the year operand is given, cal shall produce a calendar for all twelve months in the given calendar year.";
+html_clause cal "cal:DESCRIPTION#4" "If both month and year operands are given, cal shall produce a one-month calendar for the given month in the given year.";
+html_clause cal "cal:OPERANDS#1" "The following operands shall be supported: month Specify the month to be displayed, represented as a decimal integer from 1 (January) to 12 (December).";

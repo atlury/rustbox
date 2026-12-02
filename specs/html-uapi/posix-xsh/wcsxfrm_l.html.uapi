@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: wcsxfrm_l.html
+html_synopsis "wcsxfrm_l" "#include <wchar.h>\n\n\n\nsize_t wcsxfrm(wchar_t *restrict ws1, const wchar_t *restrict ws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);\n\n[CX]  size_t wcsxfrm_l(wchar_t *restrict ws1, const wchar_t *restrict\nws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n, locale_t locale);";
+html_errno "wcsxfrm_l" "[EINVAL]": "[CX] The wide-character string pointed to by ws2 contains wide-character codes outside the domain of the collating sequence.";
+html_clause "wcsxfrm_l#1" "The wcsxfrm() [CX] and wcsxfrm_l() functions shall transform the wide-character string pointed to by ws2 and place the resulting wide-character string into the array pointed to by ws1.";
+html_clause "wcsxfrm_l#2" "The transformation shall be such that if wcscmp() is applied to two transformed wide strings, it shall return a value greater than, equal to, or less than 0, corresponding to the result of wcscoll() [CX] and wcscoll_l() applied to the same two original wide-ch";
+html_clause "wcsxfrm_l#3" "No more than n wide-character codes shall be placed into the resulting array pointed to by ws1, including the terminating null wide-character code.";
+html_clause "wcsxfrm_l#4" "[CX] The wcsxfrm() and wcsxfrm_l() functions shall not change the setting of errno if successful.";

@@ -1,0 +1,20 @@
+# POSIX.1-2024 XBD HTML denominator: wordexp.h.html
+html_synopsis "wordexp.h" "#include <wordexp.h>";
+html_symbol "wordexp.h" "WRDE_APPEND": "Append words to those previously generated.";
+html_symbol "wordexp.h" "WRDE_DOOFFS": "Number of null pointers to prepend to we_wordv.";
+html_symbol "wordexp.h" "WRDE_NOCMD": "Fail if command substitution is requested.";
+html_symbol "wordexp.h" "WRDE_REUSE": "The pwordexp argument was passed to a previous successful call to wordexp(), and has not been passed to wordfree(). The result is the same as if the application had called wordfree() and then called wordexp() without WRDE_REUSE.";
+html_symbol "wordexp.h" "WRDE_SHOWERR": "Do not redirect stderr to /dev/null.";
+html_symbol "wordexp.h" "WRDE_UNDEF": "Report error on an attempt to expand an undefined shell variable.";
+html_symbol "wordexp.h" "WRDE_BADCHAR": "One of the unquoted characters\u2014<newline>, '|', '&', ';', '<', '>', '(', ')', '{', '}'\u2014appears in words in an inappropriate context.";
+html_symbol "wordexp.h" "WRDE_BADVAL": "Reference to undefined shell variable when WRDE_UNDEF is set in flags.";
+html_symbol "wordexp.h" "WRDE_CMDSUB": "Command substitution requested when WRDE_NOCMD was set in flags.";
+html_symbol "wordexp.h" "WRDE_NOSPACE": "Attempt to allocate memory failed.";
+html_symbol "wordexp.h" "WRDE_SYNTAX": "Shell syntax error, such as unbalanced parentheses or unterminated string.";
+html_clause "wordexp.h#1" "The <wordexp.h> header shall define the structures and symbolic constants used by the wordexp() and wordfree() functions.";
+html_clause "wordexp.h#2" "The <wordexp.h> header shall define the wordexp_t structure type, which shall include at least the following members: size_t we_wordc Count of words matched by words.";
+html_clause "wordexp.h#3" "The <wordexp.h> header shall define the following symbolic constants for use as flags for the wordexp() function: WRDE_APPEND Append words to those previously generated.";
+html_clause "wordexp.h#4" "The <wordexp.h> header shall define the following symbolic constants as error return values: WRDE_BADCHAR One of the unquoted characters\u2014<newline>, '|', '&', ';', '<', '>', '(', ')', '{', '}'\u2014appears in words in an inappropriate context.";
+html_clause "wordexp.h#5" "The <wordexp.h> header shall define the size_t type as described in <stddef.h>.";
+html_clause "wordexp.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "wordexp.h#7" "Function prototypes shall be provided.";

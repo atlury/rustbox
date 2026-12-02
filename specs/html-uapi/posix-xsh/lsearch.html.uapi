@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: lsearch.html
+html_synopsis "lsearch" "[XSI]  #include <search.h>\n\n\n\nvoid *lsearch(const void *key, void *base, size_t *nelp, size_t\nwidth,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*compar)(const void *, const void *));\n\nvoid *lfind(const void *key, const void *base, size_t *nelp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t width, int (*compar)(const void *, const void *));";
+html_clause "lsearch#1" "The lsearch() function shall linearly search the table and return a pointer into the table for the matching entry.";
+html_clause "lsearch#2" "If the entry does not occur, it shall be added at the end of the table.";
+html_clause "lsearch#3" "The integer to which nelp points shall be incremented if the entry is added to the table.";
+html_clause "lsearch#4" "The compar argument points to a comparison function which the application shall supply (for example, strcmp()).";
+html_clause "lsearch#5" "The application shall ensure that the function returns 0 if the elements are equal, and non-zero otherwise.";
+html_clause "lsearch#6" "The lfind() function shall be equivalent to lsearch(), except that if the entry is not found, it is not added to the table.";

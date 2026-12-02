@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: uname.html
+html_synopsis uname "uname [-amnrsv]";
+html_opt uname -a noarg "-a" "Behave as though all of the options -mnrsv were specified.";
+html_opt uname -m noarg "-m" "Write the name of the hardware type on which the system is running to standard output.";
+html_opt uname -n noarg "-n" "Write the name of this node within an implementation-defined communications network.";
+html_opt uname -r noarg "-r" "Write the current release level of the operating system implementation.";
+html_opt uname -s noarg "-s" "Write the name of the implementation of the operating system.";
+html_opt uname -v noarg "-v" "Write the current version level of this release of the operating system implementation.";
+html_env uname "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env uname "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env uname "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env uname "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env uname "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit uname "0" "The requested information was successfully written.";
+html_exit uname ">0" "An error occurred.";
+html_clause uname "uname:DESCRIPTION#1" "By default, the uname utility shall write the operating system name to standard output.";
+html_clause uname "uname:DESCRIPTION#2" "When options are specified, symbols representing one or more system characteristics shall be written to the standard output.";
+html_clause uname "uname:DESCRIPTION#3" "On systems conforming to the System Interfaces volume of POSIX.1-2024, the symbols written shall be those supported by the uname() function as defined in the System Interfaces volume of POSIX.1-2024.";
+html_clause uname "uname:OPTIONS#1" "The uname utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause uname "uname:OPTIONS#2" "The following options shall be supported: -a Behave as though all of the options -mnrsv were specified.";
+html_clause uname "uname:OPTIONS#3" "If no options are specified, the uname utility shall write the operating system name, as if the -s option had been specified.";
+html_example uname 1 "uname -sr";

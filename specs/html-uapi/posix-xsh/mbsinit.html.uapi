@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: mbsinit.html
+html_synopsis "mbsinit" "#include <wchar.h>\n\n\n\nint mbsinit(const mbstate_t *ps);";
+html_clause "mbsinit#1" "If ps is not a null pointer, the mbsinit() function shall determine whether the object pointed to by ps describes an initial conversion state.";

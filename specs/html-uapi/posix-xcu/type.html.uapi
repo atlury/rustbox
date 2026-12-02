@@ -1,0 +1,13 @@
+# POSIX.1-2024 XCU HTML denominator: type.html
+html_synopsis type "[XSI]  type name...";
+html_env type "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env type "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env type "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env type "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env type "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_env type "PATH" "Determine the location of name, as described in XBD 8. Environment Variables.";
+html_exit type "0" "Successful completion.";
+html_exit type ">0" "An error occurred.";
+html_subcmd type "name" "A name to be interpreted.";
+html_clause type "type:DESCRIPTION#1" "The type utility shall indicate how each argument would be interpreted if used as a command name.";
+html_clause type "type:OPERANDS#1" "The following operand shall be supported: name A name to be interpreted.";

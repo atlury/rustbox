@@ -1,0 +1,10 @@
+# POSIX.1-2024 XBD HTML denominator: nl_types.h.html
+html_synopsis "nl_types.h" "#include <nl_types.h>";
+html_symbol "nl_types.h" "nl_catd": "Used by the message catalog functions catopen(), catgets(), and catclose() to identify a catalog descriptor.";
+html_symbol "nl_types.h" "nl_item": "Used by nl_langinfo() to identify items of langinfo data. Values of objects of type nl_item are defined in <langinfo.h>.";
+html_symbol "nl_types.h" "NL_SETD": "Used by gencat when no $set directive is specified in a message text source file. This constant can be passed as the value of set_id on subsequent calls to catgets() (that is, to retrieve messages from the default message set). The value of";
+html_symbol "nl_types.h" "NL_CAT_LOCALE": "Value that can be passed as the oflag argument to catopen() to request that message catalog selection depends on the LC_MESSAGES locale category, rather than directly on the LANG environment variable.";
+html_clause "nl_types.h#1" "The <nl_types.h> header shall define at least the following types: nl_catd Used by the message catalog functions catopen(), catgets(), and catclose() to identify a catalog descriptor.";
+html_clause "nl_types.h#2" "The <nl_types.h> header shall define at least the following symbolic constants: NL_SETD Used by gencat when no $set directive is specified in a message text source file.";
+html_clause "nl_types.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "nl_types.h#4" "Function prototypes shall be provided.";

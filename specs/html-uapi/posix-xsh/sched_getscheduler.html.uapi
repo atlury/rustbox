@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: sched_getscheduler.html
+html_synopsis "sched_getscheduler" "[PS]  #include <sched.h>\n\n\n\nint sched_getscheduler(pid_t pid);";
+html_errno "sched_getscheduler" "[EPERM]": "The requesting process does not have permission to determine the scheduling policy of the specified process.";
+html_errno "sched_getscheduler" "[ESRCH]": "No process can be found corresponding to that specified by pid.";
+html_clause "sched_getscheduler#1" "The sched_getscheduler() function shall return the scheduling policy of the process specified by pid.";
+html_clause "sched_getscheduler#2" "If a process specified by pid exists, and if the calling process has permission, the scheduling policy shall be returned for the process whose process ID is equal to pid.";
+html_clause "sched_getscheduler#3" "If pid is zero, the scheduling policy shall be returned for the calling process.";

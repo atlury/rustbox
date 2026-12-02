@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: sem_unlink.html
+html_synopsis "sem_unlink" "#include <semaphore.h>\n\n\n\nint sem_unlink(const char *name);";
+html_errno "sem_unlink" "[EACCES]": "Permission is denied to unlink the named semaphore.";
+html_errno "sem_unlink" "[ENOENT]": "The named semaphore does not exist.";
+html_errno "sem_unlink" "[ENAMETOOLONG]": "The length of the name argument exceeds {_POSIX_PATH_MAX} on systems that do not support the XSI option [XSI] or exceeds {_XOPEN_PATH_MAX} on XSI systems, or has a pathname component that is longer th";
+html_clause "sem_unlink#1" "The sem_unlink() function shall remove the semaphore named by the string name.";
+html_clause "sem_unlink#2" "If the semaphore named by name is currently referenced by other processes, then sem_unlink() shall have no effect on the state of the semaphore.";
+html_clause "sem_unlink#3" "The sem_unlink() call shall not block until all references have been destroyed; it shall return immediately.";

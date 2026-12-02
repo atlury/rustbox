@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: strcasecmp.html
+html_synopsis "strcasecmp" "#include <strings.h>\n\n\n\nint strcasecmp(const char *s1, const char *s2);\n\nint strcasecmp_l(const char *s1, const char *s2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 locale_t locale);\n\nint strncasecmp(const char *s1, const char *s2, size_t n);\n\nint strncasecmp_l(const char *s1, const char *s2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n, locale_t locale);";
+html_clause "strcasecmp#1" "The strcasecmp() and strcasecmp_l() functions shall compare, while ignoring differences in case, the string pointed to by s1 to the string pointed to by s2.";
+html_clause "strcasecmp#2" "The strncasecmp() and strncasecmp_l() functions shall compare, while ignoring differences in case, not more than n bytes from the string pointed to by s1 to the string pointed to by s2.";
+html_clause "strcasecmp#3" "When the LC_CTYPE category of the locale being used is from the POSIX locale, these functions shall behave as if the strings had been converted to lowercase and then a byte comparison performed, and errno shall not be changed on valid input.";

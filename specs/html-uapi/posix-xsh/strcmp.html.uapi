@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: strcmp.html
+html_synopsis "strcmp" "#include <string.h>\n\n\n\nint strcmp(const char *s1, const char *s2);";
+html_clause "strcmp#1" "The strcmp() function shall compare the string pointed to by s1 to the string pointed to by s2.";
+html_clause "strcmp#2" "The sign of a non-zero return value shall be determined by the sign of the difference between the values of the first pair of bytes (both interpreted as type unsigned char) that differ in the strings being compared.";
+html_clause "strcmp#3" "[CX] The strcmp() function shall not change the setting of errno on valid input.";

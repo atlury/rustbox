@@ -1,0 +1,19 @@
+# POSIX.1-2024 XSH HTML denominator: aio_write.html
+html_synopsis "aio_write" "#include <aio.h>\n\n\n\nint aio_write(struct aiocb *aiocbp);";
+html_errno "aio_write" "[EAGAIN]": "The requested asynchronous I/O operation was not queued due to system resource limitations.";
+html_errno "aio_write" "[EBADF]": "The aiocbp->aio_fildes argument is not a valid file descriptor open for writing.";
+html_errno "aio_write" "[EINVAL]": "The file offset value implied by aiocbp->aio_offset would be invalid, [PIO] aiocbp->aio_reqprio is not a valid value, or aiocbp->aio_nbytes is an invalid value.";
+html_errno "aio_write" "[EBADF]": "The aiocbp->aio_fildes argument is not a valid file descriptor open for writing.";
+html_errno "aio_write" "[EINVAL]": "The file offset value implied by aiocbp->aio_offset would be invalid.";
+html_errno "aio_write" "[ECANCELED]": "The requested I/O was canceled before the I/O completed due to an explicit aio_cancel() request.";
+html_errno "aio_write" "[EFBIG]": "The file is a regular file, aiobcp->aio_nbytes is greater than 0, and the starting position is greater than or equal to the offset maximum in the open file description associated with aiocbp->aio_fild";
+html_errno "aio_write" "[EFBIG]": "The file is a regular file, aiobcp->aio_nbytes is greater than 0, and there is no room for any bytes to be written at the starting position without exceeding the file size limit for the process. [XSI]";
+html_errno "aio_write" "[EFBIG]": "The file is a regular file, aiobcp->aio_nbytes is greater than 0, and there is no room for any bytes to be written at the starting position without exceeding the implementation-defined maximum file si";
+html_clause "aio_write#1" "The aio_write() function shall write aiocbp->aio_nbytes to the file associated with aiocbp->aio_fildes from the buffer pointed to by aiocbp->aio_buf.";
+html_clause "aio_write#2" "The function shall return when the write request has been initiated or, at a minimum, queued to the file or device.";
+html_clause "aio_write#3" "[PIO] If prioritized I/O is supported for this file, then the asynchronous operation shall be submitted at a priority equal to a base scheduling priority minus aiocbp->aio_reqprio.";
+html_clause "aio_write#4" "If O_APPEND is not set for the file descriptor aio_fildes, then the requested operation shall take place at the absolute position in the file as given by aio_offset, as if lseek() were called immediately prior to the operation with an offset equal to aio_offse";
+html_clause "aio_write#5" "The aiocbp->aio_lio_opcode field shall be ignored by aio_write().";
+html_clause "aio_write#6" "[SIO] If synchronized I/O is enabled on the file associated with aiocbp->aio_fildes, the behavior of this function shall be according to the definitions of synchronized I/O data integrity completion, and synchronized I/O file integrity completion.";
+html_clause "aio_write#7" "For regular files, no data transfer shall occur past the offset maximum established in the open file description associated with aiocbp->aio_fildes.";
+html_clause "aio_write#8" "If the request would cause the file size to exceed the soft file size limit for the process and there is no room for any bytes to be written, the request shall fail [XSI] and the implementation shall generate a SIGXFSZ signal for the thread.";

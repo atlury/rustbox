@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: cfsetospeed.html
+html_synopsis "cfsetospeed" "#include <termios.h>\n\n\n\nint cfsetospeed(struct termios *termios_p, speed_t speed);";
+html_errno "cfsetospeed" "[EINVAL]": "The speed value is not a valid baud rate.";
+html_errno "cfsetospeed" "[EINVAL]": "The value of speed is outside the range of possible speed values as specified in <termios.h>.";
+html_clause "cfsetospeed#1" "The cfsetospeed() function shall set the output baud rate stored in the structure pointed to by termios_p to speed.";
+html_clause "cfsetospeed#2" "There shall be no effect on the baud rates set in the hardware until a subsequent successful call to tcsetattr() with the same termios structure.";

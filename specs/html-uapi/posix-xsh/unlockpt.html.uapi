@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: unlockpt.html
+html_synopsis "unlockpt" "[XSI]  #include <stdlib.h>\n\n\n\nint unlockpt(int fildes);";
+html_errno "unlockpt" "[EBADF]": "The fildes argument is not a file descriptor open for writing.";
+html_errno "unlockpt" "[EINVAL]": "The fildes argument is not associated with a manager pseudo-terminal device.";
+html_clause "unlockpt#1" "The unlockpt() function shall unlock the subsidiary pseudo-terminal device associated with the manager device to which fildes refers.";
+html_clause "unlockpt#2" "Conforming applications shall ensure that they call unlockpt() before opening the subsidiary side of a pseudo-terminal device.";

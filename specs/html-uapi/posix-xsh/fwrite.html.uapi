@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: fwrite.html
+html_synopsis "fwrite" "#include <stdio.h>\n\n\n\nsize_t fwrite(const void *restrict ptr, size_t size, size_t nitems,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 FILE *restrict stream);";
+html_clause "fwrite#1" "The fwrite() function shall write, from the array pointed to by ptr, up to nitems elements whose size is specified by size, to the stream pointed to by stream.";
+html_clause "fwrite#2" "For each object, size calls shall be made to the fputc() function, taking the values (in order) from an array of unsigned char exactly overlaying the object.";
+html_clause "fwrite#3" "The file-position indicator for the stream (if defined) shall be advanced by the number of bytes successfully written.";
+html_clause "fwrite#4" "[CX] The last data modification and last file status change timestamps of the file shall be marked for update between the successful execution of fwrite() and the next successful completion of a call to fflush() or fclose() on the same stream, or a call to exi";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: duplocale.html
+html_synopsis "duplocale" "[CX]  #include <locale.h>\n\n\n\nlocale_t duplocale(locale_t locobj);";
+html_errno "duplocale" "[ENOMEM]": "There is not enough memory available to create the locale object or load the locale data.";
+html_clause "duplocale#1" "The duplocale() function shall create a duplicate copy of the locale object referenced by the locobj argument.";
+html_clause "duplocale#2" "If the locobj argument is LC_GLOBAL_LOCALE, duplocale() shall create a new locale object containing a copy of the global locale determined by the setlocale() function.";

@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: time.html
+html_synopsis time "time [-p] utility [argument...]";
+html_opt time -p noarg "-p" "Write the timing output to standard error in the format shown in the STDERR section.";
+html_env time "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env time "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env time "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env time "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic and informative messages written to standard error.";
+html_env time "LC_NUMERIC" "Determine the locale for numeric formatting.";
+html_env time "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env time "PATH" "Determine the search path that shall be used to locate the utility to be invoked; see XBD 8. Environment Variables.";
+html_exit time "1-125" "An error occurred in the time utility.";
+html_exit time "126" "The utility specified by utility was found but could not be invoked.";
+html_exit time "127" "The utility specified by utility could not be found.";
+html_subcmd time "utility" "The name of a utility that is to be invoked. If the utility operand names a special built-in utility (see 2.15 Special Built-In Utilities), an intrinsic utility (see 1.7 Intrinsic Utilities), or a function (see 2.9.5 Fun";
+html_subcmd time "argument" "Any string to be supplied as an argument when invoking the utility named by the utility operand.";
+html_clause time "time:DESCRIPTION#1" "The time utility shall invoke the utility named by the utility operand with arguments supplied as the argument operands and write a message to standard error that lists timing statistics for the utility.";
+html_clause time "time:DESCRIPTION#2" "The message shall include the following information: The elapsed (real) time between invocation of utility and its termination.";
+html_clause time "time:DESCRIPTION#3" "The precision of the timing shall be no less than the granularity defined for the size of the clock tick unit on the system, but the results shall be reported in terms of standard time units (for example, 0.02 seconds, 00:00:00.02, 1m33.75s, 365.21 seconds), n";
+html_clause time "time:OPTIONS#1" "The time utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause time "time:OPTIONS#2" "The following option shall be supported: -p Write the timing output to standard error in the format shown in the STDERR section.";
+html_clause time "time:OPERANDS#1" "The following operands shall be supported: utility The name of a utility that is to be invoked.";
+html_example time 1 "time sh -c -- 'complex-command-line'";

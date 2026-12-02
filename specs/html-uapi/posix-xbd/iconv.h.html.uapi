@@ -1,0 +1,7 @@
+# POSIX.1-2024 XBD HTML denominator: iconv.h.html
+html_synopsis "iconv.h" "#include <iconv.h>";
+html_symbol "iconv.h" "iconv_t": "Identifies the conversion from one codeset to another.";
+html_symbol "iconv.h" "size_t": "As described in <sys/types.h>.";
+html_clause "iconv.h#1" "The <iconv.h> header shall define the following types: iconv_t Identifies the conversion from one codeset to another.";
+html_clause "iconv.h#2" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "iconv.h#3" "Function prototypes shall be provided.";

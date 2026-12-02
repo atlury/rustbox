@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: cat.html
+html_synopsis cat "cat [-u] [file...]";
+html_opt cat -u noarg "-u" "Write bytes from the input file to the standard output without delay as each is read.";
+html_env cat "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cat "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cat "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env cat "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env cat "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit cat "0" "All input files were output successfully.";
+html_exit cat ">0" "An error occurred.";
+html_subcmd cat "file" "A pathname of an input file. If no file operands are specified, the standard input shall be used. If a file is '-', the cat utility shall read from the standard input at that point in the sequence. The cat utility shall ";
+html_clause cat "cat:DESCRIPTION#1" "The cat utility shall read files in sequence and shall write their contents to the standard output in the same sequence.";
+html_clause cat "cat:OPTIONS#1" "The cat utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause cat "cat:OPTIONS#2" "The following option shall be supported: -u Write bytes from the input file to the standard output without delay as each is read.";
+html_clause cat "cat:OPERANDS#1" "The following operand shall be supported: file A pathname of an input file.";
+html_clause cat "cat:OPERANDS#2" "If no file operands are specified, the standard input shall be used.";
+html_clause cat "cat:OPERANDS#3" "If a file is '-', the cat utility shall read from the standard input at that point in the sequence.";
+html_clause cat "cat:OPERANDS#4" "The cat utility shall not close and reopen standard input when it is referenced in this way, but shall accept multiple occurrences of '-' as a file operand.";
+html_example cat 1 "cat myfile";
+html_example cat 2 "cat doc1 doc2 > doc.all";
+html_example cat 3 "cat doc doc.end > doc";
+html_example cat 4 "cat doc.end >> doc";
+html_example cat 5 "cat start - middle - end > file";
+html_example cat 6 "cat start - middle /dev/null end > file";

@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: setlogmask.html
+html_synopsis "setlogmask" "[XSI]  #include <syslog.h>\n\n\n\nvoid closelog(void);\n\nvoid openlog(const char *ident, int logopt, int facility);\n\nint setlogmask(int maskpri);\n\nvoid syslog(int priority, const char *message, ... /* arguments */);";
+html_errno "setlogmask" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "setlogmask" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "setlogmask#1" "The syslog() function shall send a message to an implementation-defined logging facility, which may log it in an implementation-defined system log, write it to the system console, forward it to a list of users, or forward it to the logging facility on another ";
+html_clause "setlogmask#2" "The logged message shall include a message header and a message body.";
+html_clause "setlogmask#3" "The message body is generated from the message and following arguments in the same manner as if these were arguments to printf(), except that the additional conversion specification %m shall be recognized; it shall convert no arguments, shall cause the output ";
+html_clause "setlogmask#4" "The openlog() function shall set process attributes that affect subsequent calls to syslog().";
+html_clause "setlogmask#5" "The ident argument is a a pointer to a null-terminated identifier that shall be prepended (without the null terminator) to every message.";
+html_clause "setlogmask#6" "The application shall ensure that the string pointed to by ident remains valid during the syslog() calls that will prepend this identifier; however, it is unspecified whether changes made to the string will change the identifier prepended by later syslog() cal";
+html_clause "setlogmask#7" "If a file descriptor is allocated, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";
+html_clause "setlogmask#8" "The closelog() function shall close any open file descriptors allocated by previous calls to openlog() or syslog().";
+html_clause "setlogmask#9" "The setlogmask() function shall set the log priority mask for the current process to maskpri and return the previous mask.";
+html_clause "setlogmask#10" "Calls by the current process to syslog() with a priority not set in maskpri shall be rejected.";

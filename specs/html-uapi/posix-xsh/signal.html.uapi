@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: signal.html
+html_synopsis "signal" "#include <signal.h>\n\n\n\nvoid (*signal(int sig, void (*func)(int)))(int);";
+html_errno "signal" "[EINVAL]": "[CX] The sig argument is not a valid signal number or an attempt is made to catch a signal that cannot be caught or ignore a signal that cannot be ignored.";
+html_errno "signal" "[EINVAL]": "[CX] An attempt was made to set the action to SIG_DFL for a signal that cannot be caught or ignored (or both).";
+html_clause "signal#1" "If the value of func is SIG_DFL, default handling for that signal shall occur.";
+html_clause "signal#2" "If the value of func is SIG_IGN, the signal shall be ignored.";
+html_clause "signal#3" "Otherwise, the application shall ensure that func points to a function to be called when that signal occurs.";
+html_clause "signal#4" "Otherwise, the program shall resume execution at the point it was interrupted.";
+html_clause "signal#5" "The signal() function shall not change the setting of errno if successful.";

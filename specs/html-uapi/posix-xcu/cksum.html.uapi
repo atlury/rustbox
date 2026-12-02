@@ -1,0 +1,15 @@
+# POSIX.1-2024 XCU HTML denominator: cksum.html
+html_synopsis cksum "cksum [file...]";
+html_env cksum "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cksum "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cksum "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env cksum "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env cksum "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit cksum "0" "All files were processed successfully.";
+html_exit cksum ">0" "An error occurred.";
+html_subcmd cksum "file" "A pathname of a file to be checked. If no file operands are specified, the standard input shall be used.";
+html_clause cksum "cksum:DESCRIPTION#1" "The cksum utility shall calculate and write to standard output a cyclic redundancy check (CRC) for each input file, and also write to standard output the number of octets in each file.";
+html_clause cksum "cksum:DESCRIPTION#2" "The encoding for the CRC checksum is defined by the generating polynomial: G(x)=x32+x26+x23+x22+x16+x12+x11+x10+x8+x7+x5+x4+x2+x+1 Mathematically, the CRC value corresponding to a given file shall be defined by the following procedure: The n bits to be evaluat";
+html_clause cksum "cksum:DESCRIPTION#3" "The smallest number of octets capable of representing this integer shall be used.";
+html_clause cksum "cksum:OPERANDS#1" "The following operand shall be supported: file A pathname of a file to be checked.";
+html_clause cksum "cksum:OPERANDS#2" "If no file operands are specified, the standard input shall be used.";

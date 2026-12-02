@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: catopen.html
+html_synopsis "catopen" "#include <nl_types.h>\n\n\n\nnl_catd catopen(const char *name, int oflag);";
+html_errno "catopen" "[EACCES]": "Search permission is denied for the component of the path prefix of the message catalog or read permission is denied for the message catalog.";
+html_errno "catopen" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "catopen" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "catopen" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "catopen" "[ENFILE]": "Too many files are currently open in the system.";
+html_errno "catopen" "[ENOENT]": "The name argument contains a '/' and does not name an existing message catalog, the name argument does not contain a '/' and searching [XSI] NLSPATH (if set) and then the implementation-defined defaul";
+html_errno "catopen" "[ENOMEM]": "Insufficient storage space is available.";
+html_errno "catopen" "[ENOTDIR]": "A component of the path prefix of the message catalog names an existing file that is neither a directory nor a symbolic link to a directory, or the pathname of the message catalog contains at least on";
+html_clause "catopen#1" "The catopen() function shall open a message catalog and return a message catalog descriptor.";
+html_clause "catopen#2" "If NLSPATH does not exist in the environment, or if a message catalog cannot be found in any of the components specified by NLSPATH , then an implementation-defined default path shall be used.";
+html_clause "catopen#3" "[XSI] When searching NLSPATH , catopen() shall ignore any files it finds that are not valid message catalog files.";
+html_clause "catopen#4" "A message catalog descriptor shall remain valid in a process until that process closes it, or a successful call to one of the exec functions.";
+html_clause "catopen#5" "If a file descriptor is used to implement message catalog descriptors, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: sin.html
+html_synopsis "sin" "#include <math.h>\n\n\n\ndouble sin(double x);\n\nfloat sinf(float x);\n\nlong double sinl(long double x);";
+html_errno "sin" "Domain Error": "[MX] The x argument is \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is ";
+html_errno "sin" "Range Error": "[MX] The value of x is subnormal If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEP";
+html_clause "sin#1" "These functions shall compute the sine of their argument x, measured in radians.";

@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: sched_setscheduler.html
+html_synopsis "sched_setscheduler" "[PS]  #include <sched.h>\n\n\n\nint sched_setscheduler(pid_t pid, int policy,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct sched_param *param);";
+html_errno "sched_setscheduler" "[EINVAL]": "The value of the policy parameter is invalid, or one or more of the parameters contained in param is outside the valid range for the specified scheduling policy.";
+html_errno "sched_setscheduler" "[EPERM]": "The requesting process does not have permission to set either or both of the scheduling parameters or the scheduling policy of the specified process.";
+html_errno "sched_setscheduler" "[ESRCH]": "No process can be found corresponding to that specified by pid.";
+html_clause "sched_setscheduler#1" "The sched_setscheduler() function shall set the scheduling policy and scheduling parameters of the process specified by pid to policy and the parameters specified in the sched_param structure pointed to by param, respectively.";
+html_clause "sched_setscheduler#2" "The value of the sched_priority member in the sched_param structure shall be any integer within the inclusive priority range for the scheduling policy specified by policy.";
+html_clause "sched_setscheduler#3" "If a process specified by pid exists, and if the calling process has permission, the scheduling policy and scheduling parameters shall be set for the process whose process ID is equal to pid.";
+html_clause "sched_setscheduler#4" "If pid is zero, the scheduling policy and scheduling parameters shall be set for the calling process.";
+html_clause "sched_setscheduler#5" "The sched_setscheduler() function shall be considered successful if it succeeds in setting the scheduling policy and scheduling parameters of the process specified by pid to the values specified by policy and the structure pointed to by param, respectively.";
+html_clause "sched_setscheduler#6" "[SS] The specified sched_ss_repl_period shall be greater than or equal to the specified sched_ss_init_budget for the function to succeed; if it is not, then the function shall fail.";
+html_clause "sched_setscheduler#7" "The value of sched_ss_max_repl shall be within the inclusive range [1,{SS_REPL_MAX}] for the function to succeed; if not, the function shall fail.";

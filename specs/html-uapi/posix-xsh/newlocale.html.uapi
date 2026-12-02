@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: newlocale.html
+html_synopsis "newlocale" "[CX]  #include <locale.h>\n\n\n\nlocale_t newlocale(int category_mask, const char *locale,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 locale_t base);";
+html_errno "newlocale" "[ENOMEM]": "There is not enough memory available to create the locale object or load the locale data.";
+html_errno "newlocale" "[EINVAL]": "The category_mask contains a bit that does not correspond to a valid category.";
+html_errno "newlocale" "[ENOENT]": "For any of the categories in category_mask, the locale data is not available.";
+html_errno "newlocale" "[EINVAL]": "The locale argument is not a valid string pointer.";
+html_clause "newlocale#1" "The newlocale() function shall create a new locale object or modify an existing one.";
+html_clause "newlocale#2" "If the base argument is (locale_t)0, a new locale object shall be created, otherwise the locale specified by base shall be modified.";
+html_clause "newlocale#3" "In the latter case it is unspecified whether the resulting locale object shall be that pointed to by base modified in place, or whether that object shall be freed after a new locale object is first created using some values from it.";
+html_clause "newlocale#4" "Values for category_mask shall be constructed by a bitwise-inclusive OR of the symbolic constants LC_CTYPE_MASK , LC_NUMERIC_MASK , LC_TIME_MASK , LC_COLLATE_MASK , LC_MONETARY_MASK , and LC_MESSAGES_MASK , or any of the implementation-defined mask values defi";
+html_clause "newlocale#5" "For each category with the corresponding bit set in category_mask the data from the locale named by locale shall be used.";
+html_clause "newlocale#6" "In the case of modifying an existing locale object, the data from the locale named by locale shall replace the existing data within the locale object.";
+html_clause "newlocale#7" "If a completely new locale object is created, the data for all sections not requested by category_mask shall be taken from the POSIX locale.";
+html_clause "newlocale#8" "Applications shall ensure that they stop using base as a locale object before calling newlocale().";
+html_clause "newlocale#9" "If the function call fails and the base argument is not (locale_t)0, the contents of base shall remain valid and unchanged.";

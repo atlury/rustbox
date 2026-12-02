@@ -1,0 +1,24 @@
+# POSIX.1-2024 XRAT HTML denominator: V4_xsh_chap01.html
+html_rationale "V4_xsh_chap01" "B. Rationale for System Interfaces";
+html_rationale "V4_xsh_chap01" "B.1 Introduction";
+html_rationale "V4_xsh_chap01" "B.1.1 Change History";
+html_rationale "V4_xsh_chap01" "B.1.2 Relationship to Other Formal Standards";
+html_rationale "V4_xsh_chap01" "B.1.3 Format of Entries";
+html_rationale "V4_xsh_chap01" "B.2 General Information";
+html_rationale "V4_xsh_chap01" "B.2.1 Use and Implementation of Interfaces";
+html_rationale "V4_xsh_chap01" "B.2.2 The Compilation Environment";
+html_rationale "V4_xsh_chap01" "B.2.3 Error Numbers";
+html_rationale "V4_xsh_chap01" "B.2.4 Signal Concepts";
+html_rationale "V4_xsh_chap01" "B.2.5 Standard I/O Streams";
+html_rationale "V4_xsh_chap01" "B.2.6 File Descriptor Allocation";
+html_rationale "V4_xsh_chap01" "B.2.7 XSI Interprocess Communication";
+html_rationale "V4_xsh_chap01" "B.2.8 Realtime";
+html_rationale "V4_xsh_chap01" "B.2.9 Threads";
+html_rationale "V4_xsh_chap01" "B.2.10 Sockets";
+html_rationale "V4_xsh_chap01" "B.2.11 Data Types";
+html_rationale "V4_xsh_chap01" "B.2.12 Status Information";
+html_rationale "V4_xsh_chap01" "B.3 System Interfaces";
+html_rationale "V4_xsh_chap01" "B.3.1 System Interfaces Removed in this Version";
+html_rationale "V4_xsh_chap01" "B.3.2 System Interfaces Removed in the Previous Version";
+html_rationale "V4_xsh_chap01" "B.3.3 Examples for Spawn";
+html_rationale "V4_xsh_chap01" "Footnotes";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: sigfillset.html
+html_synopsis "sigfillset" "[CX]  #include <signal.h>\n\n\n\nint sigfillset(sigset_t *set);";
+html_clause "sigfillset#1" "The sigfillset() function shall initialize the signal set pointed to by set, such that all signals defined in this volume of POSIX.1-2024 are included.";

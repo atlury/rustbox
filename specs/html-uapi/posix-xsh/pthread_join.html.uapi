@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_join.html
+html_synopsis "pthread_join" "#include <pthread.h>\n\n\n\nint pthread_join(pthread_t thread, void **value_ptr);";
+html_errno "pthread_join" "[EDEADLK]": "A deadlock was detected.";
+html_clause "pthread_join#1" "The pthread_join() function shall suspend execution of the calling thread until the target thread terminates, unless the target thread has already terminated.";
+html_clause "pthread_join#2" "On return from a successful pthread_join() call with a non-NULL value_ptr argument, the value passed to pthread_exit() by the terminating thread shall be made available in the location referenced by value_ptr.";
+html_clause "pthread_join#3" "If the thread calling pthread_join() is canceled, then the target thread shall not be detached.";

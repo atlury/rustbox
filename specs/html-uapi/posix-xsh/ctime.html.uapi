@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: ctime.html
+html_synopsis "ctime" "[OB]  #include <time.h>\n\n\n\nchar *ctime(const time_t *clock);";
+html_clause "ctime#1" "The ctime() function shall convert the time pointed to by clock, representing time in seconds since the Epoch, to local time in the form of a string.";
+html_clause "ctime#2" "It shall be equivalent to: asctime(localtime(clock)) The asctime(), ctime(), gmtime(), and localtime() functions shall return values in one of two static objects: a broken-down time structure and an array of char.";
+html_clause "ctime#3" "The ctime() function need not be thread-safe; however, ctime() shall avoid data races with all functions other than itself, asctime(), gmtime(), and localtime().";

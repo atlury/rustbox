@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_key_delete.html
+html_synopsis "pthread_key_delete" "#include <pthread.h>\n\n\n\nint pthread_key_delete(pthread_key_t key);";
+html_clause "pthread_key_delete#1" "The pthread_key_delete() function shall delete a thread-specific data key previously returned by pthread_key_create().";
+html_clause "pthread_key_delete#2" "The pthread_key_delete() function shall be callable from within destructor functions.";
+html_clause "pthread_key_delete#3" "No destructor functions shall be invoked by pthread_key_delete().";
+html_clause "pthread_key_delete#4" "Any destructor function that may have been associated with key shall no longer be called upon thread exit.";

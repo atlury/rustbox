@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: wcstold.html
+html_synopsis "wcstold" "#include <wchar.h>\n\n\n\ndouble wcstod(const wchar_t *restrict nptr, wchar_t **restrict endptr);\n\nfloat wcstof(const wchar_t *restrict nptr, wchar_t **restrict endptr);\n\nlong double wcstold(const wchar_t *restrict nptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 wchar_t **restrict endptr);";
+html_errno "wcstold" "[ERANGE]": "The value to be returned would cause overflow and default rounding is in effect [CX] or the value to be returned would cause underflow.";
+html_errno "wcstold" "[EINVAL]": "[CX] No conversion could be performed.";
+html_clause "wcstold#1" "These functions shall convert the initial portion of the wide-character string pointed to by nptr to double, float, and long double representation, respectively.";
+html_clause "wcstold#2" "First, they shall decompose the input wide-character string into three parts: An initial, possibly empty, sequence of white-space wide characters A subject sequence interpreted as a floating-point constant or representing infinity or NaN A final wide-character";
+html_clause "wcstold#3" "If the subject sequence has the expected form for a floating-point number, the sequence of wide characters starting with the first digit or the radix character (whichever occurs first) shall be interpreted as a floating constant according to the rules of the C";
+html_clause "wcstold#4" "If the subject sequence begins with a <hyphen-minus>, the sequence shall be interpreted as negated.";
+html_clause "wcstold#5" "A wide-character sequence INF or INFINITY shall be interpreted as an infinity, if representable in the return type, else as if it were a floating constant that is too large for the range of the return type.";
+html_clause "wcstold#6" "A wide-character sequence NAN or NAN(n-wchar-sequenceopt) shall be interpreted as a quiet NaN, if supported in the return type, else as if it were a subject sequence part that does not have the expected form; the meaning of the n-wchar sequences is implementat";
+html_clause "wcstold#7" "A pointer to the final wide string shall be stored in the object pointed to by endptr, provided that endptr is not a null pointer.";
+html_clause "wcstold#8" "If the subject sequence has the hexadecimal form and FLT_RADIX is a power of 2, the conversion shall be rounded in an implementation-defined manner.";
+html_clause "wcstold#9" "[CX] The radix character shall be as defined in the current locale (category LC_NUMERIC ).";
+html_clause "wcstold#10" "In the POSIX locale, or in a locale where the radix character is not defined, the radix character shall default to a <period> ('.').";
+html_clause "wcstold#11" "If the subject sequence is empty or does not have the expected form, no conversion shall be performed; the value of nptr shall be stored in the object pointed to by endptr, provided that endptr is not a null pointer.";
+html_clause "wcstold#12" "These functions shall not change the setting of errno if successful.";

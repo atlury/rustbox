@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: wcwidth.html
+html_synopsis "wcwidth" "[XSI]  #include <wchar.h>\n\n\n\nint wcwidth(wchar_t wc);";
+html_clause "wcwidth#1" "The wcwidth() function shall determine the number of column positions required for the wide character wc.";
+html_clause "wcwidth#2" "The application shall ensure that the value of wc is a character representable as a wchar_t, and is a wide-character code corresponding to a valid character in the current locale.";
+html_clause "wcwidth#3" "The wcwidth() function shall not change the setting of errno on valid input.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: cexpl.html
+html_synopsis "cexpl" "#include <complex.h>\n\n\n\ndouble complex cexp(double complex z);\n\nfloat complex cexpf(float complex z);\n\nlong double complex cexpl(long double complex z);";
+html_clause "cexpl#1" "These functions shall compute the complex exponent of z, defined as ez.";

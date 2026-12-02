@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: statvfs.html
+html_synopsis "statvfs" "#include <sys/statvfs.h>\n\n\n\nint fstatvfs(int fildes, struct statvfs *buf);\n\nint statvfs(const char *restrict path, struct statvfs *restrict buf);";
+html_errno "statvfs" "[EIO]": "An I/O error occurred while reading the file system.";
+html_errno "statvfs" "[EINTR]": "A signal was caught during execution of the function.";
+html_errno "statvfs" "[EOVERFLOW]": "One of the values to be returned cannot be represented correctly in the structure pointed to by buf.";
+html_errno "statvfs" "[EBADF]": "The fildes argument is not an open file descriptor.";
+html_errno "statvfs" "[EACCES]": "Search permission is denied on a component of the path prefix.";
+html_errno "statvfs" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "statvfs" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "statvfs" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "statvfs" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "statvfs" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "statvfs" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "statvfs#1" "The fstatvfs() function shall obtain information about the file system containing the file referenced by fildes.";
+html_clause "statvfs#2" "The statvfs() function shall obtain information about the file system containing the file named by path.";
+html_clause "statvfs#3" "For both functions, the buf argument is a pointer to a statvfs structure that shall be filled.";

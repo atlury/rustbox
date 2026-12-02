@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: strtoimax.html
+html_synopsis "strtoimax" "#include <inttypes.h>\n\n\n\nintmax_t strtoimax(const char *restrict nptr, char **restrict endptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int base);\n\nuintmax_t strtoumax(const char *restrict nptr, char **restrict endptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int base);";
+html_errno "strtoimax" "[EINVAL]": "[CX] The value of base is not supported.";
+html_errno "strtoimax" "[ERANGE]": "The value to be returned is not representable.";
+html_errno "strtoimax" "[EINVAL]": "No conversion could be performed.";
+html_clause "strtoimax#1" "These functions shall be equivalent to the strtol(), strtoll(), strtoul(), and strtoull() functions, except that the initial portion of the string shall be converted to intmax_t and uintmax_t representation, respectively.";

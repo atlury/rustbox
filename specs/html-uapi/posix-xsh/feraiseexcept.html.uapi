@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: feraiseexcept.html
+html_synopsis "feraiseexcept" "#include <fenv.h>\n\n\n\nint feraiseexcept(int excepts);";
+html_clause "feraiseexcept#1" "The feraiseexcept() function shall attempt to raise the supported floating-point exceptions represented by the excepts argument.";
+html_clause "feraiseexcept#2" "The order in which these floating-point exceptions are raised is unspecified, [MX] except that if the excepts argument represents IEC 60559 valid coincident floating-point exceptions for atomic operations (namely overflow and inexact, or underflow and inexact)";

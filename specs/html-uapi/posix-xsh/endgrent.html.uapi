@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: endgrent.html
+html_synopsis "endgrent" "[XSI]  #include <grp.h>\n\n\n\nvoid endgrent(void);\n\nstruct group *getgrent(void);\n\nvoid setgrent(void);";
+html_errno "endgrent" "[EINTR]": "A signal was caught during the operation.";
+html_errno "endgrent" "[EIO]": "An I/O error has occurred.";
+html_errno "endgrent" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "endgrent" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "endgrent#1" "The getgrent() function shall return a pointer to a structure containing the broken-out fields of an entry in the group database.";
+html_clause "endgrent#2" "If the group database is not already open, getgrent() shall open it and return a pointer to a group structure containing the first entry in the database.";
+html_clause "endgrent#3" "Thereafter, it shall return a pointer to a group structure containing the next group structure in the group database, so successive calls may be used to search the entire database.";
+html_clause "endgrent#4" "The setgrent() function shall rewind the group database so that the next getgrent() call returns the first entry, allowing repeated searches.";
+html_clause "endgrent#5" "The endgrent() function shall close the group database.";
+html_clause "endgrent#6" "The setgrent() and endgrent() functions shall not change the setting of errno if successful.";
+html_clause "endgrent#7" "On error, the setgrent() and endgrent() functions shall set errno to indicate the error.";

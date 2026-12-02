@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_is_lock_free.html
+html_synopsis "atomic_is_lock_free" "#include <stdatomic.h>\n\n\n\n_Bool atomic_is_lock_free(const volatile A *obj);";
+html_clause "atomic_is_lock_free#1" "The atomic_is_lock_free() generic function shall indicate whether or not atomic operations on objects of the type pointed to by obj are lock-free; obj can be a null pointer.";

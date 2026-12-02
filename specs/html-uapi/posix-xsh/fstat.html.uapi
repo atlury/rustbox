@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: fstat.html
+html_synopsis "fstat" "#include <sys/stat.h>\n\n\n\nint fstat(int fildes, struct stat *buf);";
+html_errno "fstat" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "fstat" "[EIO]": "An I/O error occurred while reading from the file system.";
+html_errno "fstat" "[EOVERFLOW]": "The file size in bytes or the number of blocks allocated to the file or the file serial number cannot be represented correctly in the structure pointed to by buf.";
+html_errno "fstat" "[EOVERFLOW]": "One of the values is too large to store into the structure pointed to by the buf argument.";
+html_clause "fstat#1" "The fstat() function shall obtain information about an open file associated with the file descriptor fildes, and shall write it to the area pointed to by buf.";
+html_clause "fstat#2" "[SHM] If fildes references a shared memory object, the implementation shall update in the stat structure pointed to by the buf argument the st_uid, st_gid, st_size, and st_mode fields, and only the S_IRUSR, S_IWUSR, S_IRGRP, S_IWGRP, S_IROTH, and S_IWOTH file ";
+html_clause "fstat#3" "[TYM] If fildes references a typed memory object, the implementation shall update in the stat structure pointed to by the buf argument the st_uid, st_gid, st_size, and st_mode fields, and only the S_IRUSR, S_IWUSR, S_IRGRP, S_IWGRP, S_IROTH, and S_IWOTH file p";
+html_clause "fstat#4" "For all other file types defined in this volume of POSIX.1-2024, the structure members st_mode, st_ino, st_dev, st_uid, st_gid, st_atim, st_ctim, and st_mtim shall have meaningful values and the value of the st_nlink member shall be set to the number of links ";
+html_clause "fstat#5" "The fstat() function shall update any time-related fields (as described in XBD 4.12 File Times Update), before writing into the stat structure.";

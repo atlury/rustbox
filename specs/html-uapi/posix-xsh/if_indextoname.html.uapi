@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: if_indextoname.html
+html_synopsis "if_indextoname" "#include <net/if.h>\n\n\n\nchar *if_indextoname(unsigned ifindex, char *ifname);";
+html_errno "if_indextoname" "[ENXIO]": "The interface does not exist.";
+html_clause "if_indextoname#1" "The if_indextoname() function shall map an interface index to its corresponding name.";
+html_clause "if_indextoname#2" "When this function is called, ifname shall point to a buffer of at least {IF_NAMESIZE} bytes.";
+html_clause "if_indextoname#3" "The function shall place in this buffer the name of the interface with index ifindex.";

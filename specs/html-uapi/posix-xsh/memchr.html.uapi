@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: memchr.html
+html_synopsis "memchr" "#include <string.h>\n\n\n\nvoid *memchr(const void *s, int c, size_t n);";
+html_clause "memchr#1" "The memchr() function shall locate the first occurrence of c (converted to an unsigned char) in the initial n bytes (each interpreted as unsigned char) pointed to by s.";
+html_clause "memchr#2" "The implementation shall behave as if it reads the bytes sequentially and stops as soon as a matching byte is found.";
+html_clause "memchr#3" "[CX] The memchr() function shall not change the setting of errno on valid input.";

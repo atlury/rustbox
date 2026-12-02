@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_rwlockattr_destroy.html
+html_synopsis "pthread_rwlockattr_destroy" "#include <pthread.h>\n\n\n\nint pthread_rwlockattr_destroy(pthread_rwlockattr_t *attr);\n\nint pthread_rwlockattr_init(pthread_rwlockattr_t *attr);";
+html_errno "pthread_rwlockattr_destroy" "[ENOMEM]": "Insufficient memory exists to initialize the read-write lock attributes object.";
+html_clause "pthread_rwlockattr_destroy#1" "The pthread_rwlockattr_destroy() function shall destroy a read-write lock attributes object.";
+html_clause "pthread_rwlockattr_destroy#2" "The pthread_rwlockattr_init() function shall initialize a read-write lock attributes object attr with the default value for all of the attributes defined by the implementation.";
+html_clause "pthread_rwlockattr_destroy#3" "After a read-write lock attributes object has been used to initialize one or more read-write locks, any function affecting the attributes object (including destruction) shall not affect any previously initialized read-write locks.";

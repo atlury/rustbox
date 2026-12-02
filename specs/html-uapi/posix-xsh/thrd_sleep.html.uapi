@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_sleep.html
+html_synopsis "thrd_sleep" "#include <threads.h>\n\n\n\nint thrd_sleep(const struct timespec *duration,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct timespec *remaining);";
+html_errno "thrd_sleep" "[EINTR]": "The thrd_sleep() function was interrupted by a signal.";
+html_errno "thrd_sleep" "[EINVAL]": "The duration argument specified a nanosecond value less than zero or greater than or equal to 1000 million.";
+html_clause "thrd_sleep#1" "The thrd_sleep() function shall suspend execution of the calling thread until either the interval specified by duration has elapsed or a signal is delivered to the calling thread whose action is to invoke a signal-catching function or to terminate the process.";
+html_clause "thrd_sleep#2" "If interrupted by a signal and the remaining argument is not null, the amount of time remaining (the requested interval minus the time actually slept) shall be stored in the interval it points to.";
+html_clause "thrd_sleep#3" "But, except for the case of being interrupted by a signal, the suspension time shall not be less than that specified, as measured by the system clock TIME_UTC.";

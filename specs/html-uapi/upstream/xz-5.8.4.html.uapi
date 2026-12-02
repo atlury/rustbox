@@ -1,0 +1,26 @@
+# Mechanical HTML specification denominator for xz-5.8.4
+html_synopsis lzmainfo "lzmainfo [--help] [--version] [file...]";
+html_exit lzmainfo "0" "All is good.";
+html_exit lzmainfo "1" "An error occurred.";
+html_synopsis xzdec "xzdec [option...] [file...] lzmadec [option...] [file...]";
+html_opt xzdec -d,--decompress,--uncompress noarg "-d, --decompress, --uncompress" "Ignored for xz(1) compatibility. xzdec supports only decompression.";
+html_opt xzdec -k,--keep noarg "-k, --keep" "Ignored for xz(1) compatibility. xzdec never creates or removes any files.";
+html_opt xzdec -c,--stdout,--to-stdout noarg "-c, --stdout, --to-stdout" "Ignored for xz(1) compatibility. xzdec always writes the decompressed data to standard output.";
+html_opt xzdec -q,--quiet noarg "-q, --quiet" "Specifying this once does nothing since xzdec never displays any warnings or notices. Specify this twice to suppress errors.";
+html_opt xzdec -Q,--no-warn noarg "-Q, --no-warn" "Ignored for xz(1) compatibility. xzdec never uses the exit status 2.";
+html_opt xzdec -h,--help noarg "-h, --help" "Display a help message and exit successfully.";
+html_opt xzdec -V,--version noarg "-V, --version" "Display the version number of xzdec and liblzma.";
+html_exit xzdec "0" "All was good.";
+html_exit xzdec "1" "An error occurred.";
+html_synopsis xzdiff "xzcmp [option...] file1 [file2] xzdiff ... lzcmp ... (DEPRECATED) lzdiff ... (DEPRECATED)";
+html_clause xzdiff "xzdiff:DESCRIPTION#1" "If only one filename is provided, file1 must have a suffix of a supported compression format and the name for file2 is assumed to be file1 with the compression format suffix removed.";
+html_synopsis xzgrep "xzgrep [option...] [pattern_list] [file...] xzegrep ... xzfgrep ... lzgrep ... (DEPRECATED) lzegrep ... (DEPRECATED) lzfgrep ... (DEPRECATED)";
+html_exit xzgrep "0" "At least one match was found from at least one of the input files. No errors occurred.";
+html_exit xzgrep "1" "No matches were found from any of the input files. No errors occurred.";
+html_exit xzgrep ">1" "One or more errors occurred. It is unknown if matches were found.";
+html_env xzgrep "GREP" "If GREP is set to a non-empty value, it is used instead of grep, grep -E, or grep -F.";
+html_synopsis xzless "xzless [file...] lzless [file...] (DEPRECATED)";
+html_env xzless "LESSMETACHARS" "A list of characters special to the shell. Set by xzless unless it is already set in the environment.";
+html_env xzless "LESSOPEN" "Set to a command line to invoke the xz(1) decompressor for preprocessing the input files to less(1).";
+html_synopsis xzmore "xzmore [file...] lzmore [file...] (DEPRECATED)";
+html_env xzmore "PAGER" "If PAGER is set, its value is used as the pager instead of more(1).";

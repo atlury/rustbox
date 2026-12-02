@@ -1,0 +1,14 @@
+# POSIX.1-2024 XBD HTML denominator: sys_ipc.h.html
+html_synopsis "sys_ipc.h" "[XSI]  #include <sys/ipc.h>";
+html_symbol "sys_ipc.h" "IPC_CREAT": "Create entry if key does not exist.";
+html_symbol "sys_ipc.h" "IPC_EXCL": "Fail if key exists.";
+html_symbol "sys_ipc.h" "IPC_NOWAIT": "Error if request would need to wait.";
+html_symbol "sys_ipc.h" "IPC_PRIVATE": "Private key.";
+html_symbol "sys_ipc.h" "IPC_RMID": "Remove identifier.";
+html_symbol "sys_ipc.h" "IPC_SET": "Set options.";
+html_symbol "sys_ipc.h" "IPC_STAT": "Get options.";
+html_clause "sys_ipc.h#1" "The <sys/ipc.h> header shall define the ipc_perm structure, which shall include the following members: uid_t uid Owner's user ID.";
+html_clause "sys_ipc.h#2" "The <sys/ipc.h> header shall define the uid_t, gid_t, mode_t, and key_t types as described in <sys/types.h>.";
+html_clause "sys_ipc.h#3" "The <sys/ipc.h> header shall define the following symbolic constants.";
+html_clause "sys_ipc.h#4" "The following shall be declared as a function and may also be defined as a macro.";
+html_clause "sys_ipc.h#5" "A function prototype shall be provided.";

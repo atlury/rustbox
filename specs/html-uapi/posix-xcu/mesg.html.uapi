@@ -1,0 +1,16 @@
+# POSIX.1-2024 XCU HTML denominator: mesg.html
+html_synopsis mesg "mesg [y|n]";
+html_env mesg "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env mesg "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env mesg "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env mesg "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written (by mesg) to standard error.";
+html_env mesg "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit mesg "0" "Receiving messages is allowed.";
+html_exit mesg "1" "Receiving messages is not allowed.";
+html_exit mesg ">1" "An error occurred.";
+html_subcmd mesg "y" "Grant permission to other users to send messages to the terminal device.";
+html_subcmd mesg "n" "Deny permission to other users to send messages to the terminal device.";
+html_clause mesg "mesg:DESCRIPTION#1" "The mesg utility shall control whether other users are allowed to send messages via write, talk, or other utilities to a terminal device.";
+html_clause mesg "mesg:DESCRIPTION#2" "The terminal device affected shall be determined by searching for the first terminal in the sequence of devices associated with standard input, standard output, and standard error, respectively.";
+html_clause mesg "mesg:DESCRIPTION#3" "With no arguments, mesg shall report the current state without changing it.";
+html_clause mesg "mesg:OPERANDS#1" "The following operands shall be supported in the POSIX locale: y Grant permission to other users to send messages to the terminal device.";

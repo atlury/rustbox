@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: csinf.html
+html_synopsis "csinf" "#include <complex.h>\n\n\n\ndouble complex csin(double complex z);\n\nfloat complex csinf(float complex z);\n\nlong double complex csinl(long double complex z);";
+html_clause "csinf#1" "These functions shall compute the complex sine of z.";

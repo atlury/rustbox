@@ -1,0 +1,21 @@
+# POSIX.1-2024 XBD HTML denominator: poll.h.html
+html_synopsis "poll.h" "#include <poll.h>";
+html_symbol "poll.h" "nfds_t": "An unsigned integer type used for the number of file descriptors.";
+html_symbol "poll.h" "POLLIN": "Data other than high-priority data may be read without blocking.";
+html_symbol "poll.h" "POLLRDNORM": "Normal data may be read without blocking.";
+html_symbol "poll.h" "POLLRDBAND": "Priority data may be read without blocking.";
+html_symbol "poll.h" "POLLPRI": "High priority data may be read without blocking.";
+html_symbol "poll.h" "POLLOUT": "Normal data may be written without blocking.";
+html_symbol "poll.h" "POLLWRNORM": "Equivalent to POLLOUT.";
+html_symbol "poll.h" "POLLWRBAND": "Priority data may be written.";
+html_symbol "poll.h" "POLLERR": "An error has occurred (revents only).";
+html_symbol "poll.h" "POLLHUP": "Device has been disconnected (revents only).";
+html_symbol "poll.h" "POLLNVAL": "Invalid fd member (revents only).";
+html_clause "poll.h#1" "The <poll.h> header shall define the pollfd structure, which shall include at least the following members: int fd The following descriptor being polled.";
+html_clause "poll.h#2" "The <poll.h> header shall define the following type through typedef: nfds_t An unsigned integer type used for the number of file descriptors.";
+html_clause "poll.h#3" "The implementation shall support one or more programming environments in which the width of nfds_t is no greater than the width of type long.";
+html_clause "poll.h#4" "The <poll.h> header shall define the sigset_t type as described in <signal.h>.";
+html_clause "poll.h#5" "The <poll.h> header shall define the timespec structure as described in <time.h>.";
+html_clause "poll.h#6" "The <poll.h> header shall define the following symbolic constants, zero or more of which may be OR'ed together to form the events or revents members in the pollfd structure: POLLIN Data other than high-priority data may be read without blocking.";
+html_clause "poll.h#7" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "poll.h#8" "Function prototypes shall be provided.";

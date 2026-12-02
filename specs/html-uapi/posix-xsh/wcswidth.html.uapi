@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: wcswidth.html
+html_synopsis "wcswidth" "[XSI]  #include <wchar.h>\n\n\n\nint wcswidth(const wchar_t *pwcs, size_t n);";
+html_clause "wcswidth#1" "The wcswidth() function shall determine the number of column positions required for n wide-character codes (or fewer than n wide-character codes if a null wide-character code is encountered before n wide-character codes are exhausted) in the string pointed to ";
+html_clause "wcswidth#2" "The wcswidth() function shall not change the setting of errno on valid input.";

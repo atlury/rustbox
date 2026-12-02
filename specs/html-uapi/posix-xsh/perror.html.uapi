@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: perror.html
+html_synopsis "perror" "#include <stdio.h>\n\n\n\nvoid perror(const char *s);";
+html_clause "perror#1" "The perror() function shall map the error number accessed through the symbol errno to a language-dependent error message, which shall be written to the standard error stream as follows: First (if s is not a null pointer and the character pointed to by s is not";
+html_clause "perror#2" "The contents of the error message strings shall be the same as those returned by strerror() with argument errno.";
+html_clause "perror#3" "[CX] The perror() function shall mark for update the last data modification and last file status change timestamps of the file associated with the standard error stream at some time between its successful completion and exit(), abort(), or the completion of ff";
+html_clause "perror#4" "The perror() function shall not change the orientation of the standard error stream.";
+html_clause "perror#5" "On error, perror() shall set the error indicator for the stream to which stderr points, and shall set errno to indicate the error.";

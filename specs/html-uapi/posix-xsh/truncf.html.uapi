@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: truncf.html
+html_synopsis "truncf" "#include <math.h>\n\n\n\ndouble trunc(double x);\n\nfloat truncf(float x);\n\nlong double truncl(long double x);";
+html_clause "truncf#1" "These functions shall round their argument to the integer value, in floating format, nearest to but no larger in magnitude than the argument.";

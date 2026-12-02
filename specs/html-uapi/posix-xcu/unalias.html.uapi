@@ -1,0 +1,16 @@
+# POSIX.1-2024 XCU HTML denominator: unalias.html
+html_synopsis unalias "unalias alias-name...\n\n\n\nunalias -a";
+html_opt unalias -a noarg "-a" "Remove all alias definitions from the current shell execution environment.";
+html_env unalias "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env unalias "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env unalias "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env unalias "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env unalias "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit unalias "0" "Successful completion.";
+html_exit unalias ">0" "One of the alias-name operands specified did not represent a valid alias definition, or an error occurred.";
+html_subcmd unalias "alias-name" "The name of an alias to be removed.";
+html_clause unalias "unalias:DESCRIPTION#1" "The unalias utility shall remove the definition for each alias name specified.";
+html_clause unalias "unalias:DESCRIPTION#2" "The aliases shall be removed from the current shell execution environment; see 2.13 Shell Execution Environment.";
+html_clause unalias "unalias:OPTIONS#1" "The unalias utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause unalias "unalias:OPTIONS#2" "The following option shall be supported: -a Remove all alias definitions from the current shell execution environment.";
+html_clause unalias "unalias:OPERANDS#1" "The following operand shall be supported: alias-name The name of an alias to be removed.";

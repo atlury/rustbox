@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_setcanceltype.html
+html_synopsis "pthread_setcanceltype" "#include <pthread.h>\n\n\n\nint pthread_setcancelstate(int state, int *oldstate);\n\nint pthread_setcanceltype(int type, int *oldtype);\n\nvoid pthread_testcancel(void);";
+html_errno "pthread_setcanceltype" "[EINVAL]": "The specified state is not PTHREAD_CANCEL_ENABLE or PTHREAD_CANCEL_DISABLE.";
+html_errno "pthread_setcanceltype" "[EINVAL]": "The specified type is not PTHREAD_CANCEL_DEFERRED or PTHREAD_CANCEL_ASYNCHRONOUS.";
+html_clause "pthread_setcanceltype#1" "The pthread_setcancelstate() function shall atomically both set the calling thread's cancelability state to the indicated state and return the previous cancelability state at the location referenced by oldstate.";
+html_clause "pthread_setcanceltype#2" "The pthread_setcanceltype() function shall atomically both set the calling thread's cancelability type to the indicated type and return the previous cancelability type at the location referenced by oldtype.";
+html_clause "pthread_setcanceltype#3" "The cancelability state and type of any newly created threads, including the thread in which main() was first invoked, shall be PTHREAD_CANCEL_ENABLE and PTHREAD_CANCEL_DEFERRED respectively.";
+html_clause "pthread_setcanceltype#4" "The pthread_testcancel() function shall create a cancellation point in the calling thread.";
+html_clause "pthread_setcanceltype#5" "The pthread_testcancel() function shall have no effect if cancelability is disabled.";
+html_clause "pthread_setcanceltype#6" "The pthread_setcancelstate() function shall be async-signal-safe.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: cimag.html
+html_synopsis "cimag" "#include <complex.h>\n\n\n\ndouble cimag(double complex z);\n\nfloat cimagf(float complex z);\n\nlong double cimagl(long double complex z);";
+html_clause "cimag#1" "These functions shall compute the imaginary part of z.";

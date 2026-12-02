@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: longjmp.html
+html_synopsis "longjmp" "#include <setjmp.h>\n\n\n\n_Noreturn void longjmp(jmp_buf env, int val);";
+html_clause "longjmp#1" "The longjmp() function shall restore the environment saved by the most recent invocation of setjmp() in the same process, with the corresponding jmp_buf argument.";

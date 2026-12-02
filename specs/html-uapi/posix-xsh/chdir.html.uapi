@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: chdir.html
+html_synopsis "chdir" "#include <unistd.h>\n\n\n\nint chdir(const char *path);";
+html_errno "chdir" "[EACCES]": "Search permission is denied for any component of the pathname.";
+html_errno "chdir" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "chdir" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "chdir" "[ENOENT]": "A component of path does not name an existing directory or path is an empty string.";
+html_errno "chdir" "[ENOTDIR]": "A component of the pathname names an existing file that is neither a directory nor a symbolic link to a directory.";
+html_errno "chdir" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "chdir" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "chdir#1" "The chdir() function shall cause the directory named by the pathname pointed to by the path argument to become the current working directory; that is, the starting point for path searches for pathnames not beginning with '/'.";

@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: log1pf.html
+html_synopsis "log1pf" "#include <math.h>\n\n\n\ndouble log1p(double x);\n\nfloat log1pf(float x);\n\nlong double log1pl(long double x);";
+html_errno "log1pf" "Domain Error": "The finite value of x is less than -1, [MX] or x is -Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errh";
+html_errno "log1pf" "Pole Error": "The value of x is -1. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "log1pf" "Range Error": "[MX] The value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCE";
+html_clause "log1pf#1" "These functions shall compute loge(1.0 + x).";

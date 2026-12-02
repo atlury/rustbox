@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: signbit.html
+html_synopsis "signbit" "#include <math.h>\n\n\n\nint signbit(real-floating x);";
+html_clause "signbit#1" "The signbit() macro shall determine whether the sign of its argument value is negative.";

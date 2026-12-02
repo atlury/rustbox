@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: remove.html
+html_synopsis "remove" "#include <stdio.h>\n\n\n\nint remove(const char *path);";
+html_clause "remove#1" "The remove() function shall cause the file named by the pathname pointed to by path to be no longer accessible by that name.";
+html_clause "remove#2" "A subsequent attempt to open that file using that name shall fail, unless it is created anew.";
+html_clause "remove#3" "[CX] If path does not name a directory, remove(path) shall be equivalent to unlink(path).";
+html_clause "remove#4" "If path names a directory, remove(path) shall be equivalent to rmdir(path).";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: if_nametoindex.html
+html_synopsis "if_nametoindex" "#include <net/if.h>\n\n\n\nunsigned if_nametoindex(const char *ifname);";
+html_clause "if_nametoindex#1" "The if_nametoindex() function shall return the interface index corresponding to name ifname.";

@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: abort.html
+html_synopsis "abort" "#include <stdlib.h>\n\n\n\n_Noreturn void abort(void);";
+html_clause "abort#1" "The abort() function shall cause abnormal process termination to occur, unless a SIGABRT signal that it generates is caught and the signal handler does not return.";
+html_clause "abort#2" "[CX] The abnormal termination processing shall include the default actions defined for SIGABRT and may include an attempt to effect fclose() on all open streams.";
+html_clause "abort#3" "The SIGABRT signal shall be sent to the calling [CX] thread as if by means of raise() with the argument SIGABRT.";
+html_clause "abort#4" "If a second signal is sent and it does not terminate the process, the behavior is unspecified, except that the abort() call shall not return.";
+html_clause "abort#5" "[CX] The status made available to wait(), waitid(), or waitpid() by abort() shall be that of a process terminated by the SIGABRT signal.";
+html_clause "abort#6" "The abort() function shall override blocking or ignoring the SIGABRT signal.";

@@ -1,0 +1,2 @@
+# POSIX.1-2024 XBD HTML denominator: V1_chap14.html
+html_clause "V1_chap14#1" "Each function in the System Interfaces volume of POSIX.1-2024 specifies the headers that an application shall include in order to use that function.";

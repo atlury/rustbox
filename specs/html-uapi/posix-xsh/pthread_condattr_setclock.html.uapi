@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_condattr_setclock.html
+html_synopsis "pthread_condattr_setclock" "#include <pthread.h>\n\n\n\nint pthread_condattr_getclock(const pthread_condattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 clockid_t *restrict clock_id);\n\nint pthread_condattr_setclock(pthread_condattr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 clockid_t clock_id);";
+html_errno "pthread_condattr_setclock" "[EINVAL]": "The value specified by clock_id does not refer to a known clock, or is a CPU-time clock.";
+html_clause "pthread_condattr_setclock#1" "The pthread_condattr_getclock() function shall obtain the value of the clock attribute from the attributes object referenced by attr.";
+html_clause "pthread_condattr_setclock#2" "The pthread_condattr_setclock() function shall set the clock attribute in an initialized attributes object referenced by attr.";
+html_clause "pthread_condattr_setclock#3" "If pthread_condattr_setclock() is called with a clock_id argument that refers to a CPU-time clock, the call shall fail.";
+html_clause "pthread_condattr_setclock#4" "The clock attribute is the clock ID of the clock that shall be used to measure the timeout service of pthread_cond_timedwait().";
+html_clause "pthread_condattr_setclock#5" "The default value of the clock attribute shall refer to the system clock.";
+html_clause "pthread_condattr_setclock#6" "The clock attribute shall have no effect on the pthread_cond_clockwait() function.";

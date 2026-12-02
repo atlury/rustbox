@@ -1,0 +1,21 @@
+# POSIX.1-2024 XSH HTML denominator: msgrcv.html
+html_synopsis "msgrcv" "[XSI]  #include <sys/msg.h>\n\n\n\nssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long\nmsgtyp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int msgflg);";
+html_errno "msgrcv" "[E2BIG]": "The value of mtext is greater than msgsz and (msgflg & MSG_NOERROR) is 0.";
+html_errno "msgrcv" "[EACCES]": "Operation permission is denied to the calling process; see 2.7 XSI Interprocess Communication.";
+html_errno "msgrcv" "[EIDRM]": "The message queue identifier msqid is removed from the system.";
+html_errno "msgrcv" "[EINTR]": "The msgrcv() function was interrupted by a signal.";
+html_errno "msgrcv" "[EINVAL]": "msqid is not a valid message queue identifier.";
+html_errno "msgrcv" "[ENOMSG]": "The queue does not contain a message of the desired type and (msgflg & IPC_NOWAIT) is non-zero.";
+html_clause "msgrcv#1" "The msgrcv() function shall read a message from the queue associated with the message queue identifier specified by msqid and place it in the user-defined buffer pointed to by msgp.";
+html_clause "msgrcv#2" "The application shall ensure that the argument msgp points to a user-defined buffer that contains first a field of type long specifying the type of the message, and then a data portion that holds the data bytes of the message.";
+html_clause "msgrcv#3" "The received message shall be truncated to msgsz bytes if it is larger than msgsz and (msgflg & MSG_NOERROR) is non-zero.";
+html_clause "msgrcv#4" "The truncated part of the message shall be lost and no indication of the truncation shall be given to the calling process.";
+html_clause "msgrcv#5" "The argument msgtyp specifies the type of message requested as follows: If msgtyp is 0, the first message on the queue shall be received.";
+html_clause "msgrcv#6" "If msgtyp is greater than 0, the first message of type msgtyp shall be received.";
+html_clause "msgrcv#7" "If msgtyp is less than 0, the first message of the lowest type that is less than or equal to the absolute value of msgtyp shall be received.";
+html_clause "msgrcv#8" "These are as follows: If (msgflg & IPC_NOWAIT) is non-zero, the calling thread shall return immediately with a return value of -1 and errno set to [ENOMSG].";
+html_clause "msgrcv#9" "If (msgflg & IPC_NOWAIT) is 0, the calling thread shall suspend execution until one of the following occurs: A message of the desired type is placed on the queue.";
+html_clause "msgrcv#10" "The message queue identifier msqid is removed from the system; when this occurs, errno shall be set to [EIDRM] and -1 shall be returned.";
+html_clause "msgrcv#11" "Upon successful completion, the following actions are taken with respect to the data structure associated with msqid: msg_qnum shall be decremented by 1.";
+html_clause "msgrcv#12" "msg_lrpid shall be set to the process ID of the calling process.";
+html_clause "msgrcv#13" "msg_rtime shall be set to the current time, as described in 2.7.1 IPC General Description.";

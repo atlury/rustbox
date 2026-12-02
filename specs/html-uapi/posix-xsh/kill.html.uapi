@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: kill.html
+html_synopsis "kill" "[CX]  #include <signal.h>\n\n\n\nint kill(pid_t pid, int sig);";
+html_errno "kill" "[EINVAL]": "The value of the sig argument is an invalid or unsupported signal number.";
+html_errno "kill" "[EPERM]": "The process does not have permission to send the signal to any receiving process.";
+html_errno "kill" "[ESRCH]": "No process or process group can be found corresponding to that specified by pid.";
+html_clause "kill#1" "The kill() function shall send a signal to a process or a group of processes specified by pid.";
+html_clause "kill#2" "For a process to have permission to send a signal to a process designated by pid, unless the sending process has appropriate privileges, the real or effective user ID of the sending process shall match the real or saved set-user-ID of the receiving process.";
+html_clause "kill#3" "If pid is greater than 0, sig shall be sent to the process whose process ID is equal to pid.";
+html_clause "kill#4" "If pid is 0, sig shall be sent to all processes (excluding an unspecified set of system processes) whose process group ID is equal to the process group ID of the sender, and for which the process has permission to send a signal.";
+html_clause "kill#5" "If pid is -1, sig shall be sent to all processes (excluding an unspecified set of system processes) for which the process has permission to send that signal.";
+html_clause "kill#6" "If pid is negative, but not -1, sig shall be sent to all processes (excluding an unspecified set of system processes) whose process group ID is equal to the absolute value of pid, and for which the process has permission to send a signal.";
+html_clause "kill#7" "If the value of pid causes sig to be generated for the sending process, and if sig is not blocked for the calling thread and if no other thread has sig unblocked or is waiting in a sigwait() function for sig, either sig or at least one pending unblocked signal";
+html_clause "kill#8" "The user ID tests described above shall not be applied when sending SIGCONT to a process that is a member of the same session as the sending process.";
+html_clause "kill#9" "If kill() fails, no signal shall be sent.";

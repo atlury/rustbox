@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: cos.html
+html_synopsis "cos" "#include <math.h>\n\n\n\ndouble cos(double x);\n\nfloat cosf(float x);\n\nlong double cosl(long double x);";
+html_errno "cos" "Domain Error": "[MX] The x argument is \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is ";
+html_clause "cos#1" "These functions shall compute the cosine of their argument x, measured in radians.";

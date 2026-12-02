@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: j1.html
+html_synopsis "j1" "[XSI]  #include <math.h>\n\n\n\ndouble j0(double x);\n\ndouble j1(double x);\n\ndouble jn(int n, double x);";
+html_errno "j1" "Range Error": "The value of x was too large in magnitude, or an underflow occurred. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expressi";
+html_clause "j1#1" "The j0(), j1(), and jn() functions shall compute Bessel functions of x of the first kind of orders 0, 1, and n, respectively.";

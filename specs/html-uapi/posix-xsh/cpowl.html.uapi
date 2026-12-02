@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: cpowl.html
+html_synopsis "cpowl" "#include <complex.h>\n\n\n\ndouble complex cpow(double complex x, double complex y);\n\nfloat complex cpowf(float complex x, float complex y);\n\nlong double complex cpowl(long double complex x,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 long double complex y);";
+html_clause "cpowl#1" "These functions shall compute the complex power function xy, with a branch cut for the first parameter along the negative real axis.";
+html_clause "cpowl#2" "[MXC] These functions shall raise floating-point exceptions if appropriate for the calculation of the parts of the result, and may also raise spurious floating-point exceptions.";

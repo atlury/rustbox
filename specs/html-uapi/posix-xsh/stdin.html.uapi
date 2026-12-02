@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: stdin.html
+html_synopsis "stdin" "#include <stdio.h>\n\n\n\nextern FILE *stderr, *stdin, *stdout;";
+html_clause "stdin#1" "The fopen() function shall create certain descriptive data for a stream and return a pointer to designate the stream in all further transactions.";
+html_clause "stdin#2" "At program start-up, three streams shall be predefined and already open: stdin (standard input, for conventional input) for reading, stdout (standard output, for conventional output) for writing, and stderr (standard error, for diagnostic output) for writing.";
+html_clause "stdin#3" "When opened, stderr shall not be fully buffered; stdin and stdout shall be fully buffered if and only if [CX] the file descriptor associated with the stream is determined not to be associated with an interactive device.";
+html_clause "stdin#4" "[CX] The following symbolic values in <unistd.h> define the file descriptors that shall be associated with the C-language stdin, stdout, and stderr when the application is started: STDIN_FILENO Standard input value, stdin.";

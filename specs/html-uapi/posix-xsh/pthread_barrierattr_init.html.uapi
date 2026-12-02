@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_barrierattr_init.html
+html_synopsis "pthread_barrierattr_init" "#include <pthread.h>\n\n\n\nint pthread_barrierattr_destroy(pthread_barrierattr_t *attr);\n\nint pthread_barrierattr_init(pthread_barrierattr_t *attr);";
+html_errno "pthread_barrierattr_init" "[ENOMEM]": "Insufficient memory exists to initialize the barrier attributes object.";
+html_clause "pthread_barrierattr_init#1" "The pthread_barrierattr_destroy() function shall destroy a barrier attributes object.";
+html_clause "pthread_barrierattr_init#2" "The pthread_barrierattr_init() function shall initialize a barrier attributes object attr with the default value for all of the attributes defined by the implementation.";
+html_clause "pthread_barrierattr_init#3" "After a barrier attributes object has been used to initialize one or more barriers, any function affecting the attributes object (including destruction) shall not affect any previously initialized barrier.";

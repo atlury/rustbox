@@ -1,0 +1,9 @@
+# POSIX.1-2024 XBD HTML denominator: locale.h.html
+html_synopsis "locale.h" "#include <locale.h>";
+html_clause "locale.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "locale.h#2" "The <locale.h> header shall define the lconv structure, which shall include at least the following members.";
+html_clause "locale.h#3" "(See the definitions of LC_MONETARY in 7.3.3 LC_MONETARY and 7.3.4 LC_NUMERIC.) char *currency_symbol char *decimal_point char frac_digits char *grouping char *int_curr_symbol char int_frac_digits char int_n_cs_precedes char int_n_sep_by_space char int_n_sign_";
+html_clause "locale.h#4" "[CX] The <locale.h> header shall contain at least the following macros representing bitmasks for use with the newlocale() function for each supported locale category: LC_COLLATE_MASK LC_CTYPE_MASK LC_MESSAGES_MASK LC_MONETARY_MASK LC_NUMERIC_MASK LC_TIME_MASK ";
+html_clause "locale.h#5" "The <locale.h> header shall define the locale_t type, representing a locale object.";
+html_clause "locale.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "locale.h#7" "Function prototypes shall be provided for use with ISO C standard compilers.";

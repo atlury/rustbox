@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: ffsl.html
+html_synopsis "ffsl" "[XSI]  #include <strings.h>\n\n\n\nint ffs(int i);\n\nint ffsl(long i);\n\nint ffsll(long long i);";
+html_clause "ffsl#1" "The ffs(), ffsl(), and ffsll() functions shall find the first bit set (beginning with the least significant bit) in i, and return the index of that bit.";

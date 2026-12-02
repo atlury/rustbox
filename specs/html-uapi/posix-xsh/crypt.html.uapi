@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: crypt.html
+html_synopsis "crypt" "[XSI]  #include <unistd.h>\n\n\n\nchar *crypt(const char *key, const char *salt);";
+html_errno "crypt" "[ENOSYS]": "The functionality is not supported on this implementation.";
+html_clause "crypt#1" "The salt argument shall be a string of at least two bytes in length not including the null character chosen from the set: a b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 .";

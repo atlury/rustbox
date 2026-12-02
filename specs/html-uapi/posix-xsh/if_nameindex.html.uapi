@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: if_nameindex.html
+html_synopsis "if_nameindex" "#include <net/if.h>\n\n\n\nstruct if_nameindex *if_nameindex(void);";
+html_errno "if_nameindex" "[ENOBUFS]": "Insufficient resources are available to complete the function.";
+html_clause "if_nameindex#1" "The if_nameindex() function shall return an array of if_nameindex structures, one structure per interface.";

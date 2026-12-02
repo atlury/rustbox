@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_load.html
+html_synopsis "atomic_load" "#include <stdatomic.h>\n\n\n C atomic_load(const volatile A *object);\n C atomic_load_explicit(const\nvolatile A *object, memory_order order);";
+html_clause "atomic_load#1" "The atomic_load_explicit() generic function shall atomically obtain the value pointed to by object.";
+html_clause "atomic_load#2" "Memory shall be affected according to the value of order, which the application shall ensure is not memory_order_release nor memory_order_acq_rel.";
+html_clause "atomic_load#3" "The atomic_load() generic function shall be equivalent to atomic_load_explicit() called with order set to memory_order_seq_cst.";

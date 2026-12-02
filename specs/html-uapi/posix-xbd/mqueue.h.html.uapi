@@ -1,0 +1,11 @@
+# POSIX.1-2024 XBD HTML denominator: mqueue.h.html
+html_synopsis "mqueue.h" "[MSG]  #include <mqueue.h>";
+html_clause "mqueue.h#1" "The <mqueue.h> header shall define the mqd_t type, which is used for message queue descriptors.";
+html_clause "mqueue.h#2" "The <mqueue.h> header shall define the size_t and ssize_t types as described in <sys/types.h>.";
+html_clause "mqueue.h#3" "The <mqueue.h> header shall define the struct timespec structure as described in <time.h>.";
+html_clause "mqueue.h#4" "The tag sigevent shall be declared as naming an incomplete structure type, the contents of which are described in the <signal.h> header.";
+html_clause "mqueue.h#5" "The <mqueue.h> header shall define the mq_attr structure, which is used in getting and setting the attributes of a message queue.";
+html_clause "mqueue.h#6" "An mq_attr structure shall have at least the following fields: long mq_flags Message queue flags.";
+html_clause "mqueue.h#7" "The <mqueue.h> header shall define O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, and O_NONBLOCK as described in <fcntl.h>.";
+html_clause "mqueue.h#8" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "mqueue.h#9" "Function prototypes shall be provided.";

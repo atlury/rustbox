@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: wcsncpy.html
+html_synopsis "wcsncpy" "#include <wchar.h>\n\n\n\n[CX]  wchar_t *wcpncpy(wchar_t restrict *ws1, const wchar_t *restrict\nws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);\n\n\nwchar_t *wcsncpy(wchar_t *restrict ws1, const wchar_t *restrict ws2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n);";
+html_clause "wcsncpy#1" "The [CX] wcpncpy() and wcsncpy() functions shall copy not more than n wide-character codes (wide-character codes that follow a null wide-character code are not copied) from the array pointed to by ws2 to the array pointed to by ws1.";
+html_clause "wcsncpy#2" "If the array pointed to by ws2 is a wide-character string that is shorter than n wide-character codes, null wide-character codes shall be appended to the copy in the array pointed to by ws1, until n wide-character codes in all are written.";
+html_clause "wcsncpy#3" "[CX] The wcsncpy() and wcpncpy() functions shall not change the setting of errno on valid input.";

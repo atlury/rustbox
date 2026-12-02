@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: killpg.html
+html_synopsis "killpg" "[XSI]  #include <signal.h>\n\n\n\nint killpg(pid_t pgrp, int sig);";
+html_clause "killpg#1" "The killpg() function shall send the signal specified by sig to the process group specified by pgrp.";
+html_clause "killpg#2" "If pgrp is greater than 1, killpg(pgrp, sig) shall be equivalent to kill(-pgrp, sig).";

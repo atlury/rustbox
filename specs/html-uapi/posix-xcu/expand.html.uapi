@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: expand.html
+html_synopsis expand "expand [-t tablist] [file...]";
+html_opt expand -t reqarg "-t tablist" "Specify the tab stops. The application shall ensure that the argument tablist consists of either a single positive decimal integer or a list of tabstops. If a single number is given, tabs shall be set that number of column positions apart i";
+html_env expand "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env expand "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env expand "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files), the processing";
+html_env expand "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env expand "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit expand "0" "Successful completion";
+html_exit expand ">0" "An error occurred.";
+html_subcmd expand "file" "The pathname of a text file to be used as input.";
+html_clause expand "expand:DESCRIPTION#1" "The expand utility shall write files or the standard input to the standard output with <tab> characters replaced with one or more <space> characters needed to pad to the next tab stop.";
+html_clause expand "expand:DESCRIPTION#2" "Any <backspace> characters shall be copied to the output and cause the column position count for tab stop calculations to be decremented; the column position count shall not be decremented below zero.";
+html_clause expand "expand:OPTIONS#1" "The expand utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause expand "expand:OPTIONS#2" "The following option shall be supported: -t tablist Specify the tab stops.";
+html_clause expand "expand:OPTIONS#3" "The application shall ensure that the argument tablist consists of either a single positive decimal integer or a list of tabstops.";
+html_clause expand "expand:OPTIONS#4" "If a single number is given, tabs shall be set that number of column positions apart instead of the default 8.";
+html_clause expand "expand:OPTIONS#5" "If a list of tabstops is given, the application shall ensure that it consists of a list of two or more positive decimal integers, separated by <blank> or <comma> characters, in ascending order.";
+html_clause expand "expand:OPTIONS#6" "The <tab> characters shall be set at those specific column positions.";
+html_clause expand "expand:OPTIONS#7" "Each tab stop N shall be an integer value greater than zero, and the list is in strictly ascending order.";
+html_clause expand "expand:OPTIONS#8" "This is taken to mean that, from the start of a line of output, tabbing to position N shall cause the next character output to be in the (N+1)th column position on that line.";
+html_clause expand "expand:OPTIONS#9" "In the event of expand having to process a <tab> at a position beyond the last of those specified in a multiple tab-stop list, the <tab> shall be replaced by a single <space> in the output.";
+html_clause expand "expand:OPERANDS#1" "The following operand shall be supported: file The pathname of a text file to be used as input.";
+html_clause expand "expand:CONSEQUENCES OF ERRORS#1" "The expand utility shall terminate with an error message and non-zero exit status upon encountering difficulties accessing one of the file operands.";

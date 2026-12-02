@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: ftell.html
+html_synopsis "ftell" "#include <stdio.h>\n\n\n\nlong ftell(FILE *stream);\n\n[CX]  off_t ftello(FILE *stream);";
+html_errno "ftell" "[EBADF]": "[CX] The file descriptor underlying stream is not an open file descriptor.";
+html_errno "ftell" "[EOVERFLOW]": "[CX] For ftell(), the current file offset cannot be represented correctly in an object of type long.";
+html_errno "ftell" "[EOVERFLOW]": "[CX] For ftello(), the current file offset cannot be represented correctly in an object of type off_t.";
+html_errno "ftell" "[ESPIPE]": "[CX] The file descriptor underlying stream is associated with a pipe, FIFO, or socket.";
+html_clause "ftell#1" "The ftell() function shall obtain the current value of the file-position indicator for the stream pointed to by stream.";
+html_clause "ftell#2" "The ftell() function shall not change the setting of errno if successful.";
+html_clause "ftell#3" "[CX] The ftello() function shall be equivalent to ftell(), except that the return value is of type off_t and the ftello() function may change the setting of errno if successful.";

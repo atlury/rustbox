@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: cxref.html
+html_synopsis cxref "[XSI]  cxref [-cs] [-o file] [-w num]\n[-D name[=def]]... [-I dir]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-U name]... file...";
+html_opt cxref -c noarg "-c" "Write a combined cross-reference of all input files.";
+html_opt cxref -s noarg "-s" "Operate silently; do not print input filenames.";
+html_opt cxref -o reqarg "-o file" "Direct output to named file.";
+html_opt cxref -w reqarg "-w num" "Format output no wider than num (decimal) columns. This option defaults to 80 if num is not specified or is less than 51.";
+html_opt cxref -D noarg "-D" "Equivalent to c17.";
+html_opt cxref -I noarg "-I" "Equivalent to c17.";
+html_opt cxref -U noarg "-U" "Equivalent to c17.";
+html_env cxref "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cxref "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cxref "LC_COLLATE" "Determine the locale for the ordering of the output.";
+html_env cxref "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env cxref "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env cxref "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit cxref "0" "Successful completion.";
+html_exit cxref ">0" "An error occurred.";
+html_subcmd cxref "file" "A pathname of a C-language source file.";
+html_clause cxref "cxref:DESCRIPTION#1" "The cxref utility shall analyze a collection of C-language files and attempt to build a cross-reference table.";
+html_clause cxref "cxref:DESCRIPTION#2" "Information from #define lines shall be included in the symbol table.";
+html_clause cxref "cxref:DESCRIPTION#3" "A sorted listing shall be written to standard output of all symbols (auto, static, and global) in each file separately, or with the -c option, in combination.";
+html_clause cxref "cxref:DESCRIPTION#4" "Each symbol shall contain an <asterisk> before the declaring reference.";
+html_clause cxref "cxref:OPTIONS#1" "The cxref utility shall conform to XBD 12.2 Utility Syntax Guidelines, except that the order of the -D, -I, and -U options (which are identical to their interpretation by c17) is significant.";
+html_clause cxref "cxref:OPTIONS#2" "The following options shall be supported: -c Write a combined cross-reference of all input files.";
+html_clause cxref "cxref:OPERANDS#1" "The following operand shall be supported: file A pathname of a C-language source file.";

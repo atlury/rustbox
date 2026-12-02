@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: batch.html
+html_synopsis batch "batch";
+html_env batch "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env batch "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env batch "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env batch "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env batch "LC_TIME" "Determine the format and contents for date and time strings written by batch.";
+html_env batch "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env batch "SHELL" "Determine the name of a command interpreter to be used to invoke the at-job. If the variable is unset or null, sh shall be used. If it is set to a value other than a name for sh, the implementation sh";
+html_env batch "TZ" "Determine the timezone. The job shall be submitted for execution at the time specified by timespec or -t time relative to the timezone specified by the TZ variable. If timespec specifies a timezone, i";
+html_exit batch "0" "Successful completion.";
+html_exit batch ">0" "An error occurred.";
+html_clause batch "batch:DESCRIPTION#1" "The batch utility shall read commands from standard input and schedule them for execution in a batch queue.";
+html_clause batch "batch:DESCRIPTION#2" "It shall be the equivalent of the command: at -q b -m now where queue b is a special at queue, specifically for batch jobs.";
+html_clause batch "batch:DESCRIPTION#3" "Batch jobs shall be submitted to the batch queue with no time constraints and shall be run by the system using algorithms, based on unspecified factors, that may vary with each invocation of batch.";
+html_clause batch "batch:DESCRIPTION#4" "[XSI] Users shall be permitted to use batch if their name appears in the file at.allow which is located in an implementation-defined directory.";
+html_clause batch "batch:DESCRIPTION#5" "If that file does not exist, the file at.deny, which is located in an implementation-defined directory, shall be checked to determine whether the user shall be denied access to batch.";
+html_clause batch "batch:DESCRIPTION#6" "If neither file exists, only a process with appropriate privileges shall be allowed to submit a job.";
+html_clause batch "batch:DESCRIPTION#7" "If only at.deny exists and is empty, global usage shall be permitted.";
+html_clause batch "batch:DESCRIPTION#8" "The at.allow and at.deny files shall consist of one user name per line.";
+html_clause batch "batch:CONSEQUENCES OF ERRORS#1" "The job shall not be scheduled.";
+html_example batch 1 "batch\nsort < file >outfile\nEOT";
+html_example batch 2 "batch <<!\ndiff file1 file2 2>&1 >outfile | mailx -s \"outfile update\" mygroup\n!";
+html_example batch 3 "batch <<EOF\n{\n    run-batch-processing |\n        mailx -s \"batch processing output\" mygroup\n} 2>&1 | mailx -E -s \"errors during batch processing\" mygroup\nEOF";

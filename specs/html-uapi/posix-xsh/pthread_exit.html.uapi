@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_exit.html
+html_synopsis "pthread_exit" "#include <pthread.h>\n\n\n\n_Noreturn void pthread_exit(void *value_ptr);";
+html_clause "pthread_exit#1" "The pthread_exit() function shall terminate the calling thread and make the value value_ptr available to any successful join with the terminating thread.";
+html_clause "pthread_exit#2" "Any cancellation cleanup handlers that have been pushed and not yet popped shall be popped in the reverse order that they were pushed and then executed.";
+html_clause "pthread_exit#3" "After all cancellation cleanup handlers have been executed, if the thread has any thread-specific data (whether associated with key type tss_t or pthread_key_t), appropriate destructor functions shall be called in an unspecified order.";
+html_clause "pthread_exit#4" "The function's return value shall serve as the thread's exit status.";
+html_clause "pthread_exit#5" "The process shall exit with an exit status of 0 after the last thread has been terminated.";
+html_clause "pthread_exit#6" "The behavior shall be as if the implementation called exit() with a zero argument at thread termination time.";

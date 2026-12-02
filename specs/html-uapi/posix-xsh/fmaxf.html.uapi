@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: fmaxf.html
+html_synopsis "fmaxf" "#include <math.h>\n\n\n\ndouble fmax(double x, double y);\n\nfloat fmaxf(float x, float y);\n\nlong double fmaxl(long double x, long double y);";
+html_clause "fmaxf#1" "These functions shall determine the maximum numeric value of their arguments.";
+html_clause "fmaxf#2" "[MX] NaN arguments shall be treated as missing data: if one argument is a NaN and the other numeric, then these functions shall choose the numeric value.";

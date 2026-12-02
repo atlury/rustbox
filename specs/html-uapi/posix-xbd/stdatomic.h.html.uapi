@@ -1,0 +1,16 @@
+# POSIX.1-2024 XBD HTML denominator: stdatomic.h.html
+html_synopsis "stdatomic.h" "#include <stdatomic.h>";
+html_symbol "stdatomic.h" "Note:": "The same representation and alignment requirements are meant to imply interchangeability as arguments to functions, return values from functions, and members of unions.";
+html_clause "stdatomic.h#1" "The <stdatomic.h> header shall define the atomic_flag type as a structure type.";
+html_clause "stdatomic.h#2" "It shall have two states, set and clear.";
+html_clause "stdatomic.h#3" "Operations on an object of type atomic_flag shall be lock free.";
+html_clause "stdatomic.h#4" "The <stdatomic.h> header shall define each of the atomic integer types in the following table as a type that has the same representation and alignment requirements as the corresponding direct type.";
+html_clause "stdatomic.h#5" "Atomic type name Direct type atomic_bool _Atomic _Bool atomic_char _Atomic char atomic_schar _Atomic signed char atomic_uchar _Atomic unsigned char atomic_short _Atomic short atomic_ushort _Atomic unsigned short atomic_int _Atomic int atomic_uint _Atomic unsig";
+html_clause "stdatomic.h#6" "A value of 0 shall indicate that the type is never lock-free; a value of 1 shall indicate that the type is sometimes lock-free; a value of 2 shall indicate that the type is always lock-free.";
+html_clause "stdatomic.h#7" "The <stdatomic.h> header shall define the macro ATOMIC_FLAG_INIT which shall expand to an initializer for an object of type atomic_flag.";
+html_clause "stdatomic.h#8" "This macro shall initialize an atomic_flag to the clear state.";
+html_clause "stdatomic.h#9" "[OB] The <stdatomic.h> header shall define the macro ATOMIC_VAR_INIT(value) which shall expand to a token sequence suitable for initializing an atomic object of a type that is initialization-compatible with the non-atomic type of its value argument.";
+html_clause "stdatomic.h#10" "The <stdatomic.h> header shall define the macro kill_dependency() which shall behave as described in kill_dependency().";
+html_clause "stdatomic.h#11" "The <stdatomic.h> header shall declare the following generic functions, where A refers to an atomic type, C refers to its corresponding non-atomic type, and M is C for atomic integer types or ptrdiff_t for atomic pointer types.";
+html_clause "stdatomic.h#12" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "stdatomic.h#13" "Function prototypes shall be provided.";

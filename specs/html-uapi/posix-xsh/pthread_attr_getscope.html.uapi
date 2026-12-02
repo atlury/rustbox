@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_getscope.html
+html_synopsis "pthread_attr_getscope" "[TPS]  #include <pthread.h>\n\n\n\nint pthread_attr_getscope(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *restrict contentionscope);\n\nint pthread_attr_setscope(pthread_attr_t *attr, int contentionscope);";
+html_errno "pthread_attr_getscope" "[ENOTSUP]": "An attempt was made to set the attribute to an unsupported value.";
+html_errno "pthread_attr_getscope" "[EINVAL]": "The value of contentionscope is not valid.";
+html_clause "pthread_attr_getscope#1" "The pthread_attr_getscope() and pthread_attr_setscope() functions, respectively, shall get and set the contentionscope attribute in the attr object.";

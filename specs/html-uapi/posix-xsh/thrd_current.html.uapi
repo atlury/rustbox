@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_current.html
+html_synopsis "thrd_current" "#include <threads.h>\n\n\n\nthrd_t thrd_current(void);";
+html_clause "thrd_current#1" "The thrd_current() function shall identify the thread that called it.";

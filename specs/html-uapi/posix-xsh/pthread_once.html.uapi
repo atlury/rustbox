@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_once.html
+html_synopsis "pthread_once" "#include <pthread.h>\n\n\n\nint pthread_once(pthread_once_t *once_control,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void (*init_routine)(void));\n\npthread_once_t once_control = PTHREAD_ONCE_INIT;";
+html_clause "pthread_once#1" "The first call to pthread_once() by any thread in a process, with a given once_control, shall call the init_routine with no arguments.";
+html_clause "pthread_once#2" "Subsequent calls of pthread_once() with the same once_control shall not call the init_routine.";
+html_clause "pthread_once#3" "On return from pthread_once(), init_routine shall have completed.";
+html_clause "pthread_once#4" "The once_control parameter shall determine whether the associated initialization routine has been called.";
+html_clause "pthread_once#5" "However, if init_routine is a cancellation point and is canceled, the effect on once_control shall be as if pthread_once() was never called.";

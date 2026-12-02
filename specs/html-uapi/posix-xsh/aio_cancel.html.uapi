@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: aio_cancel.html
+html_synopsis "aio_cancel" "#include <aio.h>\n\n\n\nint aio_cancel(int fildes, struct aiocb *aiocbp);";
+html_errno "aio_cancel" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_clause "aio_cancel#1" "The aio_cancel() function shall attempt to cancel one or more asynchronous I/O requests currently outstanding against file descriptor fildes.";
+html_clause "aio_cancel#2" "If aiocbp is NULL, then all outstanding cancelable asynchronous I/O requests against fildes shall be canceled.";
+html_clause "aio_cancel#3" "Normal asynchronous notification shall occur for asynchronous I/O operations that are successfully canceled.";
+html_clause "aio_cancel#4" "If there are requests that cannot be canceled, then the normal asynchronous completion process shall take place for those requests when they are completed.";
+html_clause "aio_cancel#5" "For requested operations that are successfully canceled, the associated error status shall be set to [ECANCELED] and the return status shall be -1.";
+html_clause "aio_cancel#6" "For requested operations that are not successfully canceled, the aiocbp shall not be modified by aio_cancel().";

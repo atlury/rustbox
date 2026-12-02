@@ -1,0 +1,20 @@
+# POSIX.1-2024 XSH HTML denominator: fdopendir.html
+html_synopsis "fdopendir" "#include <dirent.h>\n\n\n\nDIR *fdopendir(int fd);\n\nDIR *opendir(const char *dirname);";
+html_errno "fdopendir" "[EBADF]": "The fd argument is not a valid file descriptor open for reading.";
+html_errno "fdopendir" "[ENOTDIR]": "The descriptor fd is not associated with a directory.";
+html_errno "fdopendir" "[EACCES]": "Search permission is denied for the component of the path prefix of dirname or read permission is denied for dirname.";
+html_errno "fdopendir" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the dirname argument.";
+html_errno "fdopendir" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "fdopendir" "[ENOENT]": "A component of dirname does not name an existing directory or dirname is an empty string.";
+html_errno "fdopendir" "[ENOTDIR]": "A component of dirname names an existing file that is neither a directory nor a symbolic link to a directory.";
+html_errno "fdopendir" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the dirname argument.";
+html_errno "fdopendir" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "fdopendir" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "fdopendir" "[ENFILE]": "Too many files are currently open in the system.";
+html_clause "fdopendir#1" "The fdopendir() function shall be equivalent to the opendir() function except that the directory is specified by a file descriptor rather than by a name.";
+html_clause "fdopendir#2" "Upon calling closedir() the file descriptor shall be closed.";
+html_clause "fdopendir#3" "However, the flag shall not be cleared if it was previously set.";
+html_clause "fdopendir#4" "The opendir() function shall open a directory stream corresponding to the directory named by the dirname argument.";
+html_clause "fdopendir#5" "The directory stream shall be positioned at the first entry.";
+html_clause "fdopendir#6" "If opendir() opens a file descriptor for dirname to associate with the returned stream: The descriptor shall be allocated as if the O_DIRECTORY and O_CLOEXEC flags were passed to open().";
+html_clause "fdopendir#7" "The descriptor shall be subject to the limit of {OPEN_MAX} file descriptors available to the process.";

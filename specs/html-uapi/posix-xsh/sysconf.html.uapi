@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: sysconf.html
+html_synopsis "sysconf" "#include <unistd.h>\n\n\n\nlong sysconf(int name);";
+html_errno "sysconf" "[EINVAL]": "The value of the name argument is invalid.";
+html_clause "sysconf#1" "The implementation shall support all of the variables listed in the following table and may support others.";

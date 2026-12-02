@@ -1,0 +1,21 @@
+# POSIX.1-2024 XSH HTML denominator: waitid.html
+html_synopsis "waitid" "#include <sys/wait.h>\n\n\n\nint waitid(idtype_t idtype, id_t id, siginfo_t *infop, int\noptions);";
+html_errno "waitid" "[ECHILD]": "The calling process has no existing unwaited-for child processes.";
+html_errno "waitid" "[EINTR]": "The waitid() function was interrupted by a signal. The values of the fields of the structure pointed to by infop are undefined.";
+html_errno "waitid" "[EINVAL]": "An invalid value was specified for options, or idtype and id specify an invalid set of processes.";
+html_clause "waitid#1" "The waitid() function shall obtain status information (see 2.12 Status Information) pertaining to termination, stop, and/or continue events in one of the caller's child processes.";
+html_clause "waitid#2" "The waitid() function shall cause the calling thread to become blocked until an error occurs or status information becomes available to the calling thread that satisfies all of the following properties (\"matching status information\"): The status information is";
+html_clause "waitid#3" "If matching status information is available prior to the call to waitid(), return shall be immediate.";
+html_clause "waitid#4" "The waitid() function shall record the obtained status information in the structure pointed to by infop.";
+html_clause "waitid#5" "The fields of the structure pointed to by infop shall be filled in as described under \"Pointer to a Function\" in 2.4.3 Signal Actions.";
+html_clause "waitid#6" "If idtype is P_PID, waitid() shall wait for the child with a process ID equal to (pid_t)id.";
+html_clause "waitid#7" "If idtype is P_PGID, waitid() shall wait for any child with a process group ID equal to (pid_t)id.";
+html_clause "waitid#8" "If idtype is P_ALL, waitid() shall wait for any children and id is ignored.";
+html_clause "waitid#9" "The options argument is used to specify which state changes waitid() shall wait for.";
+html_clause "waitid#10" "It is formed by OR'ing together the following flags: WCONTINUED Status shall be returned for any continued child process whose status either has not been reported since it continued from a job control stop or has been reported only by calls to waitid() with th";
+html_clause "waitid#11" "This shall not affect the state of the process; the process may be waited for again after this call completes.";
+html_clause "waitid#12" "WSTOPPED Status shall be returned for any child that has stopped upon receipt of a signal, and whose status either has not been reported since it stopped or has been reported only by calls to waitid() with the WNOWAIT flag set.";
+html_clause "waitid#13" "Applications shall specify at least one of the flags WEXITED, WSTOPPED, or WCONTINUED to be OR'ed in with the options argument.";
+html_clause "waitid#14" "The application shall ensure that the infop argument points to a siginfo_t structure.";
+html_clause "waitid#15" "If waitid() returns because a child process was found that satisfied the conditions indicated by the arguments idtype and options, then the structure pointed to by infop shall be filled in by the system with the status of the process; the si_signo member shall";
+html_clause "waitid#16" "If waitid() returns because WNOHANG was specified and status is not available for any process specified by idtype and id, then the si_signo and si_pid members of the structure pointed to by infop shall be set to zero and the values of other members of the stru";

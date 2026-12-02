@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getresuid.html
+html_synopsis "getresuid" "[XSI]  #include <unistd.h>\n\n\n\nint getresuid(uid_t *restrict ruid, uid_t *restrict euid,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 uid_t *restrict suid);";
+html_clause "getresuid#1" "The getresuid() function shall store the real user ID, effective user ID, and saved set-user-ID of the calling process in the locations pointed to by the arguments ruid, euid, and suid, respectively.";

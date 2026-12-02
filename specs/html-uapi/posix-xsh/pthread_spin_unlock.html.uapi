@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_spin_unlock.html
+html_synopsis "pthread_spin_unlock" "#include <pthread.h>\n\n\n\nint pthread_spin_unlock(pthread_spinlock_t *lock);";
+html_clause "pthread_spin_unlock#1" "The pthread_spin_unlock() function shall release the spin lock referenced by lock which was locked via the pthread_spin_lock() or pthread_spin_trylock() functions.";
+html_clause "pthread_spin_unlock#2" "If there are threads spinning on the lock when pthread_spin_unlock() is called, the lock becomes available and an unspecified spinning thread shall acquire the lock.";

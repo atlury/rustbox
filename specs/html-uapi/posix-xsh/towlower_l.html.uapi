@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: towlower_l.html
+html_synopsis "towlower_l" "#include <wctype.h>\n\n\n\nwint_t towlower(wint_t wc);\n\n[CX]  wint_t towlower_l(wint_t wc, locale_t locale);";
+html_clause "towlower_l#1" "The towlower() [CX] and towlower_l() functions have as a domain a type wint_t, the value of which the application shall ensure is a character representable as a wchar_t, and a wide-character code corresponding to a valid character in the locale used by the fun";
+html_clause "towlower_l#2" "If the argument of towlower() [CX] or towlower_l() represents an uppercase wide-character code, and there exists a corresponding lowercase wide-character code as defined by character type information in the current locale [CX] or in the locale represented by l";

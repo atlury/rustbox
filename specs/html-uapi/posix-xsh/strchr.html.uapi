@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strchr.html
+html_synopsis "strchr" "#include <string.h>\n\n\n\nchar *strchr(const char *s, int c);";
+html_clause "strchr#1" "The strchr() function shall locate the first occurrence of c (converted to a char) in the string pointed to by s.";
+html_clause "strchr#2" "[CX] The strchr() function shall not change the setting of errno on valid input.";

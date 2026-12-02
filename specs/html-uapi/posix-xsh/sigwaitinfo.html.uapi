@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: sigwaitinfo.html
+html_synopsis "sigwaitinfo" "[CX]  #include <signal.h>\n\n\n\nint sigtimedwait(const sigset_t *restrict set,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 siginfo_t *restrict info,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict timeout);\n\nint sigwaitinfo(const sigset_t *restrict set,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 siginfo_t *restrict info);";
+html_errno "sigwaitinfo" "[EAGAIN]": "No signal specified by set was generated within the specified timeout period.";
+html_errno "sigwaitinfo" "[EINTR]": "The wait was interrupted by an unblocked, caught signal. It shall be documented in system documentation whether this error causes these functions to fail.";
+html_errno "sigwaitinfo" "[EINVAL]": "The timeout argument specified a tv_nsec value less than zero or greater than or equal to 1000 million.";
+html_clause "sigwaitinfo#1" "The sigtimedwait() function shall be equivalent to sigwaitinfo() except that if none of the signals specified by set are pending, sigtimedwait() shall wait for the time interval specified in the timespec structure referenced by timeout.";
+html_clause "sigwaitinfo#2" "If the timespec structure pointed to by timeout is zero-valued and if none of the signals specified by set are pending, then sigtimedwait() shall return immediately with an error.";
+html_clause "sigwaitinfo#3" "The CLOCK_MONOTONIC clock shall be used to measure the time interval specified by the timeout argument.";
+html_clause "sigwaitinfo#4" "Should any of multiple pending signals in the range SIGRTMIN to SIGRTMAX be selected, it shall be the lowest numbered one.";
+html_clause "sigwaitinfo#5" "If no signal in set is pending at the time of the call, the calling thread shall be suspended until one or more signals in set become pending or until it is interrupted by an unblocked, caught signal.";
+html_clause "sigwaitinfo#6" "The sigwaitinfo() function shall be equivalent to the sigwait() function, except that the return value and the error reporting method are different (see RETURN VALUE), and that if the info argument is non-NULL, the selected signal number shall be stored in the";
+html_clause "sigwaitinfo#7" "If any value is queued to the selected signal, the first such queued value shall be dequeued and, if the info argument is non-NULL, the value shall be stored in the si_value member of info.";
+html_clause "sigwaitinfo#8" "The system resource used to queue the signal shall be released and returned to the system for other use.";
+html_clause "sigwaitinfo#9" "If no further signals are queued for the selected signal, the pending indication for that signal shall be reset.";

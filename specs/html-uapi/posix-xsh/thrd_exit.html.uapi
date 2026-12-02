@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_exit.html
+html_synopsis "thrd_exit" "#include <threads.h>\n\n\n\n_Noreturn void thrd_exit(int res);";
+html_clause "thrd_exit#1" "For every thread-specific storage key [CX] (regardless of whether it has type tss_t or pthread_key_t) which was created with a non-null destructor and for which the value is non-null, thrd_exit() shall set the value associated with the key to a null pointer va";
+html_clause "thrd_exit#2" "If after this process there remain keys with both non-null destructors and values, the implementation shall repeat this process up to [CX] {PTHREAD_DESTRUCTOR_ITERATIONS} times.";
+html_clause "thrd_exit#3" "Following this, the thrd_exit() function shall terminate execution of the calling thread and shall set its exit status to res.";
+html_clause "thrd_exit#4" "[CX] Thread termination shall not release any application visible process resources, including, but not limited to, mutexes and file descriptors, nor shall it perform any process-level cleanup actions, including, but not limited to, calling any atexit() routin";
+html_clause "thrd_exit#5" "The process shall exit with an exit status of zero after the last thread has been terminated.";
+html_clause "thrd_exit#6" "The behavior shall be as if the implementation called exit() with a zero argument at thread termination time.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_getcpuclockid.html
+html_synopsis "pthread_getcpuclockid" "[TCT]  #include <pthread.h>\n\n#include <time.h>\n\n\n\nint pthread_getcpuclockid(pthread_t thread_id, clockid_t *clock_id);";
+html_clause "pthread_getcpuclockid#1" "The pthread_getcpuclockid() function shall return in clock_id the clock ID of the CPU-time clock of the thread specified by thread_id, if the thread specified by thread_id exists.";

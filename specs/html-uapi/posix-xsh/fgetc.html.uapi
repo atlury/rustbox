@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: fgetc.html
+html_synopsis "fgetc" "#include <stdio.h>\n\n\n\nint fgetc(FILE *stream);";
+html_errno "fgetc" "[EAGAIN]": "[CX] The O_NONBLOCK flag is set for the file descriptor underlying stream and the thread would be delayed in the fgetc() operation.";
+html_errno "fgetc" "[EBADF]": "[CX] The file descriptor underlying stream is not a valid file descriptor open for reading.";
+html_errno "fgetc" "[EINTR]": "[CX] The read operation was terminated due to the receipt of a signal, and no data was transferred.";
+html_errno "fgetc" "[EIO]": "[CX] A physical I/O error has occurred, or the process is in a background process group attempting to read from its controlling terminal, and either the calling thread is blocking SIGTTIN or the proce";
+html_errno "fgetc" "[EOVERFLOW]": "[CX] The file is a regular file and an attempt was made to read at or beyond the offset maximum associated with the corresponding stream.";
+html_errno "fgetc" "[ENOMEM]": "[CX] Insufficient storage space is available.";
+html_errno "fgetc" "[ENXIO]": "[CX] A request was made of a nonexistent device, or the request was outside the capabilities of the device.";
+html_clause "fgetc#1" "If the end-of-file indicator for the input stream pointed to by stream is not set and a next byte is present, the fgetc() function shall obtain the next byte as an unsigned char converted to an int, from the input stream pointed to by stream, and advance the a";
+html_clause "fgetc#2" "The last data access timestamp shall be marked for update by the first successful execution of fgetc(), fgets(), fread(), fscanf(), getc(), getchar(), getdelim(), getline(), or scanf() using stream that returns data not supplied by a prior call to ungetc().";

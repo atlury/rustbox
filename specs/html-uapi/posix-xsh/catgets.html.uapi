@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: catgets.html
+html_synopsis "catgets" "#include <nl_types.h>\n\n\n\nchar *catgets(nl_catd catd, int set_id, int msg_id, const char\n*s);";
+html_errno "catgets" "[EINTR]": "The read operation was terminated due to the receipt of a signal, and no data was transferred.";
+html_errno "catgets" "[ENOMSG]": "The message identified by set_id and msg_id is not in the message catalog.";
+html_errno "catgets" "[EBADF]": "The catd argument is not a valid message catalog descriptor open for reading.";
+html_errno "catgets" "[EBADMSG]": "The message identified by set_id and msg_id in the specified message catalog did not satisfy implementation-defined security criteria.";
+html_errno "catgets" "[EINVAL]": "The message catalog identified by catd is corrupted.";
+html_clause "catgets#1" "The catgets() function shall attempt to read message msg_id, in set set_id, from the message catalog identified by catd.";
+html_clause "catgets#2" "The s argument points to a default message string which shall be returned by catgets() if it cannot retrieve the identified message.";

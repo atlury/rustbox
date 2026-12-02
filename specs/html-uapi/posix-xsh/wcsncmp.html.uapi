@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: wcsncmp.html
+html_synopsis "wcsncmp" "#include <wchar.h>\n\n\n\nint wcsncmp(const wchar_t *ws1, const wchar_t *ws2, size_t n);";
+html_clause "wcsncmp#1" "The wcsncmp() function shall compare not more than n wide-character codes (wide-character codes that follow a null wide-character code are not compared) from the array pointed to by ws1 to the array pointed to by ws2.";
+html_clause "wcsncmp#2" "The sign of a non-zero return value shall be determined by the sign of the difference between the values of the first pair of wide-character codes that differ in the objects being compared.";
+html_clause "wcsncmp#3" "[CX] The wcsncmp() function shall not change the setting of errno on valid input.";

@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: talk.html
+html_synopsis talk "[UP]  talk address [terminal]";
+html_env talk "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env talk "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env talk "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files). If the recipie";
+html_env talk "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env talk "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env talk "TERM" "Determine the name of the invoker's terminal type. If this variable is unset or null, an unspecified default terminal type shall be used.";
+html_exit talk "0" "Successful completion.";
+html_exit talk ">0" "An error occurred or talk was invoked on a terminal incapable of supporting it.";
+html_subcmd talk "address" "The recipient of the talk session. One form of address is the <user name>, as returned by the who utility. Other address formats and how they are handled are unspecified.";
+html_subcmd talk "terminal" "If the recipient is logged in more than once, the terminal argument can be used to indicate the appropriate terminal name. If terminal is not specified, the talk message shall be displayed on one or more accessible termi";
+html_clause talk "talk:DESCRIPTION#1" "When first invoked, talk shall send a message similar to: Message from <unspecified string> talk: connection requested by your_address talk: respond with: talk your_address to the specified address.";
+html_clause talk "talk:DESCRIPTION#2" "Characters shall be processed as follows: Typing the <alert> character shall alert the recipient's terminal.";
+html_clause talk "talk:DESCRIPTION#3" "Typing <control>-L shall cause the sender's screen regions to be refreshed.";
+html_clause talk "talk:DESCRIPTION#4" "Typing the erase and kill characters shall affect the sender's terminal in the manner described by the termios interface in XBD 11.";
+html_clause talk "talk:DESCRIPTION#5" "Typing the interrupt or end-of-file characters shall terminate the local talk utility.";
+html_clause talk "talk:DESCRIPTION#6" "Once the talk session has been terminated on one side, the other side of the talk session shall be notified that the talk session has been terminated and shall be able to do nothing except exit.";
+html_clause talk "talk:DESCRIPTION#7" "Typing characters from LC_CTYPE classifications print or space shall cause those characters to be sent to the recipient's terminal.";
+html_clause talk "talk:DESCRIPTION#8" "When and only when the stty iexten local mode is enabled, the existence and processing of additional special control characters and multi-byte or single-byte functions shall be implementation-defined.";
+html_clause talk "talk:DESCRIPTION#9" "Typing other non-printable characters shall cause implementation-defined sequences of printable characters to be sent to the recipient's terminal.";
+html_clause talk "talk:DESCRIPTION#10" "The talk utility shall fail when the user lacks appropriate privileges to perform the requested action.";
+html_clause talk "talk:OPERANDS#1" "The following operands shall be supported: address The recipient of the talk session.";
+html_clause talk "talk:OPERANDS#2" "If terminal is not specified, the talk message shall be displayed on one or more accessible terminals in use by the recipient.";
+html_clause talk "talk:OPERANDS#3" "The format of terminal shall be the same as that returned by the who utility.";

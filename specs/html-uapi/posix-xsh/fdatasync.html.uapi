@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: fdatasync.html
+html_synopsis "fdatasync" "[SIO]  #include <unistd.h>\n\n\n\nint fdatasync(int fildes);";
+html_errno "fdatasync" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "fdatasync" "[EINVAL]": "This implementation does not support synchronized I/O for this file.";
+html_clause "fdatasync#1" "The fdatasync() function shall force all currently queued I/O operations associated with the file indicated by file descriptor fildes to the synchronized I/O completion state.";
+html_clause "fdatasync#2" "The functionality shall be equivalent to fsync() with the symbol _POSIX_SYNCHRONIZED_IO defined, with the exception that all I/O operations shall be completed as defined for synchronized I/O data integrity completion.";

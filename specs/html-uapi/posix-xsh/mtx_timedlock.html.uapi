@@ -1,0 +1,20 @@
+# POSIX.1-2024 XSH HTML denominator: mtx_timedlock.html
+html_synopsis "mtx_timedlock" "#include <threads.h>\n\n\n\nint mtx_lock(mtx_t *mtx);\n\nint mtx_timedlock(mtx_t *restrict mtx,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *restrict ts);\n\nint mtx_trylock(mtx_t *mtx);\n\nint mtx_unlock(mtx_t *mtx);";
+html_clause "mtx_timedlock#1" "The mtx_lock() function shall block until it locks the mutex pointed to by mtx.";
+html_clause "mtx_timedlock#2" "If the mutex is non-recursive, the application shall ensure that it is not already locked by the calling thread.";
+html_clause "mtx_timedlock#3" "The mtx_timedlock() function shall block until it locks the mutex pointed to by mtx or until after the TIME_UTC-based calendar time pointed to by ts.";
+html_clause "mtx_timedlock#4" "The application shall ensure that the specified mutex supports timeout.";
+html_clause "mtx_timedlock#5" "[CX] Under no circumstance shall the function fail with a timeout if the mutex can be locked immediately.";
+html_clause "mtx_timedlock#6" "The mtx_trylock() function shall endeavor to lock the mutex pointed to by mtx.";
+html_clause "mtx_timedlock#7" "If the mutex is already locked (by any thread, including the current thread), the function shall return without blocking.";
+html_clause "mtx_timedlock#8" "If the mutex is recursive and the mutex is currently owned by the calling thread, the mutex lock count (see below) shall be incremented by one and the mtx_trylock() function shall immediately return success.";
+html_clause "mtx_timedlock#9" "[CX] These functions shall not be affected if the calling thread executes a signal handler during the call; if a signal is delivered to a thread waiting for a mutex, upon return from the signal handler the thread shall resume waiting for the mutex as if it was";
+html_clause "mtx_timedlock#10" "If a call to mtx_lock(), mtx_timedlock() or mtx_trylock() locks the mutex, prior calls to mtx_unlock() on the same mutex shall synchronize with this lock operation.";
+html_clause "mtx_timedlock#11" "The mtx_unlock() function shall unlock the mutex pointed to by mtx.";
+html_clause "mtx_timedlock#12" "The application shall ensure that the mutex pointed to by mtx is locked by the calling thread.";
+html_clause "mtx_timedlock#13" "[CX] If there are threads blocked on the mutex object referenced by mtx when mtx_unlock() is called, resulting in the mutex becoming available, the scheduling policy shall determine which thread shall acquire the mutex.";
+html_clause "mtx_timedlock#14" "A recursive mutex shall maintain the concept of a lock count.";
+html_clause "mtx_timedlock#15" "When a thread successfully acquires a mutex for the first time, the lock count shall be set to one.";
+html_clause "mtx_timedlock#16" "Every time a thread relocks this mutex, the lock count shall be incremented by one.";
+html_clause "mtx_timedlock#17" "Each time the thread unlocks the mutex, the lock count shall be decremented by one.";
+html_clause "mtx_timedlock#18" "When the lock count reaches zero, the mutex shall become available for other threads to acquire.";

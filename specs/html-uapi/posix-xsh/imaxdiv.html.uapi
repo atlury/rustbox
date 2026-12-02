@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: imaxdiv.html
+html_synopsis "imaxdiv" "#include <inttypes.h>\n\n\n\nimaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);";
+html_clause "imaxdiv#1" "The imaxdiv() function shall compute numer / denom and numer % denom in a single operation.";

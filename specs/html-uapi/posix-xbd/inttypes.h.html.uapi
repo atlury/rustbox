@@ -1,0 +1,11 @@
+# POSIX.1-2024 XBD HTML denominator: inttypes.h.html
+html_synopsis "inttypes.h" "#include <inttypes.h>";
+html_symbol "inttypes.h" "imaxdiv_t": "Structure type that is the type of the value returned by the imaxdiv() function.";
+html_symbol "inttypes.h" "wchar_t": "[CX] As described in <stddef.h>.";
+html_clause "inttypes.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "inttypes.h#2" "The <inttypes.h> header shall include the <stdint.h> header.";
+html_clause "inttypes.h#3" "The <inttypes.h> header shall define at least the following types: imaxdiv_t Structure type that is the type of the value returned by the imaxdiv() function.";
+html_clause "inttypes.h#4" "The <inttypes.h> header shall define the following macros.";
+html_clause "inttypes.h#5" "The fprintf() macros for signed integers are: PRIdN PRIdLEASTN PRIdFASTN PRIdMAX PRIdPTR PRIiN PRIiLEASTN PRIiFASTN PRIiMAX PRIiPTR The fprintf() macros for unsigned integers are: PRIoN PRIoLEASTN PRIoFASTN PRIoMAX PRIoPTR PRIuN PRIuLEASTN PRIuFASTN PRIuMAX PR";
+html_clause "inttypes.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "inttypes.h#7" "Function prototypes shall be provided.";

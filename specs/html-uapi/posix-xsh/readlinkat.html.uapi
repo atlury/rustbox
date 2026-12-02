@@ -1,0 +1,21 @@
+# POSIX.1-2024 XSH HTML denominator: readlinkat.html
+html_synopsis "readlinkat" "#include <unistd.h>\n\n\n\nssize_t readlink(const char *restrict path, char *restrict buf,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t bufsize);\n\n\n\n[OH] #include\n<fcntl.h>\n\n\n\nssize_t readlinkat(int fd, const char *restrict path,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char *restrict buf, size_t bufsize);";
+html_errno "readlinkat" "[EACCES]": "Search permission is denied for a component of the path prefix of path.";
+html_errno "readlinkat" "[EINVAL]": "The path argument names a file that is not a symbolic link.";
+html_errno "readlinkat" "[EIO]": "An I/O error occurred while reading from the file system.";
+html_errno "readlinkat" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "readlinkat" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "readlinkat" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "readlinkat" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "readlinkat" "[EACCES]": "The access mode of the open file description associated with fd is not O_SEARCH and the permissions of the directory underlying fd do not permit directory searches.";
+html_errno "readlinkat" "[EBADF]": "The path argument does not specify an absolute path and the fd argument is neither AT_FDCWD nor a valid file descriptor open for reading or searching.";
+html_errno "readlinkat" "[ENOTDIR]": "The path argument is not an absolute path and fd is a file descriptor associated with a non-directory file.";
+html_errno "readlinkat" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "readlinkat" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "readlinkat#1" "The readlink() function shall place the contents of the symbolic link referred to by path in the buffer buf which has size bufsize.";
+html_clause "readlinkat#2" "If the buf argument is not large enough to contain the link content, the first bufsize bytes shall be placed in buf.";
+html_clause "readlinkat#3" "Upon successful completion, readlink() shall mark for update the last data access timestamp of the symbolic link.";
+html_clause "readlinkat#4" "The readlinkat() function shall be equivalent to the readlink() function except in the case where path specifies a relative path.";
+html_clause "readlinkat#5" "If the access mode of the open file description associated with the file descriptor is not O_SEARCH, the function shall check whether directory searches are permitted using the current permissions of the directory underlying the file descriptor.";
+html_clause "readlinkat#6" "If the access mode is O_SEARCH, the function shall not perform the check.";
+html_clause "readlinkat#7" "If readlinkat() is passed the special value AT_FDCWD in the fd parameter, the current working directory shall be used and the behavior shall be identical to a call to readlink().";

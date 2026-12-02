@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: msgget.html
+html_synopsis "msgget" "[XSI]  #include <sys/msg.h>\n\n\n\nint msgget(key_t key, int msgflg);";
+html_errno "msgget" "[EACCES]": "A message queue identifier exists for the argument key, but operation permission as specified by the low-order 9 bits of msgflg would not be granted; see 2.7 XSI Interprocess Communication.";
+html_errno "msgget" "[EEXIST]": "A message queue identifier exists for the argument key but ((msgflg & IPC_CREAT) && (msgflg & IPC_EXCL)) is non-zero.";
+html_errno "msgget" "[ENOENT]": "A message queue identifier does not exist for the argument key and (msgflg & IPC_CREAT) is 0.";
+html_errno "msgget" "[ENOSPC]": "A message queue identifier is to be created but the system-imposed limit on the maximum number of allowed message queue identifiers system-wide would be exceeded.";
+html_clause "msgget#1" "The msgget() function shall return the message queue identifier associated with the argument key.";
+html_clause "msgget#2" "A message queue identifier, associated message queue, and data structure (see <sys/msg.h>), shall be created for the argument key if one of the following is true: The argument key is equal to IPC_PRIVATE.";
+html_clause "msgget#3" "Upon creation, the data structure associated with the new message queue identifier shall be initialized as follows: msg_perm.cuid, msg_perm.uid, msg_perm.cgid, and msg_perm.gid shall be set to the effective user ID and effective group ID, respectively, of the ";
+html_clause "msgget#4" "The low-order 9 bits of msg_perm.mode shall be set to the low-order 9 bits of msgflg.";
+html_clause "msgget#5" "msg_qnum, msg_lspid, msg_lrpid, msg_stime, and msg_rtime shall be set to 0.";
+html_clause "msgget#6" "msg_ctime shall be set to the current time, as described in 2.7.1 IPC General Description.";
+html_clause "msgget#7" "msg_qbytes shall be set to the system limit.";

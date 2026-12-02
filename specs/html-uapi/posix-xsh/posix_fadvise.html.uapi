@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: posix_fadvise.html
+html_synopsis "posix_fadvise" "[ADV]  #include <fcntl.h>\n\n\n\nint posix_fadvise(int fd, off_t offset, off_t len, int advice);";
+html_errno "posix_fadvise" "[EBADF]": "The fd argument is not a valid file descriptor.";
+html_errno "posix_fadvise" "[EINVAL]": "The value of advice is invalid, or the value of len is less than zero.";
+html_errno "posix_fadvise" "[ESPIPE]": "The fd argument is associated with a pipe or FIFO.";
+html_clause "posix_fadvise#1" "The posix_fadvise() function shall advise the implementation on the expected behavior of the application with respect to the data in the file associated with the open file descriptor, fd, starting at offset and continuing for len bytes.";
+html_clause "posix_fadvise#2" "If len is zero, all data from offset to the largest possible value of the file offset for that file shall be specified.";
+html_clause "posix_fadvise#3" "The posix_fadvise() function shall have no effect on the semantics of other operations on the specified data, although it may affect the performance of other operations.";

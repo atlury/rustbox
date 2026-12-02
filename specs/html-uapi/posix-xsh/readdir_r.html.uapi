@@ -1,0 +1,22 @@
+# POSIX.1-2024 XSH HTML denominator: readdir_r.html
+html_synopsis "readdir_r" "#include <dirent.h>\n\n\n\nstruct dirent *readdir(DIR *dirp);\n\n[OB]  int readdir_r(DIR *restrict dirp, struct dirent *restrict entry,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct dirent **restrict result);";
+html_errno "readdir_r" "[EOVERFLOW]": "One of the values in the structure to be returned cannot be represented correctly.";
+html_errno "readdir_r" "[ENOMEM]": "Insufficient memory is available.";
+html_errno "readdir_r" "[EBADF]": "The dirp argument does not refer to an open directory stream.";
+html_errno "readdir_r" "[ENOENT]": "The current position of the directory stream is invalid.";
+html_clause "readdir_r#1" "The readdir() function shall return a pointer to a structure representing the directory entry at the current position in the directory stream specified by the argument dirp, and position the directory stream at the next entry.";
+html_clause "readdir_r#2" "It shall return a null pointer upon reaching the end of the directory stream.";
+html_clause "readdir_r#3" "The value of the structure's d_ino member shall be set to the file serial number of the file named by the d_name member.";
+html_clause "readdir_r#4" "If the d_name member names a symbolic link, the value of the d_ino member shall be set to the file serial number of the symbolic link itself.";
+html_clause "readdir_r#5" "The d_name member shall be a filename string, and (if not dot or dot-dot) shall contain the same byte sequence as the last pathname component of the string used to create the directory entry, plus the terminating <NUL> byte.";
+html_clause "readdir_r#6" "The readdir() function shall not return directory entries containing empty names.";
+html_clause "readdir_r#7" "If entries for dot or dot-dot exist, one entry shall be returned for dot and one entry shall be returned for dot-dot; otherwise, they shall not be returned.";
+html_clause "readdir_r#8" "The application shall not modify the structure to which the return value of readdir() points, nor any storage areas pointed to by pointers within the structure.";
+html_clause "readdir_r#9" "They shall not be affected by a call to readdir() on a different directory stream.";
+html_clause "readdir_r#10" "The readdir() function may buffer several directory entries per actual read operation; readdir() shall mark for update the last data access timestamp of the directory each time the directory is actually read.";
+html_clause "readdir_r#11" "[OB] The readdir_r() function shall initialize the dirent structure referenced by entry to represent the directory entry at the current position in the directory stream referred to by dirp, store a pointer to this structure at the location referenced by result";
+html_clause "readdir_r#12" "The storage pointed to by entry shall be large enough for a dirent with an array of char d_name members containing at least {NAME_MAX}+1 elements.";
+html_clause "readdir_r#13" "Upon successful return, the pointer returned at *result shall have the same value as the argument entry.";
+html_clause "readdir_r#14" "Upon reaching the end of the directory stream, this pointer shall have the value NULL.";
+html_clause "readdir_r#15" "The readdir_r() function shall not return directory entries containing empty names.";
+html_clause "readdir_r#16" "The readdir_r() function may buffer several directory entries per actual read operation; readdir_r() shall mark for update the last data access timestamp of the directory each time the directory is actually read.";

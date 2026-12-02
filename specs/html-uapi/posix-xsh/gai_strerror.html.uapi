@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: gai_strerror.html
+html_synopsis "gai_strerror" "#include <netdb.h>\n\n\n\nconst char *gai_strerror(int ecode);";
+html_clause "gai_strerror#1" "The gai_strerror() function shall return a text string describing an error value for the getaddrinfo() and getnameinfo() functions listed in the <netdb.h> header.";
+html_clause "gai_strerror#2" "When the ecode argument is one of the following values listed in the <netdb.h> header: [EAI_AGAIN] [EAI_BADFLAGS] [EAI_FAIL] [EAI_FAMILY] [EAI_MEMORY] [EAI_NONAME] [EAI_OVERFLOW] [EAI_SERVICE] [EAI_SOCKTYPE] [EAI_SYSTEM] the function return value shall point t";
+html_clause "gai_strerror#3" "If the argument is not one of those values, the function shall return a pointer to a string whose contents indicate an unknown error.";

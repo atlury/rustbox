@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: time.html
+html_synopsis "time" "#include <time.h>\n\n\n\ntime_t time(time_t *tloc);";
+html_errno "time" "[EOVERFLOW]": "[CX] The number of seconds since the Epoch will not fit in an object of type time_t.";
+html_clause "time#1" "The time() function shall return the value of time [CX] in seconds since the Epoch.";

@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: tss_get.html
+html_synopsis "tss_get" "#include <threads.h>\n\n\n\nvoid *tss_get(tss_t key);\n\nint tss_set(tss_t key, void *val);";
+html_clause "tss_get#1" "The tss_get() function shall return the value for the current thread held in the thread-specific storage identified by key.";
+html_clause "tss_get#2" "The tss_set() function shall set the value for the current thread held in the thread-specific storage identified by key to val.";
+html_clause "tss_get#3" "This action shall not invoke the destructor associated with the key on the value being replaced.";
+html_clause "tss_get#4" "The application shall ensure that the tss_get() and tss_set() functions are only called with a value for key that was returned by a call to tss_create() before the thread commenced executing destructors.";
+html_clause "tss_get#5" "A call to tss_get() for the thread-specific data key being destroyed shall return a null pointer, unless the value is changed (after the destructor starts) by a call to tss_set().";
+html_clause "tss_get#6" "These functions shall not be affected if the calling thread executes a signal handler during the call.";

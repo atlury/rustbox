@@ -1,0 +1,20 @@
+# POSIX.1-2024 XSH HTML denominator: fsetpos.html
+html_synopsis "fsetpos" "#include <stdio.h>\n\n\n\nint fsetpos(FILE *stream, const fpos_t *pos);";
+html_errno "fsetpos" "[EAGAIN]": "[CX] The O_NONBLOCK flag is set for the file descriptor and the thread would be delayed in the write operation.";
+html_errno "fsetpos" "[EBADF]": "[CX] The file descriptor underlying the stream file is not open for writing or the stream's buffer needed to be flushed and the file is not open.";
+html_errno "fsetpos" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the maximum file size.";
+html_errno "fsetpos" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the file size limit of the process. [XSI] A SIGXFSZ signal shall also be generated for the thread.";
+html_errno "fsetpos" "[EFBIG]": "[CX] The file is a regular file and an attempt was made to write at or beyond the offset maximum associated with the corresponding stream.";
+html_errno "fsetpos" "[EINTR]": "[CX] The write operation was terminated due to the receipt of a signal, and no data was transferred.";
+html_errno "fsetpos" "[EIO]": "[CX] A physical I/O error has occurred, or the process is a member of a background process group attempting to perform a write() to its controlling terminal, TOSTOP is set, the calling thread is not b";
+html_errno "fsetpos" "[ENOMEM]": "[CX] The stream was created by open_memstream() or open_wmemstream() and insufficient memory is available.";
+html_errno "fsetpos" "[ENOSPC]": "[CX] There was no free space remaining on the device containing the file or in the buffer used by the fmemopen() function.";
+html_errno "fsetpos" "[EPIPE]": "[CX] An attempt was made to write to a pipe or FIFO that is not open for reading by any process; a SIGPIPE signal shall also be sent to the thread.";
+html_errno "fsetpos" "[ESPIPE]": "[CX] The file descriptor underlying stream is associated with a pipe, FIFO, or socket.";
+html_errno "fsetpos" "[ENXIO]": "[CX] A request was made of a nonexistent device, or the request was outside the capabilities of the device.";
+html_clause "fsetpos#1" "The fsetpos() function shall set the mbstate_t object (if any) and file position indicator for the stream pointed to by stream according to the value of the object pointed to by pos, which the application shall ensure is a value obtained from an earlier call t";
+html_clause "fsetpos#2" "If a read or write error occurs, the error indicator for the stream shall be set and fsetpos() fails.";
+html_clause "fsetpos#3" "A successful call to the fsetpos() function shall undo any effects of the ungetc() function on the stream, clear the end-of-file indicator for the stream, and then establish the new parse state and position.";
+html_clause "fsetpos#4" "If the stream has an underlying file description and is writable, and buffered data has not been written to the underlying file, fsetpos() shall cause the unwritten data to be written to the file and shall mark the last data modification and last file status c";
+html_clause "fsetpos#5" "If the stream was created by fmemopen(), open_memstream(), or open_wmemstream() and the stream is writable, and if the stream is buffered and data in the stream's buffer has not been written to the underlying memory buffer, fsetpos() shall cause the unwritten ";
+html_clause "fsetpos#6" "The fsetpos() function shall not change the setting of errno if successful.";

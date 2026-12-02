@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: fminl.html
+html_synopsis "fminl" "#include <math.h>\n\n\n\ndouble fmin(double x, double y);\n\nfloat fminf(float x, float y);\n\nlong double fminl(long double x, long double y);";
+html_clause "fminl#1" "These functions shall determine the minimum numeric value of their arguments.";
+html_clause "fminl#2" "[MX] NaN arguments shall be treated as missing data: if one argument is a NaN and the other numeric, then these functions shall choose the numeric value.";

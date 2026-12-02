@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_atfork.html
+html_synopsis "pthread_atfork" "[OB]  #include <pthread.h>\n\n\n\nint pthread_atfork(void (*prepare)(void), void (*parent)(void),\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void (*child)(void));";
+html_errno "pthread_atfork" "[ENOMEM]": "Insufficient table space exists to record the fork handler addresses.";
+html_clause "pthread_atfork#1" "The pthread_atfork() function shall declare fork handlers to be called before and after fork(), in the context of the thread that called fork().";
+html_clause "pthread_atfork#2" "The prepare fork handler shall be called before fork() processing commences.";
+html_clause "pthread_atfork#3" "The parent fork handle shall be called after fork() processing completes in the parent process.";
+html_clause "pthread_atfork#4" "The child fork handler shall be called after fork() processing completes in the child process.";
+html_clause "pthread_atfork#5" "The parent and child fork handlers shall be called in the order in which they were established by calls to pthread_atfork().";
+html_clause "pthread_atfork#6" "The prepare fork handlers shall be called in the opposite order.";

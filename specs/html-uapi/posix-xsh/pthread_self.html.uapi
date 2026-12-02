@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_self.html
+html_synopsis "pthread_self" "#include <pthread.h>\n\n\n\npthread_t pthread_self(void);";
+html_clause "pthread_self#1" "The pthread_self() function shall return the thread ID of the calling thread.";

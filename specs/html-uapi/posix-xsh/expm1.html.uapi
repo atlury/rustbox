@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: expm1.html
+html_synopsis "expm1" "#include <math.h>\n\n\n\ndouble expm1(double x);\n\nfloat expm1f(float x);\n\nlong double expm1l(long double x);";
+html_errno "expm1" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "expm1" "Range Error": "[MX] The value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCE";
+html_clause "expm1#1" "These functions shall compute ex-1.0.";

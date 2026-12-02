@@ -1,0 +1,11 @@
+# Mechanical HTML specification denominator for lz4-1.11.1
+html_synopsis lz4 "lz4 [OPTIONS] [-|INPUT-FILE] OUTPUT-FILE unlz4 is equivalent to lz4 -d lz4cat is equivalent to lz4 -dcfm When writing scripts that need to decompress files, it is recommended to always use the name lz4 with appropriate arguments (lz4 -d or ";
+html_opt lz4 -v,--verbose noarg "-v --verbose" "Verbose mode";
+html_opt lz4 -q,--quiet noarg "-q --quiet" "Suppress warnings and real-time statistics; specify twice to suppress errors too";
+html_opt lz4 -h,-H,--help noarg "-h -H --help" "Display help/long help and exit";
+html_opt lz4 -V,--version noarg "-V --version" "Display Version number and exit. The version line also tells if compression is multithreaded (multithread) or not (single-thread)";
+html_opt lz4 -k,--keep noarg "-k --keep" "Preserve source files (default behavior)";
+html_opt lz4 --rm noarg "--rm" "Delete source files on successful compression or decompression. A source file modified, renamed or replaced during its compression is kept (see --[no-]mmap).";
+html_env lz4 "LZ4_CLEVEL" "specify a default compression level that lz4 employs for compression when no other compression level is specified on command line. Executable default is generally 1.";
+html_env lz4 "LZ4_NBWORKERS" "specify a default number of threads that lz4 will employ for compression. Executable default is generally 0, which means auto-determined based on local cpu, within memory budget. This functionality is";
+html_env lz4 "LZ4_MEMORY" "specify a memory budget for multi-threaded compression, same as --memory=#.";

@@ -1,0 +1,17 @@
+# POSIX.1-2024 XCU HTML denominator: readlink.html
+html_synopsis readlink "readlink [-n] file";
+html_opt readlink -n noarg "-n" "Do not output a trailing <newline> character.";
+html_env readlink "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env readlink "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env readlink "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env readlink "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env readlink "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit readlink "0" "Successful completion.";
+html_exit readlink ">0" "An error occurred.";
+html_subcmd readlink "file" "A pathname of a symbolic link to be read.";
+html_clause readlink "readlink:DESCRIPTION#1" "If the file operand names a symbolic link, the readlink utility shall not follow the symbolic link when resolving file and shall write the contents of the symbolic link to standard output.";
+html_clause readlink "readlink:DESCRIPTION#2" "If the -n option is not specified, the output to standard output shall be followed by a <newline> character.";
+html_clause readlink "readlink:DESCRIPTION#3" "If file does not name a symbolic link, readlink shall write a diagnostic message to standard error and exit with non-zero status.";
+html_clause readlink "readlink:OPTIONS#1" "The readlink utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause readlink "readlink:OPTIONS#2" "The following option shall be supported: -n Do not output a trailing <newline> character.";
+html_clause readlink "readlink:OPERANDS#1" "The following operand shall be supported: file A pathname of a symbolic link to be read.";

@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: tcsendbreak.html
+html_synopsis "tcsendbreak" "#include <termios.h>\n\n\n\nint tcsendbreak(int fildes, int duration);";
+html_errno "tcsendbreak" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcsendbreak" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcsendbreak" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcsendbreak#1" "If the terminal is using asynchronous serial data transmission, tcsendbreak() shall cause transmission of a continuous stream of zero-valued bits for a specific duration.";
+html_clause "tcsendbreak#2" "If duration is 0, it shall cause transmission of zero-valued bits for at least 0.25 seconds, and not more than 0.5 seconds.";
+html_clause "tcsendbreak#3" "If duration is not 0, it shall send zero-valued bits for an implementation-defined period of time.";
+html_clause "tcsendbreak#4" "Attempts to use tcsendbreak() from a process which is a member of a background process group on a fildes associated with its controlling terminal shall cause the process group to be sent a SIGTTOU signal.";
+html_clause "tcsendbreak#5" "If the calling thread is blocking SIGTTOU signals or the process is ignoring SIGTTOU signals, the process shall be allowed to perform the operation, and no signal is sent.";

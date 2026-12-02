@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: memmove.html
+html_synopsis "memmove" "#include <string.h>\n\n\n\nvoid *memmove(void *s1, const void *s2, size_t n);";
+html_clause "memmove#1" "The memmove() function shall copy n bytes from the object pointed to by s2 into the object pointed to by s1.";
+html_clause "memmove#2" "[CX] The memmove() function shall not change the setting of errno on valid input.";

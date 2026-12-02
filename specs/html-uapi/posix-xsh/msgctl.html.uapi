@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: msgctl.html
+html_synopsis "msgctl" "[XSI]  #include <sys/msg.h>\n\n\n\nint msgctl(int msqid, int cmd, struct msqid_ds *buf);";
+html_errno "msgctl" "[EACCES]": "The argument cmd is IPC_STAT and the calling process does not have read permission; see 2.7 XSI Interprocess Communication.";
+html_errno "msgctl" "[EINVAL]": "The value of msqid is not a valid message queue identifier; or the value of cmd is not a valid command.";
+html_errno "msgctl" "[EPERM]": "The argument cmd is IPC_RMID or IPC_SET and the effective user ID of the calling process is not equal to that of a process with appropriate privileges and it is not equal to the value of msg_perm.cuid";
+html_errno "msgctl" "[EPERM]": "The argument cmd is IPC_SET, an attempt is being made to increase to the value of msg_qbytes, and the effective user ID of the calling process does not have appropriate privileges.";
+html_clause "msgctl#1" "The msgctl() function shall provide message control operations as specified by cmd.";
+html_clause "msgctl#2" "IPC_SET Set the value of the following members of the msqid_ds data structure associated with msqid to the corresponding value found in the structure pointed to by buf: msg_perm.uid msg_perm.gid msg_perm.mode msg_qbytes Also, the msg_ctime timestamp shall be s";

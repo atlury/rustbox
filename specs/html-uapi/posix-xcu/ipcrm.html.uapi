@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: ipcrm.html
+html_synopsis ipcrm "[XSI]  ipcrm [-q msgid|-Q msgkey|-s semid|-S semkey|-m shmid|-M shmkey]...";
+html_opt ipcrm -q reqarg "-q msgid" "Remove the message queue identifier msgid from the system and destroy the message queue and data structure associated with it.";
+html_opt ipcrm -m reqarg "-m shmid" "Remove the shared memory identifier shmid from the system. The shared memory segment and data structure associated with it shall be destroyed when all processes with the segment attached have either detached the segment or terminated. If th";
+html_opt ipcrm -s reqarg "-s semid" "Remove the semaphore identifier semid from the system and destroy the set of semaphores and data structure associated with it.";
+html_opt ipcrm -Q reqarg "-Q msgkey" "Remove the message queue identifier, created with key msgkey, from the system and destroy the message queue and data structure associated with it.";
+html_opt ipcrm -M reqarg "-M shmkey" "Remove the shared memory identifier, created with key shmkey, from the system. The shared memory segment and data structure associated with it shall be destroyed after the last detach.";
+html_opt ipcrm -S reqarg "-S semkey" "Remove the semaphore identifier, created with key semkey, from the system and destroy the set of semaphores and data structure associated with it.";
+html_env ipcrm "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env ipcrm "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env ipcrm "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env ipcrm "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env ipcrm "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit ipcrm "0" "Successful completion.";
+html_exit ipcrm ">0" "An error occurred.";
+html_clause ipcrm "ipcrm:DESCRIPTION#1" "The ipcrm utility shall remove zero or more message queues, semaphore sets, or shared memory segments.";
+html_clause ipcrm "ipcrm:DESCRIPTION#2" "Only a user with appropriate privileges shall be allowed to remove an interprocess communication facility that was not created by or owned by the user invoking ipcrm.";
+html_clause ipcrm "ipcrm:OPTIONS#1" "The ipcrm utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause ipcrm "ipcrm:OPTIONS#2" "The following options shall be supported: -q msgid Remove the message queue identifier msgid from the system and destroy the message queue and data structure associated with it.";
+html_clause ipcrm "ipcrm:OPTIONS#3" "The shared memory segment and data structure associated with it shall be destroyed when all processes with the segment attached have either detached the segment or terminated.";
+html_clause ipcrm "ipcrm:OPTIONS#4" "If the segment is not attached to any process, it shall be destroyed immediately.";
+html_clause ipcrm "ipcrm:OPTIONS#5" "The shared memory segment and data structure associated with it shall be destroyed after the last detach.";

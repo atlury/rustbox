@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: localeconv.html
+html_synopsis "localeconv" "#include <locale.h>\n\n\n\nstruct lconv *localeconv(void);";
+html_clause "localeconv#1" "The localeconv() function shall set the components of an object with the type struct lconv with the values appropriate for the formatting of numeric quantities (monetary and otherwise) according to the rules of the current locale.";
+html_clause "localeconv#2" "The implementation shall behave as if no function in this volume of POSIX.1-2024 calls localeconv().";
+html_clause "localeconv#3" "The localeconv() function need not be thread-safe; however, localeconv() shall avoid data races with all other functions.";

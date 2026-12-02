@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: iconv_close.html
+html_synopsis "iconv_close" "#include <iconv.h>\n\n\n\nint iconv_close(iconv_t cd);";
+html_errno "iconv_close" "[EBADF]": "The conversion descriptor is invalid.";
+html_clause "iconv_close#1" "The iconv_close() function shall deallocate the conversion descriptor cd and all other associated resources allocated by iconv_open().";
+html_clause "iconv_close#2" "If a file descriptor is used to implement the type iconv_t, that file descriptor shall be closed.";

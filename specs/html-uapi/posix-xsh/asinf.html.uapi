@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: asinf.html
+html_synopsis "asinf" "#include <math.h>\n\n\n\ndouble asin(double x);\n\nfloat asinf(float x);\n\nlong double asinl(long double x);";
+html_errno "asinf" "Domain Error": "The x argument is finite and is not in the range [-1,1], [MX] or is \u00b1Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expre";
+html_errno "asinf" "Range Error": "[MX] The value of x is subnormal. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCE";
+html_clause "asinf#1" "These functions shall compute the principal value of the arc sine of their argument x.";

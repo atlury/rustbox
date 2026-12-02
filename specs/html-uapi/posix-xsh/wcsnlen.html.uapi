@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: wcsnlen.html
+html_synopsis "wcsnlen" "#include <wchar.h>\n\n\n\nsize_t wcslen(const wchar_t *ws);\n\n[CX]  size_t wcsnlen(const wchar_t *ws, size_t maxlen);";
+html_clause "wcsnlen#1" "The wcslen() function shall compute the number of wide-character codes in the wide-character string to which ws points, not including the terminating null wide-character code.";
+html_clause "wcsnlen#2" "[CX] The wcsnlen() function shall compute the smaller of the number of wide characters in the array to which ws points, not including any terminating null wide-character code, and the value of maxlen.";
+html_clause "wcsnlen#3" "The wcsnlen() function shall never examine more than the first maxlen characters of the wide-character array pointed to by ws.";
+html_clause "wcsnlen#4" "[CX] The wcslen() and wcsnlen() functions shall not change the setting of errno on valid input.";

@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_setpgroup.html
+html_synopsis "posix_spawnattr_setpgroup" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawnattr_getpgroup(const posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 pid_t *restrict pgroup);\n\nint posix_spawnattr_setpgroup(posix_spawnattr_t *attr, pid_t pgroup);";
+html_errno "posix_spawnattr_setpgroup" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_setpgroup" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_setpgroup#1" "The posix_spawnattr_getpgroup() function shall obtain the value of the spawn-pgroup attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_setpgroup#2" "The posix_spawnattr_setpgroup() function shall set the spawn-pgroup attribute in an initialized attributes object referenced by attr.";
+html_clause "posix_spawnattr_setpgroup#3" "The default value of this attribute shall be zero.";

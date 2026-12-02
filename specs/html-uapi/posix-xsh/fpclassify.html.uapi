@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: fpclassify.html
+html_synopsis "fpclassify" "#include <math.h>\n\n\n\nint fpclassify(real-floating x);";
+html_clause "fpclassify#1" "The fpclassify() macro shall classify its argument value as NaN, infinite, normal, subnormal, zero, or into another implementation-defined category.";

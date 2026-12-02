@@ -1,0 +1,3 @@
+# POSIX.1-2024 XCU HTML denominator: false.html
+html_synopsis false "false";
+html_clause false "false:DESCRIPTION#1" "The false utility shall return with a non-zero exit code.";

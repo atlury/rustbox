@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: search.h.html
+html_synopsis "search.h" "[XSI]  #include <search.h>";
+html_clause "search.h#1" "The <search.h> header shall define the ENTRY type for structure entry which shall include the following members: char *key void *data and shall define ACTION and VISIT as enumeration data types through type definitions as follows: enum { FIND, ENTER } ACTION; ";
+html_clause "search.h#2" "The <search.h> header shall define via typedef the posix_tnode type as an alias for void.";
+html_clause "search.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "search.h#4" "Function prototypes shall be provided.";

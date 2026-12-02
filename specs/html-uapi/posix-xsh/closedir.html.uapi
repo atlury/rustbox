@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: closedir.html
+html_synopsis "closedir" "#include <dirent.h>\n\n\n\nint closedir(DIR *dirp);";
+html_errno "closedir" "[EBADF]": "The dirp argument does not refer to an open directory stream.";
+html_errno "closedir" "[EINTR]": "The closedir() function was interrupted by a signal.";
+html_clause "closedir#1" "The closedir() function shall close the directory stream referred to by the argument dirp.";
+html_clause "closedir#2" "If there is a file descriptor associated with the stream (whether opened by opendir() or dirfd(), or passed to fdopendir() when creating the stream), that file descriptor shall be closed by closedir().";

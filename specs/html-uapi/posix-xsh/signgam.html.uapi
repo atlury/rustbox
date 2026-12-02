@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: signgam.html
+html_synopsis "signgam" "#include <math.h>\n\n\n\ndouble lgamma(double x);\n\nfloat lgammaf(float x);\n\nlong double lgammal(long double x);\n\n[XSI]  extern int signgam;";
+html_errno "signgam" "Pole Error": "The \\(x\\) argument is a negative integer or zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandlin";
+html_errno "signgam" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_clause "signgam#1" "These functions shall compute \\( \\log _e \\mid \\Gamma(x) \\mid \\text { where } \\Gamma(x) \\text { is defined as } \\int_0^{\\infty} e^{-t} t^{x-1} d t \\text {.";
+html_clause "signgam#2" "[XSI] The sign of \\( \\Gamma(x) \\) shall be returned in the external integer signgam.";

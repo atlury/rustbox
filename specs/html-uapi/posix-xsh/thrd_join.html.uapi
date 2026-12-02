@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_join.html
+html_synopsis "thrd_join" "#include <threads.h>\n\n\n\nint thrd_join(thrd_t thr, int *res);";
+html_clause "thrd_join#1" "The thrd_join() function shall join the thread identified by thr with the current thread by blocking until the other thread has terminated.";
+html_clause "thrd_join#2" "If the parameter res is not a null pointer, thrd_join() shall store the thread's exit status in the integer pointed to by res.";
+html_clause "thrd_join#3" "The termination of the other thread shall synchronize with the completion of the thrd_join() function.";
+html_clause "thrd_join#4" "The application shall ensure that the thread identified by thr has not been previously detached or joined with another thread.";
+html_clause "thrd_join#5" "The thrd_join() function shall not be affected if the calling thread executes a signal handler during the call.";

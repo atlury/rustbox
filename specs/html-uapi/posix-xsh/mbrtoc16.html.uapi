@@ -1,0 +1,17 @@
+# POSIX.1-2024 XSH HTML denominator: mbrtoc16.html
+html_synopsis "mbrtoc16" "#include <uchar.h>\n\n\n\nsize_t mbrtoc16(char16_t *restrict pc16, const char *restrict s,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n, mbstate_t *restrict ps);\n\nsize_t mbrtoc32(char32_t *restrict pc32, const char *restrict s,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t n, mbstate_t *restrict ps);";
+html_errno "mbrtoc16" "[EILSEQ]": "An invalid character sequence is detected. [CX] In the POSIX locale an [EILSEQ] error cannot occur since all byte values are valid characters.";
+html_errno "mbrtoc16" "[EINVAL]": "[CX] ps points to an object that contains an invalid conversion state.";
+html_clause "mbrtoc16#1" "If s is a null pointer, the mbrtoc16() function shall be equivalent to the call: mbrtoc16(NULL, \"\", 1, ps) In this case, the values of the parameters pc16 and n are ignored.";
+html_clause "mbrtoc16#2" "If s is not a null pointer, the mbrtoc16() function shall inspect at most n bytes beginning with the byte pointed to by s to determine the number of bytes needed to complete the next character (including any shift sequences).";
+html_clause "mbrtoc16#3" "If the function determines that the next character is complete and valid, it shall determine the values of the corresponding wide characters and then, if pc16 is not a null pointer, shall store the value of the first (or only) such character in the object poin";
+html_clause "mbrtoc16#4" "Subsequent calls shall store successive wide characters without consuming any additional input until all the characters have been stored.";
+html_clause "mbrtoc16#5" "If the corresponding wide character is the null wide character, the resulting state described shall be the initial conversion state.";
+html_clause "mbrtoc16#6" "If ps is a null pointer, the mbrtoc16() function shall use its own internal mbstate_t object, which shall be initialized at program start-up to the initial conversion state.";
+html_clause "mbrtoc16#7" "Otherwise, the mbstate_t object pointed to by ps shall be used to completely describe the current conversion state of the associated character sequence.";
+html_clause "mbrtoc16#8" "The mbrtoc16() function shall not change the setting of errno if successful.";
+html_clause "mbrtoc16#9" "The mbrtoc32() function shall behave the same way as mbrtoc16() except that the first parameter shall point to an object of type char32_t instead of char16_t.";
+html_clause "mbrtoc16#10" "References to pc16 in the above description shall apply as if they were pc32 when they are being read as describing mbrtoc32().";
+html_clause "mbrtoc16#11" "If called with a null ps argument, the mbrtoc16() function need not be thread-safe; however, such calls shall avoid data races with calls to mbrtoc16() with a non-null argument and with calls to all other functions.";
+html_clause "mbrtoc16#12" "If called with a null ps argument, the mbrtoc32() function need not be thread-safe; however, such calls shall avoid data races with calls to mbrtoc32() with a non-null argument and with calls to all other functions.";
+html_clause "mbrtoc16#13" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls mbrtoc16() or mbrtoc32() with a null pointer for ps.";

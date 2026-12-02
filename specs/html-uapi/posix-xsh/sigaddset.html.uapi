@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: sigaddset.html
+html_synopsis "sigaddset" "[CX]  #include <signal.h>\n\n\n\nint sigaddset(sigset_t *set, int signo);";
+html_errno "sigaddset" "[EINVAL]": "The value of the signo argument is an invalid or unsupported signal number.";
+html_clause "sigaddset#1" "Applications shall call either sigemptyset() or sigfillset() at least once for each object of type sigset_t prior to any other use of that object.";

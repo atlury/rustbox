@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_setstack.html
+html_synopsis "pthread_attr_setstack" "[TSA TSS]  #include <pthread.h>\n\n\n\nint pthread_attr_getstack(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void **restrict stackaddr, size_t *restrict stacksize);\n\nint pthread_attr_setstack(pthread_attr_t *attr, void *stackaddr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t stacksize);";
+html_errno "pthread_attr_setstack" "[EINVAL]": "The value of stacksize is less than {PTHREAD_STACK_MIN} or exceeds an implementation-defined limit.";
+html_errno "pthread_attr_setstack" "[EINVAL]": "The value of stackaddr does not have proper alignment to be used as a stack, or ((char *)stackaddr + stacksize) lacks proper alignment.";
+html_errno "pthread_attr_setstack" "[EACCES]": "The stack page(s) described by stackaddr and stacksize are not both readable and writable by the thread.";
+html_clause "pthread_attr_setstack#1" "The pthread_attr_getstack() and pthread_attr_setstack() functions, respectively, shall get and set the thread creation stack attributes stackaddr and stacksize in the attr object.";
+html_clause "pthread_attr_setstack#2" "The base (lowest addressable byte) of the storage shall be stackaddr, and the size of the storage shall be stacksize bytes.";
+html_clause "pthread_attr_setstack#3" "The stacksize shall be at least {PTHREAD_STACK_MIN}.";
+html_clause "pthread_attr_setstack#4" "All pages within the stack described by stackaddr and stacksize shall be both readable and writable by the thread.";

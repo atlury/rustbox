@@ -1,0 +1,4 @@
+# POSIX.1-2024 XBD HTML denominator: cpio.h.html
+html_synopsis "cpio.h" "#include <cpio.h>";
+html_clause "cpio.h#1" "The <cpio.h> header shall define the symbolic constants needed by the c_mode field of the cpio archive format, with the names and values given in the following table: Name Description Value (Octal) C_IRUSR Read by owner.";
+html_clause "cpio.h#2" "0140000 The <cpio.h> header shall define the following symbolic constant as a string: MAGIC \"070707\" The following sections are informative.";

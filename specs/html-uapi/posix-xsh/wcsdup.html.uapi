@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: wcsdup.html
+html_synopsis "wcsdup" "[CX]  #include <wchar.h>\n\n\n\nwchar_t *wcsdup(const wchar_t *string);";
+html_errno "wcsdup" "[ENOMEM]": "Memory large enough for the duplicate string could not be allocated.";
+html_clause "wcsdup#1" "The wcsdup() function shall return a pointer to a new wide-character string, allocated as if by a call to malloc(), which is the duplicate of the wide-character string string.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: scalbnf.html
+html_synopsis "scalbnf" "#include <math.h>\n\n\n\ndouble scalbln(double x, long n);\n\nfloat scalblnf(float x, long n);\n\nlong double scalblnl(long double x, long n);\n\ndouble scalbn(double x, int n);\n\nfloat scalbnf(float x, int n);\n\nlong double scalbnl(long double x, int n);";
+html_errno "scalbnf" "Range Error": "The result overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_errno "scalbnf" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "scalbnf#1" "These functions shall compute x * FLT_RADIXn efficiently, not normally by computing FLT_RADIXn explicitly.";

@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: putwc.html
+html_synopsis "putwc" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nwint_t putwc(wchar_t wc, FILE *stream);";
+html_clause "putwc#1" "The putwc() function shall be equivalent to fputwc(), except that if it is implemented as a macro it may evaluate stream more than once, so the argument should never be an expression with side-effects.";

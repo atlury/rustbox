@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: semget.html
+html_synopsis "semget" "[XSI]  #include <sys/sem.h>\n\n\n\nint semget(key_t key, int nsems, int semflg);";
+html_errno "semget" "[EACCES]": "A semaphore identifier exists for key, but operation permission as specified by the low-order 9 bits of semflg would not be granted; see 2.7 XSI Interprocess Communication.";
+html_errno "semget" "[EEXIST]": "A semaphore identifier exists for the argument key but ((semflg &IPC_CREAT) &&(semflg &IPC_EXCL)) is non-zero.";
+html_errno "semget" "[EINVAL]": "The value of nsems is either less than or equal to 0 or greater than the system-imposed limit, or a semaphore identifier exists for the argument key, but the number of semaphores in the set associated";
+html_errno "semget" "[ENOENT]": "A semaphore identifier does not exist for the argument key and (semflg &IPC_CREAT) is equal to 0.";
+html_errno "semget" "[ENOSPC]": "A semaphore identifier is to be created but the system-imposed limit on the maximum number of allowed semaphores system-wide would be exceeded.";
+html_clause "semget#1" "The semget() function shall return the semaphore identifier associated with key.";
+html_clause "semget#2" "Upon creation, the semid_ds data structure associated with the new semaphore identifier is initialized as follows: In the operation permissions structure sem_perm.cuid, sem_perm.uid, sem_perm.cgid, and sem_perm.gid shall be set to the effective user ID and eff";
+html_clause "semget#3" "The low-order 9 bits of sem_perm.mode shall be set to the low-order 9 bits of semflg.";
+html_clause "semget#4" "The variable sem_nsems shall be set to the value of nsems.";
+html_clause "semget#5" "The variable sem_otime shall be set to 0 and sem_ctime shall be set to the current time, as described in 2.7.1 IPC General Description.";
+html_clause "semget#6" "Upon creation, the value of the semval, sempid, semncnt, and semzcnt members of all nsems semaphores in the associated semaphore set shall be set to zero.";

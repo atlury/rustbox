@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pause.html
+html_synopsis "pause" "#include <unistd.h>\n\n\n\nint pause(void);";
+html_errno "pause" "[EINTR]": "A signal is caught by the calling process and control is returned from the signal-catching function.";
+html_clause "pause#1" "The pause() function shall suspend the calling thread until delivery of a signal whose action is either to execute a signal-catching function or to terminate the process.";
+html_clause "pause#2" "If the action is to terminate the process, pause() shall not return.";
+html_clause "pause#3" "If the action is to execute a signal-catching function, pause() shall return after the signal-catching function returns.";

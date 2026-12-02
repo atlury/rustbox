@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: tcgetwinsize.html
+html_synopsis "tcgetwinsize" "#include <termios.h>\n\n\n\nint tcgetwinsize(int fildes, struct winsize *winsize_p);";
+html_errno "tcgetwinsize" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcgetwinsize" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcgetwinsize#1" "The tcgetwinsize() function shall get the terminal window size associated with the terminal referred to by fildes and store it in the winsize structure pointed to by winsize_p.";
+html_clause "tcgetwinsize#2" "If the terminal was opened with O_TTY_INIT or is a pseudo-terminal, and the terminal window size has not been set by a call to tcsetwinsize(), the terminal window size shall be set to an appropriate default (see open()).";
+html_clause "tcgetwinsize#3" "If the terminal window size has been set by a call to tcsetwinsize(), the values set by that call shall be returned.";

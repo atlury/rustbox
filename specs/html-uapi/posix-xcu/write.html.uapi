@@ -1,0 +1,23 @@
+# POSIX.1-2024 XCU HTML denominator: write.html
+html_synopsis write "write user_name [terminal]";
+html_env write "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env write "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env write "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files). If the recipie";
+html_env write "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env write "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit write "0" "Successful completion.";
+html_exit write ">0" "The addressed user is not logged on or the addressed user denies permission.";
+html_subcmd write "user_name" "Login name of the person to whom the message shall be written. The application shall ensure that this operand is of the form returned by the who utility.";
+html_subcmd write "terminal" "Terminal identification in the same format provided by the who utility.";
+html_clause write "write:DESCRIPTION#1" "The write utility shall read lines from the standard input and write them to the terminal of the specified user.";
+html_clause write "write:DESCRIPTION#2" "When first invoked, it shall write the message: Message from sender-login-id (sending-terminal) [date]...";
+html_clause write "write:DESCRIPTION#3" "When it has successfully completed the connection, the sender's terminal shall be alerted twice to indicate that what the sender is typing is being written to the recipient's terminal.";
+html_clause write "write:DESCRIPTION#4" "General Terminal Interface) is accumulated while in canonical input mode, the accumulated data shall be written on the other user's terminal.";
+html_clause write "write:DESCRIPTION#5" "Characters shall be processed as follows: Typing <alert> shall write the <alert> character to the recipient's terminal.";
+html_clause write "write:DESCRIPTION#6" "Typing the erase and kill characters shall affect the sender's terminal in the manner described by the termios interface in XBD 11.";
+html_clause write "write:DESCRIPTION#7" "Typing the interrupt or end-of-file characters shall cause write to write an appropriate message (\"EOT\\n\" in the POSIX locale) to the recipient's terminal and exit.";
+html_clause write "write:DESCRIPTION#8" "Typing characters from LC_CTYPE classifications print or space shall cause those characters to be sent to the recipient's terminal.";
+html_clause write "write:DESCRIPTION#9" "Typing other non-printable characters shall cause implementation-defined sequences of printable characters to be written to the recipient's terminal.";
+html_clause write "write:DESCRIPTION#10" "The write utility shall fail when the user lacks appropriate privileges to perform the requested action.";
+html_clause write "write:OPERANDS#1" "The following operands shall be supported: user_name Login name of the person to whom the message shall be written.";
+html_clause write "write:OPERANDS#2" "The application shall ensure that this operand is of the form returned by the who utility.";

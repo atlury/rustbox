@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: getpgid.html
+html_synopsis "getpgid" "#include <unistd.h>\n\n\n\npid_t getpgid(pid_t pid);";
+html_errno "getpgid" "[EPERM]": "The process whose process ID is equal to pid is not in the same session as the calling process, and the implementation does not allow access to the process group ID of that process from the calling pr";
+html_errno "getpgid" "[ESRCH]": "There is no process with a process ID equal to pid.";
+html_errno "getpgid" "[EINVAL]": "The value of the pid argument is invalid.";
+html_clause "getpgid#1" "The getpgid() function shall return the process group ID of the process whose process ID is equal to pid.";
+html_clause "getpgid#2" "If pid is equal to 0, getpgid() shall return the process group ID of the calling process.";

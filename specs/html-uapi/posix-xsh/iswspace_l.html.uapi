@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: iswspace_l.html
+html_synopsis "iswspace_l" "#include <wctype.h>\n\n\n\nint iswspace(wint_t wc);\n\n[CX]  int iswspace_l(wint_t wc, locale_t locale);";
+html_clause "iswspace_l#1" "The iswspace() [CX] and iswspace_l() functions shall test whether wc is a wide-character code representing a character of class space in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "iswspace_l#2" "The wc argument is a wint_t, the value of which the application shall ensure is a wide-character code corresponding to a valid character in the locale used by the function, or equal to the value of the macro WEOF.";

@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU HTML denominator: nm.html
+html_synopsis nm "[SD]  nm [-APv] [-g|-u] [-t format]\nfile...\n\n\n\n\n[XSI]  nm [-APv] [-efox] [-g|-u] [-t\nformat] file...";
+html_opt nm -A noarg "-A" "Write the full pathname or library name of an object on each line.";
+html_opt nm -e noarg "-e" "[XSI] Write only external (global) and static symbol information.";
+html_opt nm -f noarg "-f" "[XSI] Produce full output. Write redundant symbols (.text, .data, and .bss), normally suppressed.";
+html_opt nm -g noarg "-g" "Write only external (global) symbol information.";
+html_opt nm -o noarg "-o" "[XSI] Write numeric values in octal (equivalent to -t o).";
+html_opt nm -P noarg "-P" "Write information in a portable output format, as specified in the STDOUT section.";
+html_opt nm -t reqarg "-t format" "Write each numeric value in the specified format. The format shall be dependent on the single character used as the format option-argument:";
+html_opt nm -u noarg "-u" "Write only undefined symbols.";
+html_opt nm -v noarg "-v" "Sort output by value instead of by symbol name.";
+html_opt nm -x noarg "-x" "[XSI] Write numeric values in hexadecimal (equivalent to -t x).";
+html_env nm "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env nm "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env nm "LC_COLLATE" "Determine the locale for character collation information for the symbol-name and symbol-value collation sequences.";
+html_env nm "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env nm "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env nm "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit nm "0" "Successful completion.";
+html_exit nm ">0" "An error occurred.";
+html_subcmd nm "file" "A pathname of an object file, executable file, or object-file library.";
+html_clause nm "nm:DESCRIPTION#1" "The nm utility shall display symbolic information appearing in the object file, executable file, or object-file library named by file.";
+html_clause nm "nm:DESCRIPTION#2" "If no symbolic information is available for a valid input file, the nm utility shall report that fact, but not consider it an error condition.";
+html_clause nm "nm:DESCRIPTION#3" "[XSI] On XSI-conformant systems, it shall be decimal if the -P option is not specified.";
+html_clause nm "nm:OPTIONS#1" "The nm utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause nm "nm:OPTIONS#2" "The following options shall be supported: -A Write the full pathname or library name of an object on each line.";
+html_clause nm "nm:OPTIONS#3" "The format shall be dependent on the single character used as the format option-argument: d decimal [XSI] (default if -P is not specified).";
+html_clause nm "nm:OPERANDS#1" "The following operand shall be supported: file A pathname of an object file, executable file, or object-file library.";

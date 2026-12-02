@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: lchown.html
+html_synopsis "lchown" "#include <unistd.h>\n\n\n\nint lchown(const char *path, uid_t owner, gid_t group);";
+html_errno "lchown" "[EACCES]": "Search permission is denied on a component of the path prefix of path.";
+html_errno "lchown" "[EINVAL]": "The owner or group ID is not a value supported by the implementation.";
+html_errno "lchown" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "lchown" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "lchown" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "lchown" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "lchown" "[EPERM]": "The effective user ID does not match the owner of the file and the process does not have appropriate privileges.";
+html_errno "lchown" "[EROFS]": "The file resides on a read-only file system.";
+html_errno "lchown" "[EIO]": "An I/O error occurred while reading or writing to the file system.";
+html_errno "lchown" "[EINTR]": "A signal was caught during execution of the function.";
+html_errno "lchown" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "lchown" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_clause "lchown#1" "The lchown() function shall be equivalent to chown(), except in the case where the named file is a symbolic link.";
+html_clause "lchown#2" "In this case, lchown() shall change the ownership of the symbolic link file itself, while chown() changes the ownership of the file or directory to which the symbolic link refers.";

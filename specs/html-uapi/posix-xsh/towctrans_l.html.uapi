@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: towctrans_l.html
+html_synopsis "towctrans_l" "#include <wctype.h>\n\n\n\nwint_t towctrans(wint_t wc, wctrans_t desc);\n\n[CX]  wint_t towctrans_l(wint_t wc, wctrans_t desc,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 locale_t locale);";
+html_errno "towctrans_l" "[EINVAL]": "[CX] desc contains an invalid transliteration descriptor.";
+html_clause "towctrans_l#1" "The towctrans() [CX] and towctrans_l() functions shall transliterate the wide-character code wc using the mapping described by desc.";

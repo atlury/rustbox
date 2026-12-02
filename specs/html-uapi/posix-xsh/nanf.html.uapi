@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: nanf.html
+html_synopsis "nanf" "#include <math.h>\n\n\n\ndouble nan(const char *tagp);\n\nfloat nanf(const char *tagp);\n\nlong double nanl(const char *tagp);";
+html_clause "nanf#1" "The function call nan(\"n-char-sequence\") shall be equivalent to: strtod(\"NAN(n-char-sequence)\", (char **) NULL); The function call nan(\"\") shall be equivalent to: strtod(\"NAN()\", (char **) NULL) If tagp does not point to an n-char sequence or an empty string, ";

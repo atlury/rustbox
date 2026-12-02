@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: c32rtomb.html
+html_synopsis "c32rtomb" "#include <uchar.h>\n\n\n\nsize_t c16rtomb(char *restrict s, char16_t c16, mbstate_t *restrict ps);\n\nsize_t c32rtomb(char *restrict s, char32_t c32, mbstate_t *restrict\nps);";
+html_errno "c32rtomb" "[EILSEQ]": "An invalid wide-character code is detected.";
+html_errno "c32rtomb" "[EINVAL]": "[CX] ps points to an object that contains an invalid conversion state.";
+html_clause "c32rtomb#1" "If s is a null pointer, the c16rtomb() function shall be equivalent to the call: c16rtomb(buf, L'\\0', ps) where buf is an internal buffer.";
+html_clause "c32rtomb#2" "If s is not a null pointer, the c16rtomb() function shall determine the number of bytes needed to represent the character that corresponds to the wide character given by c16 (including any shift sequences), and store the resulting bytes in the array whose firs";
+html_clause "c32rtomb#3" "At most {MB_CUR_MAX} bytes shall be stored.";
+html_clause "c32rtomb#4" "If c16 is a null wide character, a null byte shall be stored, preceded by any shift sequence needed to restore the initial shift state; the resulting state described shall be the initial conversion state.";
+html_clause "c32rtomb#5" "If ps is a null pointer, the c16rtomb() function shall use its own internal mbstate_t object, which shall be initialized at program start-up to the initial conversion state.";
+html_clause "c32rtomb#6" "Otherwise, the mbstate_t object pointed to by ps shall be used to completely describe the current conversion state of the associated character sequence.";
+html_clause "c32rtomb#7" "The mbrtoc16() function shall not change the setting of errno if successful.";
+html_clause "c32rtomb#8" "The c32rtomb() function shall behave the same way as c16rtomb() except that the second parameter shall be an object of type char32_t instead of char16_t.";
+html_clause "c32rtomb#9" "References to c16 in the above description shall apply as if they were c32 when they are being read as describing c32rtomb().";
+html_clause "c32rtomb#10" "If called with a null ps argument, the c16rtomb() function need not be thread-safe; however, such calls shall avoid data races with calls to c16rtomb() with a non-null argument and with calls to all other functions.";
+html_clause "c32rtomb#11" "If called with a null ps argument, the c32rtomb() function need not be thread-safe; however, such calls shall avoid data races with calls to c32rtomb() with a non-null argument and with calls to all other functions.";
+html_clause "c32rtomb#12" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls c16rtomb() or c32rtomb() with a null pointer for ps.";

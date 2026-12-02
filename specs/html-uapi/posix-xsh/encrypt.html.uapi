@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: encrypt.html
+html_synopsis "encrypt" "[OB XSI]  #include <unistd.h>\n\n\n\nvoid encrypt(char block[64], int edflag);";
+html_errno "encrypt" "[ENOSYS]": "The functionality is not supported on this implementation.";
+html_clause "encrypt#1" "The encrypt() function shall provide access to an implementation-defined encoding algorithm.";
+html_clause "encrypt#2" "The block argument to encrypt() shall be an array of length 64 bytes containing only the bytes with values of 0 and 1.";
+html_clause "encrypt#3" "If edflag is 1, the argument may be decoded (see the APPLICATION USAGE section); if the argument is not decoded, errno shall be set to [ENOSYS].";
+html_clause "encrypt#4" "The encrypt() function shall not change the setting of errno if successful.";

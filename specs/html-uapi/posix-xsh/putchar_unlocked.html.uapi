@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: putchar_unlocked.html
+html_synopsis "putchar_unlocked" "[CX]  #include <stdio.h>\n\n\n\nint getc_unlocked(FILE *stream);\n\nint getchar_unlocked(void);\n\nint putc_unlocked(int c, FILE *stream);\n\nint putchar_unlocked(int c);";
+html_clause "putchar_unlocked#1" "Versions of the functions getc(), getchar(), putc(), and putchar() respectively named getc_unlocked(), getchar_unlocked(), putc_unlocked(), and putchar_unlocked() shall be provided which are functionally equivalent to the original versions, with the exception ";
+html_clause "putchar_unlocked#2" "They shall be thread-safe when used within a scope protected by flockfile() (or ftrylockfile()) and funlockfile().";

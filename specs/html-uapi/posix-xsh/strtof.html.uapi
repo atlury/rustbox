@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: strtof.html
+html_synopsis "strtof" "#include <stdlib.h>\n\n\n\ndouble strtod(const char *restrict nptr, char **restrict endptr);\n\nfloat strtof(const char *restrict nptr, char **restrict endptr);\n\nlong double strtold(const char *restrict nptr, char **restrict endptr);";
+html_errno "strtof" "[ERANGE]": "The value to be returned would cause overflow and default rounding is in effect [CX] or the value to be returned would cause underflow.";
+html_errno "strtof" "[EINVAL]": "[CX] No conversion could be performed.";
+html_clause "strtof#1" "These functions shall convert the initial portion of the string pointed to by nptr to double, float, and long double representation, respectively.";
+html_clause "strtof#2" "First, they decompose the input string into three parts: An initial, possibly empty, sequence of white-space bytes A subject sequence interpreted as a floating-point constant or representing infinity or NaN A final string of one or more unrecognized characters";
+html_clause "strtof#3" "If the subject sequence has the expected form for a floating-point number, the sequence of characters starting with the first digit or the decimal-point character (whichever occurs first) shall be interpreted as a floating constant of the C language, except th";
+html_clause "strtof#4" "If the subject sequence begins with a <hyphen-minus>, the sequence shall be interpreted as negated.";
+html_clause "strtof#5" "A character sequence INF or INFINITY shall be interpreted as an infinity, if representable in the return type, else as if it were a floating constant that is too large for the range of the return type.";
+html_clause "strtof#6" "A character sequence NAN or NAN(n-char-sequenceopt) shall be interpreted as a quiet NaN, if supported in the return type, else as if it were a subject sequence part that does not have the expected form; the meaning of the n-char sequences is implementation-def";
+html_clause "strtof#7" "In the POSIX locale, or in a locale where the radix character is not defined, the radix character shall default to a <period> ('.').";
+html_clause "strtof#8" "If the subject sequence is empty or does not have the expected form, no conversion shall be performed; the value of nptr is stored in the object pointed to by endptr, provided that endptr is not a null pointer.";
+html_clause "strtof#9" "These functions shall not change the setting of errno if successful.";

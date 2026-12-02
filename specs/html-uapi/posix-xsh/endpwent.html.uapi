@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: endpwent.html
+html_synopsis "endpwent" "[XSI]  #include <pwd.h>\n\n\n\nvoid endpwent(void);\n\nstruct passwd *getpwent(void);\n\nvoid setpwent(void);";
+html_errno "endpwent" "[EINTR]": "A signal was caught during the operation.";
+html_errno "endpwent" "[EIO]": "An I/O error has occurred.";
+html_errno "endpwent" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "endpwent" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "endpwent#1" "These functions shall retrieve information about users.";
+html_clause "endpwent#2" "The getpwent() function shall return a pointer to a structure containing the broken-out fields of an entry in the user database.";
+html_clause "endpwent#3" "If the user database is not already open, getpwent() shall open it and return a pointer to a passwd structure containing the first entry in the database.";
+html_clause "endpwent#4" "Thereafter, it shall return a pointer to a passwd structure containing the next entry in the user database.";
+html_clause "endpwent#5" "If an end-of-file or an error is encountered on reading, getpwent() shall return a null pointer.";
+html_clause "endpwent#6" "The setpwent() function shall rewind the user database so that the next getpwent() call returns the first entry, allowing repeated searches.";
+html_clause "endpwent#7" "The endpwent() function shall close the user database.";
+html_clause "endpwent#8" "The setpwent() and endpwent() functions shall not change the setting of errno if successful.";
+html_clause "endpwent#9" "On error, the setpwent() and endpwent() functions shall set errno to indicate the error.";

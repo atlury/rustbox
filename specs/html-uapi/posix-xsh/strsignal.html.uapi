@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: strsignal.html
+html_synopsis "strsignal" "[CX]  #include <string.h>\n\n\n\nchar *strsignal(int signum);";
+html_clause "strsignal#1" "The strsignal() function shall map the signal number in signum to an implementation-defined string and shall return a pointer to it.";
+html_clause "strsignal#2" "It shall use the same set of messages as the psignal() function.";
+html_clause "strsignal#3" "The application shall not modify the string returned.";
+html_clause "strsignal#4" "The implementation shall behave as if no function defined in this standard calls strsignal().";

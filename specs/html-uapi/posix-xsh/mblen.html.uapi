@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: mblen.html
+html_synopsis "mblen" "#include <stdlib.h>\n\n\n\nint mblen(const char *s, size_t n);";
+html_errno "mblen" "[EILSEQ]": "[CX] An invalid character sequence is detected. In the POSIX locale an [EILSEQ] error cannot occur since all byte values are valid characters.";
+html_clause "mblen#1" "If s is not a null pointer, mblen() shall determine the number of bytes constituting the character pointed to by s.";
+html_clause "mblen#2" "Except that the shift state of mbtowc() is not affected, it shall be equivalent to: mbtowc((wchar_t *)0, (const char *)0, 0); mbtowc((wchar_t *)0, s, n); The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls mblen().";
+html_clause "mblen#3" "For a state-dependent encoding, this function shall be placed into its initial state at program startup and can be returned to that state by a call for which its character pointer argument, s, is a null pointer.";
+html_clause "mblen#4" "Subsequent calls with s as other than a null pointer shall cause the internal state of the function to be altered as necessary.";
+html_clause "mblen#5" "A call with s as a null pointer shall cause this function to return a non-zero value if encodings have state dependency, and 0 otherwise.";
+html_clause "mblen#6" "If the implementation employs special bytes to change the shift state, these bytes shall not produce separate wide-character codes, but shall be grouped with an adjacent character.";
+html_clause "mblen#7" "The mblen() function [CX] need not be thread-safe; however, it shall avoid data races with all other functions.";

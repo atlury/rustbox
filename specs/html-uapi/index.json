@@ -1,0 +1,1843 @@
+{
+  "applet_html_sources": {
+    ".": [
+      "dot",
+      "V3_chap02"
+    ],
+    ":": [
+      "colon",
+      "V3_chap02"
+    ],
+    "[": [
+      "[",
+      "test",
+      "V3_chap02"
+    ],
+    "addpart": [
+      "addpart"
+    ],
+    "admin": [
+      "admin"
+    ],
+    "agetty": [
+      "agetty"
+    ],
+    "alias": [
+      "alias"
+    ],
+    "ar": [
+      "ar"
+    ],
+    "arch": [
+      "arch",
+      "uname",
+      "arch"
+    ],
+    "arpd": [
+      "arpd"
+    ],
+    "asa": [
+      "asa"
+    ],
+    "at": [
+      "at"
+    ],
+    "attr": [
+      "attr"
+    ],
+    "awk": [
+      "awk",
+      "awk",
+      "gawk"
+    ],
+    "b2sum": [
+      "b2sum"
+    ],
+    "badblocks": [
+      "badblocks"
+    ],
+    "base32": [
+      "base32"
+    ],
+    "base64": [
+      "base64"
+    ],
+    "basename": [
+      "basename"
+    ],
+    "basenc": [
+      "basenc"
+    ],
+    "batch": [
+      "batch",
+      "at",
+      "batch"
+    ],
+    "bc": [
+      "bc"
+    ],
+    "bg": [
+      "bg"
+    ],
+    "bison": [
+      "bison"
+    ],
+    "bits": [
+      "bits"
+    ],
+    "blkdiscard": [
+      "blkdiscard"
+    ],
+    "blkid": [
+      "blkid"
+    ],
+    "blkpr": [
+      "blkpr"
+    ],
+    "blkzone": [
+      "blkzone"
+    ],
+    "blockdev": [
+      "blockdev"
+    ],
+    "bomtool": [
+      "bomtool"
+    ],
+    "break": [
+      "break"
+    ],
+    "bridge": [
+      "bridge"
+    ],
+    "c17": [
+      "c17"
+    ],
+    "cal": [
+      "cal"
+    ],
+    "captoinfo": [
+      "captoinfo",
+      "captoinfo",
+      "tic"
+    ],
+    "cat": [
+      "cat"
+    ],
+    "cd": [
+      "cd"
+    ],
+    "cfdisk": [
+      "cfdisk"
+    ],
+    "cflow": [
+      "cflow"
+    ],
+    "chacl": [
+      "chacl"
+    ],
+    "chage": [
+      "chage"
+    ],
+    "chattr": [
+      "chattr"
+    ],
+    "chcpu": [
+      "chcpu"
+    ],
+    "chfn": [
+      "chfn"
+    ],
+    "chgpasswd": [
+      "chgpasswd"
+    ],
+    "chgrp": [
+      "chgrp"
+    ],
+    "chmem": [
+      "chmem"
+    ],
+    "chmod": [
+      "chmod"
+    ],
+    "choom": [
+      "choom"
+    ],
+    "chown": [
+      "chown"
+    ],
+    "chpasswd": [
+      "chpasswd"
+    ],
+    "chroot": [
+      "chroot"
+    ],
+    "chrt": [
+      "chrt"
+    ],
+    "chsh": [
+      "chsh"
+    ],
+    "cksum": [
+      "cksum"
+    ],
+    "clear": [
+      "clear"
+    ],
+    "cmp": [
+      "cmp"
+    ],
+    "col": [
+      "col"
+    ],
+    "colcrt": [
+      "colcrt"
+    ],
+    "colon": [
+      "colon"
+    ],
+    "colrm": [
+      "colrm"
+    ],
+    "column": [
+      "column"
+    ],
+    "comm": [
+      "comm"
+    ],
+    "command": [
+      "command"
+    ],
+    "compile_et": [
+      "compile_et"
+    ],
+    "compress": [
+      "compress",
+      "compress",
+      "gzip"
+    ],
+    "continue": [
+      "continue"
+    ],
+    "copyfilerange": [
+      "copyfilerange"
+    ],
+    "coresched": [
+      "coresched"
+    ],
+    "cp": [
+      "cp"
+    ],
+    "crontab": [
+      "crontab"
+    ],
+    "csplit": [
+      "csplit"
+    ],
+    "ctags": [
+      "ctags"
+    ],
+    "ctrlaltdel": [
+      "ctrlaltdel"
+    ],
+    "ctstat": [
+      "lnstat"
+    ],
+    "curl": [
+      "curl"
+    ],
+    "curl-config": [
+      "curl-config"
+    ],
+    "cut": [
+      "cut"
+    ],
+    "cxref": [
+      "cxref"
+    ],
+    "date": [
+      "date"
+    ],
+    "dc": [
+      "dc"
+    ],
+    "dcb": [
+      "dcb"
+    ],
+    "dd": [
+      "dd"
+    ],
+    "debugfs": [
+      "debugfs"
+    ],
+    "delpart": [
+      "delpart"
+    ],
+    "delta": [
+      "delta"
+    ],
+    "depmod": [
+      "depmod"
+    ],
+    "devlink": [
+      "devlink"
+    ],
+    "df": [
+      "df"
+    ],
+    "diff": [
+      "diff"
+    ],
+    "diff3": [
+      "diff3"
+    ],
+    "dir": [
+      "dir",
+      "ls",
+      "dir",
+      "coreutils"
+    ],
+    "dircolors": [
+      "dircolors"
+    ],
+    "dirname": [
+      "dirname"
+    ],
+    "dmesg": [
+      "dmesg"
+    ],
+    "dnsdomainname": [
+      "dnsdomainname",
+      "hostname",
+      "inetutils"
+    ],
+    "dot": [
+      "dot"
+    ],
+    "dpll": [
+      "dpll"
+    ],
+    "du": [
+      "du"
+    ],
+    "dumpe2fs": [
+      "dumpe2fs"
+    ],
+    "e2freefrag": [
+      "e2freefrag"
+    ],
+    "e2fsck": [
+      "e2fsck"
+    ],
+    "e2fsprogs-fsck": [
+      "e2fsck",
+      "fsck"
+    ],
+    "e2image": [
+      "e2image"
+    ],
+    "e2initrd_helper": [
+      "e2fsck",
+      "mke2fs",
+      "tune2fs"
+    ],
+    "e2label": [
+      "e2label"
+    ],
+    "e2mmpstatus": [
+      "e2mmpstatus"
+    ],
+    "e2scrub": [
+      "e2scrub"
+    ],
+    "e2scrub_all": [
+      "e2scrub_all"
+    ],
+    "e2undo": [
+      "e2undo"
+    ],
+    "e4crypt": [
+      "e4crypt"
+    ],
+    "e4defrag": [
+      "e4defrag"
+    ],
+    "echo": [
+      "echo"
+    ],
+    "ed": [
+      "ed"
+    ],
+    "egrep": [
+      "grep"
+    ],
+    "eject": [
+      "eject"
+    ],
+    "enosys": [
+      "enosys"
+    ],
+    "env": [
+      "env"
+    ],
+    "eval": [
+      "eval"
+    ],
+    "ex": [
+      "ex"
+    ],
+    "exch": [
+      "exch"
+    ],
+    "exec": [
+      "exec"
+    ],
+    "exit": [
+      "exit"
+    ],
+    "expand": [
+      "expand"
+    ],
+    "export": [
+      "export"
+    ],
+    "expr": [
+      "expr"
+    ],
+    "factor": [
+      "factor"
+    ],
+    "fadvise": [
+      "fadvise"
+    ],
+    "faillog": [
+      "faillog"
+    ],
+    "fallocate": [
+      "fallocate"
+    ],
+    "false": [
+      "false"
+    ],
+    "fc": [
+      "fc"
+    ],
+    "fdformat": [
+      "fdformat"
+    ],
+    "fdisk": [
+      "fdisk"
+    ],
+    "fg": [
+      "fg"
+    ],
+    "fgrep": [
+      "grep"
+    ],
+    "file": [
+      "file"
+    ],
+    "filefrag": [
+      "filefrag"
+    ],
+    "fincore": [
+      "fincore"
+    ],
+    "find": [
+      "find"
+    ],
+    "findfs": [
+      "findfs"
+    ],
+    "findmnt": [
+      "findmnt"
+    ],
+    "flex": [
+      "flex"
+    ],
+    "flex++": [
+      "flex"
+    ],
+    "flock": [
+      "flock"
+    ],
+    "fmt": [
+      "fmt"
+    ],
+    "fold": [
+      "fold"
+    ],
+    "free": [
+      "free"
+    ],
+    "fsck": [
+      "fsck"
+    ],
+    "fsck.cramfs": [
+      "fsck.cramfs"
+    ],
+    "fsck.ext2": [
+      "e2fsck",
+      "fsck"
+    ],
+    "fsck.ext3": [
+      "e2fsck",
+      "fsck"
+    ],
+    "fsck.ext4": [
+      "e2fsck",
+      "fsck"
+    ],
+    "fsck.minix": [
+      "fsck.minix"
+    ],
+    "fsfreeze": [
+      "fsfreeze"
+    ],
+    "fstrim": [
+      "fstrim"
+    ],
+    "ftp": [
+      "ftp"
+    ],
+    "ftpd": [
+      "ftpd"
+    ],
+    "fuse2fs": [
+      "fuse2fs"
+    ],
+    "fuser": [
+      "fuser"
+    ],
+    "gawk": [
+      "gawk",
+      "gawk",
+      "awk"
+    ],
+    "gawkbug": [
+      "gawkbug"
+    ],
+    "gencat": [
+      "gencat"
+    ],
+    "genl": [
+      "genl"
+    ],
+    "get": [
+      "get"
+    ],
+    "getconf": [
+      "getconf"
+    ],
+    "getfacl": [
+      "getfacl"
+    ],
+    "getfattr": [
+      "getfattr"
+    ],
+    "getino": [
+      "getino"
+    ],
+    "getopt": [
+      "getopt"
+    ],
+    "getopts": [
+      "getopts"
+    ],
+    "getsubids": [
+      "getsubids"
+    ],
+    "gettext": [
+      "gettext"
+    ],
+    "gpasswd": [
+      "gpasswd"
+    ],
+    "grep": [
+      "grep"
+    ],
+    "groupadd": [
+      "groupadd"
+    ],
+    "groupdel": [
+      "groupdel"
+    ],
+    "groupmod": [
+      "groupmod"
+    ],
+    "groups": [
+      "groups"
+    ],
+    "grpck": [
+      "grpck"
+    ],
+    "grpconv": [
+      "pwconv"
+    ],
+    "grpunconv": [
+      "pwconv"
+    ],
+    "gunzip": [
+      "gzip"
+    ],
+    "gzexe": [
+      "gzexe",
+      "gzip"
+    ],
+    "gzip": [
+      "gzip"
+    ],
+    "hardlink": [
+      "hardlink"
+    ],
+    "hash": [
+      "hash"
+    ],
+    "head": [
+      "head"
+    ],
+    "hexdump": [
+      "hexdump"
+    ],
+    "hostid": [
+      "hostid"
+    ],
+    "hostname": [
+      "hostname"
+    ],
+    "hugetop": [
+      "hugetop"
+    ],
+    "hwclock": [
+      "hwclock"
+    ],
+    "i386": [
+      "setarch"
+    ],
+    "ia64": [
+      "setarch"
+    ],
+    "iconv": [
+      "iconv"
+    ],
+    "id": [
+      "id"
+    ],
+    "ifconfig": [
+      "ifconfig"
+    ],
+    "ifstat": [
+      "ifstat"
+    ],
+    "inetd": [
+      "inetd"
+    ],
+    "inetutils-hostname": [
+      "hostname"
+    ],
+    "inetutils-logger": [
+      "logger"
+    ],
+    "infocmp": [
+      "infocmp"
+    ],
+    "infotocap": [
+      "infotocap",
+      "infotocap",
+      "tic"
+    ],
+    "insmod": [
+      "insmod"
+    ],
+    "install": [
+      "install"
+    ],
+    "ionice": [
+      "ionice"
+    ],
+    "ip": [
+      "ip"
+    ],
+    "ipcmk": [
+      "ipcmk"
+    ],
+    "ipcrm": [
+      "ipcrm"
+    ],
+    "ipcs": [
+      "ipcs"
+    ],
+    "irqtop": [
+      "irqtop"
+    ],
+    "isosize": [
+      "isosize"
+    ],
+    "jobs": [
+      "jobs"
+    ],
+    "join": [
+      "join"
+    ],
+    "kill": [
+      "kill"
+    ],
+    "kmod": [
+      "kmod"
+    ],
+    "last": [
+      "last"
+    ],
+    "lastb": [
+      "last"
+    ],
+    "lastlog": [
+      "lastlog"
+    ],
+    "ldattach": [
+      "ldattach"
+    ],
+    "less": [
+      "less"
+    ],
+    "lessecho": [
+      "lessecho"
+    ],
+    "lex": [
+      "lex"
+    ],
+    "line": [
+      "line"
+    ],
+    "link": [
+      "link"
+    ],
+    "linux32": [
+      "setarch"
+    ],
+    "linux64": [
+      "setarch"
+    ],
+    "ln": [
+      "ln"
+    ],
+    "lnstat": [
+      "lnstat"
+    ],
+    "locale": [
+      "locale"
+    ],
+    "localedef": [
+      "localedef"
+    ],
+    "locate": [
+      "locate"
+    ],
+    "logger": [
+      "logger"
+    ],
+    "login": [
+      "login"
+    ],
+    "logname": [
+      "logname"
+    ],
+    "logsave": [
+      "logsave"
+    ],
+    "look": [
+      "look"
+    ],
+    "losetup": [
+      "losetup"
+    ],
+    "lp": [
+      "lp"
+    ],
+    "ls": [
+      "ls"
+    ],
+    "lsattr": [
+      "lsattr"
+    ],
+    "lsblk": [
+      "lsblk"
+    ],
+    "lsclocks": [
+      "lsclocks"
+    ],
+    "lscpu": [
+      "lscpu"
+    ],
+    "lsfd": [
+      "lsfd"
+    ],
+    "lsipc": [
+      "lsipc"
+    ],
+    "lsirq": [
+      "lsirq"
+    ],
+    "lslocks": [
+      "lslocks"
+    ],
+    "lslogins": [
+      "lslogins"
+    ],
+    "lsmem": [
+      "lsmem"
+    ],
+    "lsmod": [
+      "lsmod"
+    ],
+    "lsns": [
+      "lsns"
+    ],
+    "lz4": [
+      "lz4"
+    ],
+    "lz4c": [
+      "lz4"
+    ],
+    "lz4cat": [
+      "lz4"
+    ],
+    "lzcat": [
+      "xz"
+    ],
+    "lzcmp": [
+      "xz",
+      "xzdiff"
+    ],
+    "lzdiff": [
+      "xz",
+      "xzdiff"
+    ],
+    "lzegrep": [
+      "xz",
+      "xzgrep"
+    ],
+    "lzfgrep": [
+      "xz",
+      "xzgrep"
+    ],
+    "lzgrep": [
+      "xz",
+      "xzgrep"
+    ],
+    "lzless": [
+      "xz",
+      "xzmore"
+    ],
+    "lzma": [
+      "xz"
+    ],
+    "lzmadec": [
+      "xzdec",
+      "xz"
+    ],
+    "lzmainfo": [
+      "lzmainfo"
+    ],
+    "lzmore": [
+      "xz",
+      "xzmore"
+    ],
+    "m4": [
+      "m4"
+    ],
+    "mailx": [
+      "mailx"
+    ],
+    "make": [
+      "make"
+    ],
+    "man": [
+      "man"
+    ],
+    "mcookie": [
+      "mcookie"
+    ],
+    "md5sum": [
+      "md5sum"
+    ],
+    "mesg": [
+      "mesg"
+    ],
+    "mips": [
+      "setarch"
+    ],
+    "mips32": [
+      "setarch"
+    ],
+    "mips64": [
+      "setarch"
+    ],
+    "mk_cmds": [
+      "mk_cmds"
+    ],
+    "mkdir": [
+      "mkdir"
+    ],
+    "mke2fs": [
+      "mke2fs"
+    ],
+    "mkfifo": [
+      "mkfifo"
+    ],
+    "mkfs": [
+      "mkfs"
+    ],
+    "mkfs.bfs": [
+      "mkfs.bfs"
+    ],
+    "mkfs.cramfs": [
+      "mkfs.cramfs"
+    ],
+    "mkfs.ext2": [
+      "mke2fs",
+      "mkfs"
+    ],
+    "mkfs.ext3": [
+      "mke2fs",
+      "mkfs"
+    ],
+    "mkfs.ext4": [
+      "mke2fs",
+      "mkfs"
+    ],
+    "mkfs.minix": [
+      "mkfs.minix"
+    ],
+    "mklost+found": [
+      "mklost+found"
+    ],
+    "mknod": [
+      "mknod"
+    ],
+    "mkswap": [
+      "mkswap"
+    ],
+    "mktemp": [
+      "mktemp"
+    ],
+    "modinfo": [
+      "modinfo"
+    ],
+    "modprobe": [
+      "modprobe"
+    ],
+    "more": [
+      "more"
+    ],
+    "mount": [
+      "mount"
+    ],
+    "mountpoint": [
+      "mountpoint"
+    ],
+    "msgfmt": [
+      "msgfmt"
+    ],
+    "mv": [
+      "mv"
+    ],
+    "namei": [
+      "namei"
+    ],
+    "ncursesw6-config": [
+      "ncursesw6-config"
+    ],
+    "netshaper": [
+      "netshaper",
+      "ip"
+    ],
+    "newgidmap": [
+      "newgidmap"
+    ],
+    "newgrp": [
+      "newgrp"
+    ],
+    "newuidmap": [
+      "newuidmap"
+    ],
+    "newusers": [
+      "newusers"
+    ],
+    "ngettext": [
+      "ngettext"
+    ],
+    "nice": [
+      "nice"
+    ],
+    "nl": [
+      "nl"
+    ],
+    "nm": [
+      "nm"
+    ],
+    "nohup": [
+      "nohup"
+    ],
+    "nologin": [
+      "nologin"
+    ],
+    "nproc": [
+      "nproc"
+    ],
+    "nsenter": [
+      "nsenter"
+    ],
+    "nstat": [
+      "rtacct",
+      "lnstat"
+    ],
+    "numfmt": [
+      "numfmt"
+    ],
+    "od": [
+      "od"
+    ],
+    "parisc": [
+      "setarch"
+    ],
+    "parisc32": [
+      "setarch"
+    ],
+    "parisc64": [
+      "setarch"
+    ],
+    "partx": [
+      "partx"
+    ],
+    "passwd": [
+      "passwd"
+    ],
+    "paste": [
+      "paste"
+    ],
+    "patch": [
+      "patch"
+    ],
+    "pathchk": [
+      "pathchk"
+    ],
+    "pax": [
+      "pax"
+    ],
+    "pccritic": [
+      "pccritic"
+    ],
+    "pg": [
+      "pg"
+    ],
+    "pgrep": [
+      "pgrep"
+    ],
+    "pidof": [
+      "pidof"
+    ],
+    "pidwait": [
+      "pgrep"
+    ],
+    "ping": [
+      "ping"
+    ],
+    "ping6": [
+      "ping6"
+    ],
+    "pinky": [
+      "pinky"
+    ],
+    "pipesz": [
+      "pipesz"
+    ],
+    "pivot_root": [
+      "pivot_root"
+    ],
+    "pkg-config": [
+      "pkgconf"
+    ],
+    "pkgconf": [
+      "pkgconf"
+    ],
+    "pkill": [
+      "pgrep"
+    ],
+    "pmap": [
+      "pmap"
+    ],
+    "ppc": [
+      "setarch"
+    ],
+    "ppc32": [
+      "setarch"
+    ],
+    "ppc64": [
+      "setarch"
+    ],
+    "pr": [
+      "pr"
+    ],
+    "printenv": [
+      "printenv"
+    ],
+    "printf": [
+      "printf"
+    ],
+    "prlimit": [
+      "prlimit"
+    ],
+    "procps-kill": [
+      "kill"
+    ],
+    "procps-uptime": [
+      "uptime"
+    ],
+    "prs": [
+      "prs"
+    ],
+    "ps": [
+      "ps"
+    ],
+    "ptx": [
+      "ptx"
+    ],
+    "pwck": [
+      "pwck"
+    ],
+    "pwconv": [
+      "pwconv"
+    ],
+    "pwd": [
+      "pwd"
+    ],
+    "pwdx": [
+      "pwdx"
+    ],
+    "pwunconv": [
+      "pwconv"
+    ],
+    "raw": [
+      "raw"
+    ],
+    "rcp": [
+      "rcp"
+    ],
+    "rdma": [
+      "rdma"
+    ],
+    "read": [
+      "read"
+    ],
+    "readlink": [
+      "readlink"
+    ],
+    "readonly": [
+      "readonly"
+    ],
+    "readprofile": [
+      "readprofile"
+    ],
+    "realpath": [
+      "realpath"
+    ],
+    "rename": [
+      "rename"
+    ],
+    "renice": [
+      "renice"
+    ],
+    "reset": [
+      "tset",
+      "tput"
+    ],
+    "resize2fs": [
+      "resize2fs"
+    ],
+    "resizepart": [
+      "resizepart"
+    ],
+    "return": [
+      "return"
+    ],
+    "rev": [
+      "rev"
+    ],
+    "rexec": [
+      "rexec"
+    ],
+    "rexecd": [
+      "rexecd"
+    ],
+    "rfkill": [
+      "rfkill"
+    ],
+    "rlogin": [
+      "rlogin"
+    ],
+    "rlogind": [
+      "rlogind"
+    ],
+    "rm": [
+      "rm"
+    ],
+    "rmdel": [
+      "rmdel"
+    ],
+    "rmdir": [
+      "rmdir"
+    ],
+    "rmmod": [
+      "rmmod"
+    ],
+    "rmt": [
+      "rmt"
+    ],
+    "routel": [
+      "routel",
+      "ip",
+      "routel"
+    ],
+    "rsh": [
+      "rsh"
+    ],
+    "rshd": [
+      "rshd"
+    ],
+    "rtacct": [
+      "rtacct"
+    ],
+    "rtcwake": [
+      "rtcwake"
+    ],
+    "rtmon": [
+      "rtmon"
+    ],
+    "rtstat": [
+      "lnstat"
+    ],
+    "runuser": [
+      "runuser"
+    ],
+    "s390": [
+      "setarch"
+    ],
+    "s390x": [
+      "setarch"
+    ],
+    "sact": [
+      "sact"
+    ],
+    "sccs": [
+      "sccs"
+    ],
+    "script": [
+      "script"
+    ],
+    "scriptlive": [
+      "scriptlive"
+    ],
+    "scriptreplay": [
+      "scriptreplay"
+    ],
+    "sdiff": [
+      "sdiff"
+    ],
+    "sed": [
+      "sed"
+    ],
+    "seq": [
+      "seq"
+    ],
+    "set": [
+      "set"
+    ],
+    "setarch": [
+      "setarch"
+    ],
+    "setfacl": [
+      "setfacl"
+    ],
+    "setfattr": [
+      "setfattr"
+    ],
+    "setpgid": [
+      "setpgid"
+    ],
+    "setpriv": [
+      "setpriv"
+    ],
+    "setsid": [
+      "setsid"
+    ],
+    "setterm": [
+      "setterm"
+    ],
+    "sfdisk": [
+      "sfdisk"
+    ],
+    "sg": [
+      "sg",
+      "newgrp",
+      "sg"
+    ],
+    "sh": [
+      "sh"
+    ],
+    "sha1sum": [
+      "sha1sum"
+    ],
+    "sha224sum": [
+      "sha224sum"
+    ],
+    "sha256sum": [
+      "sha256sum"
+    ],
+    "sha384sum": [
+      "sha384sum"
+    ],
+    "sha512sum": [
+      "sha512sum"
+    ],
+    "shadow-chfn": [
+      "chfn"
+    ],
+    "shadow-chsh": [
+      "chsh"
+    ],
+    "shadow-login": [
+      "login"
+    ],
+    "shadow-newgrp": [
+      "newgrp"
+    ],
+    "shadow-nologin": [
+      "nologin"
+    ],
+    "shadow-su": [
+      "su"
+    ],
+    "shadow-vigr": [
+      "vipw"
+    ],
+    "shadow-vipw": [
+      "vipw"
+    ],
+    "shift": [
+      "shift"
+    ],
+    "shred": [
+      "shred"
+    ],
+    "shuf": [
+      "shuf"
+    ],
+    "skill": [
+      "skill"
+    ],
+    "slabtop": [
+      "slabtop"
+    ],
+    "sleep": [
+      "sleep"
+    ],
+    "snice": [
+      "skill"
+    ],
+    "sort": [
+      "sort"
+    ],
+    "sparc": [
+      "setarch"
+    ],
+    "sparc32": [
+      "setarch"
+    ],
+    "sparc32bash": [
+      "setarch"
+    ],
+    "sparc64": [
+      "setarch"
+    ],
+    "spdxtool": [
+      "spdxtool"
+    ],
+    "split": [
+      "split"
+    ],
+    "ss": [
+      "ss"
+    ],
+    "stat": [
+      "stat"
+    ],
+    "stdbuf": [
+      "stdbuf"
+    ],
+    "strings": [
+      "strings"
+    ],
+    "strip": [
+      "strip"
+    ],
+    "stty": [
+      "stty"
+    ],
+    "su": [
+      "su"
+    ],
+    "sulogin": [
+      "sulogin"
+    ],
+    "sum": [
+      "sum"
+    ],
+    "swaplabel": [
+      "swaplabel"
+    ],
+    "swapoff": [
+      "swapon"
+    ],
+    "swapon": [
+      "swapon"
+    ],
+    "switch_root": [
+      "switch_root"
+    ],
+    "sync": [
+      "sync"
+    ],
+    "sysctl": [
+      "sysctl"
+    ],
+    "syslogd": [
+      "syslogd"
+    ],
+    "tabs": [
+      "tabs"
+    ],
+    "tac": [
+      "tac"
+    ],
+    "tail": [
+      "tail"
+    ],
+    "talk": [
+      "talk"
+    ],
+    "talkd": [
+      "talkd"
+    ],
+    "tar": [
+      "tar"
+    ],
+    "taskset": [
+      "taskset"
+    ],
+    "tc": [
+      "tc"
+    ],
+    "tee": [
+      "tee"
+    ],
+    "telnet": [
+      "telnet"
+    ],
+    "telnetd": [
+      "telnetd"
+    ],
+    "test": [
+      "test"
+    ],
+    "tftp": [
+      "tftp"
+    ],
+    "tftpd": [
+      "tftpd"
+    ],
+    "tic": [
+      "tic"
+    ],
+    "time": [
+      "time"
+    ],
+    "timeout": [
+      "timeout"
+    ],
+    "times": [
+      "times"
+    ],
+    "tipc": [
+      "tipc"
+    ],
+    "tload": [
+      "tload"
+    ],
+    "toe": [
+      "toe"
+    ],
+    "top": [
+      "top"
+    ],
+    "touch": [
+      "touch"
+    ],
+    "tput": [
+      "tput"
+    ],
+    "tr": [
+      "tr"
+    ],
+    "traceroute": [
+      "traceroute"
+    ],
+    "trap": [
+      "trap"
+    ],
+    "true": [
+      "true"
+    ],
+    "truncate": [
+      "truncate"
+    ],
+    "tset": [
+      "tset"
+    ],
+    "tsort": [
+      "tsort"
+    ],
+    "tty": [
+      "tty"
+    ],
+    "tune2fs": [
+      "tune2fs"
+    ],
+    "tunelp": [
+      "tunelp"
+    ],
+    "type": [
+      "type"
+    ],
+    "uclampset": [
+      "uclampset"
+    ],
+    "ul": [
+      "ul"
+    ],
+    "ulimit": [
+      "ulimit"
+    ],
+    "umask": [
+      "umask"
+    ],
+    "umount": [
+      "umount"
+    ],
+    "unalias": [
+      "unalias"
+    ],
+    "uname": [
+      "uname"
+    ],
+    "uname26": [
+      "setarch"
+    ],
+    "uncompress": [
+      "uncompress",
+      "gzip",
+      "compress"
+    ],
+    "unexpand": [
+      "unexpand"
+    ],
+    "unget": [
+      "unget"
+    ],
+    "uniq": [
+      "uniq"
+    ],
+    "unlink": [
+      "unlink"
+    ],
+    "unlz4": [
+      "lz4"
+    ],
+    "unlzma": [
+      "xz"
+    ],
+    "unset": [
+      "unset"
+    ],
+    "unshare": [
+      "unshare"
+    ],
+    "unxz": [
+      "xz"
+    ],
+    "unzstd": [
+      "zstd"
+    ],
+    "updatedb": [
+      "updatedb"
+    ],
+    "uptime": [
+      "uptime"
+    ],
+    "useradd": [
+      "useradd"
+    ],
+    "userdel": [
+      "userdel"
+    ],
+    "usermod": [
+      "usermod"
+    ],
+    "users": [
+      "users"
+    ],
+    "util-linux-kill": [
+      "kill"
+    ],
+    "utmpdump": [
+      "utmpdump"
+    ],
+    "uucp": [
+      "uucp"
+    ],
+    "uucpd": [
+      "uucpd"
+    ],
+    "uudecode": [
+      "uudecode"
+    ],
+    "uuencode": [
+      "uuencode"
+    ],
+    "uuidd": [
+      "uuidd"
+    ],
+    "uuidgen": [
+      "uuidgen"
+    ],
+    "uuidparse": [
+      "uuidparse"
+    ],
+    "uustat": [
+      "uustat"
+    ],
+    "uux": [
+      "uux"
+    ],
+    "val": [
+      "val"
+    ],
+    "vdir": [
+      "vdir",
+      "ls",
+      "vdir",
+      "coreutils"
+    ],
+    "vdpa": [
+      "vdpa"
+    ],
+    "vi": [
+      "vi"
+    ],
+    "vigr": [
+      "vipw"
+    ],
+    "vipw": [
+      "vipw"
+    ],
+    "vmstat": [
+      "vmstat"
+    ],
+    "w": [
+      "w"
+    ],
+    "wait": [
+      "wait"
+    ],
+    "waitpid": [
+      "waitpid"
+    ],
+    "wall": [
+      "wall"
+    ],
+    "watch": [
+      "watch"
+    ],
+    "wc": [
+      "wc"
+    ],
+    "wdctl": [
+      "wdctl"
+    ],
+    "what": [
+      "what"
+    ],
+    "whereis": [
+      "whereis"
+    ],
+    "who": [
+      "who"
+    ],
+    "whoami": [
+      "whoami"
+    ],
+    "whois": [
+      "whois"
+    ],
+    "wipefs": [
+      "wipefs"
+    ],
+    "write": [
+      "write"
+    ],
+    "x86_64": [
+      "setarch"
+    ],
+    "xargs": [
+      "xargs"
+    ],
+    "xgettext": [
+      "xgettext"
+    ],
+    "xz": [
+      "xz"
+    ],
+    "xzcat": [
+      "xz"
+    ],
+    "xzcmp": [
+      "xz",
+      "xzdiff"
+    ],
+    "xzdec": [
+      "xzdec"
+    ],
+    "xzdiff": [
+      "xzdiff"
+    ],
+    "xzegrep": [
+      "xz",
+      "xzgrep"
+    ],
+    "xzfgrep": [
+      "xz",
+      "xzgrep"
+    ],
+    "xzgrep": [
+      "xzgrep"
+    ],
+    "xzless": [
+      "xzless"
+    ],
+    "xzmore": [
+      "xzmore"
+    ],
+    "yacc": [
+      "yacc"
+    ],
+    "yes": [
+      "yes"
+    ],
+    "zcat": [
+      "zcat",
+      "gzip",
+      "compress"
+    ],
+    "zcmp": [
+      "gzip",
+      "zdiff"
+    ],
+    "zdiff": [
+      "zdiff",
+      "gzip",
+      "zdiff"
+    ],
+    "zegrep": [
+      "gzip",
+      "zgrep"
+    ],
+    "zfgrep": [
+      "gzip",
+      "zgrep"
+    ],
+    "zforce": [
+      "zforce",
+      "gzip"
+    ],
+    "zgrep": [
+      "zgrep",
+      "gzip",
+      "zgrep"
+    ],
+    "zless": [
+      "zless",
+      "gzip",
+      "zmore"
+    ],
+    "zmore": [
+      "zmore",
+      "gzip",
+      "zmore"
+    ],
+    "znew": [
+      "znew",
+      "gzip"
+    ],
+    "zramctl": [
+      "zramctl"
+    ],
+    "zstd": [
+      "zstd"
+    ],
+    "zstdcat": [
+      "zstd"
+    ],
+    "zstdgrep": [
+      "zstdgrep",
+      "zstd"
+    ],
+    "zstdless": [
+      "zstdless",
+      "zstd"
+    ],
+    "zstdmt": [
+      "zstd"
+    ]
+  },
+  "item_counts": {
+    "upstream_clause": 345,
+    "upstream_env": 338,
+    "upstream_example": 2472,
+    "upstream_exit": 348,
+    "upstream_file": 205,
+    "upstream_opt": 5268,
+    "upstream_subcmd": 699,
+    "upstream_synopsis": 808,
+    "xbd_clause": 1506,
+    "xbd_symbol": 1084,
+    "xbd_synopsis": 86,
+    "xbd_table": 315,
+    "xcu_clause": 3549,
+    "xcu_env": 896,
+    "xcu_example": 369,
+    "xcu_exit": 339,
+    "xcu_opt": 632,
+    "xcu_subcmd": 1197,
+    "xcu_synopsis": 156,
+    "xcu_table": 81,
+    "xrat_heading": 197,
+    "xsh_clause": 8344,
+    "xsh_errno": 2942,
+    "xsh_synopsis": 1244
+  },
+  "mapped_shipped_applets": 578,
+  "schema": 1,
+  "shipped_applets_count": 578,
+  "total_html_uapi_bytes": 5430137,
+  "total_html_uapi_items": 33420,
+  "unmapped_shipped_applets": []
+}

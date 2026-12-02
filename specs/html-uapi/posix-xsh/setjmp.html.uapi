@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: setjmp.html
+html_synopsis "setjmp" "#include <setjmp.h>\n\n\n\nint setjmp(jmp_buf env);";
+html_clause "setjmp#1" "A call to setjmp() shall save the calling environment in its env argument for later use by longjmp().";
+html_clause "setjmp#2" "An application shall ensure that an invocation of setjmp() appears in one of the following contexts only: The entire controlling expression of a selection or iteration statement One operand of a relational or equality operator with the other operand an integra";

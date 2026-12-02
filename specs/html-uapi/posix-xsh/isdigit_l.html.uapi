@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: isdigit_l.html
+html_synopsis "isdigit_l" "#include <ctype.h>\n\n\n\nint isdigit(int c);\n\n[CX]  int isdigit_l(int c, locale_t locale);";
+html_clause "isdigit_l#1" "The isdigit() [CX] and isdigit_l() functions shall test whether c is a character of class digit in the current locale, [CX] or in the locale represented by locale, respectively; see XBD 7.";
+html_clause "isdigit_l#2" "The c argument is an int, the value of which the application shall ensure is a character representable as an unsigned char or equal to the value of the macro EOF.";

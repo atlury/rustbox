@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: uselocale.html
+html_synopsis "uselocale" "[CX]  #include <locale.h>\n\n\n\nlocale_t uselocale(locale_t newloc);";
+html_errno "uselocale" "[EINVAL]": "newloc is not a valid locale object and is not (locale_t)0.";
+html_clause "uselocale#1" "The uselocale() function shall set or query the current locale for the calling thread.";
+html_clause "uselocale#2" "The value for the newloc argument shall be one of the following: A value returned by the newlocale() or duplocale() functions The special locale object descriptor LC_GLOBAL_LOCALE (locale_t)0 If the newloc argument is (locale_t)0, the current locale shall not ";
+html_clause "uselocale#3" "If the newloc argument is LC_GLOBAL_LOCALE, any thread-local locale for the calling thread shall be uninstalled; the thread shall again use the global locale as the current locale, and changes to the global locale shall affect the thread.";
+html_clause "uselocale#4" "Otherwise, the locale represented by newloc shall be installed as a thread-local locale to be used as the current locale for the calling thread.";
+html_clause "uselocale#5" "Once the uselocale() function has been called to install a thread-local locale, the behavior of every interface using data from the current locale shall be affected for the calling thread.";
+html_clause "uselocale#6" "The current locale for other threads shall remain unchanged.";

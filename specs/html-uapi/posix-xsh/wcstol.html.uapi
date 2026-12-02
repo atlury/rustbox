@@ -1,0 +1,14 @@
+# POSIX.1-2024 XSH HTML denominator: wcstol.html
+html_synopsis "wcstol" "#include <wchar.h>\n\n\n\nlong wcstol(const wchar_t *restrict nptr, wchar_t **restrict endptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int base);\n\nlong long wcstoll(const wchar_t *restrict nptr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 wchar_t **restrict endptr, int base);";
+html_errno "wcstol" "[EINVAL]": "[CX] The value of base is not supported.";
+html_errno "wcstol" "[ERANGE]": "The value to be returned is not representable.";
+html_errno "wcstol" "[EINVAL]": "[CX] No conversion could be performed.";
+html_clause "wcstol#1" "These functions shall convert the initial portion of the wide-character string pointed to by nptr to long and long long, respectively.";
+html_clause "wcstol#2" "First, they shall decompose the input string into three parts: An initial, possibly empty, sequence of white-space wide characters A subject sequence interpreted as an integer represented in some radix determined by the value of base A final wide-character str";
+html_clause "wcstol#3" "The letters from 'a' (or 'A') to 'z' (or 'Z') inclusive are ascribed the values 10 to 35; only letters whose ascribed values are less than that of base shall be permitted.";
+html_clause "wcstol#4" "If the subject sequence has the expected form and base is 0, the sequence of wide-character codes starting with the first digit shall be interpreted as an integer constant.";
+html_clause "wcstol#5" "If the subject sequence has the expected form and the value of base is between 2 and 36, it shall be used as the base for conversion, ascribing to each letter its value as given above.";
+html_clause "wcstol#6" "If the subject sequence begins with a <hyphen-minus>, the resulting value shall be the negative of the converted value.";
+html_clause "wcstol#7" "A pointer to the final wide-character string shall be stored in the object pointed to by endptr, provided that endptr is not a null pointer.";
+html_clause "wcstol#8" "If the subject sequence is empty or does not have the expected form, no conversion shall be performed; the value of nptr shall be stored in the object pointed to by endptr, provided that endptr is not a null pointer.";
+html_clause "wcstol#9" "These functions shall not change the setting of errno if successful.";

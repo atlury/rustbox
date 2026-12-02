@@ -1,0 +1,7 @@
+# POSIX.1-2024 XBD HTML denominator: pthread.h.html
+html_synopsis "pthread.h" "#include <pthread.h>";
+html_clause "pthread.h#1" "The <pthread.h> header shall define the following symbolic constants: PTHREAD_BARRIER_SERIAL_THREAD PTHREAD_CANCEL_ASYNCHRONOUS PTHREAD_CANCEL_ENABLE PTHREAD_CANCEL_DEFERRED PTHREAD_CANCEL_DISABLE PTHREAD_CANCELED PTHREAD_CREATE_DETACHED PTHREAD_CREATE_JOINABL";
+html_clause "pthread.h#2" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "pthread.h#3" "Function prototypes shall be provided.";
+html_clause "pthread.h#4" "If functions are declared, function prototypes shall be provided.";
+html_clause "pthread.h#5" "pthread_cleanup_pop() pthread_cleanup_push() Inclusion of the <pthread.h> header shall make symbols defined in the headers <sched.h> and <time.h> visible.";

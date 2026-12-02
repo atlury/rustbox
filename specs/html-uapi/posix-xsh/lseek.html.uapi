@@ -1,0 +1,18 @@
+# POSIX.1-2024 XSH HTML denominator: lseek.html
+html_synopsis "lseek" "#include <unistd.h>\n\n\n\noff_t lseek(int fildes, off_t offset, int whence);";
+html_errno "lseek" "[EBADF]": "The fildes argument is not an open file descriptor.";
+html_errno "lseek" "[EINVAL]": "The whence argument is not a proper value, or the resulting file offset would be negative for a regular file, block special file, or directory.";
+html_errno "lseek" "[ENXIO]": "The whence argument is SEEK_HOLE or SEEK_DATA, and offset is greater than or equal to the file size; or the whence argument is SEEK_DATA and the offset falls beyond the last byte not within a hole.";
+html_errno "lseek" "[EOVERFLOW]": "The resulting file offset would be a value which cannot be represented correctly in an object of type off_t.";
+html_errno "lseek" "[ESPIPE]": "The fildes argument is associated with a pipe, FIFO, or socket.";
+html_clause "lseek#1" "The lseek() function shall set the file offset for the open file description associated with the file descriptor fildes, as follows: If whence is SEEK_SET, the file offset shall be set to offset bytes.";
+html_clause "lseek#2" "If whence is SEEK_CUR, the file offset shall be set to its current location plus offset.";
+html_clause "lseek#3" "If whence is SEEK_END, the file offset shall be set to the size of the file plus offset.";
+html_clause "lseek#4" "If whence is SEEK_HOLE, the file offset shall be set to the smallest location of a byte within a hole and not less than offset, except that if offset falls beyond the last byte not within a hole, then the file offset may be set to the file size instead.";
+html_clause "lseek#5" "It shall be an error if offset is greater than or equal to the size of the file.";
+html_clause "lseek#6" "If whence is SEEK_DATA, the file offset shall be set to the smallest location of a byte not within a hole and not less than offset.";
+html_clause "lseek#7" "It shall be an error if no such byte exists.";
+html_clause "lseek#8" "Not all bytes with the value zero need belong to a hole; however, all seekable files shall have a virtual hole starting at the current size of the file, whether or not the file is sparse.";
+html_clause "lseek#9" "The lseek() function shall allow the file offset to be set beyond the end of the existing data in the file.";
+html_clause "lseek#10" "If data is later written at this point, subsequent reads of data in the gap shall return bytes with the value 0 until data is actually written into the gap.";
+html_clause "lseek#11" "The lseek() function shall not, by itself, extend the size of a file.";

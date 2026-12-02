@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_barrierattr_getpshared.html
+html_synopsis "pthread_barrierattr_getpshared" "[TSH]  #include <pthread.h>\n\n\n\nint pthread_barrierattr_getpshared(const pthread_barrierattr_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict attr, int *restrict pshared);\n\nint pthread_barrierattr_setpshared(pthread_barrierattr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int pshared);";
+html_errno "pthread_barrierattr_getpshared" "[EINVAL]": "The new value specified for the process-shared attribute is not one of the legal values PTHREAD_PROCESS_SHARED or PTHREAD_PROCESS_PRIVATE.";
+html_clause "pthread_barrierattr_getpshared#1" "The pthread_barrierattr_getpshared() function shall obtain the value of the process-shared attribute from the attributes object referenced by attr.";
+html_clause "pthread_barrierattr_getpshared#2" "The pthread_barrierattr_setpshared() function shall set the process-shared attribute in an initialized attributes object referenced by attr.";
+html_clause "pthread_barrierattr_getpshared#3" "The default value of the attribute shall be PTHREAD_PROCESS_PRIVATE.";

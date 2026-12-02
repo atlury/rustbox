@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: setresgid.html
+html_synopsis "setresgid" "[XSI]  #include <unistd.h>\n\n\n\nint setresgid(gid_t rgid, gid_t egid, gid_t sgid);";
+html_errno "setresgid" "[EINVAL]": "The value of the rgid, egid, or sgid argument is invalid or out-of-range.";
+html_errno "setresgid" "[EPERM]": "The calling process does not have appropriate privileges and an attempt was made to change the real group ID, effective group ID, or saved set-group-ID to a value that is not currently present in one ";
+html_clause "setresgid#1" "The setresgid() function shall set the real group ID, effective group ID, and saved set-group-ID of the calling process to the values specified by rgid, egid, and sgid, respectively.";
+html_clause "setresgid#2" "If an argument is -1, the corresponding ID shall not be changed.";
+html_clause "setresgid#3" "Any supplementary group IDs of the calling process shall remain unchanged.";

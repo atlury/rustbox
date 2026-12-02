@@ -1,0 +1,14 @@
+# POSIX.1-2024 XBD HTML denominator: complex.h.html
+html_synopsis "complex.h" "#include <complex.h>";
+html_symbol "complex.h" "complex": "Expands to _Complex.";
+html_symbol "complex.h" "_Complex_I": "Expands to a constant expression of type const float _Complex, with the value of the imaginary unit (that is, a number i such that i2=-1).";
+html_symbol "complex.h" "imaginary": "Expands to _Imaginary.";
+html_symbol "complex.h" "_Imaginary_I": "Expands to a constant expression of type const float _Imaginary with the value of the imaginary unit.";
+html_symbol "complex.h" "I": "Expands to either _Imaginary_I or _Complex_I. If _Imaginary_I is not defined, I expands to _Complex_I.";
+html_clause "complex.h#1" "Implementations shall not define the macro __STDC_NO_COMPLEX__, except for profile implementations that define _POSIX_SUBPROFILE (see 2.1.5.1 Subprofiling Considerations) in <unistd.h>, which may define __STDC_NO_COMPLEX__ and, if they do so, need not provide ";
+html_clause "complex.h#2" "The <complex.h> header shall define the following macros: complex Expands to _Complex.";
+html_clause "complex.h#3" "The macros imaginary and _Imaginary_I shall be defined if and only if the implementation supports imaginary types.";
+html_clause "complex.h#4" "[MXC] Implementations that support the IEC 60559 Complex Floating-Point option shall define the macros imaginary and _Imaginary_I, and the macro I shall expand to _Imaginary_I.";
+html_clause "complex.h#5" "The following shall be defined as macros.";
+html_clause "complex.h#6" "double complex CMPLX(double x, double y); float complex CMPLXF(float x, float y); long double complex CMPLXL(long double x, long double y); The following shall be declared as functions and may also be defined as macros.";
+html_clause "complex.h#7" "Function prototypes shall be provided.";

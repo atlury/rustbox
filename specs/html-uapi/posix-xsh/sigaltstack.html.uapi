@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: sigaltstack.html
+html_synopsis "sigaltstack" "[XSI]  #include <signal.h>\n\n\n\nint sigaltstack(const stack_t *restrict ss, stack_t *restrict oss);";
+html_errno "sigaltstack" "[EINVAL]": "The ss argument is not a null pointer, and the ss_flags member pointed to by ss has SS_ONSTACK or invalid flags set.";
+html_errno "sigaltstack" "[ENOMEM]": "The size of the alternate stack area is less than MINSIGSTKSZ.";
+html_errno "sigaltstack" "[EPERM]": "An attempt was made to modify an active stack.";
+html_clause "sigaltstack#1" "Signals that have been explicitly declared to execute on the alternate stack shall be delivered on the alternate stack.";
+html_clause "sigaltstack#2" "If ss is not a null pointer, it points to a stack_t structure that specifies the alternate signal stack that shall take effect upon return from sigaltstack().";
+html_clause "sigaltstack#3" "Otherwise, the stack shall be enabled, and the ss_sp and ss_size members specify the new address and size of the stack.";
+html_clause "sigaltstack#4" "If oss is not a null pointer, upon successful completion it shall point to a stack_t structure that specifies the alternate signal stack that was in effect prior to the call to sigaltstack().";
+html_clause "sigaltstack#5" "This flag shall not be modified by processes.";
+html_clause "sigaltstack#6" "In some implementations, a signal (whether or not indicated to execute on the alternate stack) shall always execute on the alternate stack if it is delivered while another signal is being caught using the alternate stack.";

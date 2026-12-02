@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU HTML denominator: wait.html
+html_synopsis wait "wait [pid...]";
+html_env wait "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env wait "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env wait "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env wait "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env wait "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit wait "0" "The wait utility was invoked with no operands and all process IDs known by the invoking shell have terminated.";
+html_exit wait "1-126" "The wait utility detected an error.";
+html_exit wait "127" "The process ID specified by the last pid operand specified is not known in the invoking shell execution environment.";
+html_subcmd wait "pid" "One of the following: The unsigned decimal integer process ID of a child process whose termination the utility is to wait for. A job ID (see XBD 3.182 Job ID) that identifies a process group in the case of a job-control ";
+html_subcmd wait "Note:" "The job ID type of pid is only available on systems supporting the User Portability Utilities option or supporting non-job-control background jobs.";
+html_clause wait "wait:DESCRIPTION#1" "The wait utility shall wait for one or more child processes whose process IDs are known in the current shell execution environment (see 2.13 Shell Execution Environment) to terminate.";
+html_clause wait "wait:DESCRIPTION#2" "If the wait utility is invoked with no operands, it shall wait until all process IDs known to the invoking shell have terminated and exit with a zero exit status.";
+html_clause wait "wait:DESCRIPTION#3" "If one or more pid operands are specified that represent known process IDs, the wait utility shall wait until all of them have terminated.";
+html_clause wait "wait:DESCRIPTION#4" "If one or more pid operands are specified that represent unknown process IDs, wait shall treat them as if they were known process IDs that exited with exit status 127.";
+html_clause wait "wait:DESCRIPTION#5" "The exit status returned by the wait utility shall be the exit status of the process requested by the last pid operand.";
+html_clause wait "wait:DESCRIPTION#6" "Once a process ID that is known in the current shell execution environment (see 2.13 Shell Execution Environment) has been successfully waited for, it shall be removed from the list of process IDs that are known in the current shell execution environment.";
+html_clause wait "wait:DESCRIPTION#7" "If the process ID is associated with a background job, the corresponding job shall also be removed from the list of background jobs.";
+html_clause wait "wait:OPERANDS#1" "The following operand shall be supported: pid One of the following: The unsigned decimal integer process ID of a child process whose termination the utility is to wait for.";
+html_clause wait "wait:OPERANDS#2" "The exit status of wait shall be determined by the exit status of the last pipeline to be executed.";
+html_example wait 1 "sleep 1000&\npid=$!\nkill -kill $pid\nwait $pid\necho $pid was terminated by a SIG$(kill -l $?) signal.";
+html_example wait 2 "sleep 257 | sleep 31 &\njobs -l %%";
+html_example wait 3 "wait <pid of sleep 31>\nwait %%";

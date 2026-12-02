@@ -1,0 +1,13 @@
+# POSIX.1-2024 XCU HTML denominator: link.html
+html_synopsis link "[XSI]  link file1 file2";
+html_env link "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env link "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env link "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env link "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env link "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit link "0" "Successful completion.";
+html_exit link ">0" "An error occurred.";
+html_subcmd link "file1" "The pathname of an existing file.";
+html_subcmd link "file2" "The pathname of the new directory entry to be created.";
+html_clause link "link:DESCRIPTION#1" "The link utility shall perform the function call: link(file1, file2); A user may need appropriate privileges to invoke the link utility.";
+html_clause link "link:OPERANDS#1" "The following operands shall be supported: file1 The pathname of an existing file.";

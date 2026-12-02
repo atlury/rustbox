@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: wcscpy.html
+html_synopsis "wcscpy" "#include <wchar.h>\n\n\n\n[CX]  wchar_t *wcpcpy(wchar_t *restrict ws1, const wchar_t *restrict ws2);\n\n\n\nwchar_t *wcscpy(wchar_t *restrict ws1, const wchar_t *restrict ws2);";
+html_clause "wcscpy#1" "The [CX] wcpcpy() and wcscpy() functions shall copy the wide-character string pointed to by ws2 (including the terminating null wide-character code) into the array pointed to by ws1.";
+html_clause "wcscpy#2" "The application shall ensure that there is room for at least wcslen(ws2)+1 wide characters in the ws1 array, and that the ws2 and ws1 arrays do not overlap.";
+html_clause "wcscpy#3" "[CX] The wcscpy() and wcpcpy() functions shall not change the setting of errno on valid input.";

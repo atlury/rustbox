@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: errno.html
+html_synopsis "errno" "#include <errno.h>";
+html_clause "errno#1" "The value of errno in the initial thread shall be zero at program startup (the initial value of errno in other threads is an indeterminate value) and shall otherwise be defined only after a call to a function for which it is explicitly stated to be set and unt";
+html_clause "errno#2" "Applications shall obtain the definition of errno by the inclusion of <errno.h>.";
+html_clause "errno#3" "No function in this volume of POSIX.1-2024 shall set errno to 0.";
+html_clause "errno#4" "The setting of errno after a successful call to a function is unspecified unless the description of that function specifies that errno shall not be modified.";

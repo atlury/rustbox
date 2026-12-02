@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: strtok.html
+html_synopsis "strtok" "#include <string.h>\n\n\n\nchar *strtok(char *restrict s, const char *restrict sep);\n\n[CX]  char *strtok_r(char *restrict s, const char *restrict sep,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 char **restrict state);";
+html_clause "strtok#1" "If no such byte is found, then there are no tokens in the string pointed to by s and strtok() shall return a null pointer.";
+html_clause "strtok#2" "If no such byte is found, the current token extends to the end of the string pointed to by s, and subsequent searches for a token shall return a null pointer.";
+html_clause "strtok#3" "The strtok() function saves a pointer to the following byte, from which the next search for a token shall start.";
+html_clause "strtok#4" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls strtok().";
+html_clause "strtok#5" "The strtok() function need not be thread-safe; however, strtok() shall avoid data races with all other functions.";
+html_clause "strtok#6" "[CX] The strtok_r() function shall be equivalent to strtok(), except that strtok_r() shall be thread-safe and the argument state points to a user-provided pointer that allows strtok_r() to maintain state between calls which scan the same string.";
+html_clause "strtok#7" "The application shall ensure that the pointer pointed to by state is unique for each string (s) being processed concurrently by strtok_r() calls.";
+html_clause "strtok#8" "The implementation shall not update the pointer pointed to by state to point (directly or indirectly) to resources, other than within the string s, that need to be freed or released by the caller.";
+html_clause "strtok#9" "[CX] The strtok() and strtok_r() functions shall not change the setting of errno on valid input.";

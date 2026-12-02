@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: iconv_open.html
+html_synopsis "iconv_open" "#include <iconv.h>\n\n\n\niconv_t iconv_open(const char *tocode, const char *fromcode);";
+html_errno "iconv_open" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "iconv_open" "[ENFILE]": "Too many files are currently open in the system.";
+html_errno "iconv_open" "[ENOMEM]": "Insufficient storage space is available.";
+html_errno "iconv_open" "[EINVAL]": "Conversion from the codeset specified in fromcode to the codeset specified in tocode is not supported by the implementation, or the codeset name in tocode is followed by an indicator suffix that is un";
+html_clause "iconv_open#1" "The iconv_open() function shall return a conversion descriptor that describes a conversion from the codeset specified by the string pointed to by the fromcode argument to the codeset specified by the string pointed to by the tocode argument.";
+html_clause "iconv_open#2" "For state-dependent encodings, the conversion descriptor shall be in a codeset-dependent initial shift state, ready for immediate use with iconv().";
+html_clause "iconv_open#3" "A conversion descriptor shall remain valid until it is closed by iconv_close() or an implicit close.";
+html_clause "iconv_open#4" "If a file descriptor is used to implement conversion descriptors, the FD_CLOEXEC flag shall be set; see <fcntl.h>.";

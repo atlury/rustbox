@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: nearbyintf.html
+html_synopsis "nearbyintf" "#include <math.h>\n\n\n\ndouble nearbyint(double x);\n\nfloat nearbyintf(float x);\n\nlong double nearbyintl(long double x);";
+html_clause "nearbyintf#1" "These functions shall round their argument to an integer value in floating-point format, using the current rounding direction and without raising the inexact floating-point exception.";

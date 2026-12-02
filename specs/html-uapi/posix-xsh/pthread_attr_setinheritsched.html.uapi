@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_setinheritsched.html
+html_synopsis "pthread_attr_setinheritsched" "[TPS]  #include <pthread.h>\n\n\n\nint pthread_attr_getinheritsched(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *restrict inheritsched);\n\nint pthread_attr_setinheritsched(pthread_attr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int inheritsched);";
+html_errno "pthread_attr_setinheritsched" "[ENOTSUP]": "An attempt was made to set the attribute to an unsupported value.";
+html_errno "pthread_attr_setinheritsched" "[EINVAL]": "The value of inheritsched is not valid.";
+html_clause "pthread_attr_setinheritsched#1" "The pthread_attr_getinheritsched() and pthread_attr_setinheritsched() functions, respectively, shall get and set the inheritsched attribute in the attr argument.";
+html_clause "pthread_attr_setinheritsched#2" "When the attributes objects are used by pthread_create(), the inheritsched attribute determines how the other scheduling attributes of the created thread shall be set.";
+html_clause "pthread_attr_setinheritsched#3" "The supported values of inheritsched shall be: PTHREAD_INHERIT_SCHED Specifies that the thread scheduling attributes shall be inherited from the creating thread, and the scheduling attributes in this attr argument shall be ignored.";
+html_clause "pthread_attr_setinheritsched#4" "PTHREAD_EXPLICIT_SCHED Specifies that the thread scheduling attributes shall be set to the corresponding values from this attributes object.";

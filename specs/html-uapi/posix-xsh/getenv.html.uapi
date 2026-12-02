@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: getenv.html
+html_synopsis "getenv" "#include <stdlib.h>\n\n\n\nchar *getenv(const char *name);\n\n[CX]  char *secure_getenv(const char *name);";
+html_clause "getenv#1" "The getenv() function shall search the environment of the calling process (see XBD 8.";
+html_clause "getenv#2" "If the specified environment variable cannot be found, a null pointer shall be returned.";
+html_clause "getenv#3" "The application shall ensure that it does not modify the string pointed to by the getenv() function, [CX] unless it is part of a modifiable object previously placed in the environment by assigning a new value to environ [XSI] or by using putenv().";
+html_clause "getenv#4" "[CX] The pointer returned by getenv() shall point to a string within the environment data pointed to by environ.";
+html_clause "getenv#5" "The secure_getenv() function shall be equivalent to getenv(), except that it shall return a null pointer if the calling process does not meet all of the following security criteria: The effective user ID and real user ID of the calling process were equal durin";

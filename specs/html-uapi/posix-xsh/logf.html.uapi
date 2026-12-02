@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: logf.html
+html_synopsis "logf" "#include <math.h>\n\n\n\ndouble log(double x);\n\nfloat logf(float x);\n\nlong double logl(long double x);";
+html_errno "logf" "Domain Error": "The finite value of x is negative, [MX] or x is -Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandl";
+html_errno "logf" "Pole Error": "The value of x is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non";
+html_clause "logf#1" "These functions shall compute the natural logarithm of their argument x, loge(x).";

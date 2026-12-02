@@ -1,0 +1,19 @@
+# POSIX.1-2024 XSH HTML denominator: posix_fallocate.html
+html_synopsis "posix_fallocate" "[ADV]  #include <fcntl.h>\n\n\n\nint posix_fallocate(int fd, off_t offset, off_t len);";
+html_errno "posix_fallocate" "[EBADF]": "The fd argument is not a valid file descriptor.";
+html_errno "posix_fallocate" "[EBADF]": "The fd argument references a file that was opened without write permission.";
+html_errno "posix_fallocate" "[EFBIG]": "The value of offset+len is greater than the maximum file size.";
+html_errno "posix_fallocate" "[EFBIG]": "The value of offset+len exceeds the file size limit of the process. [XSI] A SIGXFSZ signal shall also be generated for the thread.";
+html_errno "posix_fallocate" "[EINTR]": "A signal was caught during execution.";
+html_errno "posix_fallocate" "[EINVAL]": "The len argument is less than zero, or the offset argument is less than zero.";
+html_errno "posix_fallocate" "[EIO]": "An I/O error occurred while reading from or writing to a file system.";
+html_errno "posix_fallocate" "[ENODEV]": "The fd argument does not refer to a regular file.";
+html_errno "posix_fallocate" "[ENOSPC]": "There is insufficient free space remaining on the file system storage media.";
+html_errno "posix_fallocate" "[ENOTSUP]": "The underlying file system does not support this operation.";
+html_errno "posix_fallocate" "[ESPIPE]": "The fd argument is associated with a pipe or FIFO.";
+html_errno "posix_fallocate" "[EINVAL]": "The len argument is zero.";
+html_clause "posix_fallocate#1" "The posix_fallocate() function shall ensure that any required storage for regular file data starting at offset and continuing for len bytes is allocated on the file system storage media.";
+html_clause "posix_fallocate#2" "If posix_fallocate() returns successfully, subsequent writes to the specified file data shall not fail due to the lack of free space on the file system storage media.";
+html_clause "posix_fallocate#3" "If the offset+len is beyond the current file size, then posix_fallocate() shall adjust the file size to offset+len.";
+html_clause "posix_fallocate#4" "Otherwise, the file size shall not be changed.";
+html_clause "posix_fallocate#5" "Space allocated via posix_fallocate() shall be freed by a successful call to creat() or open() that truncates the size of the file.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: strcoll_l.html
+html_synopsis "strcoll_l" "#include <string.h>\n\n\n\nint strcoll(const char *s1, const char *s2);\n\n[CX]  int strcoll_l(const char *s1, const char *s2,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 locale_t locale);";
+html_errno "strcoll_l" "[EINVAL]": "[CX] The s1 or s2 arguments contain characters outside the domain of the collating sequence.";
+html_clause "strcoll_l#1" "The strcoll() [CX] and strcoll_l() functions shall compare the string pointed to by s1 to the string pointed to by s2, both interpreted as appropriate to the LC_COLLATE category of the current locale, [CX] or of the locale represented by locale, respectively.";
+html_clause "strcoll_l#2" "The strcoll() [CX] and strcoll_l() functions shall not change the setting of errno if successful.";

@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: freelocale.html
+html_synopsis "freelocale" "[CX]  #include <locale.h>\n\n\n\nvoid freelocale(locale_t locobj);";
+html_clause "freelocale#1" "The freelocale() function shall cause the resources allocated for a locale object returned by a call to the newlocale() or duplocale() functions to be released.";
+html_clause "freelocale#2" "The freelocale() function shall not modify errno if locobj is a locale object previously returned by newlocale() or duplocale() and not yet released by freelocale() or newlocale().";

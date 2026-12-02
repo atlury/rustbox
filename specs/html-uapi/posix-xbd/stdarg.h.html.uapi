@@ -1,0 +1,9 @@
+# POSIX.1-2024 XBD HTML denominator: stdarg.h.html
+html_synopsis "stdarg.h" "#include <stdarg.h>\n\n\n\nvoid va_start(va_list ap, argN);\n\nvoid va_copy(va_list dest, va_list src);\n type va_arg(va_list\nap, type);\n\nvoid va_end(va_list ap);";
+html_clause "stdarg.h#1" "The <stdarg.h> header shall contain a set of macros which allows portable functions that accept variable argument lists to be written.";
+html_clause "stdarg.h#2" "The <stdarg.h> header shall define the va_list type for variables used to traverse the list.";
+html_clause "stdarg.h#3" "Neither the va_copy() nor va_start() macro shall be invoked to reinitialize dest without an intervening invocation of the va_end() macro for the same dest.";
+html_clause "stdarg.h#4" "The object ap may be passed as an argument to another function; if that function invokes the va_arg() macro with parameter ap, the value of ap in the calling function is unspecified and shall be passed to the va_end() macro prior to any further reference to ap";
+html_clause "stdarg.h#5" "The va_arg() macro shall return the next argument in the list pointed to by ap.";
+html_clause "stdarg.h#6" "The type parameter shall be a type name specified such that the type of a pointer to an object that has the specified type can be obtained simply by postfixing a '*' to type.";
+html_clause "stdarg.h#7" "Each invocation of the va_start() and va_copy() macros shall be matched by a corresponding invocation of the va_end() macro in the same function.";

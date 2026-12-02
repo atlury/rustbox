@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: cnd_signal.html
+html_synopsis "cnd_signal" "#include <threads.h>\n\n\n\nint cnd_broadcast(cnd_t *cond);\n\nint cnd_signal(cnd_t *cond);";
+html_clause "cnd_signal#1" "The cnd_broadcast() function shall, [CX] as a single atomic operation, determine which threads, if any, are blocked on the condition variable pointed to by cond and unblock all of these threads.";
+html_clause "cnd_signal#2" "The cnd_signal() function shall, [CX] as a single atomic operation, determine which threads, if any, are blocked on the condition variable pointed to by cond and unblock at least one of these threads.";
+html_clause "cnd_signal#3" "If these functions determine that there are no threads blocked on the condition variable pointed to by cond, they shall have no effect and shall return thrd_success.";
+html_clause "cnd_signal#4" "[CX] If more than one thread is blocked on a condition variable, the scheduling policy shall determine the order in which threads are unblocked.";
+html_clause "cnd_signal#5" "When each thread unblocked as a result of a cnd_broadcast() or cnd_signal() returns from its call to cnd_wait() or cnd_timedwait(), the thread shall own the mutex with which it called cnd_wait() or cnd_timedwait().";
+html_clause "cnd_signal#6" "The thread(s) that are unblocked shall contend for the mutex according to the scheduling policy (if applicable), and as if each had called mtx_lock().";
+html_clause "cnd_signal#7" "The cnd_broadcast() and cnd_signal() functions can be called by a thread whether or not it currently owns the mutex that threads calling cnd_wait() or cnd_timedwait() have associated with the condition variable during their waits; however, if predictable sched";
+html_clause "cnd_signal#8" "These functions shall not be affected if the calling thread executes a signal handler during the call.";

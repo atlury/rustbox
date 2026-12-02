@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_attr_setschedparam.html
+html_synopsis "pthread_attr_setschedparam" "#include <pthread.h>\n\n\n\nint pthread_attr_getschedparam(const pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct sched_param *restrict param);\n\nint pthread_attr_setschedparam(pthread_attr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct sched_param *restrict param);";
+html_errno "pthread_attr_setschedparam" "[ENOTSUP]": "An attempt was made to set the attribute to an unsupported value.";
+html_errno "pthread_attr_setschedparam" "[EINVAL]": "The value of param is not valid.";
+html_clause "pthread_attr_setschedparam#1" "The pthread_attr_getschedparam() and pthread_attr_setschedparam() functions, respectively, shall get and set the scheduling parameter attributes in the attr argument.";
+html_clause "pthread_attr_setschedparam#2" "The specified sched_ss_repl_period needs to be greater than or equal to the specified sched_ss_init_budget for the function to succeed; if it is not, then the function shall fail.";
+html_clause "pthread_attr_setschedparam#3" "The value of sched_ss_max_repl shall be within the inclusive range [1,{SS_REPL_MAX}] for the function to succeed; if not, the function shall fail.";

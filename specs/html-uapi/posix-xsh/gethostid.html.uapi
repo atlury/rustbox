@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: gethostid.html
+html_synopsis "gethostid" "[XSI]  #include <unistd.h>\n\n\n\nlong gethostid(void);";
+html_clause "gethostid#1" "The gethostid() function shall retrieve a 32-bit identifier for the current host.";

@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_cancel.html
+html_synopsis "pthread_cancel" "#include <pthread.h>\n\n\n\nint pthread_cancel(pthread_t thread);";
+html_clause "pthread_cancel#1" "The pthread_cancel() function shall request that thread be canceled.";
+html_clause "pthread_cancel#2" "When the cancellation is acted on, the cancellation cleanup handlers for thread shall be called.";
+html_clause "pthread_cancel#3" "When the last cancellation cleanup handler returns, the thread-specific data destructor functions shall be called for thread.";
+html_clause "pthread_cancel#4" "When the last destructor function returns, thread shall be terminated.";
+html_clause "pthread_cancel#5" "It shall not be an error to request cancellation of a zombie thread.";
+html_clause "pthread_cancel#6" "The cancellation processing in the target thread shall run asynchronously with respect to the calling thread returning from pthread_cancel().";

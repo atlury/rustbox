@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: setsid.html
+html_synopsis "setsid" "#include <unistd.h>\n\n\n\npid_t setsid(void);";
+html_errno "setsid" "[EPERM]": "The calling process is already a process group leader, or the process group ID of a process other than the calling process matches the process ID of the calling process.";
+html_clause "setsid#1" "The setsid() function shall create a new session, if the calling process is not a process group leader.";
+html_clause "setsid#2" "Upon return the calling process shall be the session leader of this new session, shall be the process group leader of a new process group, and shall have no controlling terminal.";
+html_clause "setsid#3" "The process group ID of the calling process shall be set equal to the process ID of the calling process.";
+html_clause "setsid#4" "The calling process shall be the only process in the new process group and the only process in the new session.";

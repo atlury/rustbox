@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_key_create.html
+html_synopsis "pthread_key_create" "#include <pthread.h>\n\n\n\nint pthread_key_create(pthread_key_t *key, void (*destructor)(void*));";
+html_errno "pthread_key_create" "[EAGAIN]": "The system lacked the necessary resources to create another thread-specific data key, or the system-imposed limit on the total number of keys per process {PTHREAD_KEYS_MAX} has been exceeded.";
+html_errno "pthread_key_create" "[ENOMEM]": "Insufficient memory exists to create the key.";
+html_clause "pthread_key_create#1" "The pthread_key_create() function shall create a thread-specific data key visible to all threads in the process.";
+html_clause "pthread_key_create#2" "Upon key creation, the value NULL shall be associated with the new key in all active threads.";
+html_clause "pthread_key_create#3" "Upon thread creation, the value NULL shall be associated with all defined keys in the new thread.";

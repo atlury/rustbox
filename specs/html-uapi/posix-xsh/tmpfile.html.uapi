@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: tmpfile.html
+html_synopsis "tmpfile" "#include <stdio.h>\n\n\n\nFILE *tmpfile(void);";
+html_errno "tmpfile" "[EINTR]": "[CX] A signal was caught during tmpfile().";
+html_errno "tmpfile" "[EMFILE]": "[CX] All file descriptors available to the process are currently open.";
+html_errno "tmpfile" "[EMFILE]": "[CX] {STREAM_MAX} streams are currently open in the calling process.";
+html_errno "tmpfile" "[ENFILE]": "[CX] The maximum allowable number of files is currently open in the system.";
+html_errno "tmpfile" "[ENOSPC]": "[CX] The directory or file system which would contain the new file cannot be expanded.";
+html_errno "tmpfile" "[EMFILE]": "[CX] {FOPEN_MAX} streams are currently open in the calling process.";
+html_errno "tmpfile" "[ENOMEM]": "[CX] Insufficient storage space is available.";
+html_clause "tmpfile#1" "The tmpfile() function shall create a temporary file and open a corresponding stream.";
+html_clause "tmpfile#2" "The file shall be automatically deleted when all references to the file are closed.";
+html_clause "tmpfile#3" "The file shall be opened as in fopen() for update (wb+), except that implementations may restrict the permissions, either by clearing the file mode bits or setting them to the value S_IRUSR | S_IWUSR.";

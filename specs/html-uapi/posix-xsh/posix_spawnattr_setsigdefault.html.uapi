@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_setsigdefault.html
+html_synopsis "posix_spawnattr_setsigdefault" "[SPN]  #include <signal.h>\n\n#include <spawn.h>\n\n\n\nint posix_spawnattr_getsigdefault(const posix_spawnattr_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *restrict attr, sigset_t *restrict sigdefault);\n\nint posix_spawnattr_setsigdefault(posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const sigset_t *restrict sigdefault);";
+html_errno "posix_spawnattr_setsigdefault" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_setsigdefault" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_setsigdefault#1" "The posix_spawnattr_getsigdefault() function shall obtain the value of the spawn-sigdefault attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_setsigdefault#2" "The posix_spawnattr_setsigdefault() function shall set the spawn-sigdefault attribute in an initialized attributes object referenced by attr.";
+html_clause "posix_spawnattr_setsigdefault#3" "The default value of this attribute shall be an empty signal set.";

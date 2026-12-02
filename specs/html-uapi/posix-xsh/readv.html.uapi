@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: readv.html
+html_synopsis "readv" "[XSI]  #include <sys/uio.h>\n\n\n\nssize_t readv(int fildes, const struct iovec *iov, int iovcnt);";
+html_errno "readv" "[EINVAL]": "The sum of the iov_len values in the iov array overflowed an ssize_t.";
+html_errno "readv" "[EINVAL]": "The iovcnt argument was less than or equal to 0, or greater than {IOV_MAX}.";
+html_clause "readv#1" "The readv() function shall be equivalent to read(), except as described below.";
+html_clause "readv#2" "The readv() function shall place the input data into the iovcnt buffers specified by the members of the iov array: iov[0], iov[1], ..., iov[iovcnt-1].";
+html_clause "readv#3" "The readv() function shall always fill an area completely before proceeding to the next.";
+html_clause "readv#4" "Upon successful completion, readv() shall mark for update the last data access timestamp of the file.";

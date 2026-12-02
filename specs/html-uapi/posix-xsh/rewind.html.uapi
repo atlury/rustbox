@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: rewind.html
+html_synopsis "rewind" "#include <stdio.h>\n\n\n\nvoid rewind(FILE *stream);";
+html_clause "rewind#1" "The call: rewind(stream) shall be equivalent to: (void) fseek(stream, 0L, SEEK_SET) except that rewind() shall also ensure the error indicator is clear when the function returns.";

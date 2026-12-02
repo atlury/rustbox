@@ -1,0 +1,16 @@
+# POSIX.1-2024 XSH HTML denominator: sem_open.html
+html_synopsis "sem_open" "#include <semaphore.h>\n\n\n\nsem_t *sem_open(const char *name, int oflag, ...);";
+html_errno "sem_open" "[EACCES]": "The named semaphore exists and the permissions specified by oflag are denied, or the named semaphore does not exist and permission to create the named semaphore is denied.";
+html_errno "sem_open" "[EEXIST]": "O_CREAT and O_EXCL are set and the named semaphore already exists.";
+html_errno "sem_open" "[EINTR]": "The sem_open() operation was interrupted by a signal.";
+html_errno "sem_open" "[EINVAL]": "The sem_open() operation is not supported for the given name, or O_CREAT was specified in oflag and value was greater than {SEM_VALUE_MAX}.";
+html_errno "sem_open" "[ENOENT]": "O_CREAT is not set and the named semaphore does not exist.";
+html_errno "sem_open" "[ENOMEM]": "There is insufficient memory for the creation of the new named semaphore.";
+html_errno "sem_open" "[ENOSPC]": "There is insufficient space on a storage device for the creation of the new named semaphore.";
+html_errno "sem_open" "[EMFILE]": "Too many semaphore descriptors or file descriptors are currently in use by this process.";
+html_errno "sem_open" "[ENAMETOOLONG]": "The length of the name argument exceeds {_POSIX_PATH_MAX} on systems that do not support the XSI option [XSI] or exceeds {_XOPEN_PATH_MAX} on XSI systems, or has a pathname component that is longer th";
+html_errno "sem_open" "[ENFILE]": "Too many semaphore descriptors or file descriptors are currently open in the system.";
+html_clause "sem_open#1" "The sem_open() function shall establish a connection between a named semaphore and a process.";
+html_clause "sem_open#2" "The user ID of the semaphore shall be set to the effective user ID of the process.";
+html_clause "sem_open#3" "The group ID of the semaphore shall be set to the effective group ID of the process; however, if the name argument is visible in the file system, the group ID may be set to the group ID of the containing directory.";
+html_clause "sem_open#4" "If name begins with the <slash> character, then processes calling sem_open() with the same value of name shall refer to the same semaphore object, as long as that name has not been removed.";

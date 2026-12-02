@@ -1,0 +1,19 @@
+# POSIX.1-2024 XSH HTML denominator: tsearch.html
+html_synopsis "tsearch" "[XSI]  #include <search.h>\n\n\n\nvoid *tdelete(const void *restrict key,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 posix_tnode **restrict rootp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int(*compar)(const void *, const void *));\n\nposix_tnode *tfind(const void *key,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 posix_tnode *const *rootp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int(*compar)(const void *, const void *));\n\nposix_tnode *tsearch(const void *key,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 posix_tnode **rootp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*compar)(const void *, const void *));\n\nvoid twalk(const posix_tnode *root,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 void (*action)(const posix_tnode *, VISIT, int));";
+html_clause "tsearch#1" "The application shall ensure that the user-supplied routine returns an integer less than, equal to, or greater than 0, according to whether the first argument is to be considered less than, equal to, or greater than the second argument.";
+html_clause "tsearch#2" "The tsearch() function shall build and access the tree.";
+html_clause "tsearch#3" "If there is a node in the tree whose element is equal to the value pointed to by key, a pointer to this found node shall be returned.";
+html_clause "tsearch#4" "Otherwise, the value pointed to by key shall be inserted (that is, a new node is created and the value of key is copied to this node), and a pointer to this node returned.";
+html_clause "tsearch#5" "Only pointers are copied, so the application shall ensure that the calling routine stores the data.";
+html_clause "tsearch#6" "A null pointer value for the variable pointed to by rootp denotes an empty tree; in this case, the variable shall be set to point to the node which shall be at the root of the new tree.";
+html_clause "tsearch#7" "Like tsearch(), tfind() shall search for a node in the tree, returning a pointer to it if found.";
+html_clause "tsearch#8" "However, if it is not found, tfind() shall return a null pointer.";
+html_clause "tsearch#9" "The tdelete() function shall delete a node from a binary search tree.";
+html_clause "tsearch#10" "The variable pointed to by rootp shall be set to a pointer to the new root of the tree if the root of the tree was changed.";
+html_clause "tsearch#11" "If the deleted node was the root of the tree and had no children, the variable pointed to by rootp shall be set to a null pointer.";
+html_clause "tsearch#12" "The tdelete() function shall return a pointer to the parent of the deleted node, or an unspecified non-null pointer if the deleted node was the root node, or a null pointer if the node is not found.";
+html_clause "tsearch#13" "The twalk() function shall traverse a binary search tree.";
+html_clause "tsearch#14" "The first argument shall be the address of the node being visited.";
+html_clause "tsearch#15" "The structure pointed to by this argument is unspecified and shall not be modified by the application, but it shall be possible to cast a pointer-to-node into a pointer-to-pointer-to-element to access the element stored in the node.";
+html_clause "tsearch#16" "The second argument shall be a value from an enumeration data type: typedef enum { preorder, postorder, endorder, leaf } VISIT; (defined in <search.h>), depending on whether this is the first, second, or third time that the node is visited (during a depth-firs";
+html_clause "tsearch#17" "The third argument shall be the level of the node in the tree, with the root being level 0.";

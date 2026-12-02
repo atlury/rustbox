@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: rintf.html
+html_synopsis "rintf" "#include <math.h>\n\n\n\ndouble rint(double x);\n\nfloat rintf(float x);\n\nlong double rintl(long double x);";
+html_clause "rintf#1" "These functions shall return the integral value (represented as a double) nearest x in the direction of the current rounding mode.";
+html_clause "rintf#2" "If the current rounding mode rounds toward negative infinity, then rint() shall be equivalent to floor().";
+html_clause "rintf#3" "If the current rounding mode rounds toward positive infinity, then rint() shall be equivalent to ceil().";
+html_clause "rintf#4" "If the current rounding mode rounds towards zero, then rint() shall be equivalent to trunc().";

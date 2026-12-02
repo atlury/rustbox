@@ -1,0 +1,9 @@
+# POSIX.1-2024 XBD HTML denominator: V1_chap01.html
+html_table "V1_chap01#0" " | Home | Next >>>";
+html_table "V1_chap01#1" " | Home | Next >>>";
+html_clause "V1_chap01#1" "Issues raised in corrigenda for The Open Group Standards and working group resolutions from The Open Group Changes to make the text self-consistent with the additional material merged Features, marked obsolescent in the base documents, have been considered for";
+html_clause "V1_chap01#2" "The implementor shall document such a value or behavior so that it can be used correctly by an application.";
+html_clause "V1_chap01#3" "shall For an implementation that conforms to POSIX.1-2024, describes a feature or behavior that is mandatory.";
+html_clause "V1_chap01#4" "Strictly Conforming POSIX Applications and Strictly Conforming XSI Applications shall not use obsolescent features.";
+html_clause "V1_chap01#5" "The functionality described in this section shall be provided on implementations that support the XSI option (and the rest of this section is not further marked).";
+html_clause "V1_chap01#6" "The use of the word must is deprecated and cannot be used when stating mandatory requirements; must is used only to describe unavoidable situations.";

@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: system.html
+html_synopsis "system" "#include <stdlib.h>\n\n\n\nint system(const char *command);";
+html_errno "system" "[ECHILD]": "[CX] The status of the child process created by system() is no longer available.";
+html_clause "system#1" "If command is a null pointer, the system() function shall determine whether the host environment has a command processor.";
+html_clause "system#2" "If command is not a null pointer, the system() function shall pass the string pointed to by command to that command processor to be executed in an implementation-defined manner; this might then cause the program calling system() to behave in a non-conforming m";
+html_clause "system#3" "[CX] The system() function shall behave as if a child process were created using fork(), and the child process invoked the sh utility using execl() as follows: execl(<shell path>, \"sh\", \"-c\", \"--\", command, (char *)0); where <shell path> is an unspecified path";
+html_clause "system#4" "The system() function shall ignore the SIGINT and SIGQUIT signals, and shall block the SIGCHLD signal, while waiting for the command to terminate.";
+html_clause "system#5" "The system() function shall not affect the termination status of any child of the calling processes other than the process or processes it itself creates.";
+html_clause "system#6" "The system() function shall not return until the child process has terminated.";

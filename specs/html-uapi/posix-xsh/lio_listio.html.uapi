@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: lio_listio.html
+html_synopsis "lio_listio" "#include <aio.h>\n\n\n\nint lio_listio(int mode, struct aiocb *restrict const list[restrict],\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int nent, struct sigevent *restrict sig);";
+html_errno "lio_listio" "[EAGAIN]": "The resources necessary to queue all the I/O requests were not available. The application may check the error status for each aiocb to determine the individual request(s) that failed.";
+html_errno "lio_listio" "[EAGAIN]": "The number of entries indicated by nent would cause the system-wide limit {AIO_MAX} to be exceeded.";
+html_errno "lio_listio" "[EINVAL]": "The mode argument is not a proper value, or the value of nent was greater than {AIO_LISTIO_MAX}.";
+html_errno "lio_listio" "[EINTR]": "A signal was delivered while waiting for all I/O requests to complete during an LIO_WAIT operation. Note that, since each I/O operation invoked by lio_listio() may possibly provoke a signal when it co";
+html_errno "lio_listio" "[EIO]": "One or more of the individual I/O operations failed. The application may check the error status for each aiocb structure to determine the individual request(s) that failed.";
+html_errno "lio_listio" "[EAGAIN]": "The requested I/O operation was not queued due to resource limitations.";
+html_errno "lio_listio" "[EINPROGRESS]": "The requested I/O is in progress.";
+html_clause "lio_listio#1" "The lio_listio() function shall initiate a list of I/O requests with a single function call.";
+html_clause "lio_listio#2" "If the mode argument is LIO_WAIT, the function shall wait until all I/O is complete and the sig argument shall be ignored.";
+html_clause "lio_listio#3" "If the mode argument is LIO_NOWAIT, the function shall return immediately, and asynchronous notification shall occur, according to the sig argument, when all the I/O operations complete.";
+html_clause "lio_listio#4" "If sig is NULL, then no asynchronous notification shall occur.";
+html_clause "lio_listio#5" "The array may contain NULL elements, which shall be ignored.";
+html_clause "lio_listio#6" "For regular files, no data transfer shall occur past the offset maximum established in the open file description associated with aiocbp->aio_fildes.";

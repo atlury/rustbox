@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: CMPLXF.html
+html_synopsis "CMPLXF" "#include <complex.h>\n\n\n\ndouble complex CMPLX(double x, double y);\n\nfloat complex CMPLXF(float x, float y);\n\nlong double complex CMPLXL(long double x, long double y);";
+html_clause "CMPLXF#1" "The CMPLX macros shall expand to an expression of the specified complex type, with the real part having the (converted) value of x and the imaginary part having the (converted) value of y.";
+html_clause "CMPLXF#2" "The resulting expression shall be suitable for use as an initializer for an object with static or thread storage duration, provided both arguments are likewise suitable.";

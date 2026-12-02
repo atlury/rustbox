@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: putchar.html
+html_synopsis "putchar" "#include <stdio.h>\n\n\n\nint putchar(int c);";
+html_clause "putchar#1" "The function call putchar(c) shall be equivalent to putc(c,stdout).";

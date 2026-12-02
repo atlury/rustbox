@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: strncmp.html
+html_synopsis "strncmp" "#include <string.h>\n\n\n\nint strncmp(const char *s1, const char *s2, size_t n);";
+html_clause "strncmp#1" "The strncmp() function shall compare not more than n bytes (bytes that follow a NUL character are not compared) from the array pointed to by s1 to the array pointed to by s2.";
+html_clause "strncmp#2" "[CX] The strncmp() function shall not change the setting of errno on valid input.";

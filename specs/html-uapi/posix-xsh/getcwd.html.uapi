@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: getcwd.html
+html_synopsis "getcwd" "#include <unistd.h>\n\n\n\nchar *getcwd(char *buf, size_t size);";
+html_errno "getcwd" "[EINVAL]": "The size argument is 0.";
+html_errno "getcwd" "[ERANGE]": "The size argument is greater than 0, but is smaller than the length of the string +1.";
+html_errno "getcwd" "[EACCES]": "Search permission was denied for the current directory, or read or search permission was denied for a directory above the current directory in the file hierarchy.";
+html_errno "getcwd" "[ENOMEM]": "Insufficient storage space is available.";
+html_clause "getcwd#1" "The getcwd() function shall place an absolute pathname of the current working directory in the array pointed to by buf, and return buf.";
+html_clause "getcwd#2" "The pathname shall contain no components that are dot or dot-dot, or are symbolic links.";
+html_clause "getcwd#3" "If there are multiple pathnames that getcwd() could place in the array pointed to by buf, one beginning with a single <slash> character and one or more beginning with two <slash> characters, then getcwd() shall place the pathname beginning with a single <slash";
+html_clause "getcwd#4" "The pathname shall not contain any unnecessary <slash> characters after the leading one or two <slash> characters.";

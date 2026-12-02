@@ -1,0 +1,27 @@
+# POSIX.1-2024 XCU HTML denominator: cflow.html
+html_synopsis cflow "[XSI]  cflow [-r] [-d num] [-D\nname[=def]]... [-i incl] [-I\ndir]...\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 [-U dir]... file...";
+html_opt cflow -d reqarg "-d num" "Indicate the depth at which the flowgraph is cut off. The application shall ensure that the argument num is a decimal integer. By default this is a very large number (typically greater than 32000). Attempts to set the cut-off depth to a non";
+html_opt cflow -i reqarg "-i incl" "Increase the number of included symbols. The incl option-argument is one of the following characters:";
+html_opt cflow -r noarg "-r" "Reverse the caller:callee relationship, producing an inverted listing showing the callers of each function. The listing shall also be sorted in lexicographical order by callee.";
+html_env cflow "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env cflow "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env cflow "LC_COLLATE" "Determine the locale for the ordering of the output when the -r option is used.";
+html_env cflow "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env cflow "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env cflow "NLSPATH" "Determine the location of messages objects and message catalogs.";
+html_exit cflow "0" "Successful completion.";
+html_exit cflow ">0" "An error occurred.";
+html_subcmd cflow "file" "The pathname of a file for which a graph is to be generated. Filenames suffixed by .l shall shall be taken to be lex input, .y as yacc input, .c as c17 input, and .i as the output of c17 -E. Such files shall be processed";
+html_clause cflow "cflow:DESCRIPTION#1" "The cflow utility shall analyze a collection of object files or assembler, C-language, lex, or yacc source files, and attempt to build a graph, written to standard output, charting the external references.";
+html_clause cflow "cflow:OPTIONS#1" "The cflow utility shall conform to XBD 12.2 Utility Syntax Guidelines, except that the order of the -D, -I, and -U options (which are identical to their interpretation by c17) is significant.";
+html_clause cflow "cflow:OPTIONS#2" "The following options shall be supported: -d num Indicate the depth at which the flowgraph is cut off.";
+html_clause cflow "cflow:OPTIONS#3" "The application shall ensure that the argument num is a decimal integer.";
+html_clause cflow "cflow:OPTIONS#4" "Attempts to set the cut-off depth to a non-positive integer shall be ignored.";
+html_clause cflow "cflow:OPTIONS#5" "The default shall be to include only functions in the flowgraph.";
+html_clause cflow "cflow:OPTIONS#6" "The default shall be to exclude these functions (and data if -i x is used).";
+html_clause cflow "cflow:OPTIONS#7" "The listing shall also be sorted in lexicographical order by callee.";
+html_clause cflow "cflow:OPERANDS#1" "Filenames suffixed by .l shall shall be taken to be lex input, .y as yacc input, .c as c17 input, and .i as the output of c17 -E.";
+html_clause cflow "cflow:OPERANDS#2" "Such files shall be processed as appropriate, determined by their suffix.";
+html_example cflow 1 "int i;\nint f();\nint g();\nint h();\nint\nmain(void)\n{\n    f();\n    g();\n    f();\n}\nint\nf()\n{\n    i = h();\n}";
+html_example cflow 2 "cflow -i x file.c";
+html_example cflow 3 "1 main: int(), <file.c 6>\n2    f: int(), <file.c 13>\n3        h: <>\n4        i: int, <file.c 1>\n5    g: <>";

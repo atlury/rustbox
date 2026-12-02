@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: tcflush.html
+html_synopsis "tcflush" "#include <termios.h>\n\n\n\nint tcflush(int fildes, int queue_selector);";
+html_errno "tcflush" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcflush" "[EINVAL]": "The queue_selector argument is not a supported value.";
+html_errno "tcflush" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcflush" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_clause "tcflush#1" "Upon successful completion, tcflush() shall discard data written to the object referred to by fildes (an open file descriptor associated with a terminal) but not transmitted, or data received but not read, depending on the value of queue_selector: If queue_sel";
+html_clause "tcflush#2" "If queue_selector is TCOFLUSH, it shall flush data written but not transmitted.";
+html_clause "tcflush#3" "If queue_selector is TCIOFLUSH, it shall flush both data received but not read and data written but not transmitted.";
+html_clause "tcflush#4" "Attempts to use tcflush() from a process which is a member of a background process group on a fildes associated with its controlling terminal shall cause the process group to be sent a SIGTTOU signal.";
+html_clause "tcflush#5" "If the calling thread is blocking SIGTTOU signals or the process is ignoring SIGTTOU signals, the process shall be allowed to perform the operation, and no signal is sent.";

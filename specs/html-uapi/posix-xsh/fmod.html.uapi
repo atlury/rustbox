@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fmod.html
+html_synopsis "fmod" "#include <math.h>\n\n\n\ndouble fmod(double x, double y);\n\nfloat fmodf(float x, float y);\n\nlong double fmodl(long double x, long double y);";
+html_errno "fmod" "Domain Error": "[MX] The x argument is infinite or y is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MA";
+html_errno "fmod" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "fmod#1" "These functions shall return the floating-point remainder of the division of x by y.";

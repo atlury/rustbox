@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: creat.html
+html_synopsis "creat" "[OH] #include\n<sys/stat.h>\n\n#include <fcntl.h>\n\n\n\nint creat(const char *path, mode_t mode);";
+html_clause "creat#1" "The creat() function shall behave as if it is implemented as follows: int creat(const char *path, mode_t mode) { return open(path, O_WRONLY|O_CREAT|O_TRUNC, mode); }";

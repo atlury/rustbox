@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_detach.html
+html_synopsis "thrd_detach" "#include <threads.h>\n\n\n\nint thrd_detach(thrd_t thr);";
+html_clause "thrd_detach#1" "The thrd_detach() function shall change the thread thr from joinable to detached, indicating to the implementation that any resources allocated to the thread can be reclaimed when that thread terminates.";
+html_clause "thrd_detach#2" "The application shall ensure that the thread identified by thr has not been previously detached or joined with another thread.";
+html_clause "thrd_detach#3" "[CX] The thrd_detach() function shall not be affected if the calling thread executes a signal handler during the call.";

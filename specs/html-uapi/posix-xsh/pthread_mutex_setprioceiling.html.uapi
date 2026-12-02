@@ -1,0 +1,18 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_mutex_setprioceiling.html
+html_synopsis "pthread_mutex_setprioceiling" "[RPP|TPP]  #include <pthread.h>\n\n\n\nint pthread_mutex_getprioceiling(const pthread_mutex_t *restrict mutex,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *restrict prioceiling);\n\nint pthread_mutex_setprioceiling(pthread_mutex_t *restrict mutex,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int prioceiling, int *restrict old_ceiling);";
+html_errno "pthread_mutex_setprioceiling" "[EINVAL]": "The protocol attribute of mutex is PTHREAD_PRIO_NONE.";
+html_errno "pthread_mutex_setprioceiling" "[EPERM]": "The implementation requires appropriate privileges to perform the operation and the caller does not have appropriate privileges.";
+html_errno "pthread_mutex_setprioceiling" "[EAGAIN]": "The mutex could not be acquired because the maximum number of recursive locks for mutex has been exceeded.";
+html_errno "pthread_mutex_setprioceiling" "[EAGAIN]": "The mutex is a robust mutex and the system resources available for robust mutexes owned would be exceeded.";
+html_errno "pthread_mutex_setprioceiling" "[EDEADLK]": "The mutex type is PTHREAD_MUTEX_ERRORCHECK and the current thread already owns the mutex.";
+html_errno "pthread_mutex_setprioceiling" "[EINVAL]": "The mutex was created with the protocol attribute having the value PTHREAD_PRIO_PROTECT and the calling thread's priority is higher than the mutex's current priority ceiling, and the implementation ad";
+html_errno "pthread_mutex_setprioceiling" "[ENOTRECOVERABLE]": "The mutex is a robust mutex and the state protected by the mutex is not recoverable.";
+html_errno "pthread_mutex_setprioceiling" "[EOWNERDEAD]": "The mutex is a robust mutex and the process containing the previous owning thread terminated while holding the mutex lock. The mutex lock shall be acquired by the calling thread and it is up to the ne";
+html_errno "pthread_mutex_setprioceiling" "[EDEADLK]": "A deadlock condition was detected.";
+html_errno "pthread_mutex_setprioceiling" "[EINVAL]": "The priority requested by prioceiling is out of range.";
+html_errno "pthread_mutex_setprioceiling" "[EOWNERDEAD]": "The mutex is a robust mutex and the previous owning thread terminated while holding the mutex lock. The mutex lock shall be acquired by the calling thread and it is up to the new owner to make the sta";
+html_clause "pthread_mutex_setprioceiling#1" "The pthread_mutex_getprioceiling() function shall return the current priority ceiling of the mutex.";
+html_clause "pthread_mutex_setprioceiling#2" "The pthread_mutex_setprioceiling() function shall attempt to lock the mutex as if by a call to pthread_mutex_lock(), except that the process of locking the mutex need not adhere to the priority protect protocol.";
+html_clause "pthread_mutex_setprioceiling#3" "On acquiring the mutex it shall change the mutex's priority ceiling and then release the mutex as if by a call to pthread_mutex_unlock().";
+html_clause "pthread_mutex_setprioceiling#4" "When the change is successful, the previous value of the priority ceiling shall be returned in old_ceiling.";
+html_clause "pthread_mutex_setprioceiling#5" "If the pthread_mutex_setprioceiling() function fails, the mutex priority ceiling shall not be changed.";

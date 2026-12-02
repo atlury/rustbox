@@ -1,0 +1,16 @@
+# POSIX.1-2024 XBD HTML denominator: utmpx.h.html
+html_synopsis "utmpx.h" "[XSI]  #include <utmpx.h>";
+html_symbol "utmpx.h" "EMPTY": "No valid user accounting information.";
+html_symbol "utmpx.h" "BOOT_TIME": "Identifies time of system boot.";
+html_symbol "utmpx.h" "OLD_TIME": "Identifies time when system clock changed.";
+html_symbol "utmpx.h" "NEW_TIME": "Identifies time after system clock changed.";
+html_symbol "utmpx.h" "USER_PROCESS": "Identifies a process.";
+html_symbol "utmpx.h" "INIT_PROCESS": "Identifies a process spawned by the init process.";
+html_symbol "utmpx.h" "LOGIN_PROCESS": "Identifies the session leader of a logged-in user.";
+html_symbol "utmpx.h" "DEAD_PROCESS": "Identifies a session leader who has exited.";
+html_clause "utmpx.h#1" "The <utmpx.h> header shall define the utmpx structure that shall include at least the following members: char ut_user[] User login name.";
+html_clause "utmpx.h#2" "The <utmpx.h> header shall define the pid_t type through typedef, as described in <sys/types.h>.";
+html_clause "utmpx.h#3" "The <utmpx.h> header shall define the timeval structure as described in <sys/time.h>.";
+html_clause "utmpx.h#4" "The <utmpx.h> header shall define the following symbolic constants as possible values for the ut_type member of the utmpx structure: EMPTY No valid user accounting information.";
+html_clause "utmpx.h#5" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "utmpx.h#6" "Function prototypes shall be provided.";

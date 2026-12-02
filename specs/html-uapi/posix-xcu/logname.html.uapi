@@ -1,0 +1,12 @@
+# POSIX.1-2024 XCU HTML denominator: logname.html
+html_synopsis logname "logname";
+html_env logname "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env logname "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env logname "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env logname "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env logname "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit logname "0" "Successful completion.";
+html_exit logname ">0" "An error occurred.";
+html_clause logname "logname:DESCRIPTION#1" "The logname utility shall write the user's login name to standard output.";
+html_clause logname "logname:DESCRIPTION#2" "The login name shall be the string that would be returned by the getlogin() function defined in the System Interfaces volume of POSIX.1-2024.";
+html_clause logname "logname:DESCRIPTION#3" "Under the conditions where the getlogin() function would fail, the logname utility shall write a diagnostic message to standard error and exit with a non-zero exit status.";

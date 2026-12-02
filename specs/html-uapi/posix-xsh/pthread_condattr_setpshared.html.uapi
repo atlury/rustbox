@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_condattr_setpshared.html
+html_synopsis "pthread_condattr_setpshared" "[TSH]  #include <pthread.h>\n\n\n\nint pthread_condattr_getpshared(const pthread_condattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *restrict pshared);\n\nint pthread_condattr_setpshared(pthread_condattr_t *attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int pshared);";
+html_errno "pthread_condattr_setpshared" "[EINVAL]": "The new value specified for the attribute is outside the range of legal values for that attribute.";
+html_clause "pthread_condattr_setpshared#1" "The pthread_condattr_getpshared() function shall obtain the value of the process-shared attribute from the attributes object referenced by attr.";
+html_clause "pthread_condattr_setpshared#2" "The pthread_condattr_setpshared() function shall set the process-shared attribute in an initialized attributes object referenced by attr.";

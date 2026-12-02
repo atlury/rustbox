@@ -1,0 +1,2 @@
+# POSIX.1-2024 XSH HTML denominator: in6addr_any.html
+html_synopsis "in6addr_any" "[IP6]  #include <netinet/in.h>\n\n\n\nconst struct in6_addr in6addr_any;\n\nconst struct in6_addr in6addr_loopback;";

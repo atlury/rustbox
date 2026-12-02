@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_kill.html
+html_synopsis "pthread_kill" "[CX]  #include <signal.h>\n\n\n\nint pthread_kill(pthread_t thread, int sig);";
+html_errno "pthread_kill" "[EINVAL]": "The value of the sig argument is zero.";
+html_errno "pthread_kill" "[EINVAL]": "The value of the sig argument is non-zero and is an invalid or unsupported signal number.";
+html_clause "pthread_kill#1" "The pthread_kill() function shall request that a signal be delivered to the specified thread.";
+html_clause "pthread_kill#2" "It shall not be an error if thread is a zombie thread.";

@@ -1,0 +1,27 @@
+# POSIX.1-2024 XSH HTML denominator: posix_typed_mem_open.html
+html_synopsis "posix_typed_mem_open" "[TYM]  #include <sys/mman.h>\n\n\n\nint posix_typed_mem_open(const char *name, int oflag, int tflag);";
+html_errno "posix_typed_mem_open" "[EACCES]": "The typed memory object exists and the permissions specified by oflag are denied.";
+html_errno "posix_typed_mem_open" "[EINTR]": "The posix_typed_mem_open() operation was interrupted by a signal.";
+html_errno "posix_typed_mem_open" "[EINVAL]": "The flags specified in tflag are invalid (more than one of POSIX_TYPED_MEM_ALLOCATE, POSIX_TYPED_MEM_ALLOCATE_CONTIG, or POSIX_TYPED_MEM_MAP_ALLOCATABLE is specified).";
+html_errno "posix_typed_mem_open" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "posix_typed_mem_open" "[ENFILE]": "Too many file descriptors are currently open in the system.";
+html_errno "posix_typed_mem_open" "[ENOENT]": "The named typed memory object does not exist.";
+html_errno "posix_typed_mem_open" "[EPERM]": "The caller lacks appropriate privileges to specify the POSIX_TYPED_MEM_MAP_ALLOCATABLE flag in the tflag argument.";
+html_errno "posix_typed_mem_open" "[ENAMETOOLONG]": "The length of the name argument exceeds {_POSIX_PATH_MAX} on systems that do not support the XSI option [XSI] or exceeds {_XOPEN_PATH_MAX} on XSI systems, or has a pathname component that is longer th";
+html_clause "posix_typed_mem_open#1" "The posix_typed_mem_open() function shall establish a connection between the typed memory object specified by the string pointed to by name and a file descriptor.";
+html_clause "posix_typed_mem_open#2" "It shall create an open file description that refers to the typed memory object and a file descriptor that refers to that open file description.";
+html_clause "posix_typed_mem_open#3" "The file descriptor shall be allocated as described in 2.6 File Descriptor Allocation and can be used by other functions to refer to that typed memory object.";
+html_clause "posix_typed_mem_open#4" "If name begins with the <slash> character, then processes calling posix_typed_mem_open() with the same value of name shall refer to the same typed memory object.";
+html_clause "posix_typed_mem_open#5" "Each typed memory object supported in a system shall be identified by a name which specifies not only its associated typed memory pool, but also the path or port by which it is accessed.";
+html_clause "posix_typed_mem_open#6" "That is, the same typed memory pool accessed via several different ports shall have several different corresponding names.";
+html_clause "posix_typed_mem_open#7" "The value of tflag shall determine how the typed memory object behaves when subsequently mapped by calls to mmap().";
+html_clause "posix_typed_mem_open#8" "If tflag has the flag POSIX_TYPED_MEM_ALLOCATE specified, any subsequent call to mmap() using the returned file descriptor shall result in allocation and mapping of typed memory from the specified typed memory pool.";
+html_clause "posix_typed_mem_open#9" "If tflag has the flag POSIX_TYPED_MEM_ALLOCATE_CONTIG specified, any subsequent call to mmap() using the returned file descriptor shall result in allocation and mapping of a single contiguous previously unallocated area of the typed memory pool (also mapped to";
+html_clause "posix_typed_mem_open#10" "If tflag has none of the flags POSIX_TYPED_MEM_ALLOCATE or POSIX_TYPED_MEM_ALLOCATE_CONTIG specified, any subsequent call to mmap() using the returned file descriptor shall map an application-chosen area from the specified typed memory pool such that this mapp";
+html_clause "posix_typed_mem_open#11" "If tflag has the flag POSIX_TYPED_MEM_MAP_ALLOCATABLE specified, any subsequent call to mmap() using the returned file descriptor shall map an application-chosen area from the specified typed memory pool without an effect on the availability of that area for a";
+html_clause "posix_typed_mem_open#12" "If successful, posix_typed_mem_open() shall return a file descriptor for the typed memory object.";
+html_clause "posix_typed_mem_open#13" "The open file description is new, and therefore the file descriptor shall not share it with any other processes.";
+html_clause "posix_typed_mem_open#14" "The FD_CLOEXEC file descriptor flag associated with the new file descriptor shall be cleared unless oflag includes O_CLOEXEC.";
+html_clause "posix_typed_mem_open#15" "The FD_CLOFORK file descriptor flag associated with the new file descriptor shall be cleared unless oflag includes O_CLOFORK.";
+html_clause "posix_typed_mem_open#16" "The file status flags of the open file description shall be set according to the value of oflag.";
+html_clause "posix_typed_mem_open#17" "Applications shall specify exactly one of the three access mode values described below as the value of oflag.";

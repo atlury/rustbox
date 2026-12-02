@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: wcspbrk.html
+html_synopsis "wcspbrk" "#include <wchar.h>\n\n\n\nwchar_t *wcspbrk(const wchar_t *ws1, const wchar_t *ws2);";
+html_clause "wcspbrk#1" "The wcspbrk() function shall locate the first occurrence in the wide-character string pointed to by ws1 of any wide-character code from the wide-character string pointed to by ws2.";
+html_clause "wcspbrk#2" "[CX] The wcspbrk() function shall not change the setting of errno on valid input.";

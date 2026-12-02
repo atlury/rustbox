@@ -1,0 +1,17 @@
+# POSIX.1-2024 XBD HTML denominator: V1_chap03.html
+html_table "V1_chap03#0" "Job ID | Meaning";
+html_table "V1_chap03#1" "%% | Current job.";
+html_table "V1_chap03#2" "%+ | Current job.";
+html_table "V1_chap03#3" "%- | Previous job.";
+html_table "V1_chap03#4" "%n | Job number n.";
+html_table "V1_chap03#5" "%string | Job whose command begins with string.";
+html_table "V1_chap03#6" "%?string | Job whose command contains string.";
+html_clause "V1_chap03#1" "When the User Portability Utilities option is supported, requirements placed on applications relating to the use of standard utilities shall also apply to the actions of a user who is entering shell command language statements into an interactive shell.";
+html_clause "V1_chap03#2" "The bytes composing the name shall not contain the <NUL> or <slash> characters.";
+html_clause "V1_chap03#3" "In the context of a pathname, each filename shall be followed by a <slash> or a <NUL> character; elsewhere, a filename followed by a <NUL> character forms a string (but not necessarily a character string).";
+html_clause "V1_chap03#4" "The value (gid_t)-1 shall not be a valid group ID, but does have a defined use in some interfaces defined in this standard.";
+html_clause "V1_chap03#5" "Not all bytes with the value zero need belong to a hole; however, all seekable files shall have a virtual hole starting at the current size of the file.";
+html_clause "V1_chap03#6" "Unless stated otherwise, the following shall apply to every symbolic constant: It expands to a compile-time constant expression with an integer type.";
+html_clause "V1_chap03#7" "The value shall be unique across all threads in a process, regardless of whether the thread is: The initial thread A thread created using pthread_create() A thread created using thrd_create() A thread created via a SIGEV_THREAD notification Note: Since pthread";
+html_clause "V1_chap03#8" "3.393 Thread-Safe A thread-safe function shall avoid data races with other calls to the same function, and with calls to any other thread-safe functions, by multiple threads.";
+html_clause "V1_chap03#9" "The value (uid_t)-1 shall not be a valid user ID, but does have a defined use in some interfaces defined in this standard.";

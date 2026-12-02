@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_store_explicit.html
+html_synopsis "atomic_store_explicit" "#include <stdatomic.h>\n\n\n\nvoid atomic_store(volatile A *object, C desired);\n\nvoid atomic_store_explicit(volatile A *object, C desired,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 memory_order order);";
+html_clause "atomic_store_explicit#1" "The atomic_store_explicit() generic function shall atomically replace the value pointed to by object with desired.";
+html_clause "atomic_store_explicit#2" "Memory shall be affected according to the value of order, which the application shall ensure is not memory_order_acquire, memory_order_consume, nor memory_order_acq_rel.";
+html_clause "atomic_store_explicit#3" "The atomic_store() generic function shall be equivalent to atomic_store_explicit() called with order set to memory_order_seq_cst.";

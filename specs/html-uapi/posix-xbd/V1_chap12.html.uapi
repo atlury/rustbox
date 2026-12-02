@@ -1,0 +1,11 @@
+# POSIX.1-2024 XBD HTML denominator: V1_chap12.html
+html_clause "V1_chap12#1" "The Utility Syntax Guidelines in 12.2 Utility Syntax Guidelines require that the option be a separate argument from its option-argument and that option-arguments not be optional, but there are some exceptions in POSIX.1-2024 to provide for continued operation ";
+html_clause "V1_chap12#2" "However, a conforming implementation shall also permit applications to specify the option and option-argument in the same argument string without intervening <blank> characters.";
+html_clause "V1_chap12#3" "If the SYNOPSIS shows an optional option-argument (as with [-f[option_argument]] in the example), a conforming application shall place any option-argument for that option directly adjacent to the option in the same argument string, without intervening <blank> ";
+html_clause "V1_chap12#4" "If the utility receives an argument containing only the option, it shall behave as specified in its description for an omitted option-argument; it shall not treat the next argument (if any) as the option-argument for that option.";
+html_clause "V1_chap12#5" "Alternatively, parameters are shown as follows: <parameter name> The angle brackets are used for the symbolic grouping of a phrase representing a single parameter and conforming applications shall not include them in data submitted to the utility.";
+html_clause "V1_chap12#6" "If an error is generated, the utility's diagnostic message shall indicate that the value is out of the supported range, not that it is syntactically incorrect.";
+html_clause "V1_chap12#7" "Conforming applications shall not include the '[' and ']' symbols in data submitted to the utility.";
+html_clause "V1_chap12#8" "Conforming applications shall not include the '|' symbol in data submitted to the utility.";
+html_clause "V1_chap12#9" "The -W (capital-W) option shall be reserved for vendor options.";
+html_clause "V1_chap12#10" "The utilities in the Shell and Utilities volume of POSIX.1-2024 that claim conformance to these guidelines shall conform completely to these guidelines as if these guidelines contained the term \"shall\" instead of \"should\".";

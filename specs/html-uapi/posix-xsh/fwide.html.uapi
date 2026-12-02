@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: fwide.html
+html_synopsis "fwide" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nint fwide(FILE *stream, int mode);";
+html_errno "fwide" "[EBADF]": "[CX] The stream argument is not a valid stream.";
+html_clause "fwide#1" "The fwide() function shall determine the orientation of the stream pointed to by stream.";
+html_clause "fwide#2" "If the orientation of the stream has already been determined, fwide() shall not change it.";
+html_clause "fwide#3" "[CX] The fwide() function shall not change the setting of errno if successful.";

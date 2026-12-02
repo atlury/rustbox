@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: posix_memalign.html
+html_synopsis "posix_memalign" "[ADV]  #include <stdlib.h>\n\n\n\nint posix_memalign(void **memptr, size_t alignment, size_t size);";
+html_errno "posix_memalign" "[EINVAL]": "The value of the alignment parameter is not a power of two multiple of sizeof(void *).";
+html_errno "posix_memalign" "[ENOMEM]": "There is insufficient memory available with the requested alignment.";
+html_clause "posix_memalign#1" "The posix_memalign() function shall allocate size bytes aligned on a boundary specified by alignment, and shall return a pointer to the allocated memory in memptr.";
+html_clause "posix_memalign#2" "The value of alignment shall be a power of two multiple of sizeof(void *).";
+html_clause "posix_memalign#3" "Upon successful completion, the value pointed to by memptr shall be a multiple of alignment.";
+html_clause "posix_memalign#4" "If the size of the space requested is 0, the behavior is implementation-defined: either a null pointer shall be returned in memptr, or the behavior shall be as if the size were some non-zero value, except that the behavior is undefined if the the value returne";
+html_clause "posix_memalign#5" "[CX] The free() function shall deallocate memory that has previously been allocated by posix_memalign().";
+html_clause "posix_memalign#6" "For purposes of determining the existence of a data race, posix_memalign() shall behave as though it accessed only memory locations accessible through its argument and not other static duration storage.";
+html_clause "posix_memalign#7" "Calls to aligned_alloc(), calloc(), free(), malloc(), posix_memalign(), reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see 4.15.1 Memory Ordering), and each such deallocation call sh";

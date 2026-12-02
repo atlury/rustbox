@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: fgetws.html
+html_synopsis "fgetws" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nwchar_t *fgetws(wchar_t *restrict ws, int n,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 FILE *restrict stream);";
+html_clause "fgetws#1" "The fgetws() function shall read characters from the stream, convert these to the corresponding wide-character codes, place them in the wchar_t array pointed to by ws, until n-1 characters are read, or a <newline> is read, converted, and transferred to ws, or ";
+html_clause "fgetws#2" "The wide-character string, ws, shall then be terminated with a null wide-character code.";
+html_clause "fgetws#3" "The last data access timestamp shall be marked for update by the first successful execution of fgetwc(), fgetws(), fwscanf(), getwc(), getwchar(), vfwscanf(), vwscanf(), or wscanf() using stream that returns data not supplied by a prior call to ungetwc().";

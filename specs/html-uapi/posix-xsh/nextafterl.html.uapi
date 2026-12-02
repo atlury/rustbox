@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: nextafterl.html
+html_synopsis "nextafterl" "#include <math.h>\n\n\n\ndouble nextafter(double x, double y);\n\nfloat nextafterf(float x, float y);\n\nlong double nextafterl(long double x, long double y);\n\ndouble nexttoward(double x, long double y);\n\nfloat nexttowardf(float x, long double y);\n\nlong double nexttowardl(long double x, long double y);";
+html_errno "nextafterl" "Range Error": "The correct value overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) i";
+html_errno "nextafterl" "Range Error": "[MX] The correct value is subnormal or underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandli";
+html_clause "nextafterl#1" "The nextafter(), nextafterf(), and nextafterl() functions shall compute the next representable floating-point value following x in the direction of y.";
+html_clause "nextafterl#2" "Thus, if y is less than x, nextafter() shall return the largest representable floating-point number less than x.";
+html_clause "nextafterl#3" "The nextafter(), nextafterf(), and nextafterl() functions shall return y if x equals y.";
+html_clause "nextafterl#4" "The nexttoward(), nexttowardf(), and nexttowardl() functions shall be equivalent to the corresponding nextafter() functions, except that the second parameter shall have type long double and the functions shall return y converted to the type of the function if ";

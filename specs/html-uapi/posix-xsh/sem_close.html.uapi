@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: sem_close.html
+html_synopsis "sem_close" "#include <semaphore.h>\n\n\n\nint sem_close(sem_t *sem);";
+html_errno "sem_close" "[EINVAL]": "The sem argument is not a valid semaphore descriptor.";
+html_clause "sem_close#1" "The sem_close() function shall indicate that the calling process is finished using the named semaphore indicated by sem.";
+html_clause "sem_close#2" "The sem_close() function shall deallocate (that is, make available for reuse by a subsequent sem_open() by this process) any system resources allocated by the system for use by this process for this semaphore.";
+html_clause "sem_close#3" "If the semaphore indicated by sem is implemented using a file descriptor, the file descriptor shall be closed.";

@@ -1,0 +1,4 @@
+# POSIX.1-2024 XCU HTML denominator: true.html
+html_synopsis true "true";
+html_clause true "true:DESCRIPTION#1" "The true utility shall return with exit code zero.";
+html_example true 1 "while true\ndo\n    command\ndone";

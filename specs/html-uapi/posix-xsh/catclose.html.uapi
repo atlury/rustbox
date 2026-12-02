@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: catclose.html
+html_synopsis "catclose" "#include <nl_types.h>\n\n\n\nint catclose(nl_catd catd);";
+html_errno "catclose" "[EBADF]": "The catalog descriptor is not valid.";
+html_errno "catclose" "[EINTR]": "The catclose() function was interrupted by a signal.";
+html_clause "catclose#1" "The catclose() function shall close the message catalog identified by catd.";
+html_clause "catclose#2" "If a file descriptor is used to implement the type nl_catd, that file descriptor shall be closed.";

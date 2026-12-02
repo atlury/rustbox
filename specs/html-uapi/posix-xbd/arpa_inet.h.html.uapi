@@ -1,0 +1,10 @@
+# POSIX.1-2024 XBD HTML denominator: arpa_inet.h.html
+html_synopsis "arpa_inet.h" "#include <arpa/inet.h>";
+html_clause "arpa_inet.h#1" "The <arpa/inet.h> header shall define the in_port_t and in_addr_t types as described in <netinet/in.h> and the socklen_t type as defined in <sys/socket.h>.";
+html_clause "arpa_inet.h#2" "The <arpa/inet.h> header shall define the in_addr structure as described in <netinet/in.h>.";
+html_clause "arpa_inet.h#3" "The <arpa/inet.h> header shall define the INET_ADDRSTRLEN [IP6] and INET6_ADDRSTRLEN macros as described in <netinet/in.h>.";
+html_clause "arpa_inet.h#4" "The following shall be declared as functions, or defined as macros, or both.";
+html_clause "arpa_inet.h#5" "If functions are declared, function prototypes shall be provided.";
+html_clause "arpa_inet.h#6" "uint32_t htonl(uint32_t); uint16_t htons(uint16_t); uint32_t ntohl(uint32_t); uint16_t ntohs(uint16_t); The <arpa/inet.h> header shall define the uint32_t and uint16_t types as described in <inttypes.h>.";
+html_clause "arpa_inet.h#7" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "arpa_inet.h#8" "Function prototypes shall be provided.";

@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: thrd_create.html
+html_synopsis "thrd_create" "#include <threads.h>\n\n\n\nint thrd_create(thrd_t *thr, thrd_start_t func, void *arg);";
+html_clause "thrd_create#1" "The thrd_create() function shall create a new thread executing func(arg).";
+html_clause "thrd_create#2" "If the thrd_create() function succeeds, it shall set the object pointed to by thr to the identifier of the newly created thread.";
+html_clause "thrd_create#3" "(A thread's identifier might be reused for a different thread once the original thread has exited and either been detached or joined to another thread.) The completion of the thrd_create() function shall synchronize with the beginning of the execution of the n";
+html_clause "thrd_create#4" "[CX] The signal state of the new thread shall be initialized as follows: The signal mask shall be inherited from the creating thread.";
+html_clause "thrd_create#5" "The set of signals pending for the new thread shall be empty.";
+html_clause "thrd_create#6" "The thread-local current locale shall not be inherited from the creating thread.";
+html_clause "thrd_create#7" "The floating-point environment shall be inherited from the creating thread.";
+html_clause "thrd_create#8" "[XSI] The alternate stack shall not be inherited from the creating thread.";
+html_clause "thrd_create#9" "Returning from func shall have the same behavior as invoking thrd_exit() with the value returned from func.";
+html_clause "thrd_create#10" "If thrd_create() fails, no new thread shall be created and the contents of the location referenced by thr are undefined.";
+html_clause "thrd_create#11" "[CX] The thrd_create() function shall not be affected if the calling thread executes a signal handler during the call.";

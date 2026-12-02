@@ -1,0 +1,23 @@
+# POSIX.1-2024 XCU HTML denominator: nohup.html
+html_synopsis nohup "nohup utility [argument...]";
+html_env nohup "HOME" "Determine the pathname of the user's home directory: if the output file nohup.out cannot be created in the current directory, the nohup utility shall use the directory named by HOME to create the file";
+html_env nohup "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env nohup "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env nohup "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env nohup "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env nohup "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_env nohup "PATH" "Determine the search path that is used to locate the utility to be invoked. See XBD 8. Environment Variables.";
+html_exit nohup "126" "The utility specified by utility was found but could not be invoked.";
+html_exit nohup "127" "An error occurred in the nohup utility or the utility specified by utility could not be found.";
+html_subcmd nohup "utility" "The name of a utility that is to be invoked. If the utility operand names any of the special built-in utilities in 2.15 Special Built-In Utilities, the results are undefined.";
+html_subcmd nohup "argument" "Any string to be supplied as an argument when invoking the utility named by the utility operand.";
+html_clause nohup "nohup:DESCRIPTION#1" "The nohup utility shall invoke the utility named by the utility operand with arguments supplied as the argument operands.";
+html_clause nohup "nohup:DESCRIPTION#2" "At the time the named utility is invoked, the SIGHUP signal shall be set to be ignored.";
+html_clause nohup "nohup:DESCRIPTION#3" "If the standard output is a terminal, all output written by the named utility to its standard output shall be appended to the end of the file nohup.out in the current directory.";
+html_clause nohup "nohup:DESCRIPTION#4" "If nohup.out cannot be created or opened for appending, the output shall be appended to the end of the file nohup.out in the directory specified by the HOME environment variable.";
+html_clause nohup "nohup:DESCRIPTION#5" "If neither file can be created or opened for appending, utility shall not be invoked.";
+html_clause nohup "nohup:DESCRIPTION#6" "If a file is created, the file's permission bits shall be set to S_IRUSR | S_IWUSR.";
+html_clause nohup "nohup:DESCRIPTION#7" "If standard error is a terminal and standard output is open but is not a terminal, all output written by the named utility to its standard error shall be redirected to the same open file description as the standard output.";
+html_clause nohup "nohup:DESCRIPTION#8" "If standard error is a terminal and standard output either is a terminal or is closed, the same output shall instead be appended to the end of the nohup.out file as described above.";
+html_clause nohup "nohup:OPERANDS#1" "The following operands shall be supported: utility The name of a utility that is to be invoked.";
+html_example nohup 1 "nohup sh -c -- 'complex-command-line' </dev/null";

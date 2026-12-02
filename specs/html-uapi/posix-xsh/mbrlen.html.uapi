@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: mbrlen.html
+html_synopsis "mbrlen" "#include <wchar.h>\n\n\n\nsize_t mbrlen(const char *restrict s, size_t n,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 mbstate_t *restrict ps);";
+html_errno "mbrlen" "[EILSEQ]": "An invalid character sequence is detected. [CX] In the POSIX locale an [EILSEQ] error cannot occur since all byte values are valid characters.";
+html_errno "mbrlen" "[EINVAL]": "ps points to an object that contains an invalid conversion state.";
+html_clause "mbrlen#1" "If s is not a null pointer, mbrlen() shall determine the number of bytes constituting the character pointed to by s.";
+html_clause "mbrlen#2" "It shall be equivalent to: mbstate_t internal; mbrtowc(NULL, s, n, ps != NULL ?";
+html_clause "mbrlen#3" "ps : &internal); If ps is a null pointer, the mbrlen() function shall use its own internal mbstate_t object, which is initialized at program start-up to the initial conversion state.";
+html_clause "mbrlen#4" "Otherwise, the mbstate_t object pointed to by ps shall be used to completely describe the current conversion state of the associated character sequence.";
+html_clause "mbrlen#5" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls mbrlen().";
+html_clause "mbrlen#6" "If called with a null ps argument, the mbrlen() function need not be thread-safe; however, such calls shall avoid data races with calls to mbrlen() with a non-null argument and with calls to all other functions.";
+html_clause "mbrlen#7" "The mbrlen() function shall not change the setting of errno if successful.";

@@ -1,0 +1,5 @@
+# POSIX.1-2024 XBD HTML denominator: devctl.h.html
+html_synopsis "devctl.h" "[DC]  #include <devctl.h>";
+html_clause "devctl.h#1" "The <devctl.h> header shall define the size_t type as described in <sys/types.h>.";
+html_clause "devctl.h#2" "The following shall be declared as a function and may also be defined as a macro.";
+html_clause "devctl.h#3" "A function prototype shall be provided.";

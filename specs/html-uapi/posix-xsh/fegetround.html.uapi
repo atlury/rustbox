@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: fegetround.html
+html_synopsis "fegetround" "#include <fenv.h>\n\n\n\nint fegetround(void);\n\nint fesetround(int round);";
+html_clause "fegetround#1" "The fegetround() function shall get the current rounding direction.";
+html_clause "fegetround#2" "The fesetround() function shall establish the rounding direction represented by its argument round.";

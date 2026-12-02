@@ -1,0 +1,18 @@
+# POSIX.1-2024 XSH HTML denominator: alphasort.html
+html_synopsis "alphasort" "#include <dirent.h>\n\n\n\nint alphasort(const struct dirent **d1, const struct dirent **d2);\n\nint scandir(const char *dir, struct dirent ***namelist,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*sel)(const struct dirent *),\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*compar)(const struct dirent **, const struct dirent **));";
+html_errno "alphasort" "[EACCES]": "Search permission is denied for the component of the path prefix of dir or read permission is denied for dir.";
+html_errno "alphasort" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the dir argument.";
+html_errno "alphasort" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "alphasort" "[ENOENT]": "A component of dir does not name an existing directory or dir is an empty string.";
+html_errno "alphasort" "[ENOMEM]": "Insufficient storage space is available.";
+html_errno "alphasort" "[ENOTDIR]": "A component of dir names an existing file that is neither a directory nor a symbolic link to a directory.";
+html_errno "alphasort" "[EOVERFLOW]": "One of the values to be returned or passed to a callback function cannot be represented correctly.";
+html_errno "alphasort" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the dir argument.";
+html_errno "alphasort" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "alphasort" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "alphasort" "[ENFILE]": "Too many files are currently open in the system.";
+html_clause "alphasort#1" "The alphasort() function shall not change the setting of errno if successful.";
+html_clause "alphasort#2" "The scandir() function shall scan the directory dir, calling the function referenced by sel on each directory entry.";
+html_clause "alphasort#3" "Entries for which the function referenced by sel returns non-zero shall be stored in strings allocated as if by a call to malloc(), and sorted as if by a call to qsort() with the comparison function compar, except that compar need not provide total ordering.";
+html_clause "alphasort#4" "The strings are collected in array namelist which shall be allocated as if by a call to malloc().";
+html_clause "alphasort#5" "If sel is a null pointer, all entries shall be selected.";

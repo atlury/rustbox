@@ -1,0 +1,19 @@
+# POSIX.1-2024 XCU HTML denominator: mkfifo.html
+html_synopsis mkfifo "mkfifo [-m mode] file...";
+html_opt mkfifo -m reqarg "-m mode" "Set the file permission bits of the newly-created FIFO to the specified mode value. The mode option-argument shall be the same as the mode operand defined for the chmod utility. In the symbolic_mode strings, the op characters '+' and '-' sh";
+html_env mkfifo "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env mkfifo "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env mkfifo "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).";
+html_env mkfifo "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env mkfifo "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit mkfifo "0" "All the specified FIFO special files were created successfully.";
+html_exit mkfifo ">0" "An error occurred.";
+html_subcmd mkfifo "file" "A pathname of the FIFO special file to be created.";
+html_clause mkfifo "mkfifo:DESCRIPTION#1" "The mkfifo utility shall create the FIFO special files specified by the operands, in the order specified.";
+html_clause mkfifo "mkfifo:DESCRIPTION#2" "For each file operand, the mkfifo utility shall perform actions equivalent to the mkfifo() function defined in the System Interfaces volume of POSIX.1-2024, called with the following arguments: The file operand is used as the path argument.";
+html_clause mkfifo "mkfifo:DESCRIPTION#3" "(If the -m option is specified, the value of the mkfifo() mode argument is unspecified, but the FIFO shall at no time have permissions less restrictive than the -m mode option-argument.)";
+html_clause mkfifo "mkfifo:OPTIONS#1" "The mkfifo utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause mkfifo "mkfifo:OPTIONS#2" "The following option shall be supported: -m mode Set the file permission bits of the newly-created FIFO to the specified mode value.";
+html_clause mkfifo "mkfifo:OPTIONS#3" "The mode option-argument shall be the same as the mode operand defined for the chmod utility.";
+html_clause mkfifo "mkfifo:OPTIONS#4" "In the symbolic_mode strings, the op characters '+' and '-' shall be interpreted relative to an assumed initial mode of a=rw.";
+html_clause mkfifo "mkfifo:OPERANDS#1" "The following operand shall be supported: file A pathname of the FIFO special file to be created.";

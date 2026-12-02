@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: strerror_r.html
+html_synopsis "strerror_r" "#include <string.h>\n\n\n\nchar *strerror(int errnum);\n\n[CX]  char *strerror_l(int errnum, locale_t locale);\n\nint strerror_r(int errnum, char *strerrbuf, size_t buflen);";
+html_errno "strerror_r" "[EINVAL]": "[CX] The value of errnum is neither a valid error number nor zero.";
+html_errno "strerror_r" "[ERANGE]": "[CX] Insufficient storage was supplied via strerrbuf and buflen to contain the generated message string.";
+html_clause "strerror_r#1" "The strerror() function shall map the error number in errnum to a locale-dependent error message string and shall return a pointer to it.";
+html_clause "strerror_r#2" "Typically, the values for errnum come from errno, but strerror() shall map any value of type int to a message.";
+html_clause "strerror_r#3" "The application shall not modify the string returned.";
+html_clause "strerror_r#4" "The implementation shall behave as if no function defined in this volume of POSIX.1-2024 calls strerror().";
+html_clause "strerror_r#5" "[CX] The strerror() and strerror_l() functions shall not change the setting of errno if successful.";
+html_clause "strerror_r#6" "The strerror() function need not be thread-safe; however, strerror() shall avoid data races with all other functions.";
+html_clause "strerror_r#7" "[CX] The strerror_l() function shall map the error number in errnum to a locale-dependent error message string in the locale represented by locale and shall return a pointer to it.";
+html_clause "strerror_r#8" "The strerror_r() function shall map the error number in errnum to a locale-dependent error message string and shall return the string in the buffer pointed to by strerrbuf, with length buflen.";
+html_clause "strerror_r#9" "[CX] If the value of errnum is a valid error number, the message string shall indicate what error occurred; if the value of errnum is zero, the message string shall either be an empty string or indicate that no error occurred; otherwise, if these functions com";

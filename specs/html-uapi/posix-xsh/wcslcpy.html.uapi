@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: wcslcpy.html
+html_synopsis "wcslcpy" "[CX]  #include <wchar.h>\n\n\n\nsize_t wcslcat(wchar_t *restrict dst, const wchar_t *restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t dstsize);\n\nsize_t wcslcpy(wchar_t *restrict dst, const wchar_t *restrict src,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 size_t dstsize);";
+html_clause "wcslcpy#1" "The wcslcpy() function shall copy not more than dstsize - 1 wide-character codes from the wide string pointed to by src to the array pointed to by dst; a terminating null wide-character code in src and wide-character codes that follow it shall not be copied.";
+html_clause "wcslcpy#2" "A terminating null wide-character code shall be appended to the result, unless dstsize is 0.";
+html_clause "wcslcpy#3" "The wcslcat() function shall append not more than dstsize - wcslen(dst) - 1 wide-character codes from the wide string pointed to by src to the end of the wide string pointed to by dst; a terminating null wide-character code in src and wide-character codes that";
+html_clause "wcslcpy#4" "The initial wide-character code of src shall overwrite the null wide-character code at the end of dst.";
+html_clause "wcslcpy#5" "A terminating null wide-character code shall be appended to the result, unless its location would be at or beyond dst + dstsize.";
+html_clause "wcslcpy#6" "The wcslcpy() and wcslcat() functions shall not change the setting of errno on valid input.";

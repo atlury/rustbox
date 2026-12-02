@@ -1,0 +1,6 @@
+# POSIX.1-2024 XBD HTML denominator: tgmath.h.html
+html_synopsis "tgmath.h" "#include <tgmath.h>";
+html_clause "tgmath.h#1" "The <tgmath.h> header shall include the headers <math.h> and <complex.h> and shall define several type-generic macros.";
+html_clause "tgmath.h#2" "For each such function, except modf(), [XSI] j0(), j1(), jn(), y0(), y1(), and yn(), there shall be a corresponding type-generic macro.";
+html_clause "tgmath.h#3" "[MXC] Type-generic macros that accept complex arguments shall also accept imaginary arguments.";
+html_clause "tgmath.h#4" "If an argument is imaginary, the macro shall expand to an expression whose type is real, imaginary, or complex, as appropriate for the particular function: if the argument is imaginary, then the types of cos(), cosh(), fabs(), carg(), cimag(), and creal() shal";

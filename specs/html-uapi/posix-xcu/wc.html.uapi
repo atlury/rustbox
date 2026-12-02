@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU HTML denominator: wc.html
+html_synopsis wc "wc [-c|-m] [-lw] [file...]";
+html_opt wc -c noarg "-c" "Write to the standard output the number of bytes in each input file.";
+html_opt wc -l noarg "-l" "Write to the standard output the number of <newline> characters in each input file.";
+html_opt wc -m noarg "-m" "Write to the standard output the number of characters in each input file.";
+html_opt wc -w noarg "-w" "Write to the standard output the number of words in each input file.";
+html_env wc "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env wc "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env wc "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files) and which chara";
+html_env wc "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.";
+html_env wc "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit wc "0" "Successful completion.";
+html_exit wc ">0" "An error occurred.";
+html_subcmd wc "file" "A pathname of an input file. If no file operands are specified, the standard input shall be used.";
+html_clause wc "wc:DESCRIPTION#1" "The wc utility shall read one or more input files and, by default, write the number of <newline> characters, words, and bytes contained in each input file to the standard output.";
+html_clause wc "wc:DESCRIPTION#2" "The utility also shall write a total count for all named files, if more than one input file is specified.";
+html_clause wc "wc:DESCRIPTION#3" "The wc utility shall consider a word to be a non-zero-length string of characters delimited by white space.";
+html_clause wc "wc:OPTIONS#1" "The wc utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause wc "wc:OPTIONS#2" "The following options shall be supported: -c Write to the standard output the number of bytes in each input file.";
+html_clause wc "wc:OPTIONS#3" "When any option is specified, wc shall report only the information requested by the specified options.";
+html_clause wc "wc:OPERANDS#1" "The following operand shall be supported: file A pathname of an input file.";
+html_clause wc "wc:OPERANDS#2" "If no file operands are specified, the standard input shall be used.";

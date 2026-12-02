@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: uname.html
+html_synopsis "uname" "#include <sys/utsname.h>\n\n\n\nint uname(struct utsname *name);";
+html_clause "uname#1" "The uname() function shall store information identifying the current system in the structure pointed to by name.";
+html_clause "uname#2" "The uname() function shall return a string naming the current system in the character array sysname.";
+html_clause "uname#3" "Similarly, nodename shall contain the name of this node within an implementation-defined communications network.";
+html_clause "uname#4" "The arrays release and version shall further identify the operating system.";
+html_clause "uname#5" "The array machine shall contain a name that identifies the hardware that the system is running on.";

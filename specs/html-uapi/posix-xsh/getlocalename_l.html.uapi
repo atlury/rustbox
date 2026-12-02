@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: getlocalename_l.html
+html_synopsis "getlocalename_l" "[CX]  #include <locale.h>\n\n\n\nconst char *getlocalename_l(int category, locale_t locobj);";
+html_clause "getlocalename_l#1" "If category is not LC_ALL, the getlocalename_l() function shall return the locale name for the given locale category of the locale object locobj, or of the global locale if locobj is the special locale object LC_GLOBAL_LOCALE.";
+html_clause "getlocalename_l#2" "If category is LC_ALL, the getlocalename_l() function shall return a string that encodes the locale settings for all locale categories of the locale object locobj, or of the global locale if locobj is the special locale object LC_GLOBAL_LOCALE, in the same for";
+html_clause "getlocalename_l#3" "The string returned is such that a subsequent call to setlocale(), from the same process, with a pointer to that string as locale and the LC_ALL category shall set the global locale to the same locale for each category as was present in the queried object.";
+html_clause "getlocalename_l#4" "If the value of the category argument is neither LC_ALL nor a supported locale category value (see setlocale()), getlocalename_l() shall fail.";

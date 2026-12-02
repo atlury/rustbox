@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_flag_test_and_set_explicit.html
+html_synopsis "atomic_flag_test_and_set_explicit" "#include <stdatomic.h>\n\n\n\n_Bool atomic_flag_test_and_set(volatile atomic_flag *object);\n\n_Bool atomic_flag_test_and_set_explicit(volatile atomic_flag *object,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 memory_order order);";
+html_clause "atomic_flag_test_and_set_explicit#1" "The atomic_flag_test_and_set_explicit() function shall atomically place the atomic flag pointed to by object into the set state and return the value corresponding to the immediately preceding state.";
+html_clause "atomic_flag_test_and_set_explicit#2" "This operation shall be an atomic read-modify-write operation (see 4.15.1 Memory Ordering).";
+html_clause "atomic_flag_test_and_set_explicit#3" "Memory shall be affected according to the value of order.";
+html_clause "atomic_flag_test_and_set_explicit#4" "The atomic_flag_test_and_set() function shall be equivalent to atomic_flag_test_and_set_explicit() called with order set to memory_order_seq_cst.";

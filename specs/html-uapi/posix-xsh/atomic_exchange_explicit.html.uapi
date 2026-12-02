@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: atomic_exchange_explicit.html
+html_synopsis "atomic_exchange_explicit" "#include <stdatomic.h>\n\n\n C atomic_exchange(volatile A *object, C desired);\n C\natomic_exchange_explicit(volatile A *object, C desired,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 memory_order order);";
+html_clause "atomic_exchange_explicit#1" "The atomic_exchange_explicit() generic function shall atomically replace the value pointed to by object with desired.";
+html_clause "atomic_exchange_explicit#2" "This operation shall be an atomic read-modify-write operation (see XBD 4.15.1 Memory Ordering).";
+html_clause "atomic_exchange_explicit#3" "Memory shall be affected according to the value of order.";
+html_clause "atomic_exchange_explicit#4" "The atomic_exchange() generic function shall be equivalent to atomic_exchange_explicit() called with order set to memory_order_seq_cst.";

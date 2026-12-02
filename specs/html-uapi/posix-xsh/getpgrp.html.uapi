@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: getpgrp.html
+html_synopsis "getpgrp" "#include <unistd.h>\n\n\n\npid_t getpgrp(void);";
+html_clause "getpgrp#1" "The getpgrp() function shall return the process group ID of the calling process.";

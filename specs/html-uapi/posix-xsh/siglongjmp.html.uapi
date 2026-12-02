@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: siglongjmp.html
+html_synopsis "siglongjmp" "[CX]  #include <setjmp.h>\n\n\n\n_Noreturn void siglongjmp(sigjmp_buf env, int val);";
+html_clause "siglongjmp#1" "The siglongjmp() function shall be equivalent to the longjmp() function, except as follows: References to setjmp() shall be equivalent to sigsetjmp().";
+html_clause "siglongjmp#2" "The siglongjmp() function shall restore the saved signal mask if and only if the env argument was initialized by a call to sigsetjmp() with a non-zero savemask argument.";

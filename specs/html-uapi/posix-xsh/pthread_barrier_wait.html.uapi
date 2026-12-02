@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: pthread_barrier_wait.html
+html_synopsis "pthread_barrier_wait" "#include <pthread.h>\n\n\n\nint pthread_barrier_wait(pthread_barrier_t *barrier);";
+html_clause "pthread_barrier_wait#1" "The pthread_barrier_wait() function shall synchronize participating threads at the barrier referenced by barrier.";
+html_clause "pthread_barrier_wait#2" "The calling thread shall block until the required number of threads have called pthread_barrier_wait() specifying the barrier.";
+html_clause "pthread_barrier_wait#3" "When the required number of threads have called pthread_barrier_wait() specifying the barrier, the constant PTHREAD_BARRIER_SERIAL_THREAD shall be returned to one unspecified thread and zero shall be returned to each of the remaining threads.";
+html_clause "pthread_barrier_wait#4" "At this point, the barrier shall be reset to the state it had as a result of the most recent pthread_barrier_init() function that referenced it.";
+html_clause "pthread_barrier_wait#5" "The constant PTHREAD_BARRIER_SERIAL_THREAD is defined in <pthread.h> and its value shall be distinct from any other value returned by pthread_barrier_wait().";
+html_clause "pthread_barrier_wait#6" "If a signal is delivered to a thread blocked on a barrier, upon return from the signal handler the thread shall resume waiting at the barrier if the barrier wait has not completed (that is, if the required number of threads have not arrived at the barrier duri";
+html_clause "pthread_barrier_wait#7" "A thread that has blocked on a barrier shall not prevent any unblocked thread that is eligible to use the same processing resources from eventually making forward progress in its execution.";
+html_clause "pthread_barrier_wait#8" "Eligibility for processing resources shall be determined by the scheduling policy.";

@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: free.html
+html_synopsis "free" "#include <stdlib.h>\n\n\n\nvoid free(void *ptr);";
+html_clause "free#1" "The free() function shall cause the space pointed to by ptr to be deallocated; that is, made available for further allocation.";
+html_clause "free#2" "If ptr is a null pointer, no action shall occur.";
+html_clause "free#3" "[CX] The free() function shall not modify errno if ptr is a null pointer or a pointer previously returned as if by malloc() and not yet deallocated.";
+html_clause "free#4" "For purposes of determining the existence of a data race, free() shall behave as though it accessed only memory locations accessible through its argument and not other static duration storage.";
+html_clause "free#5" "Calls to aligned_alloc(), calloc(), free(), malloc(), [ADV] posix_memalign(), [CX] reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see XBD 4.15.1 Memory Ordering), and each such deall";

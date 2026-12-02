@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: sched_get_priority_max.html
+html_synopsis "sched_get_priority_max" "[PS|TPS]  #include <sched.h>\n\n\n\nint sched_get_priority_max(int policy);\n\nint sched_get_priority_min(int policy);";
+html_errno "sched_get_priority_max" "[EINVAL]": "The value of the policy parameter does not represent a defined scheduling policy.";
+html_clause "sched_get_priority_max#1" "The sched_get_priority_max() and sched_get_priority_min() functions shall return the appropriate maximum or minimum, respectively, for the scheduling policy specified by policy.";
+html_clause "sched_get_priority_max#2" "The value of policy shall be one of the scheduling policy values defined in <sched.h>.";

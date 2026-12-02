@@ -1,0 +1,9 @@
+# POSIX.1-2024 XBD HTML denominator: uchar.h.html
+html_synopsis "uchar.h" "#include <uchar.h>";
+html_symbol "uchar.h" "mbstate_t": "As described in <wchar.h>.";
+html_symbol "uchar.h" "size_t": "As described in <stddef.h>.";
+html_symbol "uchar.h" "char16_t": "The same type as uint_least16_t, described in <stdint.h>.";
+html_symbol "uchar.h" "char32_t": "The same type as uint_least32_t, described in <stdint.h>.";
+html_clause "uchar.h#1" "The <uchar.h> header shall define the following types: mbstate_t As described in <wchar.h>.";
+html_clause "uchar.h#2" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "uchar.h#3" "Function prototypes shall be provided.";

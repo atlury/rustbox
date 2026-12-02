@@ -1,0 +1,19 @@
+# POSIX.1-2024 XCU HTML denominator: uuencode.html
+html_synopsis uuencode "uuencode [-m] [file] decode_pathname";
+html_opt uuencode -m noarg "-m" "Encode the output using the MIME Base64 algorithm described in STDOUT. If -m is not specified, the historical algorithm described in STDOUT shall be used.";
+html_env uuencode "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env uuencode "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env uuencode "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env uuencode "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env uuencode "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit uuencode "0" "Successful completion.";
+html_exit uuencode ">0" "An error occurred.";
+html_subcmd uuencode "decode_pathname" "The pathname of the file into which the uudecode utility shall place the decoded file. Specifying a decode_pathname operand of - or /dev/stdout shall indicate that uudecode is to use standard output. If there are charact";
+html_subcmd uuencode "file" "A pathname of the file to be encoded.";
+html_clause uuencode "uuencode:DESCRIPTION#1" "The uuencode utility shall write an encoded version of the named input file, or standard input if no file is specified, to standard output.";
+html_clause uuencode "uuencode:DESCRIPTION#2" "The output shall be encoded using one of the algorithms described in the STDOUT section and shall include the file access permission bits (in chmod octal or symbolic notation) of the input file and the decode_pathname, for re-creation of the file on another sy";
+html_clause uuencode "uuencode:OPTIONS#1" "The uuencode utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause uuencode "uuencode:OPTIONS#2" "The following option shall be supported by the implementation: -m Encode the output using the MIME Base64 algorithm described in STDOUT.";
+html_clause uuencode "uuencode:OPTIONS#3" "If -m is not specified, the historical algorithm described in STDOUT shall be used.";
+html_clause uuencode "uuencode:OPERANDS#1" "The following operands shall be supported: decode_pathname The pathname of the file into which the uudecode utility shall place the decoded file.";
+html_clause uuencode "uuencode:OPERANDS#2" "Specifying a decode_pathname operand of - or /dev/stdout shall indicate that uudecode is to use standard output.";

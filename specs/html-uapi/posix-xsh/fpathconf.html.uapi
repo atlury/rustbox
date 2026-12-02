@@ -1,0 +1,25 @@
+# POSIX.1-2024 XSH HTML denominator: fpathconf.html
+html_synopsis "fpathconf" "#include <unistd.h>\n\n\n\nlong fpathconf(int fildes, int name);\n\nlong pathconf(const char *path, int name);";
+html_errno "fpathconf" "[EINVAL]": "The value of name is not valid.";
+html_errno "fpathconf" "[EOVERFLOW]": "The value of name is _PC_TIMESTAMP_RESOLUTION and the resolution is larger than {LONG_MAX}.";
+html_errno "fpathconf" "[EACCES]": "Search permission is denied for a component of the path prefix.";
+html_errno "fpathconf" "[EINVAL]": "The implementation does not support an association of the variable name with the specified file.";
+html_errno "fpathconf" "[ELOOP]": "A loop exists in symbolic links encountered during resolution of the path argument.";
+html_errno "fpathconf" "[ELOOP]": "More than {SYMLOOP_MAX} symbolic links were encountered during resolution of the path argument.";
+html_errno "fpathconf" "[ENAMETOOLONG]": "The length of a component of a pathname is longer than {NAME_MAX}.";
+html_errno "fpathconf" "[ENAMETOOLONG]": "The length of a pathname exceeds {PATH_MAX}, or pathname resolution of a symbolic link produced an intermediate result with a length that exceeds {PATH_MAX}.";
+html_errno "fpathconf" "[ENOENT]": "A component of path does not name an existing file or path is an empty string.";
+html_errno "fpathconf" "[ENOTDIR]": "A component of the path prefix names an existing file that is neither a directory nor a symbolic link to a directory, or the path argument contains at least one non-<slash> character and ends with one";
+html_errno "fpathconf" "[EINVAL]": "The value of name is not valid.";
+html_errno "fpathconf" "[EOVERFLOW]": "The value of name is _PC_TIMESTAMP_RESOLUTION and the resolution is larger than {LONG_MAX}.";
+html_errno "fpathconf" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "fpathconf" "[EINVAL]": "The implementation does not support an association of the variable name with the specified file.";
+html_clause "fpathconf#1" "The fpathconf() and pathconf() functions shall determine the current value of a configurable limit or option (variable) that is associated with a file or directory.";
+html_clause "fpathconf#2" "Implementations shall support all of the variables listed in the following table and may support others.";
+html_clause "fpathconf#3" "Variable Value of name Requirements {FILESIZEBITS} _PC_FILESIZEBITS 4,7 {LINK_MAX} _PC_LINK_MAX 1 {MAX_CANON} _PC_MAX_CANON 2 {MAX_INPUT} _PC_MAX_INPUT 2 {NAME_MAX} _PC_NAME_MAX 3,4 {PATH_MAX} _PC_PATH_MAX 4,5 {PIPE_BUF} _PC_PIPE_BUF 6 {POSIX2_SYMLINKS} _PC_2_";
+html_clause "fpathconf#4" "If path or fildes refers to a directory, the value returned shall apply to filenames within the directory.";
+html_clause "fpathconf#5" "If path or fildes refers to a directory, the value returned shall be the maximum length of a relative pathname that would not cross any mount points when the specified directory is the working directory.";
+html_clause "fpathconf#6" "If path refers to a FIFO, or fildes refers to a pipe or FIFO, the value returned shall apply to the referenced object.";
+html_clause "fpathconf#7" "If path or fildes refers to a directory, the value returned shall apply to any FIFO that exists or can be created within the directory.";
+html_clause "fpathconf#8" "If path or fildes refers to a directory, the value returned shall apply to any files, other than directories, that exist or can be created within the directory.";
+html_clause "fpathconf#9" "If path or fildes refers to a directory, the value returned shall be the maximum length of the string that a symbolic link in that directory can contain.";

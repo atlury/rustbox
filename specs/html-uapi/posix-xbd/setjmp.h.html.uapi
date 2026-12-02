@@ -1,0 +1,7 @@
+# POSIX.1-2024 XBD HTML denominator: setjmp.h.html
+html_synopsis "setjmp.h" "#include <setjmp.h>";
+html_clause "setjmp.h#1" "Applications shall define the appropriate feature test macro (see XSH 2.2 The Compilation Environment) to enable the visibility of these symbols in this header.";
+html_clause "setjmp.h#2" "The <setjmp.h> header shall define the array types jmp_buf and [CX] sigjmp_buf.";
+html_clause "setjmp.h#3" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "setjmp.h#4" "Function prototypes shall be provided.";
+html_clause "setjmp.h#5" "If functions are declared, function prototypes shall be provided.";

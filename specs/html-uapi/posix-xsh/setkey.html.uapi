@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: setkey.html
+html_synopsis "setkey" "[OB XSI]  #include <stdlib.h>\n\n\n\nvoid setkey(const char *key);";
+html_errno "setkey" "[ENOSYS]": "The functionality is not supported on this implementation.";
+html_clause "setkey#1" "This is the key that shall be used with the algorithm to encode a string block passed to encrypt().";
+html_clause "setkey#2" "The setkey() function shall not change the setting of errno if successful.";

@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_getflags.html
+html_synopsis "posix_spawnattr_getflags" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawnattr_getflags(const posix_spawnattr_t *restrict attr,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 short *restrict flags);\n\nint posix_spawnattr_setflags(posix_spawnattr_t *attr, short flags);";
+html_errno "posix_spawnattr_getflags" "[EINVAL]": "The value specified by attr is invalid.";
+html_errno "posix_spawnattr_getflags" "[EINVAL]": "The value of the attribute being set is not valid.";
+html_clause "posix_spawnattr_getflags#1" "The posix_spawnattr_getflags() function shall obtain the value of the spawn-flags attribute from the attributes object referenced by attr.";
+html_clause "posix_spawnattr_getflags#2" "The posix_spawnattr_setflags() function shall set the spawn-flags attribute in an initialized attributes object referenced by attr.";
+html_clause "posix_spawnattr_getflags#3" "The default value of this attribute shall be as if no flags were set.";

@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: sem_destroy.html
+html_synopsis "sem_destroy" "#include <semaphore.h>\n\n\n\nint sem_destroy(sem_t *sem);";
+html_errno "sem_destroy" "[EINVAL]": "The sem argument is not a valid semaphore.";
+html_errno "sem_destroy" "[EBUSY]": "There are currently processes blocked on the semaphore.";
+html_clause "sem_destroy#1" "The sem_destroy() function shall destroy the unnamed semaphore indicated by sem.";
+html_clause "sem_destroy#2" "If an unnamed semaphore is implemented using a file descriptor, the file descriptor shall be closed.";

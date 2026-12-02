@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: quick_exit.html
+html_synopsis "quick_exit" "#include <stdlib.h>\n\n\n\n_Noreturn void quick_exit(int status);";
+html_clause "quick_exit#1" "The quick_exit() function shall cause normal process termination to occur.";
+html_clause "quick_exit#2" "It shall not call functions registered with atexit() nor any registered signal handlers.";
+html_clause "quick_exit#3" "The quick_exit() function shall first call all functions registered by at_quick_exit(), in the reverse order of their registration, except that a function is called after any previously registered functions that had already been called at the time it was regis";
+html_clause "quick_exit#4" "If a function registered by a call to at_quick_exit() fails to return, the remaining registered functions shall not be called and the rest of the quick_exit() processing shall not be completed.";
+html_clause "quick_exit#5" "Finally, the quick_exit() function shall terminate the process as if by a call to _Exit(status).";

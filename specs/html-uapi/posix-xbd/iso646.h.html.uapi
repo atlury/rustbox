@@ -1,0 +1,14 @@
+# POSIX.1-2024 XBD HTML denominator: iso646.h.html
+html_synopsis "iso646.h" "#include <iso646.h>";
+html_symbol "iso646.h" "and": "&&";
+html_symbol "iso646.h" "and_eq": "&=";
+html_symbol "iso646.h" "bitand": "&";
+html_symbol "iso646.h" "bitor": "|";
+html_symbol "iso646.h" "compl": "~";
+html_symbol "iso646.h" "not": "!";
+html_symbol "iso646.h" "not_eq": "!=";
+html_symbol "iso646.h" "or": "||";
+html_symbol "iso646.h" "or_eq": "|=";
+html_symbol "iso646.h" "xor": "^";
+html_symbol "iso646.h" "xor_eq": "^=";
+html_clause "iso646.h#1" "The <iso646.h> header shall define the following eleven macros (on the left) that expand to the corresponding tokens (on the right): and && and_eq &= bitand & bitor | compl ~ not !";

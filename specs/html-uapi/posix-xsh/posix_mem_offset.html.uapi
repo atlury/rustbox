@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: posix_mem_offset.html
+html_synopsis "posix_mem_offset" "[TYM]  #include <sys/mman.h>\n\n\n\nint posix_mem_offset(const void *restrict addr, size_t len,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 off_t *restrict off, size_t *restrict contig_len,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int *restrict fildes);";
+html_errno "posix_mem_offset" "[EACCES]": "The process has not mapped a memory object supported by this function at the given address addr.";
+html_clause "posix_mem_offset#1" "The posix_mem_offset() function shall return in the variable pointed to by off a value that identifies the offset (or location), within a memory object, of the memory block currently mapped at addr.";
+html_clause "posix_mem_offset#2" "The function shall return in the variable pointed to by fildes, the descriptor used (via mmap()) to establish the mapping which contains addr.";
+html_clause "posix_mem_offset#3" "If that descriptor was closed since the mapping was established, the returned value of fildes shall be -1.";
+html_clause "posix_mem_offset#4" "The len argument specifies the length of the block of the memory object the user wishes the offset for; upon return, the value pointed to by contig_len shall equal either len, or the length of the largest contiguous block of the memory object that is currently";
+html_clause "posix_mem_offset#5" "If the memory object mapped at addr is a typed memory object, then if the off and contig_len values obtained by calling posix_mem_offset() are used in a call to mmap() with a file descriptor that refers to the same memory pool as fildes (either through the sam";

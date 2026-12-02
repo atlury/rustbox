@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: feclearexcept.html
+html_synopsis "feclearexcept" "#include <fenv.h>\n\n\n\nint feclearexcept(int excepts);";
+html_clause "feclearexcept#1" "The feclearexcept() function shall attempt to clear the supported floating-point exceptions represented by excepts.";

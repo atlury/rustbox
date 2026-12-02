@@ -1,0 +1,11 @@
+# POSIX.1-2024 XSH HTML denominator: malloc.html
+html_synopsis "malloc" "#include <stdlib.h>\n\n\n\nvoid *malloc(size_t size);";
+html_errno "malloc" "[ENOMEM]": "[CX] Insufficient storage space is available.";
+html_errno "malloc" "[EINVAL]": "[CX] size is 0 and the implementation does not support 0 sized allocations.";
+html_clause "malloc#1" "The malloc() function shall allocate unused space for an object whose size in bytes is specified by size and whose value is unspecified.";
+html_clause "malloc#2" "The pointer returned if the allocation succeeds shall be suitably aligned so that it may be assigned to a pointer to any type of object with a fundamental alignment requirement and then used to access such an object in the space allocated (until the space is e";
+html_clause "malloc#3" "Each such allocation shall yield a pointer to an object disjoint from any other object.";
+html_clause "malloc#4" "If the space cannot be allocated, a null pointer shall be returned.";
+html_clause "malloc#5" "If the size of the space requested is 0, the behavior is implementation-defined: either a null pointer shall be returned, or the behavior shall be as if the size were some non-zero value, except that the behavior is undefined if the returned pointer is used to";
+html_clause "malloc#6" "For purposes of determining the existence of a data race, malloc() shall behave as though it accessed only memory locations accessible through its argument and not other static duration storage.";
+html_clause "malloc#7" "Calls to aligned_alloc(), calloc(), free(), malloc(), [ADV] posix_memalign(), [CX] reallocarray(), and realloc() that allocate or deallocate a particular region of memory shall occur in a single total order (see 4.15.1 Memory Ordering), and each such deallocat";

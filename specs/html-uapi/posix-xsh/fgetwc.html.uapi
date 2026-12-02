@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: fgetwc.html
+html_synopsis "fgetwc" "#include <stdio.h>\n\n#include <wchar.h>\n\n\n\nwint_t fgetwc(FILE *stream);";
+html_errno "fgetwc" "[EAGAIN]": "[CX] The O_NONBLOCK flag is set for the file descriptor underlying stream and the thread would be delayed in the fgetwc() operation.";
+html_errno "fgetwc" "[EBADF]": "[CX] The file descriptor underlying stream is not a valid file descriptor open for reading.";
+html_errno "fgetwc" "[EILSEQ]": "The data obtained from the input stream does not form a valid character.";
+html_errno "fgetwc" "[EINTR]": "[CX] The read operation was terminated due to the receipt of a signal, and no data was transferred.";
+html_errno "fgetwc" "[EIO]": "[CX] A physical I/O error has occurred, or the process is in a background process group attempting to read from its controlling terminal, and either the calling thread is blocking SIGTTIN or the proce";
+html_errno "fgetwc" "[EOVERFLOW]": "[CX] The file is a regular file and an attempt was made to read at or beyond the offset maximum associated with the corresponding stream.";
+html_errno "fgetwc" "[ENOMEM]": "[CX] Insufficient storage space is available.";
+html_errno "fgetwc" "[ENXIO]": "[CX] A request was made of a nonexistent device, or the request was outside the capabilities of the device.";
+html_clause "fgetwc#1" "The fgetwc() function shall obtain the next character (if present) from the input stream pointed to by stream, convert that to the corresponding wide-character code, and advance the associated file position indicator for the stream (if defined).";
+html_clause "fgetwc#2" "The last data access timestamp shall be marked for update by the first successful execution of fgetwc(), fgetws(), fwscanf(), getwc(), getwchar(), vfwscanf(), vwscanf(), or wscanf() using stream that returns data not supplied by a prior call to ungetwc().";
+html_clause "fgetwc#3" "The fgetwc() function shall not change the setting of errno if successful.";

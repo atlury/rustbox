@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: fabs.html
+html_synopsis "fabs" "#include <math.h>\n\n\n\ndouble fabs(double x);\n\nfloat fabsf(float x);\n\nlong double fabsl(long double x);";
+html_clause "fabs#1" "These functions shall compute the absolute value of their argument x,|x|.";

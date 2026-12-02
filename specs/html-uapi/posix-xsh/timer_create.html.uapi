@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: timer_create.html
+html_synopsis "timer_create" "[CX]  #include <signal.h>\n\n#include <time.h>\n\n\n\nint timer_create(clockid_t clockid, struct sigevent *restrict evp,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 timer_t *restrict timerid);";
+html_errno "timer_create" "[EAGAIN]": "The system lacks sufficient signal queuing resources to honor the request.";
+html_errno "timer_create" "[EAGAIN]": "The calling process has already created all of the timers it is allowed by this implementation.";
+html_errno "timer_create" "[EINVAL]": "The specified clock ID is not defined.";
+html_errno "timer_create" "[ENOTSUP]": "[CPT|TCT] The implementation does not support the creation of a timer attached to the CPU-time clock that is specified by clock_id and associated with a process or thread different from the process or";
+html_clause "timer_create#1" "The timer_create() function shall create a per-process timer using the specified clock, clock_id, as the timing base.";
+html_clause "timer_create#2" "The timer_create() function shall return, in the location referenced by timerid, a timer ID of type timer_t used to identify the timer in timer requests.";
+html_clause "timer_create#3" "This timer ID shall be unique within the calling process until the timer is deleted.";
+html_clause "timer_create#4" "The timer whose ID is returned shall be in a disarmed state upon return from timer_create().";
+html_clause "timer_create#5" "Each implementation shall define a set of clocks that can be used as timing bases for per-process timers.";
+html_clause "timer_create#6" "All implementations shall support CLOCK_REALTIME and CLOCK_MONOTONIC as values for clock_id.";
+html_clause "timer_create#7" "Per-process timers shall not be inherited by a child process across a fork() and shall be disarmed and deleted by an exec.";
+html_clause "timer_create#8" "[CPT] If _POSIX_CPUTIME is defined, implementations shall support clock_id values representing the CPU-time clock of the calling process.";
+html_clause "timer_create#9" "[TCT] If _POSIX_THREAD_CPUTIME is defined, implementations shall support clock_id values representing the CPU-time clock of the calling thread.";

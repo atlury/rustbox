@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: sqrtf.html
+html_synopsis "sqrtf" "#include <math.h>\n\n\n\ndouble sqrt(double x);\n\nfloat sqrtf(float x);\n\nlong double sqrtl(long double x);";
+html_errno "sqrtf" "Domain Error": "The finite value of \\(x\\) is < -0, [MX] or \\(x\\) is -Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errh";
+html_clause "sqrtf#1" "These functions shall compute the square root of their argument \\(x\\), \\(\\sqrt{x}\\).";

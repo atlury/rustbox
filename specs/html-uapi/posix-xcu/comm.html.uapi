@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: comm.html
+html_synopsis comm "comm [-123] file1 file2";
+html_opt comm -1 noarg "-1" "Suppress the output column of lines unique to file1.";
+html_opt comm -2 noarg "-2" "Suppress the output column of lines unique to file2.";
+html_opt comm -3 noarg "-3" "Suppress the output column of lines duplicated in file1 and file2.";
+html_env comm "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env comm "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env comm "LC_COLLATE" "Determine the locale for the collating sequence comm expects to have been used when the input files were sorted.";
+html_env comm "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).";
+html_env comm "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env comm "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit comm "0" "All input files were successfully output as specified.";
+html_exit comm ">0" "An error occurred.";
+html_subcmd comm "file1" "A pathname of the first file to be compared. If file1 is '-', the standard input shall be used.";
+html_subcmd comm "file2" "A pathname of the second file to be compared. If file2 is '-', the standard input shall be used.";
+html_clause comm "comm:DESCRIPTION#1" "The comm utility shall read file1 and file2, which should be ordered in the current collating sequence, and produce three text columns as output: lines only in file1, lines only in file2, and lines in both files.";
+html_clause comm "comm:DESCRIPTION#2" "If the collating sequence of the current locale does not have a total ordering of all characters (see XBD 7.3.2 LC_COLLATE) and any lines from the input files collate equally but are not identical, comm shall treat them as different lines and shall expect them";
+html_clause comm "comm:OPTIONS#1" "The comm utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause comm "comm:OPTIONS#2" "The following options shall be supported: -1 Suppress the output column of lines unique to file1.";
+html_clause comm "comm:OPERANDS#1" "The following operands shall be supported: file1 A pathname of the first file to be compared.";
+html_clause comm "comm:OPERANDS#2" "If file1 is '-', the standard input shall be used.";
+html_clause comm "comm:OPERANDS#3" "If file2 is '-', the standard input shall be used.";
+html_example comm 1 "comm -23 xcu xpg3 | comm -23 - svid89";
+html_example comm 2 "comm -12 xcu xpg3 | comm -12 - svid89";
+html_example comm 3 "comm -12 xpg3 svid89 | comm -23 - xcu";

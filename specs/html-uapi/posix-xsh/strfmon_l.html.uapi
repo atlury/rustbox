@@ -1,0 +1,19 @@
+# POSIX.1-2024 XSH HTML denominator: strfmon_l.html
+html_synopsis "strfmon_l" "#include <monetary.h>\n\n\n\nssize_t strfmon(char *restrict s, size_t maxsize,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const char *restrict format, ...);\n\nssize_t strfmon_l(char *restrict s, size_t maxsize,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 locale_t locale, const char *restrict format,\n...);";
+html_errno "strfmon_l" "[E2BIG]": "Conversion stopped due to lack of space in the buffer.";
+html_errno "strfmon_l" "[EINVAL]": "The '+' flag was included in a conversion specification and the locale's positive_sign and negative_sign values would both be returned by localeconv() as empty strings.";
+html_clause "strfmon_l#1" "The strfmon() function shall place characters into the array pointed to by s as controlled by the string pointed to by format.";
+html_clause "strfmon_l#2" "The format is a character string, beginning and ending in its initial state, if any, that contains two types of objects: plain characters, which are simply copied to the output stream, and conversion specifications, each of which shall result in the fetching o";
+html_clause "strfmon_l#3" "The application shall ensure that a conversion specification consists of the following sequence: A '%' character Optional flags Optional field width Optional left precision Optional right precision A required conversion specifier character that determines the ";
+html_clause "strfmon_l#4" "In order to work with precision or width counts, the fill character shall be a single byte character; if not, the behavior is undefined.";
+html_clause "strfmon_l#5" "If '+' is specified, the locale's positive_sign and negative_sign values shall be used (for example, in many locales, the empty string if positive and '-' if negative).";
+html_clause "strfmon_l#6" "However, if both values would be returned by localeconv() as empty strings, strfmon() shall fail.";
+html_clause "strfmon_l#7" "The placement of the signs (if not empty) shall depend on the locale settings: For the n conversion specifier, the placement specified by the locale's p_sign_posn and n_sign_posn values shall be used.";
+html_clause "strfmon_l#8" "For the i conversion specifier, the placement specified by the locale's int_p_sign_posn and int_n_sign_posn values shall be used.";
+html_clause "strfmon_l#9" "If a sign's placement cannot be determined from these locale values because a value that needs to be used would be returned by localeconv() as 0 or {CHAR_MAX}, the sign shall be placed as if the relevant value was 1.";
+html_clause "strfmon_l#10" "If '(' is specified, negative amounts shall be enclosed within parentheses and the locale's positive_sign and negative_sign values shall not be used.";
+html_clause "strfmon_l#11" "If neither flag is specified, the style used shall depend on the locale settings: For the n conversion specifier, the style specified by the locale's p_sign_posn and n_sign_posn values shall be used.";
+html_clause "strfmon_l#12" "For the i conversion specifier, the style specified by the locale's int_p_sign_posn and int_n_sign_posn values shall be used.";
+html_clause "strfmon_l#13" "If the style cannot be determined from these locale values because a value that needs to be used would be returned by localeconv() as {CHAR_MAX}, the style used shall be that specified for the '+' flag; if this would cause strfmon() to fail because the locale'";
+html_clause "strfmon_l#14" "This flag shall be ignored unless a field width (see below) is specified.";
+html_clause "strfmon_l#15" "The entire conversion specification shall be %%.";

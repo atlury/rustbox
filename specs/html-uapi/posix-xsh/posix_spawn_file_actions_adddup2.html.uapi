@@ -1,0 +1,7 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawn_file_actions_adddup2.html
+html_synopsis "posix_spawn_file_actions_adddup2" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 *file_actions, int fildes, int newfildes);";
+html_errno "posix_spawn_file_actions_adddup2" "[EBADF]": "The value specified by fildes or newfildes is negative or greater than or equal to {OPEN_MAX}.";
+html_errno "posix_spawn_file_actions_adddup2" "[ENOMEM]": "Insufficient memory exists to add to the spawn file actions object.";
+html_errno "posix_spawn_file_actions_adddup2" "[EINVAL]": "The value specified by file_actions is invalid.";
+html_clause "posix_spawn_file_actions_adddup2#1" "The posix_spawn_file_actions_adddup2() function shall add a dup2() action to the object referenced by file_actions that shall cause the file descriptor fildes to be duplicated as newfildes (as if dup2(fildes, newfildes) had been called) when a new process is s";
+html_clause "posix_spawn_file_actions_adddup2#2" "If fildes and newfildes are equal, then the action shall ensure that newfildes is inherited by the new process with FD_CLOEXEC clear, even if the FD_CLOEXEC flag of fildes is set at the time the new process is spawned, and even though dup2() would not make suc";

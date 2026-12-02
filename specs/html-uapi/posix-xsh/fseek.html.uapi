@@ -1,0 +1,28 @@
+# POSIX.1-2024 XSH HTML denominator: fseek.html
+html_synopsis "fseek" "#include <stdio.h>\n\n\n\nint fseek(FILE *stream, long offset, int whence);\n\n[CX]  int fseeko(FILE *stream, off_t offset, int whence);";
+html_errno "fseek" "[EAGAIN]": "[CX] The O_NONBLOCK flag is set for the file descriptor and the thread would be delayed in the write operation.";
+html_errno "fseek" "[EBADF]": "[CX] The file descriptor underlying the stream file is not open for writing or the stream's buffer needed to be flushed and the file is not open.";
+html_errno "fseek" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the maximum file size.";
+html_errno "fseek" "[EFBIG]": "[CX] An attempt was made to write a file that exceeds the file size limit of the process. [XSI] A SIGXFSZ signal shall also be generated for the thread.";
+html_errno "fseek" "[EFBIG]": "[CX] The file is a regular file and an attempt was made to write at or beyond the offset maximum associated with the corresponding stream.";
+html_errno "fseek" "[EINTR]": "[CX] The write operation was terminated due to the receipt of a signal, and no data was transferred.";
+html_errno "fseek" "[EINVAL]": "[CX] The whence argument is invalid, the resulting file-position indicator would be set to a negative value, or the stream was created by fmemopen() and the resulting file-position indicator would be ";
+html_errno "fseek" "[EIO]": "[CX] A physical I/O error has occurred, or the process is a member of a background process group attempting to perform a write() to its controlling terminal, TOSTOP is set, the calling thread is not b";
+html_errno "fseek" "[ENOMEM]": "[CX] The stream was created by open_memstream() or open_wmemstream() and insufficient memory is available.";
+html_errno "fseek" "[ENOSPC]": "[CX] There was no free space remaining on the device containing the file or in the buffer used by the fmemopen() function.";
+html_errno "fseek" "[EOVERFLOW]": "[CX] For fseek(), the resulting file offset would be a value which cannot be represented correctly in an object of type long.";
+html_errno "fseek" "[EOVERFLOW]": "[CX] For fseeko(), the resulting file offset would be a value which cannot be represented correctly in an object of type off_t.";
+html_errno "fseek" "[EPIPE]": "[CX] An attempt was made to write to a pipe or FIFO that is not open for reading by any process; a SIGPIPE signal shall also be sent to the thread.";
+html_errno "fseek" "[ESPIPE]": "[CX] The file descriptor underlying stream is associated with a pipe, FIFO, or socket.";
+html_errno "fseek" "[ENXIO]": "[CX] A request was made of a nonexistent device, or the request was outside the capabilities of the device.";
+html_clause "fseek#1" "The fseek() function shall set the file-position indicator for the stream pointed to by stream.";
+html_clause "fseek#2" "If a read or write error occurs, the error indicator for the stream shall be set and fseek() fails.";
+html_clause "fseek#3" "The new position, measured in bytes from the beginning of the file, [CX] except in the case of streams opened with open_wmemstream() for which the position shall be measured in wide characters, shall be obtained by adding offset to the position specified by wh";
+html_clause "fseek#4" "If the stream is to be used with wide-character input/output functions, the application shall ensure that offset is either 0 or a value returned by an earlier call to ftell() on the same stream and whence is SEEK_SET.";
+html_clause "fseek#5" "A successful call to fseek() shall clear the end-of-file indicator for the stream and undo any effects of ungetc() and ungetwc() on the same stream.";
+html_clause "fseek#6" "[CX] If the most recent operation, other than ftell(), on a given stream is fflush(), the file offset in the underlying open file description shall be adjusted to reflect the location specified by fseek().";
+html_clause "fseek#7" "The fseek() function shall allow the file-position indicator to be set beyond the end of existing data in the file.";
+html_clause "fseek#8" "If data is later written at this point, subsequent reads of data in the gap shall return bytes with the value 0 until data is actually written into the gap.";
+html_clause "fseek#9" "If the stream has an underlying file description and is writable, and buffered data had not been written to the underlying file, fseek() shall cause the unwritten data to be written to the file and shall mark the last data modification and last file status cha";
+html_clause "fseek#10" "If the stream was created by fmemopen(), open_memstream(), or open_wmemstream() and the stream is writable, and if the stream is buffered and data in the stream's buffer has not been written to the underlying memory buffer, fseek() shall cause the unwritten da";
+html_clause "fseek#11" "The fseeko() function shall be equivalent to the fseek() function except that the offset argument is of type off_t.";

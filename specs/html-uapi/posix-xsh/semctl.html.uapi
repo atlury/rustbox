@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: semctl.html
+html_synopsis "semctl" "[XSI]  #include <sys/sem.h>\n\n\n\nint semctl(int semid, int semnum, int cmd, ...);";
+html_errno "semctl" "[EACCES]": "Operation permission is denied to the calling process; see 2.7 XSI Interprocess Communication.";
+html_errno "semctl" "[EINVAL]": "The value of semid is not a valid semaphore identifier, or the value of semnum is less than 0 or greater than or equal to sem_nsems, or the value of cmd is not a valid command.";
+html_errno "semctl" "[EPERM]": "The argument cmd is equal to IPC_RMID or IPC_SET and the effective user ID of the calling process is not equal to that of a process with appropriate privileges and it is not equal to the value of sem_";
+html_errno "semctl" "[ERANGE]": "The argument cmd is equal to SETVAL or SETALL and the value to which semval is to be set is greater than the system-imposed maximum.";
+html_clause "semctl#1" "If required, it is of type union semun, which the application shall explicitly declare: union semun { int val; struct semid_ds *buf; unsigned short *array; } arg; Each operation shall be performed atomically.";
+html_clause "semctl#2" "Also, the sem_ctime timestamp shall be set to the current time, as described in 2.7.1 IPC General Description.";
+html_clause "semctl#3" "Also, the sem_ctime timestamp shall be set to the current time, as described in 2.7.1 IPC General Description.";
+html_clause "semctl#4" "The sem_ctime timestamp shall be set to the current time, as described in 2.7.1 IPC General Description.";

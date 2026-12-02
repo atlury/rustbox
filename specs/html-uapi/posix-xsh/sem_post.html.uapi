@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: sem_post.html
+html_synopsis "sem_post" "#include <semaphore.h>\n\n\n\nint sem_post(sem_t *sem);";
+html_errno "sem_post" "[EOVERFLOW]": "The maximum allowable value of the semaphore would be exceeded.";
+html_errno "sem_post" "[EINVAL]": "The sem argument does not refer to a valid semaphore.";
+html_clause "sem_post#1" "The sem_post() function shall unlock the semaphore referenced by sem by performing a semaphore unlock operation on that semaphore.";
+html_clause "sem_post#2" "If the value of the semaphore resulting from this operation is zero, then one of the threads blocked waiting for the semaphore shall be allowed to return successfully from its call to sem_wait().";
+html_clause "sem_post#3" "[PS] If the Process Scheduling option is supported, the thread to be unblocked shall be chosen in a manner appropriate to the scheduling policies and parameters in effect for the blocked threads.";
+html_clause "sem_post#4" "In the case of the schedulers SCHED_FIFO and SCHED_RR, the highest priority waiting thread shall be unblocked, and if there is more than one highest priority thread blocked waiting for the semaphore, then the highest priority thread that has been waiting the l";
+html_clause "sem_post#5" "The sem_post() function shall be async-signal-safe and may be invoked from a signal-catching function.";

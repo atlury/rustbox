@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: aio_suspend.html
+html_synopsis "aio_suspend" "#include <aio.h>\n\n\n\nint aio_suspend(const struct aiocb *const list[], int nent,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 const struct timespec *timeout);";
+html_errno "aio_suspend" "[EAGAIN]": "No asynchronous I/O indicated in the list referenced by list completed in the time interval indicated by timeout.";
+html_errno "aio_suspend" "[EINTR]": "A signal interrupted the aio_suspend() function. Note that, since each asynchronous I/O operation may possibly provoke a signal when it completes, this error return may be caused by the completion of ";
+html_clause "aio_suspend#1" "The aio_suspend() function shall suspend the calling thread until at least one of the asynchronous I/O operations referenced by the list argument has completed, until a signal interrupts the function, or, if timeout is not NULL, until the time interval specifi";
+html_clause "aio_suspend#2" "If any of the aiocb structures in the list correspond to completed asynchronous I/O operations (that is, the error status for the operation is not equal to [EINPROGRESS]) at the time of the call, the function shall return without suspending the calling thread.";
+html_clause "aio_suspend#3" "If the time interval indicated in the timespec structure pointed to by timeout passes before any of the I/O operations referenced by list are completed, then aio_suspend() shall return with an error.";
+html_clause "aio_suspend#4" "The clock that is used to measure this time interval shall be the CLOCK_MONOTONIC clock.";

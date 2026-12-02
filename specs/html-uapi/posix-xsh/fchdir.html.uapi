@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: fchdir.html
+html_synopsis "fchdir" "#include <unistd.h>\n\n\n\nint fchdir(int fildes);";
+html_errno "fchdir" "[EACCES]": "Search permission is denied for the directory referenced by fildes.";
+html_errno "fchdir" "[EBADF]": "The fildes argument is not an open file descriptor.";
+html_errno "fchdir" "[ENOTDIR]": "The open file descriptor fildes does not refer to a directory.";
+html_errno "fchdir" "[EINTR]": "A signal was caught during the execution of fchdir().";
+html_errno "fchdir" "[EIO]": "An I/O error occurred while reading from or writing to the file system.";
+html_clause "fchdir#1" "The fchdir() function shall be equivalent to chdir() except that the directory that is to be the new current working directory is specified by the file descriptor fildes.";

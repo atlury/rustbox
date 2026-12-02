@@ -1,0 +1,10 @@
+# POSIX.1-2024 XSH HTML denominator: sem_init.html
+html_synopsis "sem_init" "#include <semaphore.h>\n\n\n\nint sem_init(sem_t *sem, int pshared, unsigned value);";
+html_errno "sem_init" "[EINVAL]": "The value argument exceeds {SEM_VALUE_MAX}.";
+html_errno "sem_init" "[ENOSPC]": "A resource required to initialize the semaphore has been exhausted, or the limit on semaphores ({SEM_NSEMS_MAX}) has been reached.";
+html_errno "sem_init" "[EPERM]": "The process lacks appropriate privileges to initialize the semaphore.";
+html_errno "sem_init" "[EMFILE]": "All file descriptors available to the process are currently open.";
+html_errno "sem_init" "[ENFILE]": "The maximum allowable number of files is currently open in the system.";
+html_clause "sem_init#1" "The sem_init() function shall initialize the unnamed semaphore referred to by sem.";
+html_clause "sem_init#2" "The value of the initialized semaphore shall be value.";
+html_clause "sem_init#3" "This semaphore shall remain usable until the semaphore is destroyed.";

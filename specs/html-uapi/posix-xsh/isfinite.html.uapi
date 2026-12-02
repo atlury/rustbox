@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: isfinite.html
+html_synopsis "isfinite" "#include <math.h>\n\n\n\nint isfinite(real-floating x);";
+html_clause "isfinite#1" "The isfinite() macro shall determine whether its argument has a finite value (zero, subnormal, or normal, and not infinite or NaN).";

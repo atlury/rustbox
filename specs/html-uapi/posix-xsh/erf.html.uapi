@@ -1,0 +1,4 @@
+# POSIX.1-2024 XSH HTML denominator: erf.html
+html_synopsis "erf" "#include <math.h>\n\n\n\ndouble erf(double x);\n\nfloat erff(float x);\n\nlong double erfl(long double x);";
+html_errno "erf" "Range Error": "[MX] The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is";
+html_clause "erf#1" "These functions shall compute the error function of their argument x, defined as: \\( \\frac{2}{\\sqrt{\\pi}} \\int_0^x e^{-t^2} d t\\) An application wishing to check for error situations should set errno to zero and call feclearexcept(FE_ALL_EXCEPT) before calling";

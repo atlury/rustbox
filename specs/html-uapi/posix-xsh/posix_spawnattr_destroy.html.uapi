@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: posix_spawnattr_destroy.html
+html_synopsis "posix_spawnattr_destroy" "[SPN]  #include <spawn.h>\n\n\n\nint posix_spawnattr_destroy(posix_spawnattr_t *attr);\n\nint posix_spawnattr_init(posix_spawnattr_t *attr);";
+html_errno "posix_spawnattr_destroy" "[ENOMEM]": "Insufficient memory exists to initialize the spawn attributes object.";
+html_errno "posix_spawnattr_destroy" "[EINVAL]": "The value specified by attr is invalid.";
+html_clause "posix_spawnattr_destroy#1" "The posix_spawnattr_destroy() function shall destroy a spawn attributes object.";
+html_clause "posix_spawnattr_destroy#2" "The posix_spawnattr_init() function shall initialize a spawn attributes object attr with the default value for all of the individual attributes used by the implementation.";
+html_clause "posix_spawnattr_destroy#3" "Each implementation shall document the individual attributes it uses and their default values unless these values are defined by POSIX.1-2024.";
+html_clause "posix_spawnattr_destroy#4" "After a spawn attributes object has been used to spawn a process by a call to a posix_spawn() or posix_spawnp(), any function affecting the attributes object (including destruction) shall not affect any process that has been spawned in this way.";

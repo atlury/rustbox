@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: getsid.html
+html_synopsis "getsid" "#include <unistd.h>\n\n\n\npid_t getsid(pid_t pid);";
+html_errno "getsid" "[EPERM]": "The process specified by pid is not in the same session as the calling process, and the implementation does not allow access to the process group ID of the session leader of that process from the call";
+html_errno "getsid" "[ESRCH]": "There is no process with a process ID equal to pid.";
+html_clause "getsid#1" "The getsid() function shall obtain the process group ID of the process that is the session leader of the process specified by pid.";

@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: posix_typed_mem_get_info.html
+html_synopsis "posix_typed_mem_get_info" "[TYM]  #include <sys/mman.h>\n\n\n\nint posix_typed_mem_get_info(int fildes,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 struct posix_typed_mem_info *info);";
+html_errno "posix_typed_mem_get_info" "[EBADF]": "The fildes argument is not a valid open file descriptor.";
+html_errno "posix_typed_mem_get_info" "[ENODEV]": "The fildes argument is not connected to a memory object supported by this function.";
+html_clause "posix_typed_mem_get_info#1" "The posix_typed_mem_get_info() function shall return, in the posix_tmi_length field of the posix_typed_mem_info structure pointed to by info, the maximum length which may be successfully allocated by the typed memory object designated by fildes.";
+html_clause "posix_typed_mem_get_info#2" "This maximum length shall take into account the flag POSIX_TYPED_MEM_ALLOCATE or POSIX_TYPED_MEM_ALLOCATE_CONTIG specified when the typed memory object represented by fildes was opened.";

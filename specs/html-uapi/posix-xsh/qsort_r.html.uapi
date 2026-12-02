@@ -1,0 +1,12 @@
+# POSIX.1-2024 XSH HTML denominator: qsort_r.html
+html_synopsis "qsort_r" "#include <stdlib.h>\n\n\n\nvoid qsort(void *base, size_t nel, size_t width,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*compar)(const void *, const void *));\n\n[CX]  void qsort_r(void *base, size_t nel, size_t width,\n\n\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 int (*compar)(const void *, const void *, void *), void *arg);";
+html_clause "qsort_r#1" "The qsort() function shall sort an array of nel objects, the initial element of which is pointed to by base.";
+html_clause "qsort_r#2" "If the nel argument has the value zero, the comparison function pointed to by compar shall not be called and no rearrangement shall take place.";
+html_clause "qsort_r#3" "The application shall ensure that the comparison function pointed to by compar does not alter the contents of the array.";
+html_clause "qsort_r#4" "The implementation may reorder elements of the array between calls to the comparison function, but shall not alter the contents of any individual element.";
+html_clause "qsort_r#5" "When the same objects (consisting of width bytes, irrespective of their current positions in the array) are passed more than once to the comparison function, the results shall be consistent with one another.";
+html_clause "qsort_r#6" "That is, they shall define a total ordering on the array.";
+html_clause "qsort_r#7" "The contents of the array shall be sorted in ascending order according to a comparison function.";
+html_clause "qsort_r#8" "The application shall ensure that the function returns an integer less than, equal to, or greater than 0, if the first argument is considered respectively less than, equal to, or greater than the second.";
+html_clause "qsort_r#9" "[CX] The qsort_r() function shall be identical to qsort() except that the comparison function compar takes a third argument.";
+html_clause "qsort_r#10" "The arg opaque pointer passed to qsort_r() shall in turn be passed as the third argument to the comparison function.";

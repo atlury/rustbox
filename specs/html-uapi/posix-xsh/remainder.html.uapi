@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: remainder.html
+html_synopsis "remainder" "#include <math.h>\n\n\n\ndouble remainder(double x, double y);\n\nfloat remainderf(float x, float y);\n\nlong double remainderl(long double x, long double y);";
+html_errno "remainder" "Domain Error": "[MX] The x argument is \u00b1Inf, or the y argument is \u00b10 and the other argument is non-NaN. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the";
+html_errno "remainder" "Domain Error": "The y argument is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-z";
+html_clause "remainder#1" "These functions shall return the floating-point remainder r=x-ny when y is non-zero.";
+html_clause "remainder#2" "The behavior of remainder() shall be independent of the rounding mode.";

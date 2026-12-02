@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: pclose.html
+html_synopsis "pclose" "[CX]  #include <stdio.h>\n\n\n\nint pclose(FILE *stream);";
+html_errno "pclose" "[ECHILD]": "The status of the child process could not be obtained, as described above.";
+html_clause "pclose#1" "The pclose() function shall close a stream that was opened by popen(), wait for the command to terminate, and return the termination status of the process that was running the command language interpreter.";
+html_clause "pclose#2" "However, if a call caused the termination status to be unavailable to pclose(), then pclose() shall return -1 with errno set to [ECHILD] to report this situation.";
+html_clause "pclose#3" "This can happen if the application calls one of the following functions: wait() waitpid() with a pid argument less than or equal to 0 or equal to the process ID of the command line interpreter Any other function not defined in this volume of POSIX.1-2024 that ";
+html_clause "pclose#4" "If the command language interpreter cannot be executed, the child termination status returned by pclose() shall be as if the command language interpreter terminated using exit(127) or _exit(127).";
+html_clause "pclose#5" "The pclose() function shall not affect the termination status of any child of the calling process other than the one created by popen() for the associated stream.";

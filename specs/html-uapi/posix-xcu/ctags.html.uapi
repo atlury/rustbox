@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU HTML denominator: ctags.html
+html_synopsis ctags "[CD SD]  ctags [-a] [-f tagsfile] pathname...\n\n\n\nctags -x pathname...";
+html_opt ctags -a noarg "-a" "Append to tagsfile.";
+html_opt ctags -f reqarg "-f tagsfile" "Write the object locator lists into tagsfile instead of the default file named tags in the current directory.";
+html_opt ctags -x noarg "-x" "Produce a list of object names, the line number, and filename in which each is defined, as well as the text of that line, and write this to the standard output. A tagsfile shall not be created when -x is specified.";
+html_env ctags "LANG" "Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determin";
+html_env ctags "LC_ALL" "If set to a non-empty string value, override the values of all the other internationalization variables.";
+html_env ctags "LC_COLLATE" "Determine the order in which output is sorted for the -x option. The POSIX locale determines the order in which the tagsfile is written.";
+html_env ctags "LC_CTYPE" "Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files). If the locale ";
+html_env ctags "LC_MESSAGES" "Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.";
+html_env ctags "NLSPATH" "[XSI] Determine the location of messages objects and message catalogs.";
+html_exit ctags "0" "Successful completion.";
+html_exit ctags ">0" "An error occurred.";
+html_subcmd ctags "file.c" "Files with basenames ending with the .c suffix shall be treated as C-language source code. Such files that are not valid input to c17 produce unspecified results.";
+html_subcmd ctags "file.h" "Files with basenames ending with the .h suffix shall be treated as C-language source code. Such files that are not valid input to c17 produce unspecified results.";
+html_clause ctags "ctags:DESCRIPTION#1" "The ctags utility shall write a tagsfile or an index of objects from C-language source files specified by the pathname operands.";
+html_clause ctags "ctags:DESCRIPTION#2" "The tagsfile shall list the locators of C-language objects within the source files.";
+html_clause ctags "ctags:DESCRIPTION#3" "The objects that shall be recognized are specified in the EXTENDED DESCRIPTION section.";
+html_clause ctags "ctags:OPTIONS#1" "The ctags utility shall conform to XBD 12.2 Utility Syntax Guidelines.";
+html_clause ctags "ctags:OPTIONS#2" "The following options shall be supported: -a Append to tagsfile.";
+html_clause ctags "ctags:OPTIONS#3" "A tagsfile shall not be created when -x is specified.";
+html_clause ctags "ctags:OPERANDS#1" "The following pathname operands are supported: file.c Files with basenames ending with the .c suffix shall be treated as C-language source code.";
+html_clause ctags "ctags:OPERANDS#2" "file.h Files with basenames ending with the .h suffix shall be treated as C-language source code.";
+html_clause ctags "ctags:EXTENDED DESCRIPTION#1" "The ctags utility shall attempt to produce an output line for each of the following objects: Function definitions Type definitions Macros with arguments It may also produce output for any of the following objects: Function prototypes Structures Unions Global v";
+html_clause ctags "ctags:EXTENDED DESCRIPTION#2" "The tag formed shall be created by prefixing M to the name of the file, with the trailing .c, and leading pathname components (if any) removed.";

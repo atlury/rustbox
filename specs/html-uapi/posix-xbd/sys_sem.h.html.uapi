@@ -1,0 +1,19 @@
+# POSIX.1-2024 XBD HTML denominator: sys_sem.h.html
+html_synopsis "sys_sem.h" "[XSI]  #include <sys/sem.h>";
+html_symbol "sys_sem.h" "SEM_UNDO": "Set up adjust on exit entry.";
+html_symbol "sys_sem.h" "GETNCNT": "Get semncnt.";
+html_symbol "sys_sem.h" "GETPID": "Get sempid.";
+html_symbol "sys_sem.h" "GETVAL": "Get semval.";
+html_symbol "sys_sem.h" "GETALL": "Get all cases of semval.";
+html_symbol "sys_sem.h" "GETZCNT": "Get semzcnt.";
+html_symbol "sys_sem.h" "SETVAL": "Set semval.";
+html_symbol "sys_sem.h" "SETALL": "Set all cases of semval.";
+html_clause "sys_sem.h#1" "The <sys/sem.h> header shall define the following symbolic constant for use as a semaphore operation flag: SEM_UNDO Set up adjust on exit entry.";
+html_clause "sys_sem.h#2" "The <sys/sem.h> header shall define the following symbolic constants for use as commands for the semctl() function: GETNCNT Get semncnt.";
+html_clause "sys_sem.h#3" "The <sys/sem.h> header shall define the semid_ds structure, which shall include the following members: struct ipc_perm sem_perm Operation permission structure.";
+html_clause "sys_sem.h#4" "The <sys/sem.h> header shall define the pid_t, size_t, and time_t types as described in <sys/types.h>.";
+html_clause "sys_sem.h#5" "A semaphore shall be represented by an anonymous structure, which shall include the following members: unsigned short semval Semaphore value.";
+html_clause "sys_sem.h#6" "The <sys/sem.h> header shall define the sembuf structure, which shall include the following members: unsigned short sem_num Semaphore number.";
+html_clause "sys_sem.h#7" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sys_sem.h#8" "Function prototypes shall be provided.";
+html_clause "sys_sem.h#9" "int semctl(int, int, int, ...); int semget(key_t, int, int); int semop(int, struct sembuf *, size_t); In addition, the <sys/sem.h> header shall include the <sys/ipc.h> header.";

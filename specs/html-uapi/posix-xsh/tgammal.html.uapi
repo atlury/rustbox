@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: tgammal.html
+html_synopsis "tgammal" "#include <math.h>\n\n\n\ndouble tgamma(double x);\n\nfloat tgammaf(float x);\n\nlong double tgammal(long double x);";
+html_errno "tgammal" "Domain Error": "[MX] The value of x is a negative integer, or x is -Inf. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errha";
+html_errno "tgammal" "Pole Error": "[MX] The value of x is zero. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) i";
+html_errno "tgammal" "Range Error": "The value overflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-ze";
+html_errno "tgammal" "Domain Error": "The value of x is a negative integer. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [EDOM]. If the integer expression (math_errhandling & MATH_ERREX";
+html_errno "tgammal" "Pole Error": "The value of x is zero or a negative integer. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & ";
+html_errno "tgammal" "Range Error": "The result underflows. If the integer expression (math_errhandling & MATH_ERRNO) is non-zero, then errno shall be set to [ERANGE]. If the integer expression (math_errhandling & MATH_ERREXCEPT) is non-";
+html_clause "tgammal#1" "These functions shall compute \u0393(x) where \u0393(x) is defined as \\(\\int_0^{\\infty} e^{-t} t^{x-1} d t\\) An application wishing to check for error situations should set errno to zero and call feclearexcept(FE_ALL_EXCEPT) before calling these functions.";

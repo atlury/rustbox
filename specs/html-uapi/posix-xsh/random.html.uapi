@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: random.html
+html_synopsis "random" "[XSI]  #include <stdlib.h>\n\n\n\nchar *initstate(unsigned seed, char *state, size_t size);\n\nlong random(void);\n\nchar *setstate(char *state);\n\nvoid srandom(unsigned seed);";
+html_clause "random#1" "The random() function shall use a non-linear additive feedback random-number generator employing a default state array size of 31 long integers to return successive pseudo-random numbers in the range from 0 to 231-1.";
+html_clause "random#2" "Increasing the state array size shall increase the period.";
+html_clause "random#3" "With 256 bytes of state information, the period of the random-number generator shall be greater than 269.";
+html_clause "random#4" "Like rand(), random() shall produce by default a sequence of numbers that can be duplicated by calling srandom() with 1 as the seed.";
+html_clause "random#5" "The srandom() function shall initialize the current state array using the value of seed.";
+html_clause "random#6" "The size argument, which specifies the size in bytes of the state array, shall be used by initstate() to decide what type of random-number generator to use; the larger the state array, the more random the numbers.";
+html_clause "random#7" "If initstate() is called with 8<=size<32, then random() shall use a simple linear congruential random number generator.";
+html_clause "random#8" "The initstate() function shall return a pointer to the previous state information array.";
+html_clause "random#9" "If initstate() has not been called, then random() shall behave as though initstate() had been called with seed=1 and size=128.";
+html_clause "random#10" "The array defined by the state argument shall be used for further random-number generation until initstate() is called or setstate() is called again.";
+html_clause "random#11" "The setstate() function shall return a pointer to the previous state array.";

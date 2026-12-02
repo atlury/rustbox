@@ -1,0 +1,9 @@
+# POSIX.1-2024 XSH HTML denominator: inet_ntoa.html
+html_synopsis "inet_ntoa" "[OB]  #include <arpa/inet.h>\n\n\n\nin_addr_t inet_addr(const char *cp);\n\nchar *inet_ntoa(struct in_addr in);";
+html_clause "inet_ntoa#1" "The inet_addr() function shall convert the string pointed to by cp, in the standard IPv4 dotted decimal notation, to an integer value suitable for use as an Internet address.";
+html_clause "inet_ntoa#2" "The inet_ntoa() function shall convert the Internet host address specified by in to a string in the Internet standard dot notation.";
+html_clause "inet_ntoa#3" "All Internet addresses shall be returned in network order (bytes ordered from left to right).";
+html_clause "inet_ntoa#4" "Values specified using IPv4 dotted decimal notation take one of the following forms: a.b.c.d When four parts are specified, each shall be interpreted as a byte of data and assigned, from left to right, to the four bytes of an Internet address.";
+html_clause "inet_ntoa#5" "a.b.c When a three-part address is specified, the last part shall be interpreted as a 16-bit quantity and placed in the rightmost two bytes of the network address.";
+html_clause "inet_ntoa#6" "a.b When a two-part address is supplied, the last part shall be interpreted as a 24-bit quantity and placed in the rightmost three bytes of the network address.";
+html_clause "inet_ntoa#7" "a When only one part is given, the value shall be stored directly in the network address without any byte rearrangement.";

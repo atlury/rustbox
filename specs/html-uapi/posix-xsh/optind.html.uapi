@@ -1,0 +1,15 @@
+# POSIX.1-2024 XSH HTML denominator: optind.html
+html_synopsis "optind" "#include <unistd.h>\n\n\n\nint getopt(int argc, char * const argv[], const char *optstring);\n\nextern char *optarg;\n\nextern int opterr, optind, optopt;";
+html_clause "optind#1" "The getopt() function is a command-line parser that shall follow Utility Syntax Guidelines 3, 4, 5, 6, 7, 9, and 10 in XBD 12.2 Utility Syntax Guidelines.";
+html_clause "optind#2" "The optstring argument can optionally start with a <plus-sign> ('+'), which shall have no effect on behavior in a conforming environment.";
+html_clause "optind#3" "It shall be initialized to 1 by the system, and getopt() shall update it when it finishes with each element of argv[].";
+html_clause "optind#4" "The getopt() function shall return the next option character (if one is found) from argv that matches a character in optstring (excluding an optional leading <plus-sign>), if there is one that matches.";
+html_clause "optind#5" "If the option takes an argument, getopt() shall set the variable optarg to point to the option-argument as follows: If the option was the last character in the string pointed to by an element of argv, then optarg shall contain the next element of argv, and opt";
+html_clause "optind#6" "If the resulting value of optind is greater than argc, this indicates a missing option-argument, and getopt() shall return an error indication.";
+html_clause "optind#7" "Otherwise, optarg shall point to the string following the option character in that element of argv, and optind shall be incremented by 1.";
+html_clause "optind#8" "If, when getopt() is called, any of the following is true: argv[optind] is a null pointer *argv[optind] is not the character '-' argv[optind] points to the string \"-\" getopt() shall return -1 without changing optind.";
+html_clause "optind#9" "If: argv[optind] points to the string \"--\" getopt() shall return -1 after incrementing optind.";
+html_clause "optind#10" "If getopt() encounters a <colon> as an option character, or an option character that is not contained in optstring after an optional leading <plus-sign>, it shall return the <question-mark> ('?') character.";
+html_clause "optind#11" "If it detects a missing option-argument, it shall return the <colon> character (':') if the first character of optstring after an optional <plus-sign> was a <colon>, or a <question-mark> character ('?') otherwise.";
+html_clause "optind#12" "In either case, getopt() shall set the variable optopt to the option character that caused the error.";
+html_clause "optind#13" "If the application has not set the variable opterr to 0, and the first character of optstring after an optional <plus-sign> is not a <colon>, getopt() shall also print a diagnostic message to stderr in the format specified for the getopts utility, unless the s";

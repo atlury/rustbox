@@ -1,0 +1,6 @@
+# POSIX.1-2024 XSH HTML denominator: wcsrchr.html
+html_synopsis "wcsrchr" "#include <wchar.h>\n\n\n\nwchar_t *wcsrchr(const wchar_t *ws, wchar_t wc);";
+html_clause "wcsrchr#1" "The wcsrchr() function shall locate the last occurrence of wc in the wide-character string pointed to by ws.";
+html_clause "wcsrchr#2" "The application shall ensure that the value of wc is a character representable as a type wchar_t and a wide-character code corresponding to a valid character in the current locale.";
+html_clause "wcsrchr#3" "The terminating null wide-character code shall be considered to be part of the wide-character string.";
+html_clause "wcsrchr#4" "[CX] The wcsrchr() function shall not change the setting of errno on valid input.";

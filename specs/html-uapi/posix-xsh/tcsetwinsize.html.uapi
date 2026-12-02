@@ -1,0 +1,13 @@
+# POSIX.1-2024 XSH HTML denominator: tcsetwinsize.html
+html_synopsis "tcsetwinsize" "#include <termios.h>\n\n\n\nint tcsetwinsize(int fildes, const struct winsize *winsize_p);";
+html_errno "tcsetwinsize" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "tcsetwinsize" "[EIO]": "The process group of the writing process is orphaned, the calling thread is not blocking SIGTTOU, and the process is not ignoring SIGTTOU.";
+html_errno "tcsetwinsize" "[ENOTTY]": "The file associated with fildes is not a terminal.";
+html_errno "tcsetwinsize" "[EINVAL]": "An attempt was made to change an attribute represented in the winsize structure to an unsupported value.";
+html_clause "tcsetwinsize#1" "The tcsetwinsize() function shall set the terminal window size associated with the terminal referred to by the open file descriptor fildes (an open file descriptor associated with a terminal) from the winsize structure referenced by winsize_p.";
+html_clause "tcsetwinsize#2" "The change shall occur immediately.";
+html_clause "tcsetwinsize#3" "If the terminal size was changed successfully, a SIGWINCH shall be delivered to the foreground process group associated with the terminal.";
+html_clause "tcsetwinsize#4" "No signal shall be delivered if the terminal size was changed to the same value it had before the tcsetwinsize() call.";
+html_clause "tcsetwinsize#5" "The tcsetwinsize() function shall return successfully if it was able to update all members of the winsize structure associated with the terminal.";
+html_clause "tcsetwinsize#6" "No actions defined by this volume of POSIX.1-2024, other than a call to tcsetwinsize(), a close of the last file descriptor in the system associated with this terminal device, or an open of the first file descriptor in the system associated with this terminal ";
+html_clause "tcsetwinsize#7" "Otherwise, a SIGTTOU signal shall be sent to the process group.";

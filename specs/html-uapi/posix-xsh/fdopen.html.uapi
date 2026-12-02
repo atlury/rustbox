@@ -1,0 +1,20 @@
+# POSIX.1-2024 XSH HTML denominator: fdopen.html
+html_synopsis "fdopen" "[CX]  #include <stdio.h>\n\n\n\nFILE *fdopen(int fildes, const char *mode);";
+html_errno "fdopen" "[EMFILE]": "{STREAM_MAX} streams are currently open in the calling process.";
+html_errno "fdopen" "[EBADF]": "The fildes argument is not a valid file descriptor.";
+html_errno "fdopen" "[EINVAL]": "The mode argument is not a valid mode.";
+html_errno "fdopen" "[EMFILE]": "{FOPEN_MAX} streams are currently open in the calling process.";
+html_errno "fdopen" "[ENOMEM]": "Insufficient space to allocate a buffer.";
+html_clause "fdopen#1" "The fdopen() function shall associate a stream with a file descriptor.";
+html_clause "fdopen#2" "If the string begins with one of the following characters, then the stream shall be associated with fildes as specified.";
+html_clause "fdopen#3" "'r' If mode includes '+', the associated stream shall be open for update (reading and writing); otherwise, the stream shall be open for reading only.";
+html_clause "fdopen#4" "If the open file description referenced by fildes has O_APPEND set, it shall remain set.";
+html_clause "fdopen#5" "'w' If mode includes '+', the associated stream shall be open for update (reading and writing); otherwise, the stream shall be open for writing only.";
+html_clause "fdopen#6" "The file shall not be truncated by the fdopen() call.";
+html_clause "fdopen#7" "If the open file description referenced by fildes has O_APPEND set, it shall remain set.";
+html_clause "fdopen#8" "'a' If mode includes '+', the associated stream shall be open for update (reading and writing); otherwise, the stream shall be open for writing only.";
+html_clause "fdopen#9" "The presence of 'x' in mode shall have no effect.";
+html_clause "fdopen#10" "The FD_CLOEXEC flag of fildes shall be unchanged if 'e' is not present, and shall be set by the fdopen() call if 'e' is present.";
+html_clause "fdopen#11" "The application shall ensure that the mode of the stream as expressed by the mode argument is allowed by the file access mode of the open file description to which fildes refers.";
+html_clause "fdopen#12" "The error and end-of-file indicators for the stream shall be cleared.";
+html_clause "fdopen#13" "The fdopen() function shall preserve the offset maximum previously set for the open file description corresponding to fildes.";

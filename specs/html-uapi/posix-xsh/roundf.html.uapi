@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: roundf.html
+html_synopsis "roundf" "#include <math.h>\n\n\n\ndouble round(double x);\n\nfloat roundf(float x);\n\nlong double roundl(long double x);";
+html_clause "roundf#1" "These functions shall round their argument to the nearest integer value in floating-point format, rounding halfway cases away from zero, regardless of the current rounding direction.";

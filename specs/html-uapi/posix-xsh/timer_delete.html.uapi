@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: timer_delete.html
+html_synopsis "timer_delete" "[CX]  #include <time.h>\n\n\n\nint timer_delete(timer_t timerid);";
+html_clause "timer_delete#1" "If the timer is armed when timer_delete() is called, the behavior shall be as if the timer is automatically disarmed before removal.";

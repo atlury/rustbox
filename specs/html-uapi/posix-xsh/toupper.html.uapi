@@ -1,0 +1,3 @@
+# POSIX.1-2024 XSH HTML denominator: toupper.html
+html_synopsis "toupper" "#include <ctype.h>\n\n\n\nint toupper(int c);\n\n[CX]  int toupper_l(int c, locale_t locale);";
+html_clause "toupper#1" "If the argument of toupper() [CX] or toupper_l() represents a lowercase letter, and there exists a corresponding uppercase letter as defined by character type information in the current locale [CX] or in the locale represented by locale, respectively (category";

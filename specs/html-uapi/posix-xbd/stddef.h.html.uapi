@@ -1,0 +1,15 @@
+# POSIX.1-2024 XBD HTML denominator: stddef.h.html
+html_synopsis "stddef.h" "#include <stddef.h>";
+html_symbol "stddef.h" "NULL": "Null pointer constant. [CX] The macro shall expand to an integer constant expression with the value 0 cast to type void *. Additionally, any pointer object whose representation has all bits set to zero, perhaps by memset() to 0 or by calloc";
+html_symbol "stddef.h" "offsetof(type, member-designator)": "Integer constant expression of type size_t, the value of which is the offset in bytes to the structure member (member-designator), from the beginning of its structure (type).";
+html_symbol "stddef.h" "max_align_t": "Object type whose alignment is the greatest fundamental alignment.";
+html_symbol "stddef.h" "ptrdiff_t": "Signed integer type of the result of subtracting two pointers.";
+html_symbol "stddef.h" "wchar_t": "Integer type whose range of values can represent distinct codes for all members of the largest extended character set specified among the supported locales; the null character shall have the code value zero. Each member of the basic charact";
+html_symbol "stddef.h" "size_t": "Unsigned integer type of the result of the sizeof operator.";
+html_clause "stddef.h#1" "The <stddef.h> header shall define the following macros: NULL Null pointer constant.";
+html_clause "stddef.h#2" "[CX] The macro shall expand to an integer constant expression with the value 0 cast to type void *.";
+html_clause "stddef.h#3" "Additionally, any pointer object whose representation has all bits set to zero, perhaps by memset() to 0 or by calloc(), shall be treated as a null pointer.";
+html_clause "stddef.h#4" "The <stddef.h> header shall define the following types: max_align_t Object type whose alignment is the greatest fundamental alignment.";
+html_clause "stddef.h#5" "wchar_t Integer type whose range of values can represent distinct codes for all members of the largest extended character set specified among the supported locales; the null character shall have the code value zero.";
+html_clause "stddef.h#6" "Each member of the basic character set shall have a code value equal to its value when used as the lone character in an integer character constant if an implementation does not define __STDC_MB_MIGHT_NEQ_WC__.";
+html_clause "stddef.h#7" "The implementation shall support one or more programming environments in which the widths of ptrdiff_t, size_t, and wchar_t are no greater than the width of type long.";

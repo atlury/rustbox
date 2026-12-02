@@ -1,0 +1,24 @@
+# POSIX.1-2024 XBD HTML denominator: sys_wait.h.html
+html_synopsis "sys_wait.h" "#include <sys/wait.h>";
+html_symbol "sys_wait.h" "WCONTINUED": "[XSI] Report status of continued child process.";
+html_symbol "sys_wait.h" "WNOHANG": "Do not hang if no status is available; return immediately.";
+html_symbol "sys_wait.h" "WUNTRACED": "Report status of stopped child process.";
+html_symbol "sys_wait.h" "WCOREDUMP": "True if WIFSIGNALED is true and creation of a core image was attempted.";
+html_symbol "sys_wait.h" "Note:": "The use of the word \"attempted\" here means that the process terminated abnormally with additional actions (see SIG_DFL in XSH 2.4.3 Signal Actions). A core image might or might not have been produced. Some implementations do not set this bi";
+html_symbol "sys_wait.h" "WEXITSTATUS": "Return exit status.";
+html_symbol "sys_wait.h" "WIFCONTINUED": "[XSI] True if child has been continued.";
+html_symbol "sys_wait.h" "WIFEXITED": "True if child exited normally.";
+html_symbol "sys_wait.h" "WIFSIGNALED": "True if child exited due to uncaught signal.";
+html_symbol "sys_wait.h" "WIFSTOPPED": "True if child stopped due to uncaught signal.";
+html_symbol "sys_wait.h" "WSTOPSIG": "Return signal number that caused process to stop.";
+html_symbol "sys_wait.h" "WTERMSIG": "Return signal number that caused process to terminate.";
+html_symbol "sys_wait.h" "WEXITED": "Wait for processes that have terminated.";
+html_symbol "sys_wait.h" "WNOWAIT": "Keep the process whose status is returned in infop in a waitable state.";
+html_symbol "sys_wait.h" "WSTOPPED": "Status is returned for any child that has stopped upon receipt of a signal.";
+html_clause "sys_wait.h#1" "The <sys/wait.h> header shall define the following symbolic constants for use with waitpid(): WCONTINUED [XSI] Report status of continued child process.";
+html_clause "sys_wait.h#2" "The <sys/wait.h> header shall define the following macros for analysis of process status values: WCOREDUMP True if WIFSIGNALED is true and creation of a core image was attempted.";
+html_clause "sys_wait.h#3" "The <sys/wait.h> header shall define the following symbolic constants as possible values for the options argument to waitid(): WEXITED Wait for processes that have terminated.";
+html_clause "sys_wait.h#4" "The type idtype_t shall be defined as an enumeration type whose possible values shall include at least the following: P_ALL P_PGID P_PID The <sys/wait.h> header shall define the id_t and pid_t types as described in <sys/types.h>.";
+html_clause "sys_wait.h#5" "The <sys/wait.h> header shall define the siginfo_t type and the sigval union as described in <signal.h>.";
+html_clause "sys_wait.h#6" "The following shall be declared as functions and may also be defined as macros.";
+html_clause "sys_wait.h#7" "Function prototypes shall be provided.";

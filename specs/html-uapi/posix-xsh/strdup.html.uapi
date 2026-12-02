@@ -1,0 +1,8 @@
+# POSIX.1-2024 XSH HTML denominator: strdup.html
+html_synopsis "strdup" "[CX]  #include <string.h>\n\n\n\nchar *strdup(const char *s);\n\nchar *strndup(const char *s, size_t size);";
+html_errno "strdup" "[ENOMEM]": "Storage space available is insufficient.";
+html_clause "strdup#1" "The strdup() function shall return a pointer to a new string, which is a duplicate of the string pointed to by s.";
+html_clause "strdup#2" "The strndup() function shall be equivalent to the strdup() function, duplicating the provided s in a new block of memory allocated as if by using malloc(), with the exception being that strndup() copies at most size bytes from the array s into the newly alloca";
+html_clause "strdup#3" "If s contains a null terminator within the first size bytes, all bytes in s up to and including the null terminator shall be copied into the new memory buffer.";
+html_clause "strdup#4" "The strndup() function shall not examine more than size bytes of the array pointed to by s.";
+html_clause "strdup#5" "The newly created string shall always be properly terminated.";

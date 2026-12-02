@@ -1,0 +1,5 @@
+# POSIX.1-2024 XSH HTML denominator: asctime_r.html
+html_synopsis "asctime_r" "[OB]  #include <time.h>\n\n\n\nchar *asctime(const struct tm *timeptr);";
+html_clause "asctime_r#1" "The asctime() function shall convert the broken-down time in the structure pointed to by timeptr into a string in the form: Sun Sep 16 01:03:52 1973\\n\\0 using the equivalent of the following algorithm: char *asctime(const struct tm *timeptr) { static char wday";
+html_clause "asctime_r#2" "The asctime(), ctime(), gmtime(), and localtime() functions shall return values in one of two static objects: a broken-down time structure and an array of type char.";
+html_clause "asctime_r#3" "The asctime() function need not be thread-safe; however, asctime() shall avoid data races with all functions other than itself, ctime(), gmtime(), and localtime().";
