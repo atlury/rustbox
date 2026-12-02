@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Step 4: Mechanical 1-test-per-item generator & parallel denominator runner.
+
+Reads every line of specs/posix-2024/uapi/*.uapi and specs/gnu/uapi/*.gnu.uapi,
+writes 1 test item per specification entry into work/spec-tests/, executes all
+runnable items at 32-way concurrency inside Docker against the freestanding ELF
+and canonical container oracles, and emits honest denominator JSONs under evidence/.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+XCU_UAPI_DIR = ROOT / "specs" / "posix-2024" / "uapi"
+GNU_UAPI_DIR = ROOT / "specs" / "gnu" / "uapi"
+SPEC_TESTS_DIR = ROOT / "work" / "spec-tests"
+OUT_XCU = ROOT / "evidence" / "posix-xcu-uapi-denominator.json"
+OUT_GNU = ROOT / "evidence" / "gnu-uapi-denominator.json"
+TOP_LIB = ROOT / "src" / "lib.rs"
+APPLETS_LIB = ROOT / "crates" / "rustbox-applets" / "src" / "lib.rs"
+
+DOCKER_IMAGE = "rustbox-e2fsprogs:2026-11-24"
+WORK_VOLUME = "rustbox-work-sync"
+
+# Applets that must only execute read-only --help/--version probes in automated sweeps
+GUARDED_APPLETS = {
+    "reboot", "halt", "poweroff", "shutdown", "ctrlaltdel", "init", "telinit",
+    "swapon", "swapoff", "mkswap", "mount", "umount", "mountpoint", "fsfreeze",
+    "blkdiscard", "fstrim", "blkzone", "blkpr", "pivot_root", "switch_root",
+    "chroot", "mkfs", "mke2fs", "mkfs.ext2", "mkfs.ext3", "mkfs.ext4",
+    "e2fsck", "fsck", "fsck.cramfs", "fsck.minix", "mkfs.bfs", "mkfs.cramfs",
+    "mkfs.minix", "resize2fs", "tune2fs", "debugfs", "sfdisk", "fdisk",
+    "cfdisk", "wipefs", "chmem", "zramctl", "losetup", "modprobe", "insmod",
+    "rmmod", "depmod", "kill", "procps-kill", "pkill", "killall", "killall5",
+    "pidwait", "skill", "snice", "setsid", "sysctl", "dmesg", "hwclock",
+    "rtcwake", "wdctl", "rfkill", "raw", "blockdev", "setarch", "linux32",
+    "linux64", "uname26", "unshare", "nsenter", "su", "sudo", "passwd",
+    "chpasswd", "chgpasswd", "useradd", "userdel", "usermod", "groupadd",
+    "groupdel", "groupmod", "newusers", "pwck", "grpck", "vipw", "vigr",
+    "login", "sulogin", "agetty", "nologin", "inetd", "ftpd", "rexecd",
+    "rlogind", "rshd", "syslogd", "talkd", "telnetd", "tftpd", "uucpd",
+    "ip", "tc", "bridge", "ss", "ping", "ping6", "traceroute", "devlink",
+    "genl", "rtacct", "rtmon", "tipc", "vdpa", "dcb", "watch", "top",
+    "slabtop", "hugetop", "more", "less", "script", "scriptlive", "mesg",
+    "wall", "write", "ldattach", "uuidd", "yes", "tail", "sleep", "timeout",
+}
+
+RUNNER_IN_CONTAINER = r'''
+import collections
+import concurrent.futures
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ELF = "/work/work/tmp/candidate-elf/rustbox"
+ITEMS = json.loads(sys.stdin.read())
+GUARDED = set(ITEMS["guarded"])
+
+REJECT_PATTERNS = (
+    b"invalid option",
+    b"unrecognized option",
+    b"unknown predicate",
+    b"unknown option",
+    b"illegal option",
+    b"not implemented",
+    b"protocol ",
+)
+
+def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n"):
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    try:
+        p = subprocess.run(
+            cmd,
+            cwd=cwd,
+            input=stdin_b,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            timeout=2.5,
+        )
+        return p.returncode, p.stdout, p.stderr, False
+    except subprocess.TimeoutExpired:
+        return 124, b"", b"timeout", True
+    except Exception as exc:
+        return 125, b"", str(exc).encode(), False
+
+def test_one(item):
+    kind = item["kind"]
+    app = item["applet"]
+    if not item["in_rustbox"]:
+        return {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
+    if kind in ("prose", "table", "xrat", "bnf_token"):
+        return {**item, "verdict": "UNMAPPED_PROSE", "detail": ""}
+    if not item.get("exec_probe"):
+        return {**item, "verdict": "UNMAPPED_PROSE", "detail": "no synthesized probe"}
+
+    probe = item["exec_probe"]
+    if app in GUARDED and probe.get("mode") != "help_version":
+        return {**item, "verdict": "PRIVILEGED_OR_INTERACTIVE_GUARDED", "detail": ""}
+
+    with tempfile.TemporaryDirectory(prefix="uapi-") as td:
+        f_a = os.path.join(td, "sample.txt")
+        f_b = os.path.join(td, "sample2.txt")
+        with open(f_a, "wb") as fh:
+            fh.write(b"alpha beta 1 2\ngamma delta 3 4\n")
+        with open(f_b, "wb") as fh:
+            fh.write(b"alpha beta 1 9\ngamma delta 3 4\n")
+
+        raw_args = [a.replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td) for a in probe["args"]]
+        stdin_b = probe.get("stdin", "alpha beta 1 2\n").encode("utf-8")
+        c_rc, c_out, c_err, c_to = run_safe([ELF, app] + raw_args, td, stdin_b)
+        if c_to:
+            return {**item, "verdict": "FAIL", "detail": "timeout"}
+
+        mode = probe.get("mode", "option")
+        if mode == "help_version":
+            ok = (c_rc == 0) and (len(c_out) > 0)
+            return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} out={len(c_out)}"}
+
+        if mode == "oracle_match":
+            obin = shutil.which(probe.get("oracle", app))
+            if not obin:
+                # Fallback structural check when oracle not in container
+                ok = (c_rc == 0) and (b"syntax error" not in c_err.lower())
+                return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} no_oracle"}
+            o_cmd = [obin] + probe.get("oracle_prefix", []) + raw_args
+            o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b)
+            if probe.get("compare") == "status_class":
+                ok = ((c_rc == 0) == (o_rc == 0))
+            elif probe.get("compare") == "nonzero_with_diag":
+                ok = (c_rc > 0) and (len(c_err) > 0) and ((o_rc > 0) == (c_rc > 0))
+            elif probe.get("compare") == "stdout_and_rc":
+                ok = (c_rc == o_rc) and (c_out == o_out)
+            else:
+                ok = ((c_rc == 0) == (o_rc == 0)) and (c_out == o_out)
+            detail = f"c_rc={c_rc} o_rc={o_rc} out_eq={c_out==o_out}"
+            if not ok:
+                detail += f" c_out={c_out[:60]!r} o_out={o_out[:60]!r} c_err={c_err[:60]!r}"
+            return {**item, "verdict": "PASS" if ok else "FAIL", "detail": detail}
+
+        # Default 'option' / flag recognition check
+        err_low = c_err.lower()
+        rejected = any(re.search(pat, err_low) if pat == b"protocol " else (pat in err_low) for pat in [
+            b"invalid option",
+            b"unrecognized option",
+            b"unknown predicate",
+            b"unknown option",
+            b"illegal option",
+            b"not implemented",
+            b"protocol .* is disabled",
+        ])
+        if rejected or c_rc >= 126:
+            return {**item, "verdict": "FAIL", "detail": f"rc={c_rc} err={c_err[:80]!r}"}
+        return {**item, "verdict": "PASS", "detail": f"rc={c_rc}"}
+
+import re
+with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+    results = list(ex.map(test_one, ITEMS["items"]))
+
+print("===RESULT_JSON===")
+print(json.dumps(results))
+'''
+
+
+def shipped_applets() -> set[str]:
+    names: set[str] = set()
+    if TOP_LIB.exists():
+        names.update(re.findall(r'native_applet!\("([^"]+)"\)', TOP_LIB.read_text(encoding="utf-8")))
+    if APPLETS_LIB.exists():
+        txt = APPLETS_LIB.read_text(encoding="utf-8")
+        names.update(re.findall(r'NativeApplet\s*\{\s*name:\s*"([^"]+)"', txt))
+        names.update(re.findall(r'native!\(\s*"([^"]+)"', txt))
+    return names
+
+
+def guess_arg(opt_syntax: str, flag: str) -> str:
+    s = opt_syntax.lower()
+    if any(k in s for k in ("format", "printf")):
+        return "%s"
+    if any(k in s for k in ("num", "size", "width", "count", "line", "len", "level", "depth", "precision", "tab", "base")):
+        return "1"
+    if any(k in s for k in ("sep", "delim", "field")):
+        return ":"
+    if any(k in s for k in ("file", "path", "dir", "output", "input")):
+        return "{FILE1}"
+    if any(k in s for k in ("assign", "define")):
+        return "X=1"
+    if any(k in s for k in ("pattern", "regex", "expr", "script", "program", "command")):
+        return "alpha"
+    if flag in {"-F", "-d", "-t"}:
+        return ":"
+    if flag in {"-f", "-o", "-i"}:
+        return "{FILE1}"
+    if flag in {"-n", "-c", "-l", "-L", "-m", "-w", "-W", "-C", "-A", "-B", "-U", "-s"}:
+        return "1"
+    if flag in {"-e"}:
+        return "p"
+    if flag in {"-v"}:
+        return "X=1"
+    if flag in {"-D"}:
+        return "X=1"
+    return "1"
+
+
+def synthesize_xcu_builtin_probe(util: str, sig_raw: str) -> dict | None:
+    s = sig_raw
+    if "]" in s and s.startswith("["):
+        s = s.split("]", 1)[1].strip()
+    if util == "awk":
+        m = re.match(r"^([a-z0-9_]+)\s*\(", s)
+        if not m:
+            if "getline" in s:
+                if "<" in s:
+                    return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc",
+                            "args": ['BEGIN { getline x < "{FILE1}"; print x }']}
+                elif "|" in s:
+                    return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc",
+                            "args": ['BEGIN { "echo hi" | getline x; print x }']}
+                elif s.strip() == "getline":
+                    return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc",
+                            "args": ['{ getline; print $0 }', "{FILE1}"]}
+                else:
+                    return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc",
+                            "args": ['{ getline v; print v }', "{FILE1}"]}
+            return None
+        fn = m.group(1)
+        expr_by_fn = {
+            "atan2": 'BEGIN { printf "%.3f\\n", atan2(1, 1) }',
+            "cos": 'BEGIN { printf "%.3f\\n", cos(0) }',
+            "sin": 'BEGIN { printf "%.3f\\n", sin(0) }',
+            "exp": 'BEGIN { printf "%.3f\\n", exp(0) }',
+            "log": 'BEGIN { printf "%.3f\\n", log(1) }',
+            "sqrt": 'BEGIN { print sqrt(16) }',
+            "int": 'BEGIN { print int(3.9) }',
+            "rand": 'BEGIN { x = rand(); print (x >= 0 && x < 1) }',
+            "srand": 'BEGIN { srand(42); a = rand(); srand(42); b = rand(); print (a == b) }',
+            "gsub": 'BEGIN { s = "aba"; n = gsub(/a/, "X", s); print n, s }',
+            "index": 'BEGIN { print index("hello", "ll") }',
+            "length": 'BEGIN { print length("hello") }',
+            "match": 'BEGIN { p = match("ab12cd", /[0-9]+/); print p, RSTART, RLENGTH }',
+            "split": 'BEGIN { n = split("a:b:c", arr, ":"); print n, arr[2] }',
+            "sprintf": 'BEGIN { print sprintf("%04d-%s", 7, "ok") }',
+            "sub": 'BEGIN { s = "aba"; n = sub(/a/, "X", s); print n, s }',
+            "substr": 'BEGIN { print substr("abcdef", 2, 3) }',
+            "tolower": 'BEGIN { print tolower("AbC") }',
+            "toupper": 'BEGIN { print toupper("AbC") }',
+            "close": 'BEGIN { close("nonexistent") }',
+            "fflush": 'BEGIN { print "hi"; fflush() }',
+            "system": 'BEGIN { print system("true") }',
+        }
+        prog = expr_by_fn.get(fn)
+        if prog:
+            return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": [prog]}
+    elif util == "sed":
+        cmd = s.lstrip()
+        # Match editing command character
+        if "[2addr]s/" in cmd or "s/" in cmd:
+            return {"mode": "oracle_match", "oracle": "sed", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": ["s/alpha/OMEGA/", "{FILE1}"]}
+        if "[2addr]y/" in cmd:
+            return {"mode": "oracle_match", "oracle": "sed", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": ["y/ab/AB/", "{FILE1}"]}
+        for ch, prog in [
+            ("d", "1d"), ("D", "N;D"), ("p", "-n;1p"), ("q", "1q"), ("=", "="),
+            ("n", "-n;n;p"), ("N", "N"), ("h", "h;g"), ("H", "H;x"), ("g", "h;g"),
+            ("G", "h;G"), ("x", "h;x"), ("l", "-n;1l"), ("P", "N;P"),
+            (":", "-n;:top;q"), ("b", "b end;:end;p"), ("t", "s/alpha/X/;t end;d;:end"),
+            ("a\\", "1a\\ADDED"), ("i\\", "1i\\PRE"), ("c\\", "1c\\REPL"), ("#", "# comment"),
+        ]:
+            if f"]{ch}" in cmd or cmd.startswith(ch):
+                if prog.startswith("-n;"):
+                    args = ["-n", prog[3:], "{FILE1}"]
+                else:
+                    args = [prog, "{FILE1}"]
+                return {"mode": "oracle_match", "oracle": "sed", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": args}
+    elif util == "m4":
+        m = re.match(r"^([a-z0-9_]+)\b", s)
+        if m:
+            fn = m.group(1)
+            m4_in = {
+                "define": "define(`x',`42')x\n",
+                "undefine": "define(`x',`1')undefine(`x')x\n",
+                "defn": "define(`x',`y')defn(`x')\n",
+                "pushdef": "pushdef(`x',1)pushdef(`x',2)x popdef(`x')x\n",
+                "popdef": "pushdef(`x',1)pushdef(`x',2)popdef(`x')x\n",
+                "ifdef": "define(`x',1)ifdef(`x',`Y',`N')\n",
+                "ifelse": "ifelse(`a',`a',`eq',`ne')\n",
+                "eval": "eval(2+3*4)\n",
+                "substr": "substr(`abcdef',2,3)\n",
+                "translit": "translit(`abc',`ab',`AB')\n",
+                "len": "len(`hello')\n",
+                "index": "index(`hello',`ll')\n",
+                "incr": "incr(41)\n",
+                "decr": "decr(43)\n",
+                "shift": "shift(1,2,3)\n",
+                "divert": "divert(1)B\ndivert(0)A\n",
+                "undivert": "divert(1)B\ndivert(0)A\nundivert(1)\n",
+                "divnum": "divnum\n",
+                "changequote": "changequote(`[',`]')define([x],[7])x\n",
+                "changecom": "changecom(`/*'`*/')/*skip*/ok\n",
+                "dnl": "a dnl skipped\nb\n",
+                "m4wrap": "m4wrap(`END\n')BEGIN\n",
+                "m4exit": "ok\nm4exit(0)\nnever\n",
+                "errprint": "errprint(`diag\n')ok\n",
+                "dumpdef": "define(`x',`1')dumpdef(`x')\n",
+                "traceon": "define(`x',`1')traceon(`x')x\n",
+                "traceoff": "define(`x',`1')traceon(`x')traceoff(`x')x\n",
+                "syscmd": "syscmd(`true')sysval\n",
+                "sysval": "syscmd(`true')sysval\n",
+                "sinclude": "sinclude(`nonexistent_m4_file')ok\n",
+            }.get(fn)
+            if m4_in:
+                return {"mode": "oracle_match", "oracle": "m4", "compare": "stdout_and_rc", "args": [], "stdin": m4_in}
+    elif util == "bc":
+        m = re.match(r"^([a-z])\s*\(", s)
+        if m:
+            fn = m.group(1)
+            return {"mode": "oracle_match", "oracle": "bc", "compare": "stdout_and_rc", "args": ["-l"], "stdin": f"{fn}(1)\nquit\n"}
+    return None
+
+
+def synthesize_xcu_special_var(util: str, var_name: str) -> dict | None:
+    if util == "awk":
+        progs = {
+            "ARGC": 'BEGIN { print ARGC }',
+            "ARGV": 'BEGIN { print (ARGV[1] != "") } { exit }',
+            "CONVFMT": 'BEGIN { CONVFMT = "%.2f"; a = (1.5 ""; print (CONVFMT == "%.2f") }',
+            "ENVIRON": 'BEGIN { print ENVIRON["LC_ALL"] }',
+            "FILENAME": 'NR == 1 { print (FILENAME != "") }',
+            "FNR": '{ print FNR, NR }',
+            "FS": 'BEGIN { FS = " " } NR == 1 { print NF, $1 }',
+            "NF": 'NR == 1 { print NF }',
+            "NR": 'END { print NR }',
+            "OFMT": 'BEGIN { OFMT = "%.2f"; print 3.14159 }',
+            "OFS": 'BEGIN { OFS = ":" } NR == 1 { print $1, $2 }',
+            "ORS": 'BEGIN { ORS = ";" } NR == 1 { print $1 }',
+            "RLENGTH": 'BEGIN { match("abc12def", /[0-9]+/); print RLENGTH }',
+            "RS": 'BEGIN { RS = " " } NR <= 2 { print $0 }',
+            "RSTART": 'BEGIN { match("abc12def", /[0-9]+/); print RSTART }',
+            "SUBSEP": 'BEGIN { a[1,2] = "v"; print ((1 SUBSEP 2) in a) }',
+        }
+        if var_name == "CONVFMT":
+            prog = 'BEGIN { CONVFMT = "%.2f"; x = 1.5; s = x ""; print s }'
+        else:
+            prog = progs.get(var_name)
+        if prog:
+            return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "stdout_and_rc", "args": [prog, "{FILE1}"]}
+    return None
+
+
+def build_xcu_items(shipped: set[str]) -> list[dict]:
+    items = []
+    for p in sorted(XCU_UAPI_DIR.glob("*.uapi")):
+        util = p.stem
+        is_chap = util.startswith("V3_chap")
+        in_rb = (util in shipped) or (util == "awk" and "gawk" in shipped)
+        app = "awk" if util == "awk" and "awk" in shipped else util
+        if is_chap:
+            in_rb = True
+        for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            ln = raw.strip()
+            if not ln or ln.startswith("#") or ln.startswith("meta ") or ln.startswith("synopsis "):
+                continue
+            item_id = f"xcu:{util}:{lineno}"
+            base = {"id": item_id, "source": f"{p.name}:{lineno}", "utility": util, "applet": app, "in_rustbox": False if is_chap else in_rb, "raw": ln[:180]}
+            if ln.startswith("option "):
+                m = re.match(r'^option\s+(\S+)\s+"([^"]+)"\s+(arg|noarg):', ln)
+                if m:
+                    flags = m.group(1).split(",")
+                    flag = flags[0]
+                    syn = m.group(2)
+                    takes_arg = m.group(3) == "arg"
+                    args = [flag]
+                    if takes_arg:
+                        args.append(guess_arg(syn, flag))
+                    if app in {"cat", "wc", "head", "tail", "sed", "grep", "sort", "cut", "tr", "awk", "cmp", "diff"}:
+                        if app == "grep" and flag not in {"-f"}:
+                            args.extend(["alpha", "{FILE1}"])
+                        elif app == "sed" and flag not in {"-e", "-f"}:
+                            args.extend(["p", "{FILE1}"])
+                        elif app == "awk":
+                            if flag == "-f":
+                                args = ["-f", "{FILE1}"]
+                            else:
+                                args.extend(["{ print }", "{FILE1}"])
+                        elif app == "cmp":
+                            args.extend(["{FILE1}", "{FILE2}"])
+                        elif app == "diff":
+                            args.extend(["{FILE1}", "{FILE2}"])
+                        elif app != "tr":
+                            args.append("{FILE1}")
+                    probe = {"mode": "option", "args": args}
+                    items.append({**base, "kind": "option", "exec_probe": probe})
+                    continue
+            elif ln.startswith("special_var "):
+                vname = ln.split()[1].rstrip(":")
+                probe = synthesize_xcu_special_var(util, vname)
+                items.append({**base, "kind": "special_var", "exec_probe": probe})
+                continue
+            elif ln.startswith("builtin "):
+                m = re.match(r'^builtin\s+"([^"]+)":', ln)
+                sig = m.group(1) if m else ""
+                probe = synthesize_xcu_builtin_probe(util, sig)
+                items.append({**base, "kind": "builtin", "exec_probe": probe})
+                continue
+            elif ln.startswith("error_consequence:"):
+                probe = None
+                if app in {"cat", "wc", "head", "tail", "sed", "grep", "cmp", "diff", "sort", "cut"}:
+                    if app == "grep":
+                        args = ["alpha", "/nonexistent-uapi-path", "{FILE1}"]
+                    elif app == "sed":
+                        args = ["p", "/nonexistent-uapi-path", "{FILE1}"]
+                    elif app in {"cmp", "diff"}:
+                        args = ["/nonexistent-uapi-path", "{FILE1}"]
+                    else:
+                        args = ["/nonexistent-uapi-path", "{FILE1}"]
+                    probe = {"mode": "oracle_match", "oracle": "gawk" if app == "awk" else app, "compare": "nonzero_with_diag", "args": args}
+                elif app == "awk":
+                    probe = {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "compare": "nonzero_with_diag", "args": ["{ print }", "/nonexistent-uapi-path", "{FILE1}"]}
+                items.append({**base, "kind": "error_consequence", "exec_probe": probe})
+                continue
+            elif ln.startswith("bnf_token "):
+                items.append({**base, "kind": "bnf_token", "exec_probe": None})
+                continue
+            elif ln.startswith("table_item "):
+                items.append({**base, "kind": "table", "exec_probe": None})
+                continue
+            elif ln.startswith("xrat "):
+                items.append({**base, "kind": "xrat", "exec_probe": None})
+                continue
+            else:
+                items.append({**base, "kind": "prose", "exec_probe": None})
+    return items
+
+
+def build_gnu_items(shipped: set[str]) -> list[dict]:
+    items = []
+    for p in sorted(GNU_UAPI_DIR.glob("*.gnu.uapi")):
+        pkg = p.stem
+        for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            ln = raw.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            item_id = f"gnu:{pkg}:{lineno}"
+            base = {"id": item_id, "source": f"{p.name}:{lineno}", "package": pkg, "raw": ln[:180]}
+            if ln.startswith("gnu_opt "):
+                parts = ln.split()
+                app, flag, arg_kind = parts[1], parts[2], parts[3]
+                in_rb = app in shipped
+                if flag in {"--help", "--version"}:
+                    probe = {"mode": "help_version", "args": [flag]}
+                else:
+                    args = [flag]
+                    if arg_kind == "reqarg":
+                        args.append(guess_arg(flag, flag))
+                    if app == "gawk":
+                        args.extend(["BEGIN { exit 0 }"])
+                    elif app == "sed":
+                        args.extend(["p", "{FILE1}"])
+                    elif app == "grep":
+                        args.extend(["alpha", "{FILE1}"])
+                    elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
+                        args.append("{FILE1}")
+                    elif app in {"cmp", "diff"}:
+                        args.extend(["{FILE1}", "{FILE2}"])
+                    probe = {"mode": "option", "args": args}
+                items.append({**base, "kind": "gnu_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+            elif ln.startswith("gnu_shortopt "):
+                parts = ln.split()
+                app, flag, arg_kind = parts[1], parts[2], parts[3]
+                in_rb = app in shipped
+                args = [flag]
+                if arg_kind == "reqarg":
+                    args.append(guess_arg(flag, flag))
+                if app == "gawk":
+                    args.extend(["BEGIN { exit 0 }"])
+                elif app == "sed":
+                    args.extend(["p", "{FILE1}"])
+                elif app == "grep":
+                    args.extend(["alpha", "{FILE1}"])
+                elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
+                    args.append("{FILE1}")
+                elif app in {"cmp", "diff"}:
+                    args.extend(["{FILE1}", "{FILE2}"])
+                probe = {"mode": "option", "args": args}
+                items.append({**base, "kind": "gnu_shortopt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+            elif ln.startswith("texi_opt "):
+                m = re.match(r'^texi_opt\s+(\S+)\s+"([^"]+)"', ln)
+                if m:
+                    app, syn = m.group(1), m.group(2)
+                    in_rb = app in shipped
+                    toks = syn.split()
+                    flag = toks[0].rstrip(",=") if toks else syn
+                    flag = flag.split("=", 1)[0].split("[", 1)[0]
+                    if flag in {"--help", "--version"}:
+                        probe = {"mode": "help_version", "args": [flag]}
+                    else:
+                        args = [flag]
+                        if "=" in syn or (len(toks) > 1 and not toks[1].startswith("-")):
+                            args.append(guess_arg(syn, flag))
+                        if app == "gawk":
+                            args.extend(["BEGIN { exit 0 }"])
+                        elif app == "sed":
+                            args.extend(["p", "{FILE1}"])
+                        elif app == "grep":
+                            args.extend(["alpha", "{FILE1}"])
+                        elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat"}:
+                            args.append("{FILE1}")
+                        probe = {"mode": "option", "args": args}
+                    items.append({**base, "kind": "texi_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+            elif ln.startswith("man_opt "):
+                parts = ln.split()
+                app, flag = parts[1], parts[2]
+                in_rb = app in shipped
+                if flag in {"--help", "--version"}:
+                    probe = {"mode": "help_version", "args": [flag]}
+                else:
+                    args = [flag]
+                    if app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
+                        args.append("{FILE1}")
+                    probe = {"mode": "option", "args": args}
+                items.append({**base, "kind": "man_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+            elif ln.startswith("texi_def "):
+                parts = ln.split()
+                app = parts[1]
+                items.append({**base, "kind": "prose", "applet": app, "in_rustbox": app in shipped, "exec_probe": None})
+    return items
+
+
+def run_batch(items: list[dict], label: str) -> list[dict]:
+    payload = json.dumps({"items": items, "guarded": sorted(GUARDED_APPLETS)})
+    proc = subprocess.run(
+        [
+            "docker", "run", "--rm", "-i", "--platform", "linux/amd64",
+            "-v", f"{WORK_VOLUME}:/work:ro",
+            DOCKER_IMAGE,
+            "python3", "-c", RUNNER_IN_CONTAINER,
+        ],
+        input=payload,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=600,
+    )
+    if proc.returncode != 0 or "===RESULT_JSON===" not in proc.stdout:
+        raise RuntimeError(f"{label} container run failed ({proc.returncode}): {proc.stderr}")
+    return json.loads(proc.stdout.split("===RESULT_JSON===\n", 1)[1])
+
+
+def summarize(results: list[dict], group_key: str) -> dict:
+    from collections import Counter, defaultdict
+    verdicts = Counter(r["verdict"] for r in results)
+    by_kind = defaultdict(Counter)
+    by_group = defaultdict(Counter)
+    fail_samples = []
+    for r in results:
+        by_kind[r["kind"]][r["verdict"]] += 1
+        by_group[r[group_key]][r["verdict"]] += 1
+        if r["verdict"] == "FAIL" and len(fail_samples) < 80:
+            fail_samples.append({
+                "id": r["id"],
+                "applet": r["applet"],
+                "kind": r["kind"],
+                "detail": r["detail"],
+                "raw": r["raw"][:120],
+            })
+    return {
+        "total_items": len(results),
+        "verdict_counts": dict(verdicts),
+        "by_kind": {k: dict(v) for k, v in sorted(by_kind.items())},
+        f"by_{group_key}": {k: dict(v) for k, v in sorted(by_group.items())},
+        "sample_failures": fail_samples,
+    }
+
+
+def main() -> int:
+    if not shutil.which("docker"):
+        print("docker is required", file=sys.stderr)
+        return 2
+    shipped = shipped_applets()
+
+    xcu_items = build_xcu_items(shipped)
+    gnu_items = build_gnu_items(shipped)
+
+    (SPEC_TESTS_DIR / "posix-xcu").mkdir(parents=True, exist_ok=True)
+    (SPEC_TESTS_DIR / "gnu").mkdir(parents=True, exist_ok=True)
+    (SPEC_TESTS_DIR / "posix-xcu" / "items.jsonl").write_text(
+        "\n".join(json.dumps(x, sort_keys=True) for x in xcu_items) + "\n", encoding="utf-8"
+    )
+    (SPEC_TESTS_DIR / "gnu" / "items.jsonl").write_text(
+        "\n".join(json.dumps(x, sort_keys=True) for x in gnu_items) + "\n", encoding="utf-8"
+    )
+
+    xcu_res = run_batch(xcu_items, "posix-xcu")
+    gnu_res = run_batch(gnu_items, "gnu")
+
+    xcu_summary = summarize(xcu_res, "utility")
+    gnu_summary = summarize(gnu_res, "package")
+
+    OUT_XCU.parent.mkdir(parents=True, exist_ok=True)
+    OUT_XCU.write_text(json.dumps({"schema": 1, "denominator": "POSIX.1-2024 XCU+XRAT .uapi", **xcu_summary}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUT_GNU.write_text(json.dumps({"schema": 1, "denominator": "GNU & upstream 31 packages .gnu.uapi", **gnu_summary}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    print("POSIX XCU .uapi denominator:", xcu_summary["total_items"], xcu_summary["verdict_counts"])
+    print("GNU .gnu.uapi denominator:", gnu_summary["total_items"], gnu_summary["verdict_counts"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

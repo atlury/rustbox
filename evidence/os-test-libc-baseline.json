@@ -1,0 +1,344 @@
+{
+  "api_extraction": {
+    "header_api_declarations": 4128,
+    "header_api_files": 86,
+    "limits_macros": 129,
+    "xsh_errno_clauses": 2490,
+    "xsh_prototypes": 3180
+  },
+  "methodology": "Sortix posix-parse.c + os-test compiled on Linux ext4 (glibc + gcc 13.3.0 baseline)",
+  "os_test_libc_suites": {
+    "basic": {
+      "c_source_count": 1187,
+      "counts": {
+        "compile_error": 19,
+        "fail": 89,
+        "missing_header": 10,
+        "pass": 1068,
+        "undeclared": 1
+      },
+      "out_files": 1187,
+      "samples": {
+        "compile_error": [
+          "dirent/posix_getdents",
+          "libintl/dcgettext_l",
+          "libintl/dcngettext_l",
+          "libintl/dgettext_l",
+          "libintl/dngettext_l",
+          "libintl/gettext_l",
+          "libintl/ngettext_l",
+          "locale/getlocalename_l",
+          "signal/str2sig",
+          "spawn/posix_spawn_file_actions_addchdir",
+          "spawn/posix_spawn_file_actions_addfchdir",
+          "stdlib/setkey",
+          "sys_mman/posix_mem_offset",
+          "sys_mman/posix_typed_mem_get_info",
+          "sys_mman/posix_typed_mem_open"
+        ],
+        "fail": [
+          "complex/cacos",
+          "complex/cacosf",
+          "complex/cacosh",
+          "complex/cacoshl",
+          "complex/cacosl",
+          "complex/cargf",
+          "complex/casin",
+          "complex/casinf",
+          "complex/casinh",
+          "complex/casinhf",
+          "complex/casinhl",
+          "complex/casinl",
+          "complex/catan",
+          "complex/catanf",
+          "complex/catanh"
+        ],
+        "missing_header": [
+          "devctl/posix_devctl",
+          "ndbm/dbm_clearerr",
+          "ndbm/dbm_close",
+          "ndbm/dbm_delete",
+          "ndbm/dbm_error",
+          "ndbm/dbm_fetch",
+          "ndbm/dbm_firstkey",
+          "ndbm/dbm_nextkey",
+          "ndbm/dbm_open",
+          "ndbm/dbm_store"
+        ],
+        "pass": [
+          "aio/aio_cancel",
+          "aio/aio_error",
+          "aio/aio_fsync",
+          "aio/aio_read",
+          "aio/aio_return",
+          "aio/aio_suspend",
+          "aio/aio_write",
+          "aio/lio_listio",
+          "arpa_inet/htonl",
+          "arpa_inet/htons",
+          "arpa_inet/inet_addr",
+          "arpa_inet/inet_ntoa",
+          "arpa_inet/inet_ntop",
+          "arpa_inet/inet_pton",
+          "arpa_inet/ntohl"
+        ],
+        "undeclared": [
+          "signal/sig2str"
+        ]
+      }
+    },
+    "include": {
+      "c_source_count": 3758,
+      "counts": {
+        "compile_error": 1,
+        "extension": 107,
+        "good": 3408,
+        "incompatible": 6,
+        "missing_header": 19,
+        "missing_optional": 43,
+        "outside_libc": 7,
+        "undeclared": 122,
+        "unknown_type": 45
+      },
+      "out_files": 3758,
+      "samples": {
+        "compile_error": [
+          "sys_shm/SHMLBA"
+        ],
+        "extension": [
+          "dirent/DT_BLK",
+          "dirent/DT_CHR",
+          "dirent/DT_DIR",
+          "dirent/DT_FIFO",
+          "dirent/DT_LNK",
+          "dirent/DT_REG",
+          "dirent/DT_SOCK",
+          "dirent/DT_UNKNOWN",
+          "dirent/ino_t",
+          "dirent/struct-dirent-d_ino",
+          "dlfcn/Dl_info",
+          "endian/BIG_ENDIAN",
+          "endian/BYTE_ORDER",
+          "endian/LITTLE_ENDIAN",
+          "endian/be16toh"
+        ],
+        "good": [
+          "aio/AIO_ALLDONE",
+          "aio/AIO_CANCELED",
+          "aio/AIO_NOTCANCELED",
+          "aio/LIO_NOP",
+          "aio/LIO_NOWAIT",
+          "aio/LIO_READ",
+          "aio/LIO_WAIT",
+          "aio/LIO_WRITE",
+          "aio/aio_cancel",
+          "aio/aio_error",
+          "aio/aio_fsync",
+          "aio/aio_read",
+          "aio/aio_return",
+          "aio/aio_suspend",
+          "aio/aio_write"
+        ],
+        "incompatible": [
+          "aio/lio_listio",
+          "sys_sem/struct-semid_ds-sem_nsems",
+          "sys_socket/struct-cmsghdr-cmsg_len",
+          "sys_socket/struct-msghdr-msg_controllen",
+          "sys_socket/struct-msghdr-msg_iovlen",
+          "utmpx/struct-utmpx-ut_tv"
+        ],
+        "missing_header": [
+          "devctl/posix_devctl",
+          "devctl/size_t",
+          "ndbm/DBM",
+          "ndbm/DBM_INSERT",
+          "ndbm/DBM_REPLACE",
+          "ndbm/datum-dptr",
+          "ndbm/datum-dsize",
+          "ndbm/datum",
+          "ndbm/dbm_clearerr",
+          "ndbm/dbm_close",
+          "ndbm/dbm_delete",
+          "ndbm/dbm_error",
+          "ndbm/dbm_fetch",
+          "ndbm/dbm_firstkey",
+          "ndbm/dbm_nextkey"
+        ],
+        "missing_optional": [
+          "complex/_Imaginary_I",
+          "complex/imaginary",
+          "libintl/TEXTDOMAINMAX",
+          "limits/AIO_LISTIO_MAX",
+          "limits/AIO_MAX",
+          "limits/ARG_MAX",
+          "limits/ATEXIT_MAX",
+          "limits/CHILD_MAX",
+          "limits/FILESIZEBITS",
+          "limits/LINK_MAX",
+          "limits/MQ_OPEN_MAX",
+          "limits/OPEN_MAX",
+          "limits/PAGESIZE",
+          "limits/PAGE_SIZE",
+          "limits/POSIX_ALLOC_SIZE_MIN"
+        ],
+        "outside_libc": [
+          "stdatomic/atomic_flag_clear",
+          "stdatomic/atomic_flag_clear_explicit",
+          "stdatomic/atomic_flag_test_and_set",
+          "stdatomic/atomic_flag_test_and_set_explicit",
+          "stdatomic/atomic_signal_fence",
+          "stdatomic/atomic_thread_fence",
+          "unistd/crypt"
+        ],
+        "undeclared": [
+          "dirent/DT_MQ",
+          "dirent/DT_SEM",
+          "dirent/DT_SHM",
+          "dirent/DT_TMO",
+          "fcntl/FD_CLOFORK",
+          "fcntl/F_DUPFD_CLOFORK",
+          "fcntl/O_CLOFORK",
+          "fcntl/O_EXEC",
+          "fcntl/O_SEARCH",
+          "fcntl/O_TTY_INIT",
+          "fnmatch/FNM_IGNORECASE",
+          "ftw/FTW_XDEV",
+          "ftw/S_TYPEISTMO",
+          "langinfo/ABALTMON_1",
+          "langinfo/ABALTMON_10"
+        ],
+        "unknown_type": [
+          "dirent/posix_getdents",
+          "dirent/reclen_t",
+          "dirent/ssize_t",
+          "dirent/struct-posix_dent-d_ino",
+          "dirent/struct-posix_dent-d_name",
+          "dirent/struct-posix_dent-d_reclen",
+          "dirent/struct-posix_dent-d_type",
+          "dirent/struct-posix_dent",
+          "dlfcn/Dl_info_t-dli_fbase",
+          "dlfcn/Dl_info_t-dli_fname",
+          "dlfcn/Dl_info_t-dli_saddr",
+          "dlfcn/Dl_info_t-dli_sname",
+          "dlfcn/Dl_info_t",
+          "dlfcn/dladdr",
+          "endian/uint16_t"
+        ]
+      }
+    },
+    "limits": {
+      "c_source_count": 126,
+      "counts": {
+        "fail": 1,
+        "missing_optional": 22,
+        "pass": 97,
+        "undeclared": 6
+      },
+      "out_files": 126,
+      "samples": {
+        "fail": [
+          "HOST_NAME_MAX"
+        ],
+        "missing_optional": [
+          "AIO_LISTIO_MAX",
+          "AIO_MAX",
+          "ARG_MAX",
+          "ATEXIT_MAX",
+          "CHILD_MAX",
+          "FILESIZEBITS",
+          "LINK_MAX",
+          "MQ_OPEN_MAX",
+          "OPEN_MAX",
+          "PAGESIZE",
+          "PAGE_SIZE",
+          "PTHREAD_THREADS_MAX",
+          "SEM_NSEMS_MAX",
+          "SIGQUEUE_MAX",
+          "SS_REPL_MAX"
+        ],
+        "pass": [
+          "AIO_PRIO_DELTA_MAX",
+          "BC_BASE_MAX",
+          "BC_DIM_MAX",
+          "BC_SCALE_MAX",
+          "BC_STRING_MAX",
+          "CHARCLASS_NAME_MAX",
+          "CHAR_BIT",
+          "CHAR_MAX",
+          "CHAR_MIN",
+          "COLL_WEIGHTS_MAX",
+          "DELAYTIMER_MAX",
+          "EXPR_NEST_MAX",
+          "INT_MAX",
+          "INT_MIN",
+          "IOV_MAX"
+        ],
+        "undeclared": [
+          "GETENTROPY_MAX",
+          "NAME_MAX_XOPEN",
+          "PATH_MAX_XOPEN",
+          "_POSIX_SS_REPL_MAX",
+          "_XOPEN_NAME_MAX",
+          "_XOPEN_PATH_MAX"
+        ]
+      }
+    },
+    "namespace": {
+      "c_source_count": 159,
+      "counts": {
+        "good": 130,
+        "missing_header": 3,
+        "pollution": 26
+      },
+      "out_files": 159,
+      "samples": {
+        "good": [
+          "aio-xsi",
+          "aio",
+          "arpa_inet-xsi",
+          "assert-xsi",
+          "assert",
+          "complex-xsi",
+          "complex",
+          "cpio-xsi",
+          "cpio",
+          "ctype-xsi",
+          "ctype",
+          "dirent-xsi",
+          "dirent",
+          "dlfcn-xsi",
+          "dlfcn"
+        ],
+        "missing_header": [
+          "devctl-xsi",
+          "devctl",
+          "ndbm-xsi"
+        ],
+        "pollution": [
+          "arpa_inet",
+          "ftw-xsi",
+          "math-xsi",
+          "netdb-xsi",
+          "netdb",
+          "netinet_in",
+          "pthread-xsi",
+          "pthread",
+          "signal-xsi",
+          "signal",
+          "stdio-xsi",
+          "stdlib-xsi",
+          "stdlib",
+          "sys_resource",
+          "sys_socket"
+        ]
+      }
+    }
+  },
+  "rustbox_core_os_test": {
+    "fnmatch_c_locale_vectors": 919,
+    "regex_posix_vectors": 761,
+    "test_target": "crates/rustbox-core/tests/os_test_posix.rs"
+  },
+  "schema": 1,
+  "standard": "POSIX.1-2024 (Issue 8 / SUSv5)"
+}
