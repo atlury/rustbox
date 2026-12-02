@@ -10,8 +10,9 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
-    FileKind, FileStat, FloppyParam, NetlinkRoute, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep,
-    Sys, TermiosState, TimeoutOutcome, UtsName,
+    FiemapExtent, FileKind, FileStat, FloppyParam, IfaceInfo, NetlinkRoute, SchedUclampAttr,
+    SockAddrIn4, SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome,
+    UtsName,
 };
 
 const SYS_READ: usize = 0;
@@ -23,10 +24,21 @@ const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
 const SYS_PREAD64: usize = 17;
+const SYS_PWRITE64: usize = 18;
 const SYS_SHMGET: usize = 29;
 const SYS_DUP2: usize = 33;
 const SYS_NANOSLEEP: usize = 35;
 const SYS_GETPID: usize = 39;
+const SYS_SOCKET: usize = 41;
+const SYS_CONNECT: usize = 42;
+const SYS_SENDTO: usize = 44;
+const SYS_RECVFROM: usize = 45;
+const SYS_SHUTDOWN: usize = 48;
+const SYS_BIND: usize = 49;
+const SYS_LISTEN: usize = 50;
+const SYS_GETSOCKNAME: usize = 51;
+const SYS_SETSOCKOPT: usize = 54;
+const SYS_GETSOCKOPT: usize = 55;
 const SYS_FORK: usize = 57;
 const SYS_EXECVE: usize = 59;
 const SYS_WAIT4: usize = 61;
@@ -108,6 +120,7 @@ const SYS_UNSHARE: usize = 272;
 const SYS_UTIMENSAT: usize = 280;
 const SYS_TIMERFD_CREATE: usize = 283;
 const SYS_TIMERFD_SETTIME: usize = 286;
+const SYS_ACCEPT4: usize = 288;
 const SYS_EPOLL_CREATE1: usize = 291;
 const SYS_PIPE2: usize = 293;
 const SYS_SYNCFS: usize = 306;
@@ -175,15 +188,37 @@ const PR_SET_PDEATHSIG: usize = 1;
 const PR_SET_DUMPABLE: usize = 4;
 const CLOCK_MONOTONIC: usize = 1;
 const POLLIN: i16 = 1;
+const POLLOUT: i16 = 4;
 const S_IFIFO: u32 = 0o010000;
 const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
 const EINTR: i32 = 4;
 const ENOEXEC: i32 = 8;
 const EACCES: i32 = 13;
+const EINVAL: i32 = 22;
 const ENOTTY: i32 = 25;
+const ENAMETOOLONG: i32 = 36;
 const ENOSYS: i32 = 38;
 const EOPNOTSUPP: i32 = 95;
+const ETIMEDOUT: i32 = 110;
+const EINPROGRESS: i32 = 115;
+
+const AF_UNIX: usize = 1;
+const AF_INET: usize = 2;
+const AF_INET6: usize = 10;
+const AF_NETLINK: usize = 16;
+const SOCK_DGRAM: usize = 2;
+const SOCK_RAW: usize = 3;
+const SOCK_CLOEXEC: usize = 0o2000000;
+const SOL_SOCKET: usize = 1;
+const SO_REUSEADDR: usize = 2;
+const SO_ERROR: usize = 4;
+const SO_RCVTIMEO: usize = 20;
+const SO_SNDTIMEO: usize = 21;
+const IPPROTO_IP: usize = 0;
+const IP_TTL: usize = 2;
+const IPPROTO_IPV6: usize = 41;
+const IPV6_UNICAST_HOPS: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -652,6 +687,246 @@ impl LinuxX86_64Sys {
             .count();
         if count > 0 { Some(count) } else { None }
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawPollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawTimeval {
+    tv_sec: i64,
+    tv_usec: i64,
+}
+
+fn add_ms_to_timespec(sec: i64, nsec: i64, ms: u64) -> (i64, i64) {
+    let add_sec = (ms / 1000) as i64;
+    let add_nsec = ((ms % 1000) * 1_000_000) as i64;
+    let total_nsec = nsec + add_nsec;
+    (sec + add_sec + total_nsec / 1_000_000_000, total_nsec % 1_000_000_000)
+}
+
+fn remaining_timespec(now_sec: i64, now_nsec: i64, dl_sec: i64, dl_nsec: i64) -> Timespec {
+    let mut rem_sec = dl_sec - now_sec;
+    let mut rem_nsec = dl_nsec - now_nsec;
+    if rem_nsec < 0 {
+        rem_sec -= 1;
+        rem_nsec += 1_000_000_000;
+    }
+    if rem_sec < 0 {
+        Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        }
+    } else {
+        Timespec {
+            tv_sec: rem_sec,
+            tv_nsec: rem_nsec,
+        }
+    }
+}
+
+fn ppoll_wait_fd(fd: i32, events: i16, timeout_ms: u32) -> Result<(), i32> {
+    if timeout_ms == 0 {
+        return Ok(());
+    }
+    let deadline = clock_gettime_ts(CLOCK_MONOTONIC)
+        .ok()
+        .map(|(sec, nsec)| add_ms_to_timespec(sec, nsec, timeout_ms as u64));
+    let mut pfd = RawPollFd {
+        fd,
+        events,
+        revents: 0,
+    };
+    loop {
+        let ts = if let Some((d_sec, d_nsec)) = deadline {
+            match clock_gettime_ts(CLOCK_MONOTONIC) {
+                Ok((n_sec, n_nsec)) => {
+                    let rem = remaining_timespec(n_sec, n_nsec, d_sec, d_nsec);
+                    if rem.tv_sec == 0 && rem.tv_nsec == 0 {
+                        return Err(ETIMEDOUT);
+                    }
+                    rem
+                }
+                Err(_) => Timespec {
+                    tv_sec: (timeout_ms / 1000) as i64,
+                    tv_nsec: ((timeout_ms % 1000) as i64) * 1_000_000,
+                },
+            }
+        } else {
+            Timespec {
+                tv_sec: (timeout_ms / 1000) as i64,
+                tv_nsec: ((timeout_ms % 1000) as i64) * 1_000_000,
+            }
+        };
+        pfd.revents = 0;
+        match cvt(unsafe {
+            syscall5(
+                SYS_PPOLL,
+                (&mut pfd as *mut RawPollFd) as usize,
+                1,
+                (&ts as *const Timespec) as usize,
+                0,
+                8,
+            )
+        }) {
+            Ok(0) => return Err(ETIMEDOUT),
+            Ok(_) => return Ok(()),
+            Err(e) if e == EINTR => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn encode_sockaddr_in4(addr: SockAddrIn4) -> [u8; 16] {
+    let mut raw = [0u8; 16];
+    raw[0..2].copy_from_slice(&(AF_INET as u16).to_ne_bytes());
+    raw[2..4].copy_from_slice(&addr.port.to_be_bytes());
+    raw[4..8].copy_from_slice(&addr.ip);
+    raw
+}
+
+fn encode_sockaddr_in6(addr: SockAddrIn6) -> [u8; 28] {
+    let mut raw = [0u8; 28];
+    raw[0..2].copy_from_slice(&(AF_INET6 as u16).to_ne_bytes());
+    raw[2..4].copy_from_slice(&addr.port.to_be_bytes());
+    raw[4..8].copy_from_slice(&addr.flowinfo.to_be_bytes());
+    raw[8..24].copy_from_slice(&addr.ip);
+    raw[24..28].copy_from_slice(&addr.scope_id.to_ne_bytes());
+    raw
+}
+
+fn decode_sockaddr(buf: &[u8], len: usize) -> (Vec<u8>, u16) {
+    let n = len.min(buf.len());
+    if n < 2 {
+        return (Vec::new(), 0);
+    }
+    let family = u16::from_ne_bytes([buf[0], buf[1]]) as usize;
+    match family {
+        AF_INET if n >= 8 => (
+            buf[4..8].to_vec(),
+            u16::from_be_bytes([buf[2], buf[3]]),
+        ),
+        AF_INET6 if n >= 24 => (
+            buf[8..24].to_vec(),
+            u16::from_be_bytes([buf[2], buf[3]]),
+        ),
+        AF_UNIX if n > 2 => {
+            if buf[2] == 0 {
+                (buf[2..n].to_vec(), 0)
+            } else {
+                (cstr_field(&buf[2..n]), 0)
+            }
+        }
+        _ => (Vec::new(), 0),
+    }
+}
+
+fn setsockopt_raw(
+    fd: i32,
+    level: usize,
+    optname: usize,
+    optval: *const u8,
+    optlen: usize,
+) -> Result<(), i32> {
+    cvt(unsafe {
+        syscall5(
+            SYS_SETSOCKOPT,
+            fd as isize as usize,
+            level,
+            optname,
+            optval as usize,
+            optlen,
+        )
+    })?;
+    Ok(())
+}
+
+fn connect_raw(fd: i32, raw: &[u8], timeout_ms: u32) -> Result<(), i32> {
+    if timeout_ms == 0 {
+        cvt(unsafe {
+            syscall3(
+                SYS_CONNECT,
+                fd as isize as usize,
+                raw.as_ptr() as usize,
+                raw.len(),
+            )
+        })?;
+        return Ok(());
+    }
+    let orig_flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_GETFL, 0) })?;
+    let changed = (orig_flags & O_NONBLOCK) == 0;
+    if changed {
+        cvt(unsafe {
+            syscall3(
+                SYS_FCNTL,
+                fd as isize as usize,
+                F_SETFL,
+                orig_flags | O_NONBLOCK,
+            )
+        })?;
+    }
+    let res = (|| -> Result<(), i32> {
+        match cvt(unsafe {
+            syscall3(
+                SYS_CONNECT,
+                fd as isize as usize,
+                raw.as_ptr() as usize,
+                raw.len(),
+            )
+        }) {
+            Ok(_) => Ok(()),
+            Err(e) if e == EINPROGRESS || e == EINTR => {
+                ppoll_wait_fd(fd, POLLOUT, timeout_ms)?;
+                let mut so_err: i32 = 0;
+                let mut optlen: u32 = core::mem::size_of::<i32>() as u32;
+                cvt(unsafe {
+                    syscall5(
+                        SYS_GETSOCKOPT,
+                        fd as isize as usize,
+                        SOL_SOCKET,
+                        SO_ERROR,
+                        (&mut so_err as *mut i32) as usize,
+                        (&mut optlen as *mut u32) as usize,
+                    )
+                })?;
+                if so_err != 0 {
+                    Err(so_err)
+                } else {
+                    Ok(())
+                }
+            }
+            Err(e) => Err(e),
+        }
+    })();
+    if changed {
+        let _ = unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, orig_flags) };
+    }
+    res
+}
+
+fn make_ifreq(name: &[u8]) -> Result<[u8; 40], i32> {
+    if name.is_empty() || name.len() >= 16 || name.contains(&0) {
+        return Err(EINVAL);
+    }
+    let mut ifr = [0u8; 40];
+    ifr[..name.len()].copy_from_slice(name);
+    Ok(ifr)
+}
+
+fn ifreq_ioctl(sock: usize, req: usize, ifr: &mut [u8; 40]) -> Result<(), i32> {
+    cvt(unsafe { syscall3(SYS_IOCTL, sock, req, ifr.as_mut_ptr() as usize) })?;
+    Ok(())
+}
+
+fn parse_ascii_i32(bytes: &[u8]) -> Option<i32> {
+    let trimmed = core::str::from_utf8(bytes).ok()?.trim();
+    trimmed.parse::<i32>().ok()
 }
 
 impl Sys for LinuxX86_64Sys {
@@ -6210,5 +6485,863 @@ impl Sys for LinuxX86_64Sys {
             128 + (status & 0x7f)
         };
         Ok((code, out, err))
+    }
+
+    fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
+        if offset < 0 {
+            return Err(EINVAL);
+        }
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_PWRITE64,
+                    fd as isize as usize,
+                    data.as_ptr() as usize,
+                    data.len(),
+                    offset as usize,
+                )
+            }) {
+                Ok(n) => return Ok(n),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn net_socket(&mut self, domain: i32, sock_type: i32, protocol: i32) -> Result<i32, i32> {
+        let fd = cvt(unsafe {
+            syscall3(
+                SYS_SOCKET,
+                domain as isize as usize,
+                (sock_type as isize as usize) | SOCK_CLOEXEC,
+                protocol as isize as usize,
+            )
+        })?;
+        Ok(fd as i32)
+    }
+
+    fn net_set_reuseaddr(&mut self, fd: i32, enable: bool) -> Result<(), i32> {
+        let val: i32 = i32::from(enable);
+        setsockopt_raw(
+            fd,
+            SOL_SOCKET,
+            SO_REUSEADDR,
+            (&val as *const i32) as *const u8,
+            core::mem::size_of::<i32>(),
+        )
+    }
+
+    fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> {
+        let rtv = RawTimeval {
+            tv_sec: (recv_ms / 1000) as i64,
+            tv_usec: ((recv_ms % 1000) * 1000) as i64,
+        };
+        setsockopt_raw(
+            fd,
+            SOL_SOCKET,
+            SO_RCVTIMEO,
+            (&rtv as *const RawTimeval) as *const u8,
+            core::mem::size_of::<RawTimeval>(),
+        )?;
+        let stv = RawTimeval {
+            tv_sec: (send_ms / 1000) as i64,
+            tv_usec: ((send_ms % 1000) * 1000) as i64,
+        };
+        setsockopt_raw(
+            fd,
+            SOL_SOCKET,
+            SO_SNDTIMEO,
+            (&stv as *const RawTimeval) as *const u8,
+            core::mem::size_of::<RawTimeval>(),
+        )
+    }
+
+    fn net_set_ttl_hops(&mut self, fd: i32, is_v6: bool, ttl: i32) -> Result<(), i32> {
+        let (level, opt) = if is_v6 {
+            (IPPROTO_IPV6, IPV6_UNICAST_HOPS)
+        } else {
+            (IPPROTO_IP, IP_TTL)
+        };
+        setsockopt_raw(
+            fd,
+            level,
+            opt,
+            (&ttl as *const i32) as *const u8,
+            core::mem::size_of::<i32>(),
+        )
+    }
+
+    fn net_bind_v4(&mut self, fd: i32, addr: SockAddrIn4) -> Result<u16, i32> {
+        let raw = encode_sockaddr_in4(addr);
+        cvt(unsafe {
+            syscall3(
+                SYS_BIND,
+                fd as isize as usize,
+                raw.as_ptr() as usize,
+                raw.len(),
+            )
+        })?;
+        let mut bound = [0u8; 16];
+        let mut len: u32 = bound.len() as u32;
+        cvt(unsafe {
+            syscall3(
+                SYS_GETSOCKNAME,
+                fd as isize as usize,
+                bound.as_mut_ptr() as usize,
+                (&mut len as *mut u32) as usize,
+            )
+        })?;
+        if (len as usize) < 4 {
+            return Err(EINVAL);
+        }
+        Ok(u16::from_be_bytes([bound[2], bound[3]]))
+    }
+
+    fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> {
+        let raw = encode_sockaddr_in6(addr);
+        cvt(unsafe {
+            syscall3(
+                SYS_BIND,
+                fd as isize as usize,
+                raw.as_ptr() as usize,
+                raw.len(),
+            )
+        })?;
+        let mut bound = [0u8; 28];
+        let mut len: u32 = bound.len() as u32;
+        cvt(unsafe {
+            syscall3(
+                SYS_GETSOCKNAME,
+                fd as isize as usize,
+                bound.as_mut_ptr() as usize,
+                (&mut len as *mut u32) as usize,
+            )
+        })?;
+        if (len as usize) < 4 {
+            return Err(EINVAL);
+        }
+        Ok(u16::from_be_bytes([bound[2], bound[3]]))
+    }
+
+    fn net_bind_unix(&mut self, fd: i32, path: &[u8]) -> Result<(), i32> {
+        if path.is_empty() {
+            return Err(EINVAL);
+        }
+        let mut addr = [0u8; 110];
+        addr[0..2].copy_from_slice(&(AF_UNIX as u16).to_ne_bytes());
+        let addr_len = if path[0] == 0 {
+            if path.len() > 108 {
+                return Err(ENAMETOOLONG);
+            }
+            addr[2..2 + path.len()].copy_from_slice(path);
+            2 + path.len()
+        } else {
+            if path.len() >= 108 || path.contains(&0) {
+                return Err(ENAMETOOLONG);
+            }
+            addr[2..2 + path.len()].copy_from_slice(path);
+            2 + path.len() + 1
+        };
+        cvt(unsafe {
+            syscall3(
+                SYS_BIND,
+                fd as isize as usize,
+                addr.as_ptr() as usize,
+                addr_len,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> {
+        let raw = encode_sockaddr_in4(addr);
+        connect_raw(fd, &raw, timeout_ms)
+    }
+
+    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> {
+        let raw = encode_sockaddr_in6(addr);
+        connect_raw(fd, &raw, timeout_ms)
+    }
+
+    fn net_listen(&mut self, fd: i32, backlog: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_LISTEN, fd as isize as usize, backlog as isize as usize) })?;
+        Ok(())
+    }
+
+    fn net_accept(&mut self, fd: i32, timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
+        if timeout_ms > 0 {
+            ppoll_wait_fd(fd, POLLIN, timeout_ms)?;
+        }
+        let mut addr = [0u8; 128];
+        let mut addrlen: u32;
+        let new_fd = loop {
+            addrlen = addr.len() as u32;
+            match cvt(unsafe {
+                syscall4(
+                    SYS_ACCEPT4,
+                    fd as isize as usize,
+                    addr.as_mut_ptr() as usize,
+                    (&mut addrlen as *mut u32) as usize,
+                    SOCK_CLOEXEC,
+                )
+            }) {
+                Ok(n) => break n as i32,
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let (peer_ip, peer_port) = decode_sockaddr(&addr, addrlen as usize);
+        Ok((new_fd, peer_ip, peer_port))
+    }
+
+    fn net_sendto_v4(
+        &mut self,
+        fd: i32,
+        buf: &[u8],
+        flags: i32,
+        addr: SockAddrIn4,
+    ) -> Result<usize, i32> {
+        let raw = encode_sockaddr_in4(addr);
+        loop {
+            match cvt(unsafe {
+                syscall6(
+                    SYS_SENDTO,
+                    fd as isize as usize,
+                    buf.as_ptr() as usize,
+                    buf.len(),
+                    flags as isize as usize,
+                    raw.as_ptr() as usize,
+                    raw.len(),
+                )
+            }) {
+                Ok(n) => return Ok(n),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn net_sendto_v6(
+        &mut self,
+        fd: i32,
+        buf: &[u8],
+        flags: i32,
+        addr: SockAddrIn6,
+    ) -> Result<usize, i32> {
+        let raw = encode_sockaddr_in6(addr);
+        loop {
+            match cvt(unsafe {
+                syscall6(
+                    SYS_SENDTO,
+                    fd as isize as usize,
+                    buf.as_ptr() as usize,
+                    buf.len(),
+                    flags as isize as usize,
+                    raw.as_ptr() as usize,
+                    raw.len(),
+                )
+            }) {
+                Ok(n) => return Ok(n),
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn net_recvfrom(
+        &mut self,
+        fd: i32,
+        buf: &mut [u8],
+        flags: i32,
+        timeout_ms: u32,
+    ) -> Result<(usize, Vec<u8>, u16), i32> {
+        if timeout_ms > 0 {
+            ppoll_wait_fd(fd, POLLIN, timeout_ms)?;
+        }
+        let mut addr = [0u8; 128];
+        let mut addrlen: u32;
+        let n = loop {
+            addrlen = addr.len() as u32;
+            match cvt(unsafe {
+                syscall6(
+                    SYS_RECVFROM,
+                    fd as isize as usize,
+                    buf.as_mut_ptr() as usize,
+                    buf.len(),
+                    flags as isize as usize,
+                    addr.as_mut_ptr() as usize,
+                    (&mut addrlen as *mut u32) as usize,
+                )
+            }) {
+                Ok(n) => break n,
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let (peer_ip, peer_port) = decode_sockaddr(&addr, addrlen as usize);
+        Ok((n, peer_ip, peer_port))
+    }
+
+    fn net_poll_fds(&mut self, fds: &mut [(i32, i16, i16)], timeout_ms: i32) -> Result<usize, i32> {
+        let mut pfds: Vec<RawPollFd> = fds
+            .iter()
+            .map(|&(fd, events, _)| RawPollFd {
+                fd,
+                events,
+                revents: 0,
+            })
+            .collect();
+        let deadline = if timeout_ms > 0 {
+            clock_gettime_ts(CLOCK_MONOTONIC)
+                .ok()
+                .map(|(sec, nsec)| add_ms_to_timespec(sec, nsec, timeout_ms as u64))
+        } else {
+            None
+        };
+        let ready = loop {
+            let ts = if timeout_ms < 0 {
+                None
+            } else if timeout_ms == 0 {
+                Some(Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                })
+            } else if let Some((d_sec, d_nsec)) = deadline {
+                match clock_gettime_ts(CLOCK_MONOTONIC) {
+                    Ok((n_sec, n_nsec)) => {
+                        let rem = remaining_timespec(n_sec, n_nsec, d_sec, d_nsec);
+                        if rem.tv_sec == 0 && rem.tv_nsec == 0 {
+                            for dst in fds.iter_mut() {
+                                dst.2 = 0;
+                            }
+                            return Ok(0);
+                        }
+                        Some(rem)
+                    }
+                    Err(_) => Some(Timespec {
+                        tv_sec: (timeout_ms / 1000) as i64,
+                        tv_nsec: ((timeout_ms % 1000) as i64) * 1_000_000,
+                    }),
+                }
+            } else {
+                Some(Timespec {
+                    tv_sec: (timeout_ms / 1000) as i64,
+                    tv_nsec: ((timeout_ms % 1000) as i64) * 1_000_000,
+                })
+            };
+            let ts_ptr = match &ts {
+                Some(t) => (t as *const Timespec) as usize,
+                None => 0,
+            };
+            let ptr = if pfds.is_empty() {
+                0
+            } else {
+                pfds.as_mut_ptr() as usize
+            };
+            match cvt(unsafe { syscall5(SYS_PPOLL, ptr, pfds.len(), ts_ptr, 0, 8) }) {
+                Ok(n) => break n,
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        for (dst, src) in fds.iter_mut().zip(pfds.iter()) {
+            dst.2 = src.revents;
+        }
+        Ok(ready)
+    }
+
+    fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> {
+        cvt(unsafe { syscall2(SYS_SHUTDOWN, fd as isize as usize, how as isize as usize) })?;
+        Ok(())
+    }
+
+    fn netlink_talk(&mut self, protocol: i32, req: &[u8]) -> Result<Vec<u8>, i32> {
+        const NLMSG_NOOP: u16 = 1;
+        const NLMSG_ERROR: u16 = 2;
+        const NLMSG_DONE: u16 = 3;
+        const NLM_F_MULTI: u16 = 0x0002;
+
+        let fd = cvt(unsafe {
+            syscall3(
+                SYS_SOCKET,
+                AF_NETLINK,
+                SOCK_RAW | SOCK_CLOEXEC,
+                protocol as isize as usize,
+            )
+        })?;
+        let res = (|| -> Result<Vec<u8>, i32> {
+            let mut bind_addr = [0u8; 12];
+            bind_addr[0..2].copy_from_slice(&(AF_NETLINK as u16).to_ne_bytes());
+            cvt(unsafe {
+                syscall3(SYS_BIND, fd, bind_addr.as_ptr() as usize, bind_addr.len())
+            })?;
+
+            let mut peer_addr = [0u8; 12];
+            peer_addr[0..2].copy_from_slice(&(AF_NETLINK as u16).to_ne_bytes());
+            loop {
+                match cvt(unsafe {
+                    syscall6(
+                        SYS_SENDTO,
+                        fd,
+                        req.as_ptr() as usize,
+                        req.len(),
+                        0,
+                        peer_addr.as_ptr() as usize,
+                        peer_addr.len(),
+                    )
+                }) {
+                    Ok(_) => break,
+                    Err(e) if e == EINTR => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 32768];
+            'outer: loop {
+                let n = loop {
+                    match cvt(unsafe {
+                        syscall6(
+                            SYS_RECVFROM,
+                            fd,
+                            buf.as_mut_ptr() as usize,
+                            buf.len(),
+                            0,
+                            0,
+                            0,
+                        )
+                    }) {
+                        Ok(n) => break n,
+                        Err(e) if e == EINTR => continue,
+                        Err(e) => return Err(e),
+                    }
+                };
+                if n == 0 {
+                    break;
+                }
+                let mut offset = 0usize;
+                let mut seen_multi = false;
+                while offset + 16 <= n {
+                    let msg_len = u32::from_ne_bytes([
+                        buf[offset],
+                        buf[offset + 1],
+                        buf[offset + 2],
+                        buf[offset + 3],
+                    ]) as usize;
+                    let nl_type = u16::from_ne_bytes([buf[offset + 4], buf[offset + 5]]);
+                    let nl_flags = u16::from_ne_bytes([buf[offset + 6], buf[offset + 7]]);
+                    if (nl_flags & NLM_F_MULTI) != 0 {
+                        seen_multi = true;
+                    }
+                    if msg_len < 16 || offset + msg_len > n {
+                        break;
+                    }
+                    if nl_type == NLMSG_DONE {
+                        break 'outer;
+                    }
+                    if nl_type == NLMSG_ERROR {
+                        if msg_len >= 20 {
+                            let err = i32::from_ne_bytes([
+                                buf[offset + 16],
+                                buf[offset + 17],
+                                buf[offset + 18],
+                                buf[offset + 19],
+                            ]);
+                            if err != 0 {
+                                return Err(if err < 0 { -err } else { err });
+                            }
+                        }
+                        break 'outer;
+                    }
+                    if nl_type != NLMSG_NOOP {
+                        out.extend_from_slice(&buf[offset..offset + msg_len]);
+                        let aligned_len = (msg_len + 3) & !3;
+                        if aligned_len > msg_len {
+                            out.resize(out.len() + (aligned_len - msg_len), 0);
+                        }
+                    }
+                    let aligned = (msg_len + 3) & !3;
+                    if aligned == 0 {
+                        break;
+                    }
+                    offset += aligned;
+                }
+                if !seen_multi {
+                    break;
+                }
+            }
+            Ok(out)
+        })();
+        unsafe { syscall1(SYS_CLOSE, fd) };
+        res
+    }
+
+    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
+        const SIOCGIFCONF: usize = 0x8912;
+        const SIOCGIFFLAGS: usize = 0x8913;
+        const SIOCGIFADDR: usize = 0x8915;
+        const SIOCGIFBRDADDR: usize = 0x8919;
+        const SIOCGIFNETMASK: usize = 0x891B;
+        const SIOCGIFMTU: usize = 0x8921;
+        const SIOCGIFHWADDR: usize = 0x8927;
+        const SIOCGIFINDEX: usize = 0x8933;
+        const IFF_BROADCAST: i16 = 0x2;
+
+        #[repr(C)]
+        struct IfConf {
+            ifc_len: i32,
+            _pad: i32,
+            ifc_buf: usize,
+        }
+
+        let sock = cvt(unsafe { syscall3(SYS_SOCKET, AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0) })?;
+        let res = (|| -> Result<Vec<IfaceInfo>, i32> {
+            let mut names: Vec<Vec<u8>> = Vec::new();
+            let mut cap = 64usize;
+            loop {
+                let mut reqs = vec![0u8; cap * 40];
+                let mut ifc = IfConf {
+                    ifc_len: reqs.len() as i32,
+                    _pad: 0,
+                    ifc_buf: reqs.as_mut_ptr() as usize,
+                };
+                if cvt(unsafe {
+                    syscall3(
+                        SYS_IOCTL,
+                        sock,
+                        SIOCGIFCONF,
+                        (&mut ifc as *mut IfConf) as usize,
+                    )
+                })
+                .is_err()
+                {
+                    break;
+                }
+                let used = (ifc.ifc_len.max(0) as usize).min(reqs.len());
+                if used >= reqs.len() && cap < 4096 {
+                    cap *= 2;
+                    continue;
+                }
+                let count = used / 40;
+                for i in 0..count {
+                    let name = cstr_field(&reqs[i * 40..i * 40 + 16]);
+                    if !name.is_empty() && !names.iter().any(|existing| existing == &name) {
+                        names.push(name);
+                    }
+                }
+                break;
+            }
+
+            if let Ok(entries) = self.read_dir(b"/sys/class/net") {
+                for (name, _) in entries {
+                    if !name.is_empty() && !names.iter().any(|existing| existing == &name) {
+                        names.push(name);
+                    }
+                }
+            }
+
+            let mut out = Vec::new();
+            for name in names {
+                let Ok(base_ifr) = make_ifreq(&name) else {
+                    continue;
+                };
+
+                let mut ifr = base_ifr;
+                let index = if ifreq_ioctl(sock, SIOCGIFINDEX, &mut ifr).is_ok() {
+                    i32::from_ne_bytes([ifr[16], ifr[17], ifr[18], ifr[19]])
+                } else {
+                    let mut p = Vec::with_capacity(15 + name.len() + 8);
+                    p.extend_from_slice(b"/sys/class/net/");
+                    p.extend_from_slice(&name);
+                    p.extend_from_slice(b"/ifindex");
+                    match self.read_file(&p).ok().and_then(|b| parse_ascii_i32(&b)) {
+                        Some(idx) => idx,
+                        None => continue,
+                    }
+                };
+
+                let mut flags = 0i16;
+                ifr = base_ifr;
+                if ifreq_ioctl(sock, SIOCGIFFLAGS, &mut ifr).is_ok() {
+                    flags = i16::from_ne_bytes([ifr[16], ifr[17]]);
+                }
+
+                let mut mtu = 0i32;
+                ifr = base_ifr;
+                if ifreq_ioctl(sock, SIOCGIFMTU, &mut ifr).is_ok() {
+                    mtu = i32::from_ne_bytes([ifr[16], ifr[17], ifr[18], ifr[19]]);
+                }
+
+                let mut hwaddr = [0u8; 6];
+                ifr = base_ifr;
+                if ifreq_ioctl(sock, SIOCGIFHWADDR, &mut ifr).is_ok() {
+                    hwaddr.copy_from_slice(&ifr[18..24]);
+                }
+
+                let mut ipv4 = None;
+                ifr = base_ifr;
+                if ifreq_ioctl(sock, SIOCGIFADDR, &mut ifr).is_ok()
+                    && u16::from_ne_bytes([ifr[16], ifr[17]]) as usize == AF_INET
+                {
+                    ipv4 = Some([ifr[20], ifr[21], ifr[22], ifr[23]]);
+                }
+
+                let mut netmask = None;
+                ifr = base_ifr;
+                if ifreq_ioctl(sock, SIOCGIFNETMASK, &mut ifr).is_ok()
+                    && u16::from_ne_bytes([ifr[16], ifr[17]]) as usize == AF_INET
+                {
+                    netmask = Some([ifr[20], ifr[21], ifr[22], ifr[23]]);
+                }
+
+                let mut broadcast = None;
+                if (flags & IFF_BROADCAST) != 0 {
+                    ifr = base_ifr;
+                    if ifreq_ioctl(sock, SIOCGIFBRDADDR, &mut ifr).is_ok()
+                        && u16::from_ne_bytes([ifr[16], ifr[17]]) as usize == AF_INET
+                    {
+                        broadcast = Some([ifr[20], ifr[21], ifr[22], ifr[23]]);
+                    }
+                }
+
+                out.push(IfaceInfo {
+                    name,
+                    index,
+                    flags,
+                    mtu,
+                    hwaddr,
+                    ipv4,
+                    netmask,
+                    broadcast,
+                });
+            }
+            Ok(out)
+        })();
+        unsafe { syscall1(SYS_CLOSE, sock) };
+        res
+    }
+
+    fn net_configure_iface(
+        &mut self,
+        name: &[u8],
+        set_flags: Option<(i16, i16)>,
+        set_mtu: Option<i32>,
+        set_ipv4: Option<[u8; 4]>,
+        set_netmask: Option<[u8; 4]>,
+    ) -> Result<(), i32> {
+        const SIOCGIFFLAGS: usize = 0x8913;
+        const SIOCSIFFLAGS: usize = 0x8914;
+        const SIOCSIFADDR: usize = 0x8916;
+        const SIOCSIFNETMASK: usize = 0x891C;
+        const SIOCSIFMTU: usize = 0x8922;
+
+        let base_ifr = make_ifreq(name)?;
+        let sock = cvt(unsafe { syscall3(SYS_SOCKET, AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0) })?;
+        let res = (|| -> Result<(), i32> {
+            if let Some(ip) = set_ipv4 {
+                let mut ifr = base_ifr;
+                ifr[16..18].copy_from_slice(&(AF_INET as u16).to_ne_bytes());
+                ifr[20..24].copy_from_slice(&ip);
+                ifreq_ioctl(sock, SIOCSIFADDR, &mut ifr)?;
+            }
+            if let Some(mask) = set_netmask {
+                let mut ifr = base_ifr;
+                ifr[16..18].copy_from_slice(&(AF_INET as u16).to_ne_bytes());
+                ifr[20..24].copy_from_slice(&mask);
+                ifreq_ioctl(sock, SIOCSIFNETMASK, &mut ifr)?;
+            }
+            if let Some(mtu) = set_mtu {
+                let mut ifr = base_ifr;
+                ifr[16..20].copy_from_slice(&mtu.to_ne_bytes());
+                ifreq_ioctl(sock, SIOCSIFMTU, &mut ifr)?;
+            }
+            if let Some((set_bits, clr_bits)) = set_flags {
+                let mut ifr = base_ifr;
+                ifreq_ioctl(sock, SIOCGIFFLAGS, &mut ifr)?;
+                let cur = i16::from_ne_bytes([ifr[16], ifr[17]]);
+                let next = (cur & !clr_bits) | set_bits;
+                ifr[16..18].copy_from_slice(&next.to_ne_bytes());
+                ifreq_ioctl(sock, SIOCSIFFLAGS, &mut ifr)?;
+            }
+            Ok(())
+        })();
+        unsafe { syscall1(SYS_CLOSE, sock) };
+        res
+    }
+
+    fn fs_ioc_getflags(&self, fd: i32) -> Result<u32, i32> {
+        const FS_IOC_GETFLAGS: usize = 0x8008_6601;
+        let mut flags: u64 = 0;
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FS_IOC_GETFLAGS,
+                (&mut flags as *mut u64) as usize,
+            )
+        })?;
+        Ok(flags as u32)
+    }
+
+    fn fs_ioc_setflags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
+        const FS_IOC_SETFLAGS: usize = 0x4008_6602;
+        let val: u64 = flags as u64;
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FS_IOC_SETFLAGS,
+                (&val as *const u64) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn fs_ioc_fiemap(
+        &self,
+        fd: i32,
+        start: u64,
+        length: u64,
+        max_extents: usize,
+    ) -> Result<Vec<FiemapExtent>, i32> {
+        const FS_IOC_FIEMAP: usize = 0xC020_660B;
+        if max_extents == 0 || length == 0 {
+            return Ok(Vec::new());
+        }
+        let count = max_extents.min(1_048_576);
+        let mut words = vec![0u64; 4 + count * 7];
+        let buf = unsafe {
+            core::slice::from_raw_parts_mut(words.as_mut_ptr() as *mut u8, words.len() * 8)
+        };
+        buf[0..8].copy_from_slice(&start.to_ne_bytes());
+        buf[8..16].copy_from_slice(&length.to_ne_bytes());
+        buf[24..28].copy_from_slice(&(count as u32).to_ne_bytes());
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                FS_IOC_FIEMAP,
+                buf.as_mut_ptr() as usize,
+            )
+        })?;
+        let mapped = u32::from_ne_bytes([buf[20], buf[21], buf[22], buf[23]]) as usize;
+        let n = mapped.min(count);
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let base = 32 + i * 56;
+            out.push(FiemapExtent {
+                logical: u64::from_ne_bytes(buf[base..base + 8].try_into().unwrap()),
+                physical: u64::from_ne_bytes(buf[base + 8..base + 16].try_into().unwrap()),
+                length: u64::from_ne_bytes(buf[base + 16..base + 24].try_into().unwrap()),
+                flags: u32::from_ne_bytes(buf[base + 40..base + 44].try_into().unwrap()),
+            });
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_tcp_loopback_roundtrip() {
+        let mut sys = LinuxX86_64Sys::new();
+        let srv = sys.net_socket(AF_INET as i32, 1, 0).unwrap();
+        sys.net_set_reuseaddr(srv, true).unwrap();
+        let port = sys
+            .net_bind_v4(
+                srv,
+                SockAddrIn4 {
+                    ip: [127, 0, 0, 1],
+                    port: 0,
+                },
+            )
+            .unwrap();
+        assert!(port > 0);
+        sys.net_listen(srv, 4).unwrap();
+
+        let cli = sys.net_socket(AF_INET as i32, 1, 0).unwrap();
+        sys.net_connect_v4(
+            cli,
+            SockAddrIn4 {
+                ip: [127, 0, 0, 1],
+                port,
+            },
+            2000,
+        )
+        .unwrap();
+
+        let (conn, peer_ip, peer_port) = sys.net_accept(srv, 2000).unwrap();
+        assert_eq!(peer_ip, vec![127, 0, 0, 1]);
+        assert!(peer_port > 0);
+
+        sys.write_fd(cli, b"ping").unwrap();
+        let mut poll_fds = [(conn, POLLIN, 0)];
+        let ready = sys.net_poll_fds(&mut poll_fds, 2000).unwrap();
+        assert_eq!(ready, 1);
+        assert_ne!(poll_fds[0].2 & POLLIN, 0);
+
+        let mut buf = [0u8; 16];
+        let n = sys.read_fd(conn, &mut buf).unwrap();
+        assert_eq!(&buf[..n], b"ping");
+
+        sys.net_shutdown(cli, 2).unwrap();
+        sys.close_fd(conn).unwrap();
+        sys.close_fd(cli).unwrap();
+        sys.close_fd(srv).unwrap();
+    }
+
+    #[test]
+    fn linux_udp_loopback_sendto_recvfrom() {
+        let mut sys = LinuxX86_64Sys::new();
+        let rx = sys.net_socket(AF_INET as i32, SOCK_DGRAM as i32, 0).unwrap();
+        let rx_port = sys
+            .net_bind_v4(
+                rx,
+                SockAddrIn4 {
+                    ip: [127, 0, 0, 1],
+                    port: 0,
+                },
+            )
+            .unwrap();
+        let tx = sys.net_socket(AF_INET as i32, SOCK_DGRAM as i32, 0).unwrap();
+        let sent = sys
+            .net_sendto_v4(
+                tx,
+                b"hello-udp",
+                0,
+                SockAddrIn4 {
+                    ip: [127, 0, 0, 1],
+                    port: rx_port,
+                },
+            )
+            .unwrap();
+        assert_eq!(sent, 9);
+        let mut buf = [0u8; 32];
+        let (n, peer_ip, peer_port) = sys.net_recvfrom(rx, &mut buf, 0, 2000).unwrap();
+        assert_eq!(&buf[..n], b"hello-udp");
+        assert_eq!(peer_ip, vec![127, 0, 0, 1]);
+        assert!(peer_port > 0);
+        sys.close_fd(tx).unwrap();
+        sys.close_fd(rx).unwrap();
+    }
+
+    #[test]
+    fn linux_pwrite_fd_temp_file() {
+        let mut sys = LinuxX86_64Sys::new();
+        let pid = sys.getpid();
+        let path = format!("/tmp/rustbox_sys_pwrite_{}.tmp", pid).into_bytes();
+        let fd = sys.open_create_mode(&path, 0o600, true, false).unwrap();
+        assert_eq!(sys.pwrite_fd(fd, b"abc", 0), Ok(3));
+        assert_eq!(sys.pwrite_fd(fd, b"xy", 5), Ok(2));
+        sys.close_fd(fd).unwrap();
+
+        let rd = sys.open_file_read(&path).unwrap();
+        let mut buf = [0u8; 16];
+        let n = sys.pread_fd(rd, &mut buf, 0).unwrap();
+        assert_eq!(&buf[..n], b"abc\0\0xy");
+        sys.close_fd(rd).unwrap();
+        let _ = sys.unlink(&path);
     }
 }

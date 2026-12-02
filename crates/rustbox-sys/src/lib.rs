@@ -183,6 +183,40 @@ pub struct WatchdogDevInfo {
     pub timeleft: Option<i32>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SockAddrIn4 {
+    pub ip: [u8; 4],
+    pub port: u16,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SockAddrIn6 {
+    pub ip: [u8; 16],
+    pub port: u16,
+    pub flowinfo: u32,
+    pub scope_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FiemapExtent {
+    pub logical: u64,
+    pub physical: u64,
+    pub length: u64,
+    pub flags: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IfaceInfo {
+    pub name: Vec<u8>,
+    pub index: i32,
+    pub flags: i16,
+    pub mtu: i32,
+    pub hwaddr: [u8; 6],
+    pub ipv4: Option<[u8; 4]>,
+    pub netmask: Option<[u8; 4]>,
+    pub broadcast: Option<[u8; 4]>,
+}
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
@@ -628,6 +662,151 @@ pub trait Sys {
         let _ = (env_exact, stdin_data, capture_stderr, cwd);
         let (rc, out) = self.fork_exec_capture(file, argv, &[], capture_stdout, false)?;
         Ok((rc, out, Vec::new()))
+    }
+
+    fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
+        let _ = (fd, data, offset);
+        Err(38)
+    }
+
+    fn net_socket(&mut self, domain: i32, sock_type: i32, protocol: i32) -> Result<i32, i32> {
+        let _ = (domain, sock_type, protocol);
+        Err(38)
+    }
+
+    fn net_set_reuseaddr(&mut self, fd: i32, enable: bool) -> Result<(), i32> {
+        let _ = (fd, enable);
+        Err(38)
+    }
+
+    fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> {
+        let _ = (fd, recv_ms, send_ms);
+        Err(38)
+    }
+
+    fn net_set_ttl_hops(&mut self, fd: i32, is_v6: bool, ttl: i32) -> Result<(), i32> {
+        let _ = (fd, is_v6, ttl);
+        Err(38)
+    }
+
+    fn net_bind_v4(&mut self, fd: i32, addr: SockAddrIn4) -> Result<u16, i32> {
+        let _ = (fd, addr);
+        Err(38)
+    }
+
+    fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> {
+        let _ = (fd, addr);
+        Err(38)
+    }
+
+    fn net_bind_unix(&mut self, fd: i32, path: &[u8]) -> Result<(), i32> {
+        let _ = (fd, path);
+        Err(38)
+    }
+
+    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> {
+        let _ = (fd, addr, timeout_ms);
+        Err(38)
+    }
+
+    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> {
+        let _ = (fd, addr, timeout_ms);
+        Err(38)
+    }
+
+    fn net_listen(&mut self, fd: i32, backlog: i32) -> Result<(), i32> {
+        let _ = (fd, backlog);
+        Err(38)
+    }
+
+    fn net_accept(&mut self, fd: i32, timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
+        let _ = (fd, timeout_ms);
+        Err(38)
+    }
+
+    fn net_sendto_v4(
+        &mut self,
+        fd: i32,
+        buf: &[u8],
+        flags: i32,
+        addr: SockAddrIn4,
+    ) -> Result<usize, i32> {
+        let _ = (fd, buf, flags, addr);
+        Err(38)
+    }
+
+    fn net_sendto_v6(
+        &mut self,
+        fd: i32,
+        buf: &[u8],
+        flags: i32,
+        addr: SockAddrIn6,
+    ) -> Result<usize, i32> {
+        let _ = (fd, buf, flags, addr);
+        Err(38)
+    }
+
+    fn net_recvfrom(
+        &mut self,
+        fd: i32,
+        buf: &mut [u8],
+        flags: i32,
+        timeout_ms: u32,
+    ) -> Result<(usize, Vec<u8>, u16), i32> {
+        let _ = (fd, buf, flags, timeout_ms);
+        Err(38)
+    }
+
+    fn net_poll_fds(&mut self, fds: &mut [(i32, i16, i16)], timeout_ms: i32) -> Result<usize, i32> {
+        let _ = (fds, timeout_ms);
+        Err(38)
+    }
+
+    fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> {
+        let _ = (fd, how);
+        Err(38)
+    }
+
+    fn netlink_talk(&mut self, protocol: i32, req: &[u8]) -> Result<Vec<u8>, i32> {
+        let _ = (protocol, req);
+        Err(38)
+    }
+
+    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
+        Err(38)
+    }
+
+    fn net_configure_iface(
+        &mut self,
+        name: &[u8],
+        set_flags: Option<(i16, i16)>,
+        set_mtu: Option<i32>,
+        set_ipv4: Option<[u8; 4]>,
+        set_netmask: Option<[u8; 4]>,
+    ) -> Result<(), i32> {
+        let _ = (name, set_flags, set_mtu, set_ipv4, set_netmask);
+        Err(38)
+    }
+
+    fn fs_ioc_getflags(&self, fd: i32) -> Result<u32, i32> {
+        let _ = fd;
+        Err(38)
+    }
+
+    fn fs_ioc_setflags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
+        let _ = (fd, flags);
+        Err(38)
+    }
+
+    fn fs_ioc_fiemap(
+        &self,
+        fd: i32,
+        start: u64,
+        length: u64,
+        max_extents: usize,
+    ) -> Result<Vec<FiemapExtent>, i32> {
+        let _ = (fd, start, length, max_extents);
+        Err(38)
     }
 }
 

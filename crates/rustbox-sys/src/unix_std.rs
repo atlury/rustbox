@@ -2,14 +2,16 @@
 
 use std::ffi::OsStr;
 use std::io::{IsTerminal, Read, Write};
+use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
+use std::os::unix::io::FromRawFd;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FileKind, FileStat, FloppyParam, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, Sys,
-    TermiosState, TimeoutOutcome, UtsName,
+    FiemapExtent, FileKind, FileStat, FloppyParam, IfaceInfo, SchedUclampAttr, SockAddrIn4,
+    SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 pub struct UnixStdSys;
@@ -1411,5 +1413,164 @@ impl Sys for UnixStdSys {
         let out = child.wait_with_output().map_err(|e| e.raw_os_error().unwrap_or(5))?;
         let rc = out.status.code().unwrap_or(1);
         Ok((rc, out.stdout, out.stderr))
+    }
+
+    fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
+        if fd < 0 {
+            return Err(9);
+        }
+        if offset < 0 {
+            return Err(22);
+        }
+        let file = ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
+        file.write_at(data, offset as u64)
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    fn net_socket(&mut self, _domain: i32, _sock_type: i32, _protocol: i32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn net_set_reuseaddr(&mut self, _fd: i32, _enable: bool) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_set_timeout_ms(&mut self, _fd: i32, _recv_ms: u32, _send_ms: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_set_ttl_hops(&mut self, _fd: i32, _is_v6: bool, _ttl: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_bind_v4(&mut self, _fd: i32, _addr: SockAddrIn4) -> Result<u16, i32> {
+        Err(38)
+    }
+
+    fn net_bind_v6(&mut self, _fd: i32, _addr: SockAddrIn6) -> Result<u16, i32> {
+        Err(38)
+    }
+
+    fn net_bind_unix(&mut self, _fd: i32, _path: &[u8]) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_connect_v4(&mut self, _fd: i32, _addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_connect_v6(&mut self, _fd: i32, _addr: SockAddrIn6, _timeout_ms: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_listen(&mut self, _fd: i32, _backlog: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn net_accept(&mut self, _fd: i32, _timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
+        Err(38)
+    }
+
+    fn net_sendto_v4(
+        &mut self,
+        _fd: i32,
+        _buf: &[u8],
+        _flags: i32,
+        _addr: SockAddrIn4,
+    ) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn net_sendto_v6(
+        &mut self,
+        _fd: i32,
+        _buf: &[u8],
+        _flags: i32,
+        _addr: SockAddrIn6,
+    ) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn net_recvfrom(
+        &mut self,
+        _fd: i32,
+        _buf: &mut [u8],
+        _flags: i32,
+        _timeout_ms: u32,
+    ) -> Result<(usize, Vec<u8>, u16), i32> {
+        Err(38)
+    }
+
+    fn net_poll_fds(&mut self, _fds: &mut [(i32, i16, i16)], _timeout_ms: i32) -> Result<usize, i32> {
+        Err(38)
+    }
+
+    fn net_shutdown(&mut self, _fd: i32, _how: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn netlink_talk(&mut self, _protocol: i32, _req: &[u8]) -> Result<Vec<u8>, i32> {
+        Err(38)
+    }
+
+    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
+        Err(38)
+    }
+
+    fn net_configure_iface(
+        &mut self,
+        _name: &[u8],
+        _set_flags: Option<(i16, i16)>,
+        _set_mtu: Option<i32>,
+        _set_ipv4: Option<[u8; 4]>,
+        _set_netmask: Option<[u8; 4]>,
+    ) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn fs_ioc_getflags(&self, _fd: i32) -> Result<u32, i32> {
+        Err(38)
+    }
+
+    fn fs_ioc_setflags(&mut self, _fd: i32, _flags: u32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn fs_ioc_fiemap(
+        &self,
+        _fd: i32,
+        _start: u64,
+        _length: u64,
+        _max_extents: usize,
+    ) -> Result<Vec<FiemapExtent>, i32> {
+        Err(38)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::io::AsRawFd;
+
+    #[test]
+    fn unix_std_pwrite_fd_roundtrip() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("rustbox_sys_pwrite_test_{}.tmp", std::process::id()));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .expect("open temp file");
+        let fd = file.as_raw_fd();
+        let mut sys = UnixStdSys::new();
+        assert_eq!(sys.pwrite_fd(fd, b"hello", 0), Ok(5));
+        assert_eq!(sys.pwrite_fd(fd, b"world", 7), Ok(5));
+        assert_eq!(sys.pwrite_fd(fd, b"!", -1), Err(22));
+        drop(file);
+        let contents = std::fs::read(&path).expect("read temp file");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(contents, b"hello\0\0world");
     }
 }
