@@ -2,7 +2,7 @@
   "kind_totals": {
     "gnu_opt": 3735,
     "gnu_shortopt": 2710,
-    "man_opt": 7431,
+    "man_opt": 7427,
     "texi_def": 344,
     "texi_opt": 1406
   },
@@ -95,13 +95,13 @@
       "counts": {
         "gnu_opt": 0,
         "gnu_shortopt": 241,
-        "man_opt": 224,
+        "man_opt": 220,
         "texi_def": 0,
         "texi_opt": 0
       },
       "file": "specs/gnu/uapi/e2fsprogs-1.47.4.gnu.uapi",
       "package": "e2fsprogs-1.47.4",
-      "total_items": 465
+      "total_items": 461
     },
     {
       "counts": {
@@ -382,5 +382,5 @@
   ],
   "packages_count": 31,
   "schema": 1,
-  "total_items": 15626
+  "total_items": 15622
 }

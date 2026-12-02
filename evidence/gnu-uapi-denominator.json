@@ -11,7 +11,7 @@
       "UNIMPLEMENTED_UTILITY": 249
     },
     "man_opt": {
-      "PASS": 4996,
+      "PASS": 4992,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2335,
       "UNIMPLEMENTED_UTILITY": 100
     },
@@ -51,7 +51,7 @@
       "PASS": 416
     },
     "e2fsprogs-1.47.4.gnu": {
-      "PASS": 187,
+      "PASS": 183,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 181,
       "UNIMPLEMENTED_UTILITY": 97
     },
@@ -147,9 +147,9 @@
   "denominator": "GNU & upstream 31 packages .gnu.uapi",
   "sample_failures": [],
   "schema": 1,
-  "total_items": 15626,
+  "total_items": 15622,
   "verdict_counts": {
-    "PASS": 10188,
+    "PASS": 10184,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4578,
     "UNIMPLEMENTED_UTILITY": 516,
     "UNMAPPED_PROSE": 344

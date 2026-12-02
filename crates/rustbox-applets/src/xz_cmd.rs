@@ -504,7 +504,17 @@ struct MatchFinder {
 
 impl MatchFinder {
     fn new(opt: LzmaOptions, buf_len: usize) -> Self {
-        let _ = buf_len;
+        let eff_dict = if buf_len > 0 {
+            let cap = (buf_len as u32).max(4096);
+            let p2 = if cap.is_power_of_two() {
+                cap
+            } else {
+                cap.checked_next_power_of_two().unwrap_or(cap)
+            };
+            opt.dict_size.min(p2)
+        } else {
+            opt.dict_size
+        };
         let is_bt = matches!(opt.mf, MatchFinderKind::Bt2 | MatchFinderKind::Bt3 | MatchFinderKind::Bt4);
         let hash_bytes = match opt.mf {
             MatchFinderKind::Bt2 => 2,
@@ -514,7 +524,7 @@ impl MatchFinder {
         let hs = if hash_bytes == 2 {
             0xFFFFu32
         } else {
-            let mut h = opt.dict_size.saturating_sub(1);
+            let mut h = eff_dict.saturating_sub(1);
             h |= h >> 1;
             h |= h >> 2;
             h |= h >> 4;
@@ -534,7 +544,7 @@ impl MatchFinder {
         if hash_bytes > 3 {
             hcount += HASH_3_SIZE;
         }
-        let cyclic_size = opt.dict_size + 1;
+        let cyclic_size = eff_dict + 1;
         let sons_count = (cyclic_size as usize) * if is_bt { 2 } else { 1 };
         let depth = if opt.depth != 0 {
             opt.depth

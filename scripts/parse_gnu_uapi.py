@@ -401,7 +401,7 @@ def process_package(pkg_dir: Path, shipped: set[str]) -> dict:
             after_tp = False
         for line_txt in cand_lines:
             cleaned_line = line_txt.replace("\\fR++", "++").replace("\\fP++", "++")
-            if re.search(r'\.B\s+"perl\s+-w|N\\?-M\b', line_txt):
+            if re.search(r'\.B\s+"perl\s+-w|\.B\s+(?:fdisk|cp|e2fsck|debugfs|tar)\s+-|N\\?-M\b', line_txt):
                 continue
             for mm in re.finditer(r"(?:^|\\fB|\*|,|\s)(--[A-Za-z0-9][A-Za-z0-9_+-]*|-[A-Za-z0-9])(?:\\f[RP]|\*|[,=\s\[]|$)", cleaned_line):
                 flg = mm.group(1)
@@ -410,6 +410,10 @@ def process_package(pkg_dir: Path, shipped: set[str]) -> dict:
                 if app in {"cut", "numfmt"} and flg == "-M":
                     continue
                 if app == "setfattr" and flg == "--dump":
+                    continue
+                if app == "e2image" and flg in {"-i", "-l", "--sparse"}:
+                    continue
+                if app == "badblocks" and flg == "-l":
                     continue
                 if "OPTION" in flg or "FUNCTION" in flg or flg == "--option":
                     continue
