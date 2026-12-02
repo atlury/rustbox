@@ -20,6 +20,88 @@ pub fn match_posix_class(class_name: &[u8], b: u8) -> bool {
     }
 }
 
+enum BracketAtom {
+    Byte(u8),
+    ClassMatched(bool),
+}
+
+/// Parse `[:class:]`, `[.col.]`, or `[=equiv=]` starting at `pattern[i] == b'['`.
+fn parse_special_bracket(
+    pattern: &[u8],
+    i: usize,
+    ch: u8,
+) -> Option<(BracketAtom, usize)> {
+    let n = pattern.len();
+    if i + 2 >= n || pattern[i] != b'[' {
+        return None;
+    }
+    let delim = pattern[i + 1];
+    if !matches!(delim, b':' | b'.' | b'=') {
+        return None;
+    }
+    let mut j = i + 2;
+    let mut name_buf = [0u8; 32];
+    let mut name_len = 0usize;
+    let mut first_atom = true;
+    while j < n {
+        if !first_atom && pattern[j] == delim && j + 1 < n && pattern[j + 1] == b']' {
+            let name = &name_buf[..name_len];
+            let next_i = j + 2;
+            return match delim {
+                b':' => Some((BracketAtom::ClassMatched(match_posix_class(name, ch)), next_i)),
+                // In POSIX C/UTF-8 single-byte locale, [.c.] and [=c=] represent byte c.
+                b'.' | b'=' if name_len == 1 => {
+                    Some((BracketAtom::Byte(name[0]), next_i))
+                }
+                _ => Some((BracketAtom::ClassMatched(false), next_i)),
+            };
+        }
+        first_atom = false;
+        let b = if pattern[j] == b'\\' && j + 1 < n {
+            let escaped = pattern[j + 1];
+            j += 2;
+            escaped
+        } else {
+            let lit = pattern[j];
+            j += 1;
+            lit
+        };
+        if name_len < name_buf.len() {
+            name_buf[name_len] = b;
+            name_len += 1;
+        }
+    }
+    None
+}
+
+/// Read one non-closing bracket atom (collating symbol `[.x.]`, char/equiv class, or literal/escaped byte).
+fn read_bracket_atom(
+    pattern: &[u8],
+    i: usize,
+    allow_close_bracket: bool,
+    ch: u8,
+) -> Option<(BracketAtom, bool, usize)> {
+    let n = pattern.len();
+    if i >= n {
+        return None;
+    }
+    if pattern[i] == b']' && !allow_close_bracket {
+        return None;
+    }
+    if pattern[i] == b'[' {
+        if let Some((atom, next_i)) = parse_special_bracket(pattern, i, ch) {
+            return Some((atom, false, next_i));
+        }
+    }
+    if pattern[i] == b'\\' {
+        if i + 1 < n {
+            return Some((BracketAtom::Byte(pattern[i + 1]), true, i + 2));
+        }
+        return None;
+    }
+    Some((BracketAtom::Byte(pattern[i]), false, i + 1))
+}
+
 /// Match bracket expression starting right after `[`.
 /// Returns `Some((matched, end_idx_after_closing_bracket))` or `None` if unclosed.
 pub fn match_bracket(pattern: &[u8], start: usize, ch: u8) -> Option<(bool, usize)> {
@@ -39,28 +121,36 @@ pub fn match_bracket(pattern: &[u8], start: usize, ch: u8) -> Option<(bool, usiz
         if pattern[i] == b']' && i > content_start {
             return Some((if negated { !matched } else { matched }, i + 1));
         }
-        if pattern[i] == b'[' && i + 1 < n && pattern[i + 1] == b':' {
-            if let Some(rel_end) = pattern[i + 2..].windows(2).position(|w| w == b":]") {
-                let class_name = &pattern[i + 2..i + 2 + rel_end];
-                if match_posix_class(class_name, ch) {
+        let allow_close = i == content_start;
+        let (atom, _escaped, next_i) = read_bracket_atom(pattern, i, allow_close, ch)?;
+        match atom {
+            BracketAtom::ClassMatched(hit) => {
+                if hit {
                     matched = true;
                 }
-                i += 2 + rel_end + 2;
-                continue;
+                i = next_i;
             }
-        }
-        let first = pattern[i];
-        if i + 2 < n && pattern[i + 1] == b'-' && pattern[i + 2] != b']' {
-            let last = pattern[i + 2];
-            if first <= ch && ch <= last {
-                matched = true;
+            BracketAtom::Byte(first) => {
+                if next_i < n
+                    && pattern[next_i] == b'-'
+                    && next_i + 1 < n
+                    && pattern[next_i + 1] != b']'
+                {
+                    if let Some((BracketAtom::Byte(last), _, end_i)) =
+                        read_bracket_atom(pattern, next_i + 1, false, ch)
+                    {
+                        if first <= ch && ch <= last {
+                            matched = true;
+                        }
+                        i = end_i;
+                        continue;
+                    }
+                }
+                if ch == first {
+                    matched = true;
+                }
+                i = next_i;
             }
-            i += 3;
-        } else {
-            if ch == first {
-                matched = true;
-            }
-            i += 1;
         }
     }
     None
