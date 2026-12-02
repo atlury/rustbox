@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![cfg_attr(feature = "freestanding", no_std)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+#[cfg(all(feature = "freestanding", target_os = "linux", target_arch = "x86_64"))]
+pub mod freestanding;
 
 pub mod mock;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux_x86_64;
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(all(not(all(target_os = "linux", target_arch = "x86_64")), not(feature = "freestanding")))]
 mod unix_std;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

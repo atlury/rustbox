@@ -20,6 +20,9 @@ rustbox-core = { path = "crates/rustbox-core" }
 rustbox-sys = { path = "crates/rustbox-sys" }
 rustbox-applets = { path = "crates/rustbox-applets" }
 
+[features]
+freestanding = ["rustbox-sys/freestanding"]
+
 [profile.release]
 opt-level = "z"
 lto = "fat"

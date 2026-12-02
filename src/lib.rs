@@ -1,23 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![forbid(unsafe_code)]
+#![cfg_attr(feature = "freestanding", no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
+#[cfg(not(feature = "freestanding"))]
 use std::ffi::{OsStr, OsString};
-
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "freestanding")))]
 use std::os::unix::ffi::OsStrExt;
 
+#[cfg(not(feature = "freestanding"))]
 pub type AppletMain = fn(&[OsString]) -> i32;
+#[cfg(feature = "freestanding")]
+pub type AppletMain = fn(&[Vec<u8>]) -> i32;
 
 pub struct Applet {
     pub name: &'static str,
     pub main: AppletMain,
 }
 
+#[cfg(not(feature = "freestanding"))]
 fn run_native_applet(name: &[u8], program_name: &[u8], args: &[OsString]) -> i32 {
     #[cfg(unix)]
     let raw_args: Vec<&[u8]> = args.iter().map(|a| a.as_os_str().as_bytes()).collect();
     #[cfg(not(unix))]
     let raw_args: Vec<&[u8]> = Vec::new();
+    let mut sys = rustbox_sys::OsSys::new();
+    rustbox_applets::dispatch(name, program_name, &raw_args, &mut sys).unwrap_or(127)
+}
+
+#[cfg(feature = "freestanding")]
+fn run_native_applet(name: &[u8], program_name: &[u8], args: &[Vec<u8>]) -> i32 {
+    let raw_args: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
     let mut sys = rustbox_sys::OsSys::new();
     rustbox_applets::dispatch(name, program_name, &raw_args, &mut sys).unwrap_or(127)
 }
@@ -47,6 +62,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("basename"),
     native_applet!("basenc"),
     native_applet!("bc"),
+    native_applet!("bison"),
     native_applet!("bits"),
     native_applet!("blkdiscard"),
     native_applet!("blkid"),
@@ -145,6 +161,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("find"),
     native_applet!("findfs"),
     native_applet!("findmnt"),
+    native_applet!("flex"),
+    native_applet!("flex++"),
     native_applet!("flock"),
     native_applet!("fmt"),
     native_applet!("fold"),
@@ -215,6 +233,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("ldattach"),
     native_applet!("less"),
     native_applet!("lessecho"),
+    native_applet!("lex"),
     native_applet!("line"),
     native_applet!("link"),
     native_applet!("linux32"),
@@ -509,6 +528,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("xzgrep"),
     native_applet!("xzless"),
     native_applet!("xzmore"),
+    native_applet!("yacc"),
     native_applet!("yes"),
     native_applet!("zcat"),
     native_applet!("zcmp"),
@@ -528,12 +548,58 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("zstdmt"),
 ];
 
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "freestanding")))]
 pub fn invocation_name(path: &OsStr) -> &[u8] {
     path.as_bytes()
         .rsplit(|byte| *byte == b'/')
         .next()
         .unwrap_or_default()
+}
+
+pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -> i32 {
+    match parse_invocation(raw_args) {
+        Invocation::List => {
+            for applet in APPLETS {
+                if sys.write_stdout(applet.name.as_bytes()).is_err()
+                    || sys.write_stdout(b"\n").is_err()
+                {
+                    return 1;
+                }
+            }
+            if sys.flush_stdout().is_err() {
+                return 1;
+            }
+            0
+        }
+        Invocation::Usage => {
+            let _ = sys.write_stderr(
+                b"usage: rustbox APPLET [ARGUMENT]...\n       APPLET [ARGUMENT]...  (through a rustbox symlink)\n",
+            );
+            125
+        }
+        Invocation::Run {
+            applet,
+            program_name,
+            args_start,
+        } => {
+            let tail: Vec<&[u8]> = raw_args[args_start..].iter().map(Vec::as_slice).collect();
+            match rustbox_applets::dispatch(applet, program_name, &tail, sys) {
+                Some(code) => code,
+                None => {
+                    let _ = sys.write_stderr(b"rustbox: unknown applet '");
+                    let _ = sys.write_stderr(applet);
+                    let _ = sys.write_stderr(b"'\n");
+                    127
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(unix, not(feature = "freestanding")))]
+pub fn run_from_os_args(args: &[OsString], sys: &mut dyn rustbox_sys::Sys) -> i32 {
+    let raw_args: Vec<Vec<u8>> = args.iter().map(|a| a.as_os_str().as_bytes().to_vec()).collect();
+    run_from_raw_args(&raw_args, sys)
 }
 
 pub fn invocation_name_bytes(path: &[u8]) -> &[u8] {
@@ -627,7 +693,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 493);
+        assert_eq!(APPLETS.len(), 498);
         for name in [
             b"arch".as_slice(),
             b"base32",

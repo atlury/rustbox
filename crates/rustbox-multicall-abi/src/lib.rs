@@ -596,3 +596,5 @@ export_argv0_main!(
 );
 export_coreutils_main!(rustbox_zstdgrep_main, b"zstdgrep");
 export_coreutils_main!(rustbox_zstdless_main, b"zstdless");
+export_argv0_main!(rustbox_flex_main, b"flex", [b"flex", b"flex++", b"lex"]);
+export_argv0_main!(rustbox_bison_main, b"bison", [b"bison", b"yacc"]);

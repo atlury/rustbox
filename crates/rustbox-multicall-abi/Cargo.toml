@@ -11,6 +11,15 @@ description = "Thin quarantined C-ABI adapter exposing pointer-free rustbox-appl
 crate-type = ["staticlib"]
 
 [dependencies]
+rustbox = { path = "../.." }
 rustbox-applets = { path = "../rustbox-applets" }
 rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }
+
+[features]
+freestanding = ["rustbox/freestanding", "rustbox-sys/freestanding"]
+
+[[bin]]
+name = "rustbox-freestanding"
+path = "src/freestanding_main.rs"
+required-features = ["freestanding"]

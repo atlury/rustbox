@@ -27,6 +27,7 @@ version = "0.1.0"
 name = "rustbox-multicall-abi"
 version = "0.1.0"
 dependencies = [
+ "rustbox",
  "rustbox-applets",
  "rustbox-core",
  "rustbox-sys",

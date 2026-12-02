@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::arch::asm;
+#[cfg(not(feature = "freestanding"))]
 use std::ffi::OsStr;
+#[cfg(not(feature = "freestanding"))]
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
@@ -754,16 +759,30 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        std::env::vars_os()
-            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
-            .collect()
+        #[cfg(feature = "freestanding")]
+        {
+            crate::freestanding::boot_env_vars()
+        }
+        #[cfg(not(feature = "freestanding"))]
+        {
+            std::env::vars_os()
+                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+                .collect()
+        }
     }
 
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
         if name.contains(&0) || name.contains(&b'=') {
             return None;
         }
-        std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
+        #[cfg(feature = "freestanding")]
+        {
+            crate::freestanding::boot_env_var(name)
+        }
+        #[cfg(not(feature = "freestanding"))]
+        {
+            std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
+        }
     }
 
     fn uname(&self) -> Result<UtsName, i32> {
@@ -802,18 +821,16 @@ impl Sys for LinuxX86_64Sys {
         env_overrides: &[(&[u8], &[u8])],
     ) -> i32 {
         let mut env_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for (k, v) in std::env::vars_os() {
-            let kb = k.as_bytes();
-            let vb = v.as_bytes();
+        for (kb, vb) in self.env_vars() {
             if kb.contains(&0) || vb.contains(&0) {
                 continue;
             }
-            if let Some((_, new_v)) = env_overrides.iter().rfind(|(ok, _)| *ok == kb) {
+            if let Some((_, new_v)) = env_overrides.iter().rfind(|(ok, _)| *ok == kb.as_slice()) {
                 if !new_v.contains(&0) {
-                    env_pairs.push((kb.to_vec(), new_v.to_vec()));
+                    env_pairs.push((kb, new_v.to_vec()));
                 }
             } else {
-                env_pairs.push((kb.to_vec(), vb.to_vec()));
+                env_pairs.push((kb, vb));
             }
         }
         for (ok, ov) in env_overrides {
@@ -1981,9 +1998,29 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn cpu_avx_support(&self) -> (bool, bool) {
-        let mut avx2 = std::arch::is_x86_feature_detected!("avx2");
-        let mut avx512 = std::arch::is_x86_feature_detected!("avx512f")
-            && std::arch::is_x86_feature_detected!("avx512bw");
+        #[allow(unused_unsafe)]
+        let (mut avx2, mut avx512) = unsafe {
+            let l0 = core::arch::x86_64::__cpuid(0);
+            if l0.eax < 7 {
+                (false, false)
+            } else {
+                let l1 = core::arch::x86_64::__cpuid(1);
+                let has_osxsave = (l1.ecx & (1 << 27)) != 0;
+                let has_avx = (l1.ecx & (1 << 28)) != 0;
+                if !has_osxsave || !has_avx {
+                    (false, false)
+                } else {
+                    let xcr0 = core::arch::x86_64::_xgetbv(0);
+                    let os_avx = (xcr0 & 0x6) == 0x6;
+                    let os_avx512 = (xcr0 & 0xe6) == 0xe6;
+                    let l7 = core::arch::x86_64::__cpuid_count(7, 0);
+                    let a2 = os_avx && (l7.ebx & (1 << 5)) != 0;
+                    let a512f = (l7.ebx & (1 << 16)) != 0;
+                    let a512bw = (l7.ebx & (1 << 30)) != 0;
+                    (a2, os_avx512 && a512f && a512bw)
+                }
+            }
+        };
         if let Some(tunables) = self.env_var(b"GLIBC_TUNABLES") {
             for item in tunables.split(|&b| b == b':') {
                 if let Some(rest) = item.strip_prefix(b"glibc.cpu.hwcaps=") {
@@ -4808,10 +4845,17 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn enosys_environ_addr(&self) -> u64 {
-        unsafe extern "C" {
-            static environ: *const *const u8;
+        #[cfg(feature = "freestanding")]
+        {
+            crate::freestanding::boot_envp_addr()
         }
-        (unsafe { environ }) as usize as u64
+        #[cfg(not(feature = "freestanding"))]
+        {
+            unsafe extern "C" {
+                static environ: *const *const u8;
+            }
+            (unsafe { environ }) as usize as u64
+        }
     }
 
     fn enosys_exec(&mut self, bpf_insns: &[u8], file: &[u8], argv: &[&[u8]]) -> (u8, i32) {
