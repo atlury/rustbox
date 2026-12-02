@@ -1,0 +1,27 @@
+# POSIX.1-2024 XCU specification for utility: uudecode
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=uudecode.html;
+synopsis "uudecode [-o outfile] [file]";
+option -o "-o outfile" arg: A pathname of a file that shall be used instead of any pathname contained in the input data. Specifying an outfile option-argument of - or /dev/stdout shall indicate standard output.;
+operand file "file": The pathname of a file containing the output of uuencode.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The uudecode utility shall read a file, or standard input if no file is specified, that includes data created by the uuencode utility.;
+shall DESC#2: The uudecode utility shall scan the input file, searching for data compatible with one of the formats specified in uuencode, and determine the pathname for the output file from the -o option if given, otherwise from the input data.;
+shall DESC#3: If the pathname for the output file is either of the magic cookies - or /dev/stdout, uudecode shall write the decoded file to standard output, otherwise it shall attempt to create or overwrite the file named by the pathname.;
+shall DESC#4: The file access permission bits and contents for the file to be produced shall be contained in the input data.;
+shall DESC#5: The mode bits of the created file (other than standard output) shall be set from the file access permission bits contained in the data; that is, other attributes of the mode, including the file mode creation mask (see umask), shall not affect the file being pr;
+shall DESC#6: If the pathname of the file resolves to an existing file and the user does not have write permission on that file, uudecode shall terminate with an error.;
+shall DESC#7: If the pathname of the file resolves to an existing file and the user has write permission on that file, the existing file shall be overwritten and, if possible, the mode bits of the file (other than standard output) shall be set as described above; if the mod;
+shall OPT#1: The uudecode utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported by the implementation: -o outfile A pathname of a file that shall be used instead of any pathname contained in the input data.;
+shall OPT#3: Specifying an outfile option-argument of - or /dev/stdout shall indicate standard output.;
+shall OPD#1: The following operand shall be supported: file The pathname of a file containing the output of uuencode.;
+shall STDOUT#1: If the pathname specified for the output file is - or /dev/stdout, the standard output shall be in the same format as the file originally encoded by uuencode.;
+shall STDOUT#2: Otherwise, the standard output shall not be used.;
+xrat inline: Input files are not necessarily text files, as stated by an early proposal. Although the uuencode output is a text file, that output could have been wrapped within another file or mail message that is not a text file. The -o option is not h;

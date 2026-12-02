@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU specification for utility: what
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=what.html;
+synopsis "[XSI]  what [-s] file...";
+option -s "-s" noarg: Write at most one identification string for each file. After locating and writing to standard output the identification string following the first pattern (if any) in a file, no further data shall be read from that file and the search shall recommence from the beginning of the ne;
+operand file "file": A pathname of a file to search.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+exit_status "0": One or more matches were found and the output specified in STDOUT was successfully written to standard output.;
+exit_status "1": No matches were found or an error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The what utility shall search the given files for all occurrences of the pattern that get (see get) substitutes for the %Z% keyword ("@(#)").;
+shall DESC#2: The what utility shall write to standard output the identification string that follows up to, but not including, the first occurrence of one of the following: <double-quote> ('"' ), <greater-than-sign> ('>'), <newline>, <backslash> ('\\'), <NUL> ('\0'), or an ;
+shall DESC#3: If not at end-of-file, the what utility shall then look for the next occurrence of "@(#)" after one of those characters.;
+shall OPT#1: The what utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -s Write at most one identification string for each file.;
+shall OPT#3: After locating and writing to standard output the identification string following the first pattern (if any) in a file, no further data shall be read from that file and the search shall recommence from the beginning of the next file, if any.;
+shall OPD#1: The following operands shall be supported: file A pathname of a file to search.;
+shall STDOUT#1: For each file operand, the standard output shall consist of: "%s:\n", <pathname> followed by zero or more of: "\t%s\n", <identification string> one for each identification string located.;
+example 1: "char ident[] = \"@(#)identification information\";";
+example 2: "what f.c f.o a.out";
+example 3: "f.c:\n    identification information\n    ...\nf.o:\n    identification information\n    ...\na.out:\n    identification information\n    ...";
+xrat inline: This standard requires that when the -s option is used, what does not continue reading from the current file after writing the first identification string. This might seem an unimportant detail, but applications would experience different b;

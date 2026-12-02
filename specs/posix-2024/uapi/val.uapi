@@ -1,0 +1,26 @@
+# POSIX.1-2024 XCU specification for utility: val
+meta guideline_12_2=true stdin_dash=true in_rustbox=false source=val.html;
+synopsis "[XSI]  val -\n\n\n\nval [-s] [-m name] [-r SID] [-y\ntype] file...";
+option -m "-m name" arg: Specify a name, which is compared with the SCCS %M% keyword in file; see get.;
+option -r "-r SID" arg: Specify a SID (SCCS Identification String), an SCCS delta number. A check shall be made to determine whether the SID is ambiguous (for example, -r 1 is ambiguous because it physically does not exist but implies 1.1, 1.2, and so on, which may exist) or invalid (for example, -r 1.0;
+option -s "-s" noarg: Silence the diagnostic message normally written to standard output for any error that is detected while processing each named file on a given command line.;
+option -y "-y type" arg: Specify a type, which shall be compared with the SCCS %Y% keyword in file; see get.;
+operand file "file": A pathname of an existing SCCS file. If exactly one file operand appears, and it is '-', the standard input shall be read: each line shall be independently processed as if it were a command line argument list. (However, the line is not subjected to any of the shell word expansion;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+exit_status "summary": The 8-bit code returned by val shall be a disjunction of the possible errors; that is, it can be interpreted as a bit string where set bits are interpreted as follows: 0x80 = Missing file argument. 0x40 = Unknown or duplicate option. 0x20 = Corrupted SCCS file. 0x10 = Cannot open file or file not SCCS. 0x08 = SID is in;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The val utility shall determine whether the specified file is an SCCS file meeting the characteristics specified by the options.;
+shall OPT#1: The val utility shall conform to XBD 12.2 Utility Syntax Guidelines, except that the usage of the '-' operand is not strictly as intended by the guidelines (that is, reading options and operands from standard input).;
+shall OPT#2: The following options shall be supported: -m name Specify a name, which is compared with the SCCS %M% keyword in file; see get.;
+shall OPT#3: A check shall be made to determine whether the SID is ambiguous (for example, -r 1 is ambiguous because it physically does not exist but implies 1.1, 1.2, and so on, which may exist) or invalid (for example, -r 1.0 or -r 1.1.0 are invalid because neither case ;
+shall OPT#4: If the SID is valid and not ambiguous, a check shall be made to determine whether it actually exists.;
+shall OPT#5: -y type Specify a type, which shall be compared with the SCCS %Y% keyword in file; see get.;
+shall OPD#1: The following operands shall be supported: file A pathname of an existing SCCS file.;
+shall OPD#2: If exactly one file operand appears, and it is '-', the standard input shall be read: each line shall be independently processed as if it were a command line argument list.;
+shall STDIN#1: The standard input shall be a text file used only when the file operand is specified as '-'.;
+shall STDOUT#1: The standard output shall consist of informative messages about either: Each file processed Each command line read from standard input If the standard input is not used, for each file operand yielding a discrepancy, the output line shall have the following for;
+example 1: "val - <<EOF\n-y source s.x\n-m y s.y\ns.z\nEOF\n-y source s.x\n\n    s.x: %Y%, -y mismatch\ns.z\n\n    s.z: corrupted SCCS file";

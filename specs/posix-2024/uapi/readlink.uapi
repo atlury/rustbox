@@ -1,0 +1,20 @@
+# POSIX.1-2024 XCU specification for utility: readlink
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=readlink.html;
+synopsis "readlink [-n] file";
+option -n "-n" noarg: Do not output a trailing <newline> character.;
+operand file "file": A pathname of a symbolic link to be read.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: If the file operand names a symbolic link, the readlink utility shall not follow the symbolic link when resolving file and shall write the contents of the symbolic link to standard output.;
+shall DESC#2: If the -n option is not specified, the output to standard output shall be followed by a <newline> character.;
+shall DESC#3: If file does not name a symbolic link, readlink shall write a diagnostic message to standard error and exit with non-zero status.;
+shall OPT#1: The readlink utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -n Do not output a trailing <newline> character.;
+shall OPD#1: The following operand shall be supported: file A pathname of a symbolic link to be read.;
+xrat inline: The readlink utility was added because using ls -l to obtain the contents of a symbolic link is difficult if the output includes more than one occurrence of the string " -> ". The -f option found in many implementations was not included, as;

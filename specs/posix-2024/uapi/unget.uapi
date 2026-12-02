@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU specification for utility: unget
+meta guideline_12_2=true stdin_dash=true in_rustbox=false source=unget.html;
+synopsis "[XSI]  unget [-ns] [-r SID] file...";
+option -r "-r SID" arg: Uniquely identify which delta is no longer intended. (This would have been specified by get as the new delta.) The use of this option is necessary only if two or more outstanding get commands for editing on the same SCCS file were done by the same person (login name).;
+option -s "-s" noarg: Suppress the writing to standard output of the intended delta's SID.;
+option -n "-n" noarg: Retain the file that was obtained by get, which would normally be removed from the current directory.;
+operand file "file": A pathname of an existing SCCS file or a directory. If file is a directory, the unget utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files ;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The unget utility shall reverse the effect of a get -e done prior to creating the intended new delta.;
+shall OPT#1: The unget utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported: -r SID Uniquely identify which delta is no longer intended.;
+shall OPD#1: The following operands shall be supported: file A pathname of an existing SCCS file or a directory.;
+shall OPD#2: If file is a directory, the unget utility shall behave as though each file in the directory were specified as a named file, except that non-SCCS files (last component of the pathname does not begin with s.) and unreadable files shall be silently ignored.;
+shall OPD#3: If exactly one file operand appears, and it is '-', the standard input shall be read; each line of the standard input shall be taken to be the name of an SCCS file to be processed.;
+shall OPD#4: Non-SCCS files and unreadable files shall be silently ignored.;
+shall STDIN#1: The standard input shall be a text file used only when the file operand is specified as '-'.;
+shall STDIN#2: Each line of the text file shall be interpreted as an SCCS pathname.;
+shall STDOUT#1: The standard output shall consist of a line for each file, in the following format: "%s\n", <SID removed from file> If there is more than one named file or if a directory or standard input is named, each pathname shall be written before each of the preceding l;

@@ -1,0 +1,19 @@
+# POSIX.1-2024 XCU specification for utility: unalias
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=unalias.html;
+synopsis "unalias alias-name...\n\n\n\nunalias -a";
+option -a "-a" noarg: Remove all alias definitions from the current shell execution environment.;
+operand alias-name "alias-name": The name of an alias to be removed.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": One of the alias-name operands specified did not represent a valid alias definition, or an error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The unalias utility shall remove the definition for each alias name specified.;
+shall DESC#2: The aliases shall be removed from the current shell execution environment; see 2.13 Shell Execution Environment.;
+shall OPT#1: The unalias utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -a Remove all alias definitions from the current shell execution environment.;
+shall OPD#1: The following operand shall be supported: alias-name The name of an alias to be removed.;
+xrat inline: The unalias description is based on that from historical KornShell implementations. Known differences exist between that and the C shell. The KornShell version was adopted to be consistent with all the other KornShell features in this volum;

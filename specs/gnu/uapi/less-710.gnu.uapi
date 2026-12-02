@@ -1,0 +1,14 @@
+# Mechanical GNU/upstream extraction for less-710
+gnu_shortopt lesstest -d noarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -D reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -e noarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -k reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -o reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -s reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -S reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -t reqarg (src:lesstest/lesstest.c);
+gnu_shortopt lesstest -v noarg (src:lesstest/lesstest.c);
+gnu_shortopt lt_screen -h reqarg (src:lesstest/lt_screen.c);
+gnu_shortopt lt_screen -q noarg (src:lesstest/lt_screen.c);
+gnu_shortopt lt_screen -v noarg (src:lesstest/lt_screen.c);
+gnu_shortopt lt_screen -w reqarg (src:lesstest/lt_screen.c);

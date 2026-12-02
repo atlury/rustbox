@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU specification for utility: cal
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=cal.html;
+synopsis "[XSI]  cal [[month] year]";
+operand month "month": Specify the month to be displayed, represented as a decimal integer from 1 (January) to 12 (December).;
+operand year "year": Specify the year for which the calendar is displayed, represented as a decimal integer from 1 to 9999.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.;
+env LC_TIME: Determine the format and contents of the calendar.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+env TZ: Determine the timezone used to calculate the value of the current month.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The cal utility shall write a calendar to standard output using the Julian calendar for dates from January 1, 1 through September 2, 1752 and the Gregorian calendar for dates from September 14, 1752 through December 31, 9999 as though the Gregorian calendar ha;
+shall DESC#2: If no operands are given, cal shall produce a one-month calendar for the current month in the current year.;
+shall DESC#3: If only the year operand is given, cal shall produce a calendar for all twelve months in the given calendar year.;
+shall DESC#4: If both month and year operands are given, cal shall produce a one-month calendar for the given month in the given year.;
+shall OPD#1: The following operands shall be supported: month Specify the month to be displayed, represented as a decimal integer from 1 (January) to 12 (December).;
+shall STDOUT#1: The standard output shall be used to display the calendar, in an unspecified format.;
+xrat inline: Earlier versions of this standard incorrectly required that the command: cal 2000 write a one-month calendar for the current calendar month (no matter what the current year is) in the year 2000 to standard output. This did not match histori;

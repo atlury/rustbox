@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU specification for utility: pathchk
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=pathchk.html;
+synopsis "pathchk [-p] [-P] pathname...";
+option -p "-p" noarg: Instead of performing checks based on the underlying file system, write a diagnostic for each pathname operand that: Is longer than {_POSIX_PATH_MAX} bytes (see Minimum Values in XBD <limits.h>) Contains any component longer than {_POSIX_NAME_MAX} bytes Contains any character in ;
+option -P "-P" noarg: Write a diagnostic for each pathname operand that: Contains a component whose first character is the <hyphen-minus> character Is empty;
+operand pathname "pathname": A pathname to be checked.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": All pathname operands passed all of the checks.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The pathchk utility shall check that one or more pathnames are valid (that is, they could be used to access or create a file without causing syntax errors) and portable (that is, no filename truncation results).;
+shall DESC#2: By default, the pathchk utility shall check each component of each pathname operand based on the underlying file system.;
+shall DESC#3: A diagnostic shall be written for each pathname operand that: Is longer than {PATH_MAX} bytes (see Pathname Variable Values in XBD <limits.h>) Contains any component longer than {NAME_MAX} bytes in its containing directory Contains any component in a directory;
+shall DESC#4: It shall not be considered an error if one or more components of a pathname operand do not exist as long as a file matching the pathname specified by the missing components could be created that does not violate any of the checks specified above.;
+shall OPT#1: The pathchk utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -p Instead of performing checks based on the underlying file system, write a diagnostic for each pathname operand that: Is longer than {_POSIX_PATH_MAX} bytes (see Minimum Values in XBD <limits.h>) Contains any componen;
+shall OPD#1: The following operand shall be supported: pathname A pathname to be checked.;
+example 1: "# This example assumes that no pathnames in the archive\n# contain <newline> characters.\npax -f archive | sed -e 's/[^[:alnum:]]/\\\\&/g' | xargs pathchk --\nif [ $? -eq 0 ]\nthen\n    pax -r -f archive\nelse\n    echo Investigate problems before importing files.\n    exit 1\nfi";
+example 2: "find . -exec pathchk -p -P {} +\nif [ $? -eq 0 ]\nthen\n    pax -w -f ../archive .\nelse\n    echo Portable archive cannot be created.\n    exit 1\nfi";
+example 3: "case $- in\n    *C*)    reset=\"\";;\n    *)      reset=\"set +C\"\n            set -C;;\nesac\ntest -r \"$path\" && pathchk \"$path.out\" &&\n    rm \"$path.out\" > \"$path.out\"\nif [ $? -ne 0 ]; then\n    printf \"%s: %s not found or %s.out fails \\\ncreation checks.\\n\" $0 \"$path\" \"$path\"\n    $reset    # Reset the noclobber option in case a trap\n              # on EXIT depends on it.\n    exit 1\nfi\n$reset\nPROCESSING < \"$path\" > \"$path.out\"";
+example 4: "rm \"$path.out\" > \"$path.out\"";
+example 5: "rm \"$path.out\" > \"$path.out\"";
+example 6: "> \"$path.out\"";
+xrat inline: The pathchk utility was new for the ISO POSIX-2:1993 standard. It, along with the set -C(noclobber) option added to the shell, replaces the mktemp, validfnam, and create utilities that appeared in early proposals. All of these utilities wer;

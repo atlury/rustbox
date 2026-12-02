@@ -1,0 +1,17 @@
+# POSIX.1-2024 XCU specification for utility: strip
+meta guideline_12_2=false stdin_dash=false in_rustbox=false source=strip.html;
+synopsis "[SD]  strip file...";
+operand file "file": A pathname referring to a strippable file.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The strip utility shall remove from strippable files named by the file operands any information the implementor deems unnecessary for execution of those files.;
+shall DESC#2: The effect of strip on object and executable files shall be similar to the use of the -s option to c17.;
+shall DESC#3: [XSI] The effect of strip on an archive of object files shall be similar to the use of the -s option to c17 for each object file in the archive.;
+shall OPD#1: The following operand shall be supported: file A pathname referring to a strippable file.;
+xrat inline: Historically, this utility has been used to remove the symbol table from a strippable file. It was included since it is known that the amount of symbolic information can amount to several megabytes; the ability to remove it in a portable ma;

@@ -1,0 +1,20 @@
+# POSIX.1-2024 XCU specification for utility: mesg
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=mesg.html;
+synopsis "mesg [y|n]";
+operand y "y": Grant permission to other users to send messages to the terminal device.;
+operand n "n": Deny permission to other users to send messages to the terminal device.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written (by mesg) to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Receiving messages is allowed.;
+exit_status "1": Receiving messages is not allowed.;
+exit_status ">1": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The mesg utility shall control whether other users are allowed to send messages via write, talk, or other utilities to a terminal device.;
+shall DESC#2: The terminal device affected shall be determined by searching for the first terminal in the sequence of devices associated with standard input, standard output, and standard error, respectively.;
+shall DESC#3: With no arguments, mesg shall report the current state without changing it.;
+shall OPD#1: The following operands shall be supported in the POSIX locale: y Grant permission to other users to send messages to the terminal device.;
+shall STDOUT#1: If no operand is specified, mesg shall display the current terminal state in an unspecified format.;
+xrat inline: The terminal changed by mesg is that associated with the standard input, output, or error, rather than the controlling terminal for the session. This is because users logged in more than once should be able to change any of their login term;

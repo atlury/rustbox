@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU specification for utility: rmdir
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=rmdir.html;
+synopsis "rmdir [-p] dir...";
+option -p "-p" noarg: Remove all directories in a pathname. For each dir operand: The directory entry it names shall be removed. If the dir operand includes more than one pathname component, effects equivalent to the following command shall occur: rmdir -p $(dirname dir);
+operand dir "dir": A pathname of an empty directory to be removed.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Each directory entry specified by a dir operand was removed successfully.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The rmdir utility shall remove the directory entry specified by each dir operand.;
+shall DESC#2: For each dir operand, the rmdir utility shall perform actions equivalent to the rmdir() function called with the dir operand as its only argument.;
+shall DESC#3: Directories shall be processed in the order specified.;
+shall DESC#4: If a directory and a subdirectory of that directory are specified in a single invocation of the rmdir utility, the application shall specify the subdirectory before the parent directory so that the parent directory is empty when the rmdir utility tries to remo;
+shall OPT#1: The rmdir utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -p Remove all directories in a pathname.;
+shall OPT#3: For each dir operand: The directory entry it names shall be removed.;
+shall OPT#4: If the dir operand includes more than one pathname component, effects equivalent to the following command shall occur: rmdir -p $(dirname dir);
+shall OPD#1: The following operand shall be supported: dir A pathname of an empty directory to be removed.;
+example 1: "rmdir -p a/b/c";
+xrat inline: On historical System V systems, the -p option also caused a message to be written to the standard output. The message indicated whether the whole path was removed or whether part of the path remained for some reason. The STDERR section requ;

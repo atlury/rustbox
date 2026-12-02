@@ -1,0 +1,22 @@
+# POSIX.1-2024 XCU specification for utility: dirname
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=dirname.html;
+synopsis "dirname string";
+operand string "string": A string.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The string operand shall be treated as a pathname, as defined in XBD 3.254 Pathname, and shall be converted to a pathname of the directory containing the entry of the final pathname component.;
+shall DESC#2: The resulting string shall be written to standard output.;
+shall DESC#3: The dirname utility shall not perform pathname resolution; the result shall not be affected by whether or not a file with the pathname string exists or by its file type.;
+shall DESC#4: Trailing '/' characters in string that are not also leading '/' characters shall not be counted as part of the pathname.;
+shall DESC#5: If the pathname does not contain a '/', the resulting string shall be ".".;
+shall DESC#6: If string is an empty string, the resulting string shall be ".".;
+shall DESC#7: However, ".." pathname components occurring prior to the final component shall not be removed.;
+shall OPD#1: The following operand shall be supported: string A string.;
+shall STDOUT#1: The dirname utility shall write a line to the standard output in the following format: "%s\n", <resulting string>;
+xrat inline: The behaviors of basename and dirname in this volume of POSIX.1-2024 have been coordinated so that when string is a valid pathname: $(basename -- "string") would be a valid filename for the file in the directory: $(dirname -- "string") This;

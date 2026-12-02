@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU specification for utility: uname
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=uname.html;
+synopsis "uname [-amnrsv]";
+option -a "-a" noarg: Behave as though all of the options -mnrsv were specified.;
+option -m "-m" noarg: Write the name of the hardware type on which the system is running to standard output.;
+option -n "-n" noarg: Write the name of this node within an implementation-defined communications network.;
+option -r "-r" noarg: Write the current release level of the operating system implementation.;
+option -s "-s" noarg: Write the name of the implementation of the operating system.;
+option -v "-v" noarg: Write the current version level of this release of the operating system implementation.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": The requested information was successfully written.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: By default, the uname utility shall write the operating system name to standard output.;
+shall DESC#2: When options are specified, symbols representing one or more system characteristics shall be written to the standard output.;
+shall DESC#3: On systems conforming to the System Interfaces volume of POSIX.1-2024, the symbols written shall be those supported by the uname() function as defined in the System Interfaces volume of POSIX.1-2024.;
+shall OPT#1: The uname utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported: -a Behave as though all of the options -mnrsv were specified.;
+shall OPT#3: If no options are specified, the uname utility shall write the operating system name, as if the -s option had been specified.;
+shall STDOUT#1: By default, the output shall be a single line of the following form: "%s\n", <sysname> If the -a option is specified, the output shall be a single line of the following form: "%s %s %s %s %s\n", <sysname>, <nodename>, <release>, <version>, <machine> Additional;
+shall STDOUT#2: If options are specified to select different combinations of the symbols, only those symbols shall be written, in the order shown above for the -a option.;
+shall STDOUT#3: If a symbol is not selected for writing, its corresponding trailing <blank> characters also shall not be written.;
+example 1: "uname -sr";
+xrat inline: It was suggested that this utility cannot be used portably since the format of the symbols is implementation-defined. The POSIX.1 working group could not achieve consensus on defining these formats in the underlying uname() function, and th;

@@ -1,0 +1,7 @@
+# POSIX.1-2024 XCU specification for utility: true
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=true.html;
+synopsis "true";
+exit_status "summary": Zero.;
+error_consequence: None. The following sections are informative.;
+shall DESC#1: The true utility shall return with exit code zero.;
+example 1: "while true\ndo\n    command\ndone";

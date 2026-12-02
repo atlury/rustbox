@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU specification for utility: man
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=man.html;
+synopsis "[UP]  man [-k] name...";
+option -k "-k" noarg: Interpret name operands as keywords to be used in searching a utilities summary database that contains a brief purpose entry for each standard utility and write lines from the summary database that match any of the keywords. The keyword search shall produce results that are the e;
+operand name "name": A keyword or the name of a standard utility. When -k is not specified and name does not represent one of the standard utilities, the results are unspecified.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and in the summary database). The value of LC_CTYPE need not affect the ;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+env PAGER: Determine an output filtering command for writing the output to a terminal. Any string acceptable as a command_string operand to the sh -c command shall be valid. When standard output is a terminal device, the reference page output shall be;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The man utility shall write information about each of the name operands.;
+shall DESC#2: If name is the name of a standard utility, man at a minimum shall write a message describing the syntax used by the standard utility, its options, operands, environment variables affecting its execution, and its list of exit status codes.;
+shall DESC#3: If more information is available, the man utility shall provide it in an implementation-defined manner.;
+shall DESC#4: Standard utilities that are listed as optional and that are not supported by the implementation either shall cause a brief message indicating that fact to be displayed or shall cause a full display of information as described previously.;
+shall OPT#1: The man utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -k Interpret name operands as keywords to be used in searching a utilities summary database that contains a brief purpose entry for each standard utility and write lines from the summary database that match any of the k;
+shall OPT#3: The keyword search shall produce results that are the equivalent of the output of the following command: grep -Ei ' name name ...;
+shall OPT#4: The purpose entry to be included in the database shall consist of a terse description of the purpose of the utility.;
+shall OPD#1: The following operand shall be supported: name A keyword or the name of a standard utility.;
+shall STDOUT#1: The man utility shall write text describing the syntax of the utility name, its options and its operands, or, when -k is specified, lines from the summary database.;
+xrat inline: It is recognized that the man utility is only of minimal usefulness as specified. The opinion of the standard developers was strongly divided as to how much or how little information man should be required to provide. They considered, howev;

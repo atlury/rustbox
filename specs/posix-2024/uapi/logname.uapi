@@ -1,0 +1,16 @@
+# POSIX.1-2024 XCU specification for utility: logname
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=logname.html;
+synopsis "logname";
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The logname utility shall write the user's login name to standard output.;
+shall DESC#2: The login name shall be the string that would be returned by the getlogin() function defined in the System Interfaces volume of POSIX.1-2024.;
+shall DESC#3: Under the conditions where the getlogin() function would fail, the logname utility shall write a diagnostic message to standard error and exit with a non-zero exit status.;
+shall STDOUT#1: The logname utility output shall be a single line consisting of the user's login name: "%s\n", <login name>;
+xrat inline: The passwd file is not listed as required because the implementation may have other means of mapping login names.;

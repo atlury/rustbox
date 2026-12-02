@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU specification for utility: hash
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=hash.html;
+synopsis "hash [utility...]\n\n\n\nhash -r";
+option -r "-r" noarg: Forget all previously remembered utility locations.;
+operand utility "utility": The name of a utility to be searched for and added to the list of remembered locations. If the search does not find utility, it is unspecified whether or not this is treated as an error. If utility contains one or more <slash> characters, the results are unspecified.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+env PATH: Determine the location of utility, as described in XBD 8. Environment Variables.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The hash utility shall affect the way the current shell environment remembers the locations of utilities found as described in 2.9.1.4 Command Search and Execution.;
+shall DESC#2: Depending on the arguments specified, it shall add utility locations to its list of remembered locations or it shall purge the contents of the list.;
+shall DESC#3: When no arguments are specified, it shall report on the contents of the list.;
+shall DESC#4: Utilities provided as built-ins to the shell and functions shall not be reported by hash.;
+shall OPT#1: The hash utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -r Forget all previously remembered utility locations.;
+shall OPD#1: The following operand shall be supported: utility The name of a utility to be searched for and added to the list of remembered locations.;
+shall STDOUT#1: The standard output of hash shall be used when no arguments are specified.;
+shall STDOUT#2: This list shall consist of those utilities named in previous hash invocations that have been invoked, and may contain those invoked and found through the normal command search process.;
+shall STDOUT#3: This list shall be cleared when the contents of the PATH environment variable are changed.;

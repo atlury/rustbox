@@ -1,0 +1,28 @@
+# POSIX.1-2024 XCU specification for utility: jobs
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=jobs.html;
+synopsis "[UP]  jobs [-l|-p] [job_id...]";
+option -l "-l" noarg: (The letter ell.) Provide more information about each job listed. See STDOUT for details.;
+option -p "-p" noarg: Display only the process IDs for the process group leaders of job-control background jobs and the process IDs associated with non-job-control background jobs (if supported).;
+operand job_id "job_id": Specifies the jobs for which the status is to be displayed. If no job_id is given, the status information for all jobs shall be displayed. The format of job_id is described in XBD 3.182 Job ID.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": The output specified in STDOUT was successfully written to standard output.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: If the current shell execution environment (see 2.13 Shell Execution Environment) is not a subshell environment, the jobs utility shall display the status of background jobs that were created in the current shell execution environment; it may also do so if the;
+shall DESC#2: When jobs reports the termination status of a job, the shell shall remove the job from the background jobs list and the associated process ID from the list of those "known in the current shell execution environment"; see 2.9.3.1 Asynchronous AND-OR Lists.;
+shall OPT#1: The jobs utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported: -l (The letter ell.) Provide more information about each job listed.;
+shall OPT#3: By default, the jobs utility shall display the status of all background jobs, both running and suspended, and all jobs whose status has changed and have not been reported by the shell.;
+shall OPD#1: The following operand shall be supported: job_id Specifies the jobs for which the status is to be displayed.;
+shall OPD#2: If no job_id is given, the status information for all jobs shall be displayed.;
+shall STDOUT#1: If the -p option is specified, the output shall consist of one line for each process ID: "%d\n", <process ID> Otherwise, if the -l option is not specified, the output shall be a series of lines of the form: "[%d] %c %s %s\n", <job-number>, <current>, <state>, ;
+shall STDOUT#2: If there is any suspended job, then the current job shall be a suspended job.;
+shall STDOUT#3: If there are at least two suspended jobs, then the previous job also shall be a suspended job.;
+shall STDOUT#4: If the job was terminated by a signal, the format of <state> is unspecified, but it shall be visibly distinct from all of the other <state> formats shown here and shall indicate the name or description of the signal causing the termination.;
+shall STDOUT#5: If the -l option is specified: For job-control background jobs, a field containing the process group ID shall be inserted before the <state> field.;
+shall STDOUT#6: For non-job-control background jobs (if supported), a field containing the process ID associated with the job shall be inserted before the <state> field.;
+xrat inline: Both "%%" and "%+" are used to refer to the current job. Both forms are of equal validity—the "%%" mirroring "$$" and "%+" mirroring the output of jobs. Both forms reflect historical practice of the KornShell and the C shell with job contro;

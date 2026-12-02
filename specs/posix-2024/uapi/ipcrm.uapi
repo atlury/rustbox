@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU specification for utility: ipcrm
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=ipcrm.html;
+synopsis "[XSI]  ipcrm [-q msgid|-Q msgkey|-s semid|-S semkey|-m shmid|-M shmkey]...";
+option -q "-q msgid" arg: Remove the message queue identifier msgid from the system and destroy the message queue and data structure associated with it.;
+option -m "-m shmid" arg: Remove the shared memory identifier shmid from the system. The shared memory segment and data structure associated with it shall be destroyed when all processes with the segment attached have either detached the segment or terminated. If the segment is not attached to any process;
+option -s "-s semid" arg: Remove the semaphore identifier semid from the system and destroy the set of semaphores and data structure associated with it.;
+option -Q "-Q msgkey" arg: Remove the message queue identifier, created with key msgkey, from the system and destroy the message queue and data structure associated with it.;
+option -M "-M shmkey" arg: Remove the shared memory identifier, created with key shmkey, from the system. The shared memory segment and data structure associated with it shall be destroyed after the last detach.;
+option -S "-S semkey" arg: Remove the semaphore identifier, created with key semkey, from the system and destroy the set of semaphores and data structure associated with it.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The ipcrm utility shall remove zero or more message queues, semaphore sets, or shared memory segments.;
+shall DESC#2: Only a user with appropriate privileges shall be allowed to remove an interprocess communication facility that was not created by or owned by the user invoking ipcrm.;
+shall OPT#1: The ipcrm utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported: -q msgid Remove the message queue identifier msgid from the system and destroy the message queue and data structure associated with it.;
+shall OPT#3: The shared memory segment and data structure associated with it shall be destroyed when all processes with the segment attached have either detached the segment or terminated.;
+shall OPT#4: If the segment is not attached to any process, it shall be destroyed immediately.;
+shall OPT#5: The shared memory segment and data structure associated with it shall be destroyed after the last detach.;

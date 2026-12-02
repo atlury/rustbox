@@ -1,0 +1,15 @@
+# POSIX.1-2024 XCU specification for utility: link
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=link.html;
+synopsis "[XSI]  link file1 file2";
+operand file1 "file1": The pathname of an existing file.;
+operand file2 "file2": The pathname of the new directory entry to be created.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The link utility shall perform the function call: link(file1, file2); A user may need appropriate privileges to invoke the link utility.;
+shall OPD#1: The following operands shall be supported: file1 The pathname of an existing file.;

@@ -1,0 +1,25 @@
+# POSIX.1-2024 XCU specification for utility: time
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=time.html;
+synopsis "time [-p] utility [argument...]";
+option -p "-p" noarg: Write the timing output to standard error in the format shown in the STDERR section.;
+operand utility "utility": The name of a utility that is to be invoked. If the utility operand names a special built-in utility (see 2.15 Special Built-In Utilities), an intrinsic utility (see 1.7 Intrinsic Utilities), or a function (see 2.9.5 Function Definition Command), the results are unspecified.;
+operand argument "argument": Any string to be supplied as an argument when invoking the utility named by the utility operand.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic and informative messages written to standard error.;
+env LC_NUMERIC: Determine the locale for numeric formatting.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+env PATH: Determine the search path that shall be used to locate the utility to be invoked; see XBD 8. Environment Variables.;
+exit_status "1-125": An error occurred in the time utility.;
+exit_status "126": The utility specified by utility was found but could not be invoked.;
+exit_status "127": The utility specified by utility could not be found.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The time utility shall invoke the utility named by the utility operand with arguments supplied as the argument operands and write a message to standard error that lists timing statistics for the utility.;
+shall DESC#2: The message shall include the following information: The elapsed (real) time between invocation of utility and its termination.;
+shall DESC#3: The precision of the timing shall be no less than the granularity defined for the size of the clock tick unit on the system, but the results shall be reported in terms of standard time units (for example, 0.02 seconds, 00:00:00.02, 1m33.75s, 365.21 seconds), n;
+shall OPT#1: The time utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following option shall be supported: -p Write the timing output to standard error in the format shown in the STDERR section.;
+shall OPD#1: The following operands shall be supported: utility The name of a utility that is to be invoked.;
+example 1: "time sh -c -- 'complex-command-line'";
+xrat inline: When the time utility was originally proposed to be included in the ISO POSIX-2:1993 standard, questions were raised about its suitability for inclusion on the grounds that it was not useful for conforming applications, specifically: The un;

@@ -1,0 +1,21 @@
+# POSIX.1-2024 XCU specification for utility: cksum
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=cksum.html;
+synopsis "cksum [file...]";
+operand file "file": A pathname of a file to be checked. If no file operands are specified, the standard input shall be used.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": All files were processed successfully.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The cksum utility shall calculate and write to standard output a cyclic redundancy check (CRC) for each input file, and also write to standard output the number of octets in each file.;
+shall DESC#2: The encoding for the CRC checksum is defined by the generating polynomial: G(x)=x32+x26+x23+x22+x16+x12+x11+x10+x8+x7+x5+x4+x2+x+1 Mathematically, the CRC value corresponding to a given file shall be defined by the following procedure: The n bits to be evaluat;
+shall DESC#3: The smallest number of octets capable of representing this integer shall be used.;
+shall OPD#1: The following operand shall be supported: file A pathname of a file to be checked.;
+shall OPD#2: If no file operands are specified, the standard input shall be used.;
+shall STDIN#1: The standard input shall be used if no file operands are specified, and shall be used if a file operand is '-' and the implementation treats the '-' as meaning standard input.;
+shall STDIN#2: Otherwise, the standard input shall not be used.;
+shall STDOUT#1: For each file processed successfully, the cksum utility shall write in the following format: "%u %d %s\n", <checksum>, <# of octets>, <pathname> If no file operand was specified, the pathname and its leading <space> shall be omitted.;
+xrat inline: The cksum utility is included in this standard for reasons of portability but is not suitable for uses where non-trivial requirements (including safety and security) have to be fulfilled. Implementations are encouraged to provide utilities ;

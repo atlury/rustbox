@@ -1,0 +1,26 @@
+# POSIX.1-2024 XCU specification for utility: alias
+meta guideline_12_2=false stdin_dash=false in_rustbox=false source=alias.html;
+synopsis "alias [alias-name[=string]...]";
+operand alias-name "alias-name": Write the alias definition to standard output.;
+operand alias-name=string "alias-name=string": Assign the value of string to the alias alias-name.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": One of the name operands specified did not have an alias definition, or an error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The alias utility shall create or redefine alias definitions or write the values of existing alias definitions to standard output.;
+shall DESC#2: An alias definition provides a string value that shall replace a command name when it is encountered.;
+shall DESC#3: An alias definition shall affect the current shell execution environment and the execution environments of the subshells of the current shell.;
+shall DESC#4: When used as specified by this volume of POSIX.1-2024, the alias definition shall not affect the parent process of the current shell nor any utility environment invoked by the shell; see 2.13 Shell Execution Environment.;
+shall OPD#1: The following operands shall be supported: alias-name Write the alias definition to standard output.;
+shall OPD#2: If no operands are given, all alias definitions shall be written to standard output.;
+shall STDOUT#1: The format for displaying aliases (when no operands or only name operands are specified) shall be: "%s=%s\n", name, value The value string shall be written with appropriate quoting so that it is suitable for reinput to the shell.;
+example 1: "alias lf=\"ls -CF\"";
+example 2: "alias r='fc -s'";
+example 3: "alias du=du\\ -k";
+example 4: "alias nohup=\"nohup \"";
+example 5: "alias ls='ls -F'\nalias xargs='xargs '\nalias -- -0='-0 '\nfind . [...] -print | xargs ls      # breaks on filenames with \\n\n                                    # (two aliases expanded)\nfind . [...] -print0 | xargs -0 ls  # minimizes \\n issues (three\n                                    # aliases expanded)";
+xrat inline: The alias description is based on historical KornShell implementations. Known differences exist between that and the C shell. The KornShell version was adopted to be consistent with all the other KornShell features in this volume of POSIX.1;

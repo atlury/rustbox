@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU specification for utility: pwd
+meta guideline_12_2=true stdin_dash=false in_rustbox=true source=pwd.html;
+synopsis "pwd [-L|-P]";
+option -L "-L" noarg: If the PWD environment variable contains an absolute pathname of the current directory and the pathname does not contain any components that are dot or dot-dot, pwd shall write this pathname to standard output, except that if the PWD environment variable is longer than {PATH_MAX};
+option -P "-P" noarg: The pathname written to standard output shall not contain any components that refer to files of type symbolic link. If there are multiple pathnames that the pwd utility could write to standard output, one beginning with a single <slash> character and one or more beginning with tw;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+env PWD: An absolute pathname of the current working directory. If an application sets or unsets the value of PWD , the behavior of pwd is unspecified.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: If an error is detected other than a write error when writing to standard output, no output shall be written to standard output, a diagnostic message shall be written to standard error, and the exit status shall be non-zero. The following sections are informative.;
+shall DESC#1: The pwd utility shall write to standard output an absolute pathname of the current working directory, which does not contain the filenames dot or dot-dot.;
+shall OPT#1: The pwd utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported by the implementation: -L If the PWD environment variable contains an absolute pathname of the current directory and the pathname does not contain any components that are dot or dot-dot, pwd shall write this pathname to;
+shall OPT#3: Otherwise, the -L option shall behave as the -P option.;
+shall OPT#4: -P The pathname written to standard output shall not contain any components that refer to files of type symbolic link.;
+shall OPT#5: If there are multiple pathnames that the pwd utility could write to standard output, one beginning with a single <slash> character and one or more beginning with two <slash> characters, then it shall write the pathname beginning with a single <slash> character;
+shall OPT#6: The pathname shall not contain any unnecessary <slash> characters after the leading one or two <slash> characters.;
+shall OPT#7: If both -L and -P are specified, the last one shall apply.;
+shall OPT#8: If neither -L nor -P is specified, the pwd utility shall behave as if -L had been specified.;
+shall ERR#1: If an error is detected other than a write error when writing to standard output, no output shall be written to standard output, a diagnostic message shall be written to standard error, and the exit status shall be non-zero.;
+xrat inline: Some implementations have historically provided pwd as a shell special built-in command. In most utilities, if an error occurs, partial output may be written to standard output. This does not happen in historical implementations of pwd (unl;

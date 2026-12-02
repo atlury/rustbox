@@ -1,0 +1,6 @@
+# POSIX.1-2024 XCU specification for utility: false
+meta guideline_12_2=false stdin_dash=false in_rustbox=true source=false.html;
+synopsis "false";
+exit_status "summary": The false utility shall always exit with a value between 1 and 125, inclusive.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The false utility shall return with a non-zero exit code.;

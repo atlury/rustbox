@@ -1,0 +1,386 @@
+{
+  "kind_totals": {
+    "gnu_opt": 3738,
+    "gnu_shortopt": 2826,
+    "man_opt": 8232,
+    "texi_def": 383,
+    "texi_opt": 1739
+  },
+  "packages": [
+    {
+      "counts": {
+        "gnu_opt": 33,
+        "gnu_shortopt": 7,
+        "man_opt": 64,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/acl-2.4.0.gnu.uapi",
+      "package": "acl-2.4.0",
+      "total_items": 104
+    },
+    {
+      "counts": {
+        "gnu_opt": 22,
+        "gnu_shortopt": 9,
+        "man_opt": 45,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/attr-2.6.0.gnu.uapi",
+      "package": "attr-2.6.0",
+      "total_items": 76
+    },
+    {
+      "counts": {
+        "gnu_opt": 13,
+        "gnu_shortopt": 13,
+        "man_opt": 13,
+        "texi_def": 0,
+        "texi_opt": 16
+      },
+      "file": "specs/gnu/uapi/bc-1.08.2.gnu.uapi",
+      "package": "bc-1.08.2",
+      "total_items": 55
+    },
+    {
+      "counts": {
+        "gnu_opt": 33,
+        "gnu_shortopt": 0,
+        "man_opt": 54,
+        "texi_def": 213,
+        "texi_opt": 55
+      },
+      "file": "specs/gnu/uapi/bison-3.8.2.gnu.uapi",
+      "package": "bison-3.8.2",
+      "total_items": 355
+    },
+    {
+      "counts": {
+        "gnu_opt": 619,
+        "gnu_shortopt": 495,
+        "man_opt": 1684,
+        "texi_def": 0,
+        "texi_opt": 64
+      },
+      "file": "specs/gnu/uapi/coreutils-9.12.gnu.uapi",
+      "package": "coreutils-9.12",
+      "total_items": 2862
+    },
+    {
+      "counts": {
+        "gnu_opt": 276,
+        "gnu_shortopt": 0,
+        "man_opt": 1,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/curl-8.23.0.gnu.uapi",
+      "package": "curl-8.23.0",
+      "total_items": 277
+    },
+    {
+      "counts": {
+        "gnu_opt": 103,
+        "gnu_shortopt": 0,
+        "man_opt": 156,
+        "texi_def": 0,
+        "texi_opt": 234
+      },
+      "file": "specs/gnu/uapi/diffutils-3.12.gnu.uapi",
+      "package": "diffutils-3.12",
+      "total_items": 493
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 291,
+        "man_opt": 256,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/e2fsprogs-1.47.4.gnu.uapi",
+      "package": "e2fsprogs-1.47.4",
+      "total_items": 547
+    },
+    {
+      "counts": {
+        "gnu_opt": 30,
+        "gnu_shortopt": 25,
+        "man_opt": 0,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/file-5.48.gnu.uapi",
+      "package": "file-5.48",
+      "total_items": 55
+    },
+    {
+      "counts": {
+        "gnu_opt": 43,
+        "gnu_shortopt": 39,
+        "man_opt": 69,
+        "texi_def": 58,
+        "texi_opt": 128
+      },
+      "file": "specs/gnu/uapi/findutils-4.10.0.gnu.uapi",
+      "package": "findutils-4.10.0",
+      "total_items": 337
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 0,
+        "man_opt": 65,
+        "texi_def": 0,
+        "texi_opt": 54
+      },
+      "file": "specs/gnu/uapi/flex-2.6.4.gnu.uapi",
+      "package": "flex-2.6.4",
+      "total_items": 119
+    },
+    {
+      "counts": {
+        "gnu_opt": 38,
+        "gnu_shortopt": 28,
+        "man_opt": 100,
+        "texi_def": 0,
+        "texi_opt": 72
+      },
+      "file": "specs/gnu/uapi/gawk-5.4.0.gnu.uapi",
+      "package": "gawk-5.4.0",
+      "total_items": 238
+    },
+    {
+      "counts": {
+        "gnu_opt": 49,
+        "gnu_shortopt": 0,
+        "man_opt": 36,
+        "texi_def": 0,
+        "texi_opt": 85
+      },
+      "file": "specs/gnu/uapi/grep-3.12.gnu.uapi",
+      "package": "grep-3.12",
+      "total_items": 170
+    },
+    {
+      "counts": {
+        "gnu_opt": 28,
+        "gnu_shortopt": 0,
+        "man_opt": 58,
+        "texi_def": 0,
+        "texi_opt": 36
+      },
+      "file": "specs/gnu/uapi/gzip-1.14.gnu.uapi",
+      "package": "gzip-1.14",
+      "total_items": 122
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 27,
+        "man_opt": 537,
+        "texi_def": 0,
+        "texi_opt": 472
+      },
+      "file": "specs/gnu/uapi/inetutils-2.8.gnu.uapi",
+      "package": "inetutils-2.8",
+      "total_items": 1036
+    },
+    {
+      "counts": {
+        "gnu_opt": 123,
+        "gnu_shortopt": 136,
+        "man_opt": 436,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/iproute2-7.3.0.gnu.uapi",
+      "package": "iproute2-7.3.0",
+      "total_items": 695
+    },
+    {
+      "counts": {
+        "gnu_opt": 76,
+        "gnu_shortopt": 0,
+        "man_opt": 125,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/kmod-34.3.gnu.uapi",
+      "package": "kmod-34.3",
+      "total_items": 201
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 13,
+        "man_opt": 0,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/less-710.gnu.uapi",
+      "package": "less-710",
+      "total_items": 13
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 2,
+        "man_opt": 43,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/lz4-1.11.1.gnu.uapi",
+      "package": "lz4-1.11.1",
+      "total_items": 45
+    },
+    {
+      "counts": {
+        "gnu_opt": 25,
+        "gnu_shortopt": 0,
+        "man_opt": 41,
+        "texi_def": 60,
+        "texi_opt": 49
+      },
+      "file": "specs/gnu/uapi/m4-1.4.21.gnu.uapi",
+      "package": "m4-1.4.21",
+      "total_items": 175
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 118,
+        "man_opt": 44,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/ncurses-6.6.gnu.uapi",
+      "package": "ncurses-6.6",
+      "total_items": 162
+    },
+    {
+      "counts": {
+        "gnu_opt": 41,
+        "gnu_shortopt": 0,
+        "man_opt": 0,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/patch-2.8.gnu.uapi",
+      "package": "patch-2.8",
+      "total_items": 41
+    },
+    {
+      "counts": {
+        "gnu_opt": 90,
+        "gnu_shortopt": 0,
+        "man_opt": 5,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/pkgconf-3.0.11.gnu.uapi",
+      "package": "pkgconf-3.0.11",
+      "total_items": 95
+    },
+    {
+      "counts": {
+        "gnu_opt": 202,
+        "gnu_shortopt": 128,
+        "man_opt": 436,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/procps-ng-4.0.7.gnu.uapi",
+      "package": "procps-ng-4.0.7",
+      "total_items": 766
+    },
+    {
+      "counts": {
+        "gnu_opt": 18,
+        "gnu_shortopt": 0,
+        "man_opt": 26,
+        "texi_def": 0,
+        "texi_opt": 29
+      },
+      "file": "specs/gnu/uapi/sed-4.10.gnu.uapi",
+      "package": "sed-4.10",
+      "total_items": 73
+    },
+    {
+      "counts": {
+        "gnu_opt": 194,
+        "gnu_shortopt": 175,
+        "man_opt": 406,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/shadow-4.20.4.gnu.uapi",
+      "package": "shadow-4.20.4",
+      "total_items": 775
+    },
+    {
+      "counts": {
+        "gnu_opt": 6,
+        "gnu_shortopt": 28,
+        "man_opt": 282,
+        "texi_def": 52,
+        "texi_opt": 445
+      },
+      "file": "specs/gnu/uapi/tar-1.35.gnu.uapi",
+      "package": "tar-1.35",
+      "total_items": 813
+    },
+    {
+      "counts": {
+        "gnu_opt": 1604,
+        "gnu_shortopt": 1292,
+        "man_opt": 3050,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/util-linux-2.42.4.gnu.uapi",
+      "package": "util-linux-2.42.4",
+      "total_items": 5946
+    },
+    {
+      "counts": {
+        "gnu_opt": 72,
+        "gnu_shortopt": 0,
+        "man_opt": 128,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/xz-5.8.4.gnu.uapi",
+      "package": "xz-5.8.4",
+      "total_items": 200
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 0,
+        "man_opt": 5,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/zlib-1.4.gnu.uapi",
+      "package": "zlib-1.4",
+      "total_items": 5
+    },
+    {
+      "counts": {
+        "gnu_opt": 0,
+        "gnu_shortopt": 0,
+        "man_opt": 67,
+        "texi_def": 0,
+        "texi_opt": 0
+      },
+      "file": "specs/gnu/uapi/zstd-1.5.7.gnu.uapi",
+      "package": "zstd-1.5.7",
+      "total_items": 67
+    }
+  ],
+  "packages_count": 31,
+  "schema": 1,
+  "total_items": 16918
+}

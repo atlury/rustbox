@@ -1,0 +1,19 @@
+# POSIX.1-2024 XCU specification for utility: bg
+meta guideline_12_2=false stdin_dash=false in_rustbox=false source=bg.html;
+synopsis "[UP]  bg [job_id...]";
+operand job_id "job_id": Specify the job to be resumed as a background job. If no job_id operand is given, the most recently suspended job shall be used. The format of job_id is described in XBD 3.182 Job ID .;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: If job control is disabled, the bg utility shall exit with an error and no job shall be placed in the background. The following sections are informative.;
+shall DESC#1: If job control is enabled (see the description of set -m), the shell is interactive, and the current shell execution environment (see 2.13 Shell Execution Environment) is not a subshell environment, the bg utility shall resume suspended jobs from the current s;
+shall DESC#2: If the job specified by job_id is already a running background job, the bg utility shall have no effect and shall exit successfully.;
+shall OPD#1: The following operand shall be supported: job_id Specify the job to be resumed as a background job.;
+shall OPD#2: If no job_id operand is given, the most recently suspended job shall be used.;
+shall STDOUT#1: The output of bg shall consist of a line in the format: "[%d] %s\n", <job-number>, <command> where the fields are as follows: <job-number> A number that can be used to identify the job to the wait, fg, and kill utilities.;
+shall ERR#1: If job control is disabled, the bg utility shall exit with an error and no job shall be placed in the background.;
+xrat inline: The extensions to the shell specified in this volume of POSIX.1-2024 have mostly been based on features provided by the KornShell. The job control features provided by bg, fg, and jobs are also based on the KornShell. The standard developer;

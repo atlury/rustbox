@@ -1,0 +1,24 @@
+# POSIX.1-2024 XCU specification for utility: uustat
+meta guideline_12_2=true stdin_dash=false in_rustbox=false source=uustat.html;
+synopsis "[UU]  uustat [-q|-k jobid|-r jobid]\n\n\n\nuustat [-s system] [-u user]";
+option -q "-q" noarg: Write the jobs queued for each machine.;
+option -k "-k jobid" arg: Kill the uucp request whose job identification is jobid. The application shall ensure that the killed uucp request belongs to the person invoking uustat unless that user has appropriate privileges.;
+option -r "-r jobid" arg: Rejuvenate jobid. The files associated with jobid are touched so that their modification time is set to the current time. This prevents the cleanup program from deleting the job until the jobs modification time reaches the limit imposed by the program.;
+option -s "-s system" arg: Write the status of all uucp requests for remote system system.;
+option -u "-u user" arg: Write the status of all uucp requests issued by user.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments).;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error, and informative messages written to standard output.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": An error occurred.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The uustat utility shall display the status of, or cancel, previously specified uucp requests, or provide general status on uucp connections to other systems.;
+shall DESC#2: When no options are given, uustat shall write to standard output the status of all uucp requests issued by the current user.;
+shall DESC#3: On systems where there are no available communications means (either temporarily or permanently), this utility shall write an error message describing the problem and exit with a non-zero exit status.;
+shall OPT#1: The uustat utility shall conform to XBD 12.2 Utility Syntax Guidelines.;
+shall OPT#2: The following options shall be supported: -q Write the jobs queued for each machine.;
+shall OPT#3: The application shall ensure that the killed uucp request belongs to the person invoking uustat unless that user has appropriate privileges.;
+shall STDOUT#1: The standard output shall consist of information about each job selected, in an unspecified format.;
+shall STDOUT#2: The information shall include at least the job ID, the user ID or name, and the remote system name.;

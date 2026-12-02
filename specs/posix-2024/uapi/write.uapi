@@ -1,0 +1,27 @@
+# POSIX.1-2024 XCU specification for utility: write
+meta guideline_12_2=false stdin_dash=true in_rustbox=true source=write.html;
+synopsis "write user_name [terminal]";
+operand user_name "user_name": Login name of the person to whom the message shall be written. The application shall ensure that this operand is of the form returned by the who utility.;
+operand terminal "terminal": Terminal identification in the same format provided by the who utility.;
+env LANG: Provide a default value for the internationalization variables that are unset or null. (See XBD 8.2 Internationalization Variables for the precedence of internationalization variables used to determine the values of locale categories.);
+env LC_ALL: If set to a non-empty string value, override the values of all the other internationalization variables.;
+env LC_CTYPE: Determine the locale for the interpretation of sequences of bytes of text data as characters (for example, single-byte as opposed to multi-byte characters in arguments and input files). If the recipient's locale does not use an LC_CTYPE equ;
+env LC_MESSAGES: Determine the locale that should be used to affect the format and contents of diagnostic messages written to standard error and informative messages written to standard output.;
+env NLSPATH: [XSI] Determine the location of messages objects and message catalogs.;
+exit_status "0": Successful completion.;
+exit_status ">0": The addressed user is not logged on or the addressed user denies permission.;
+error_consequence: Default. The following sections are informative.;
+shall DESC#1: The write utility shall read lines from the standard input and write them to the terminal of the specified user.;
+shall DESC#2: When first invoked, it shall write the message: Message from sender-login-id (sending-terminal) [date]...;
+shall DESC#3: When it has successfully completed the connection, the sender's terminal shall be alerted twice to indicate that what the sender is typing is being written to the recipient's terminal.;
+shall DESC#4: General Terminal Interface) is accumulated while in canonical input mode, the accumulated data shall be written on the other user's terminal.;
+shall DESC#5: Characters shall be processed as follows: Typing <alert> shall write the <alert> character to the recipient's terminal.;
+shall DESC#6: Typing the erase and kill characters shall affect the sender's terminal in the manner described by the termios interface in XBD 11.;
+shall DESC#7: Typing the interrupt or end-of-file characters shall cause write to write an appropriate message ("EOT\n" in the POSIX locale) to the recipient's terminal and exit.;
+shall DESC#8: Typing characters from LC_CTYPE classifications print or space shall cause those characters to be sent to the recipient's terminal.;
+shall DESC#9: Typing other non-printable characters shall cause implementation-defined sequences of printable characters to be written to the recipient's terminal.;
+shall DESC#10: The write utility shall fail when the user lacks appropriate privileges to perform the requested action.;
+shall OPD#1: The following operands shall be supported: user_name Login name of the person to whom the message shall be written.;
+shall OPD#2: The application shall ensure that this operand is of the form returned by the who utility.;
+shall STDOUT#1: An informational message shall be written to standard output if a recipient is logged in more than once.;
+xrat inline: The write utility was included in this volume of POSIX.1-2024 since it can be implemented on all terminal types. The standard developers considered the talk utility, which cannot be implemented on certain terminals, to be a "better" communi;
