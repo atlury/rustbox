@@ -1342,18 +1342,12 @@ fn run_pgrep_family(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     b'A' => ignore_ancestors = true,
                     b'Q' => shell_quote = true,
                     b'L' => {}
-                    b'H' | b'm' if prog == b"pkill" => {}
+                    b'H' | b'm' => {}
                     b'd' | b'q' | b'p' | b'P' | b'g' | b's' | b'u' | b'U' | b'G' | b't' | b'r'
                     | b'F' | b'O' => {
                         if ch == b'd' && prog == b"pkill" {
                             let mut msg = prog.to_vec();
                             msg.extend_from_slice(b": invalid option -- 'd'\n");
-                            emit_stderr(sys, &msg);
-                            return 2;
-                        }
-                        if ch == b'q' && prog != b"pkill" {
-                            let mut msg = prog.to_vec();
-                            msg.extend_from_slice(b": invalid option -- 'q'\n");
                             emit_stderr(sys, &msg);
                             return 2;
                         }
@@ -7327,6 +7321,18 @@ mod tests {
         assert!(core::str::from_utf8(&sys.stderr)
             .unwrap()
             .contains("invalid option -- '0'"));
+
+        for flag_args in [&[&b"-H"[..], &b"worker"[..]][..], &[&b"-m"[..], &b"worker"[..]][..], &[&b"-q"[..], &b"1"[..], &b"worker"[..]][..]] {
+            let mut sp = setup_proc_sys();
+            let _ = run(b"pgrep", flag_args, &mut sp);
+            assert!(
+                !core::str::from_utf8(&sp.stderr)
+                    .unwrap_or("")
+                    .contains("invalid option"),
+                "unexpected invalid option for pgrep {:?}",
+                flag_args
+            );
+        }
     }
 
     #[test]

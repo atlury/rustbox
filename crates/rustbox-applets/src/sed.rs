@@ -3068,7 +3068,7 @@ impl<'a> SedVm<'a> {
                     out.extend_from_slice(append_queue);
                     append_queue.clear();
                     let Some((np, neol, nl, nlast, nf)) = self.fetch_next_record(stream) else {
-                        if self.posix {
+                        if self.posix || self.sys.env_var(b"POSIXLY_CORRECT").is_some() {
                             *suppressed = true;
                         }
                         return CycleControl::Quit(0);
@@ -4117,5 +4117,11 @@ mod tests {
             0
         );
         assert_eq!(sys_sym.stdout, b"a\na\n");
+
+        let mut sys_pc = MockSys::default();
+        sys_pc.env.push((b"POSIXLY_CORRECT".to_vec(), b"1".to_vec()));
+        sys_pc.stdin = b"alpha\ngamma\n".to_vec();
+        assert_eq!(run(b"sed", &[b"N;D"], &mut sys_pc), 0);
+        assert_eq!(sys_pc.stdout, b"");
     }
 }

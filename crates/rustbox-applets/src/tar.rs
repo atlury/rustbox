@@ -1287,7 +1287,32 @@ fn build_gnu_sparse_member(
         let e = (s + len as usize).min(data.len());
         sparse_payload.extend_from_slice(&data[s..e]);
     }
+    build_gnu_sparse_member_from_map(
+        name,
+        mode,
+        uid,
+        gid,
+        mtime,
+        uname,
+        gname,
+        data.len() as u64,
+        &map,
+        &sparse_payload,
+    )
+}
 
+fn build_gnu_sparse_member_from_map(
+    name: &[u8],
+    mode: u32,
+    uid: u32,
+    gid: u32,
+    mtime: i64,
+    uname: &[u8],
+    gname: &[u8],
+    real_size: u64,
+    map: &[(u64, u64)],
+    sparse_payload: &[u8],
+) -> Result<Vec<u8>, Vec<u8>> {
     let mut out = Vec::new();
     if name.len() > 100 {
         let mut lpayload = name.to_vec();
@@ -1335,7 +1360,7 @@ fn build_gnu_sparse_member(
     }
     let need_ext = map.len() > 4;
     hdr[482] = u8::from(need_ext);
-    write_num_field(&mut hdr[483..495], data.len() as i64);
+    write_num_field(&mut hdr[483..495], real_size as i64);
 
     hdr[148..156].fill(b' ');
     let sum: u32 = hdr.iter().map(|&b| u32::from(b)).sum();
@@ -1370,6 +1395,65 @@ fn build_gnu_sparse_member(
         }
     }
     Ok(out)
+}
+
+fn stream_sparse_file_map(
+    sys: &mut dyn Sys,
+    path: &[u8],
+) -> Result<(u64, Vec<(u64, u64)>, Vec<u8>), i32> {
+    let fd = sys.open_file_read(path)?;
+    let mut buf = vec![0u8; 1024 * 1024 + 512];
+    let mut rem = 0usize;
+    let mut offset = 0u64;
+    let mut map: Vec<(u64, u64)> = Vec::new();
+    let mut payload = Vec::new();
+
+    let push_block = |blk_off: u64, blk: &[u8], map: &mut Vec<(u64, u64)>, payload: &mut Vec<u8>| {
+        if blk.iter().any(|&b| b != 0) {
+            if let Some(last) = map.last_mut() {
+                if last.0 + last.1 == blk_off {
+                    last.1 += blk.len() as u64;
+                } else {
+                    map.push((blk_off, blk.len() as u64));
+                }
+            } else {
+                map.push((blk_off, blk.len() as u64));
+            }
+            payload.extend_from_slice(blk);
+        }
+    };
+
+    let read_res: Result<(), i32> = loop {
+        match sys.read_fd(fd, &mut buf[rem..]) {
+            Ok(0) => {
+                if rem > 0 {
+                    push_block(offset, &buf[..rem], &mut map, &mut payload);
+                    offset += rem as u64;
+                }
+                break Ok(());
+            }
+            Ok(n) => {
+                let total = rem + n;
+                let full_blocks = total / 512;
+                let consumed = full_blocks * 512;
+                for blk in buf[..consumed].chunks_exact(512) {
+                    push_block(offset, blk, &mut map, &mut payload);
+                    offset += 512;
+                }
+                rem = total - consumed;
+                if rem > 0 {
+                    buf.copy_within(consumed..total, 0);
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    let _ = sys.close_fd(fd);
+    read_res?;
+    if map.is_empty() && offset > 0 {
+        map.push((offset, 0));
+    }
+    Ok((offset, map, payload))
 }
 
 fn emit_verbose_line(
@@ -1508,22 +1592,38 @@ fn build_members_bytes(
             aname.push(b'/');
         }
 
-        if is_sym {
-            let raw_tgt = sys.readlink(&fs_path).unwrap_or_default();
-            linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
-        } else if !is_dir {
+        let streamed_sparse = if opts.sparse && !is_dir && !is_sym && st.size > 4 * 1024 * 1024 {
             if st.nlink > 1 {
                 if let Some(first) = hardlinks.get(&(st.dev, st.ino)) {
                     typeflag = b'1';
                     linkname = apply_transforms(&opts.transforms, first, TransformTarget::Hardlink);
+                    None
                 } else {
                     hardlinks.insert((st.dev, st.ino), orig_aname.clone());
-                    file_data = sys.read_file(&fs_path).unwrap_or_default();
+                    Some(stream_sparse_file_map(sys, &fs_path).unwrap_or((0, Vec::new(), Vec::new())))
                 }
             } else {
-                file_data = sys.read_file(&fs_path).unwrap_or_default();
+                Some(stream_sparse_file_map(sys, &fs_path).unwrap_or((0, Vec::new(), Vec::new())))
             }
-        }
+        } else {
+            if is_sym {
+                let raw_tgt = sys.readlink(&fs_path).unwrap_or_default();
+                linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
+            } else if !is_dir {
+                if st.nlink > 1 {
+                    if let Some(first) = hardlinks.get(&(st.dev, st.ino)) {
+                        typeflag = b'1';
+                        linkname = apply_transforms(&opts.transforms, first, TransformTarget::Hardlink);
+                    } else {
+                        hardlinks.insert((st.dev, st.ino), orig_aname.clone());
+                        file_data = sys.read_file(&fs_path).unwrap_or_default();
+                    }
+                } else {
+                    file_data = sys.read_file(&fs_path).unwrap_or_default();
+                }
+            }
+            None
+        };
 
         let uid = opts.owner.unwrap_or(st.uid);
         let gid = opts.group.unwrap_or(st.gid);
@@ -1540,7 +1640,40 @@ fn build_members_bytes(
         let perm = if is_sym { 0o777 } else { st.mode & 0o7777 };
         let mtime = opts.mtime.unwrap_or(st.mtime_sec);
 
-        if opts.sparse && typeflag == b'0' && !file_data.is_empty() {
+        if let Some((real_size, s_map, s_payload)) = streamed_sparse {
+            if typeflag == b'0' && real_size > 0 {
+                let member = build_gnu_sparse_member_from_map(
+                    &aname,
+                    perm,
+                    uid,
+                    gid,
+                    mtime,
+                    &uname,
+                    &gname,
+                    real_size,
+                    &s_map,
+                    &s_payload,
+                )
+                .map_err(|msg| (2, msg))?;
+                archive.extend_from_slice(&member);
+            } else {
+                let hdr_bytes = build_ustar_header(
+                    &aname,
+                    &linkname,
+                    perm,
+                    uid,
+                    gid,
+                    0,
+                    mtime,
+                    typeflag,
+                    &uname,
+                    &gname,
+                    opts.format,
+                )
+                .map_err(|msg| (2, msg))?;
+                archive.extend_from_slice(&hdr_bytes);
+            }
+        } else if opts.sparse && typeflag == b'0' && !file_data.is_empty() {
             let member = build_gnu_sparse_member(
                 &aname,
                 perm,
