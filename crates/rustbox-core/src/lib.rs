@@ -26,6 +26,7 @@ pub mod fnmatch_glob;
 pub mod getopt;
 pub mod hostid;
 pub mod inet_iproute;
+pub mod lexer_parser_gen;
 pub mod locale;
 pub mod mcel;
 pub mod mode;

@@ -668,6 +668,35 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let p = rustbox_core::compress_streams::xz_pad_len(n);
         expected.push(format!("xzpad:{n}:{p}"));
     }
+    for (raw, nc) in [(0usize, 0usize), (0, 12), (5, 12), (300, 12), (256, 300)] {
+        let id = rustbox_core::lexer_parser_gen::flex_equiv_class_id(raw, nc);
+        expected.push(format!("flexec:{raw}:{nc}:{id}"));
+    }
+    for n in [0usize, 1, 7, 8, 9, 31, 64] {
+        let p = rustbox_core::lexer_parser_gen::flex_tbl_pad8(n);
+        expected.push(format!("flexpad8:{n}:{p}"));
+    }
+    for (b, ec, tl) in [(0usize, 1usize, 10usize), (9, 0, 10), (9, 1, 10), (10, 2, 12)] {
+        let s = match rustbox_core::lexer_parser_gen::flex_nxt_slot(b, ec, tl) {
+            None => "none".to_string(),
+            Some(v) => v.to_string(),
+        };
+        expected.push(format!("flexnxt:{b}:{ec}:{tl}:{s}"));
+    }
+    for (d, sym, tl) in [(-5isize, 3usize, 16usize), (-5, 5, 16), (10, 5, 16), (10, 6, 16)] {
+        let s = match rustbox_core::lexer_parser_gen::bison_pack_slot(d, sym, tl) {
+            None => "none".to_string(),
+            Some(v) => v.to_string(),
+        };
+        expected.push(format!("bisonpack:{d}:{sym}:{tl}:{s}"));
+    }
+    for (hd, cnt, tot) in [(0usize, 0usize, 10usize), (3, 4, 10), (6, 4, 10), (7, 4, 10)] {
+        let s = match rustbox_core::lexer_parser_gen::bison_conflict_range(hd, cnt, tot) {
+            None => "none".to_string(),
+            Some((lo, hi)) => format!("{lo}-{hi}"),
+        };
+        expected.push(format!("bisonconfl:{hd}:{cnt}:{tot}:{s}"));
+    }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()

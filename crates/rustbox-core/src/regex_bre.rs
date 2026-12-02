@@ -182,8 +182,12 @@ fn parse_bracket(
             return Ok((CharMatcher::Class { negated, bitmap }, i + 1));
         }
         if pat[i] == b'[' && i + 1 < n && pat[i + 1] == b':' {
-            if let Some(rel_end) = pat[i + 2..].windows(2).position(|w| w == b":]") {
-                let cname = &pat[i + 2..i + 2 + rel_end];
+            let mut k = i + 2;
+            while k < n && pat[k].is_ascii_alphabetic() {
+                k += 1;
+            }
+            if k > i + 2 && k + 1 < n && pat[k] == b':' && pat[k + 1] == b']' {
+                let cname = &pat[i + 2..k];
                 let mut found = false;
                 for name in [
                     &b"alnum"[..],
@@ -212,7 +216,7 @@ fn parse_bracket(
                         set_bitmap(&mut bitmap, b);
                     }
                 }
-                i += 2 + rel_end + 2;
+                i = k + 2;
                 continue;
             }
         }
@@ -975,5 +979,15 @@ mod tests {
         let nl = compile_regex(b"a.b", RegexSyntax::PosixBasicNewline).unwrap();
         assert!(nl.has_match(b"axb"));
         assert!(!nl.has_match(b"a\nb"));
+
+        let ns = compile_regex(
+            br"^\(.\)[ \t]*\(::\)?\([^][:]\|:[^:]\)*",
+            RegexSyntax::GnuDefault,
+        )
+        .unwrap();
+        assert_eq!(
+            ns.find_next_captures(b"yy ", 0, true),
+            Some((0, 3, vec![Some((0, 1)), None, Some((2, 3))]))
+        );
     }
 }
