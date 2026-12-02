@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::acl_xattr::{
     decode_setfattr_value, encode_base64_prefixed, encode_hex_prefixed, quote_attr_text,
-    xquote_path,
+    unquote_attr_text, xquote_path,
 };
 use rustbox_core::diag::{append_strerror, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
@@ -743,16 +743,21 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
         let mut had_err = false;
         for line in data.split(|&b| b == b'\n') {
             if let Some(rest) = line.strip_prefix(b"# file: ") {
-                cur_file = Some(rest.strip_suffix(b"\r").unwrap_or(rest).to_vec());
+                let raw_path = rest.strip_suffix(b"\r").unwrap_or(rest);
+                cur_file = Some(unquote_attr_text(raw_path));
             } else if line.is_empty() || line.starts_with(b"#") {
                 continue;
             } else if let Some(ref target) = cur_file {
                 let line = line.strip_suffix(b"\r").unwrap_or(line);
-                if let Some(eq) = line.iter().position(|&b| b == b'=') {
-                    let name = &line[..eq];
-                    let enc_v = &line[eq + 1..];
-                    if let Ok(decoded) = decode_setfattr_value(enc_v) {
-                        if let Err(e) = sys.xattr_set(target, name, &decoded, 0, follow) {
+                let (raw_name, decoded_res) = if let Some(eq) = line.iter().position(|&b| b == b'=') {
+                    (&line[..eq], decode_setfattr_value(&line[eq + 1..]))
+                } else {
+                    (line, Ok(Vec::new()))
+                };
+                let name = unquote_attr_text(raw_name);
+                match decoded_res {
+                    Ok(decoded) => {
+                        if let Err(e) = sys.xattr_set(target, &name, &decoded, 0, follow) {
                             had_err = true;
                             let mut msg = Vec::new();
                             msg.extend_from_slice(prog);
@@ -763,6 +768,10 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                             msg.push(b'\n');
                             emit_stderr(sys, &msg);
                         }
+                    }
+                    Err(()) => {
+                        had_err = true;
+                        emit_stderr(sys, b"bad input encoding\n");
                     }
                 }
             }
@@ -784,6 +793,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
 
     let mut had_err = false;
     if let Some(name) = rem_name {
+        let name = unquote_attr_text(&name);
         for f in parsed.operands {
             if let Err(e) = sys.xattr_remove(f, &name, follow) {
                 had_err = true;
@@ -798,6 +808,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
             }
         }
     } else if let Some(name) = set_name {
+        let name = unquote_attr_text(&name);
         let decoded = match val_raw {
             None => Vec::new(),
             Some(v) => {

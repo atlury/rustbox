@@ -5,12 +5,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::{format_ul_version, scols_column_width, ul_size_to_human};
+use rustbox_core::util_linux::{
+    format_ul_try_help, format_ul_version, format_ul_warnx, scols_column_width, ul_size_to_human,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 31] = [
+const SPECS: [OptSpec<'static>; 37] = [
     OptSpec { long: "noempty", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
     OptSpec { long: "discard", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
     OptSpec { long: "dedup", short: Some(b'E'), arg_kind: OptArgKind::Required, val: b'E' as i32 },
@@ -41,7 +43,13 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
     OptSpec { long: "sort", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
     OptSpec { long: "shell", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
+    OptSpec { long: "zoned", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
     OptSpec { long: "sysroot", short: None, arg_kind: OptArgKind::Required, val: 256 },
+    OptSpec { long: "highlight", short: None, arg_kind: OptArgKind::Required, val: 257 },
+    OptSpec { long: "hyperlink", short: None, arg_kind: OptArgKind::Optional, val: 258 },
+    OptSpec { long: "ct-filter", short: None, arg_kind: OptArgKind::Required, val: 259 },
+    OptSpec { long: "ct", short: None, arg_kind: OptArgKind::Required, val: 260 },
+    OptSpec { long: "properties-by", short: None, arg_kind: OptArgKind::Required, val: 261 },
 ];
 
 const EXTRA_SPECS: [OptSpec<'static>; 3] = [
@@ -146,6 +154,13 @@ struct BlkDev {
     ro: String,
     rm: String,
     dev_type: String,
+    zoned: String,
+    zone_sz: Option<u64>,
+    zone_nr: String,
+    zone_amax: String,
+    zone_omax: String,
+    zone_app: Option<u64>,
+    zone_wgran: Option<u64>,
     children: Vec<BlkDev>,
 }
 
@@ -169,6 +184,14 @@ fn join_path(sysroot: &[u8], rel: &str) -> Vec<u8> {
     p
 }
 
+fn format_opt_size(val: Option<u64>, bytes: bool) -> String {
+    match val {
+        Some(v) if bytes => format!("{v}"),
+        Some(v) => String::from_utf8_lossy(&ul_size_to_human(v, false, false, false)).into_owned(),
+        None => String::new(),
+    }
+}
+
 fn format_blk_cell(d: &BlkDev, col: &str, bytes: bool) -> String {
     match col {
         "NAME" => d.name.clone(),
@@ -185,8 +208,51 @@ fn format_blk_cell(d: &BlkDev, col: &str, bytes: bool) -> String {
         "RM" => d.rm.clone(),
         "TYPE" => d.dev_type.clone(),
         "PATH" => format!("/dev/{}", d.kname),
+        "ZONED" => d.zoned.clone(),
+        "ZONE-SZ" => format_opt_size(d.zone_sz, bytes),
+        "ZONE-NR" => d.zone_nr.clone(),
+        "ZONE-AMAX" => d.zone_amax.clone(),
+        "ZONE-OMAX" => d.zone_omax.clone(),
+        "ZONE-APP" => format_opt_size(d.zone_app, bytes),
+        "ZONE-WGRAN" => format_opt_size(d.zone_wgran, bytes),
         _ => String::new(),
     }
+}
+
+fn hyperlink_wanted(prog: &[u8], arg: Option<&[u8]>, sys: &dyn Sys) -> Result<bool, Vec<u8>> {
+    match arg {
+        None | Some(b"auto") => Ok(sys.is_tty(1)),
+        Some(b"never") => Ok(false),
+        Some(b"always") => Ok(true),
+        Some(other) => {
+            let msg = format!(
+                "invalid argument of --hyperlink: {}",
+                String::from_utf8_lossy(other)
+            );
+            Err(format_ul_warnx(prog, msg.as_bytes()))
+        }
+    }
+}
+
+fn validate_properties_by(prog: &[u8], arg: &[u8]) -> Result<(), Vec<u8>> {
+    let s = String::from_utf8_lossy(arg);
+    for tok in s.split(',') {
+        if tok.is_empty() {
+            continue;
+        }
+        if !matches!(
+            tok.to_ascii_lowercase().as_str(),
+            "none" | "udev" | "blkid" | "file"
+        ) {
+            let mut out = format_ul_warnx(
+                prog,
+                format!("unknown properties probing method: {tok}").as_bytes(),
+            );
+            out.extend_from_slice(&format_ul_try_help(prog));
+            return Err(out);
+        }
+    }
+    Ok(())
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -217,6 +283,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut nodeps = false;
     let mut all = false;
     let mut bytes = false;
+    let mut zoned_cols = false;
+    let mut cols_override = false;
+    let mut _highlight: Option<Vec<u8>> = None;
+    let mut _hyperlink = false;
+    let mut _ct_filter: Option<Vec<u8>> = None;
+    let mut _ct: Option<Vec<u8>> = None;
     let mut sysroot: Vec<u8> = Vec::new();
     let mut exclude_majors: Vec<u32> = alloc::vec![1];
     let mut include_majors: Option<Vec<u32>> = None;
@@ -273,15 +345,46 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     );
                 }
                 111 => {
+                    cols_override = true;
                     cols = String::from_utf8_lossy(arg.unwrap_or(b""))
                         .split(',')
                         .filter(|s| !s.is_empty())
                         .map(|s| s.to_ascii_uppercase())
                         .collect();
                 }
+                122 => zoned_cols = true,
+                257 => _highlight = arg.map(|a| a.to_vec()),
+                258 => match hyperlink_wanted(prog, arg, sys) {
+                    Ok(h) => _hyperlink = h,
+                    Err(e) => {
+                        let _ = emit_stderr(sys, &e);
+                        return 1;
+                    }
+                },
+                259 => _ct_filter = arg.map(|a| a.to_vec()),
+                260 => _ct = arg.map(|a| a.to_vec()),
+                261 => {
+                    if let Err(e) = validate_properties_by(prog, arg.unwrap_or(b"")) {
+                        let _ = emit_stderr(sys, &e);
+                        return 1;
+                    }
+                }
                 _ => {}
             },
         }
+    }
+
+    if zoned_cols && !cols_override {
+        cols = alloc::vec![
+            "NAME".into(),
+            "ZONED".into(),
+            "ZONE-SZ".into(),
+            "ZONE-NR".into(),
+            "ZONE-AMAX".into(),
+            "ZONE-OMAX".into(),
+            "ZONE-APP".into(),
+            "ZONE-WGRAN".into(),
+        ];
     }
 
     let mut entries = sys
@@ -326,6 +429,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         let ro = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/ro"));
         let rm = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/removable"));
+        let zoned = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zoned"));
+        let zone_sz = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/chunk_sectors"))
+            .parse::<u64>()
+            .ok()
+            .map(|v| v << 9);
+        let zone_nr = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/nr_zones"));
+        let zone_amax_raw = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/max_active_zones"));
+        let zone_amax = if zone_amax_raw.is_empty() { String::from("0") } else { zone_amax_raw };
+        let zone_omax_raw = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/max_open_zones"));
+        let zone_omax = if zone_omax_raw.is_empty() { String::from("0") } else { zone_omax_raw };
+        let zone_app = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zone_append_max_bytes"))
+            .parse::<u64>()
+            .ok();
+        let zone_wgran = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zone_write_granularity"))
+            .parse::<u64>()
+            .ok();
         let hw_type = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/device/type"));
         let dev_type = if hw_type == "5" {
             String::from("rom")
@@ -362,6 +481,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             ro: if p_ro.is_empty() { ro.clone() } else { p_ro },
                             rm: rm.clone(),
                             dev_type: String::from("part"),
+                            zoned: zoned.clone(),
+                            zone_sz,
+                            zone_nr: zone_nr.clone(),
+                            zone_amax: zone_amax.clone(),
+                            zone_omax: zone_omax.clone(),
+                            zone_app,
+                            zone_wgran,
                             children: Vec::new(),
                         },
                     ));
@@ -378,6 +504,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             ro,
             rm,
             dev_type,
+            zoned,
+            zone_sz,
+            zone_nr,
+            zone_amax,
+            zone_omax,
+            zone_app,
+            zone_wgran,
             children: children.into_iter().map(|(_, c)| c).collect(),
         });
     }

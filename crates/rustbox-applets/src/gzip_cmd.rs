@@ -309,7 +309,7 @@ impl GzipDeflater {
             self.bi_buf |= ((value << self.bi_valid) & 0xFFFF) as u16;
             self.out.extend_from_slice(&self.bi_buf.to_le_bytes());
             self.bi_buf = ((value & 0xFFFF) >> (buf_size - self.bi_valid)) as u16;
-            self.bi_valid += length - buf_size;
+            self.bi_valid = self.bi_valid + length - buf_size;
         } else {
             self.bi_buf |= ((value << self.bi_valid) & 0xFFFF) as u16;
             self.bi_valid += length;
@@ -2876,6 +2876,8 @@ struct GzipState {
     test: bool,
     rsync: bool,
     synchronous: bool,
+    presume_input_tty: bool,
+    maxbits: usize,
     level: u8,
     z_suffix: Vec<u8>,
     exit_code: i32,
@@ -2927,7 +2929,7 @@ impl GzipState {
 
     fn treat_stdin(&mut self, sys: &mut dyn Sys, prog: &str) {
         let fd_check = if self.decompress { 0 } else { 1 };
-        if self.force == 0 && !self.list && sys.is_tty(fd_check) {
+        if self.force == 0 && !self.list && (self.presume_input_tty || sys.is_tty(fd_check)) {
             if !self.quiet {
                 let dir_word = if self.decompress { "read from" } else { "written to" };
                 let de_word = if self.decompress { "de" } else { "" };
@@ -3339,7 +3341,7 @@ impl GzipState {
         if self.force == 0 && sys.stat(out_path, false).is_ok() {
             let _ = sys.write_stderr(format!("{prog}: {out_str} already exists;").as_bytes());
             let mut ok = false;
-            if sys.is_tty(0) {
+            if self.presume_input_tty || sys.is_tty(0) {
                 let _ = sys.write_stderr(b" do you wish to overwrite (y or n)? ");
                 let mut ans = [0u8; 64];
                 if let Ok(n) = sys.read_stdin(&mut ans) {
@@ -3418,6 +3420,8 @@ fn run_gzip_core(
         test: false,
         rsync: false,
         synchronous: false,
+        presume_input_tty: false,
+        maxbits: 16,
         level: 6,
         z_suffix: b".gz".to_vec(),
         exit_code: OK,
@@ -3543,6 +3547,39 @@ fn run_gzip_core(
             } else if a == b"--lzw" {
                 let _ = sys.write_stderr(format!("{prog}: -Z not supported in this version\nTry `{prog} --help' for more information.\n").as_bytes());
                 return ERROR;
+            } else if a == b"---presume-input-tty" {
+                st.presume_input_tty = true;
+            } else if let Some(val) = a.strip_prefix(b"--bits=") {
+                if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
+                    let _ = sys.write_stderr(
+                        format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
+                            .as_bytes(),
+                    );
+                    return ERROR;
+                }
+                if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    st.maxbits = bits;
+                }
+            } else if a == b"--bits" {
+                idx += 1;
+                if idx >= args.len() {
+                    let _ = sys.write_stderr(
+                        format!("{prog}: option '--bits' requires an argument\nTry `{prog} --help' for more information.\n")
+                            .as_bytes(),
+                    );
+                    return ERROR;
+                }
+                let val = args[idx];
+                if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
+                    let _ = sys.write_stderr(
+                        format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
+                            .as_bytes(),
+                    );
+                    return ERROR;
+                }
+                if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    st.maxbits = bits;
+                }
             } else {
                 let as_s = String::from_utf8_lossy(a);
                 let _ = sys.write_stderr(
@@ -3556,6 +3593,32 @@ fn run_gzip_core(
             while j < a.len() {
                 match a[j] {
                     b'a' => {}
+                    b'b' => {
+                        let val = if j + 1 < a.len() {
+                            &a[j + 1..]
+                        } else {
+                            idx += 1;
+                            if idx >= args.len() {
+                                let _ = sys.write_stderr(
+                                    format!("{prog}: option requires an argument -- 'b'\nTry `{prog} --help' for more information.\n")
+                                        .as_bytes(),
+                                );
+                                return ERROR;
+                            }
+                            args[idx]
+                        };
+                        if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
+                            let _ = sys.write_stderr(
+                                format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
+                                    .as_bytes(),
+                            );
+                            return ERROR;
+                        }
+                        if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
+                            st.maxbits = bits;
+                        }
+                        break;
+                    }
                     b'c' => st.to_stdout = true,
                     b'd' => st.decompress = true,
                     b'f' => st.force += 1,
@@ -3648,6 +3711,7 @@ fn run_gzip_core(
         idx += 1;
     }
 
+    let _ = st.maxbits;
     if st.z_suffix.is_empty() || st.z_suffix.len() > 30 {
         let ss = String::from_utf8_lossy(&st.z_suffix);
         let _ = sys.write_stderr(format!("{prog}: invalid suffix '{ss}'\n").as_bytes());

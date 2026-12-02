@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_extra_operand, format_version_authors,
+    append_try_help, format_error, format_extra_operand, format_version_authors,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
@@ -22,8 +22,9 @@ const FILTER_VAL: i32 = 257;
 const NUMERIC_SUFFIXES_VAL: i32 = 258;
 const HEX_SUFFIXES_VAL: i32 = 259;
 const VERBOSE_VAL: i32 = 260;
+const IO_BLKSIZE_VAL: i32 = 261;
 
-const SPECS: [OptSpec<'static>; 14] = [
+const SPECS: [OptSpec<'static>; 26] = [
     OptSpec { long: "suffix-length", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
     OptSpec { long: "additional-suffix", short: None, arg_kind: OptArgKind::Required, val: ADDITIONAL_SUFFIX_VAL },
     OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
@@ -37,7 +38,19 @@ const SPECS: [OptSpec<'static>; 14] = [
     OptSpec { long: "lines", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
     OptSpec { long: "number", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
     OptSpec { long: "separator", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
+    OptSpec { long: "unbuffered", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
+    OptSpec { long: "-io-blksize", short: None, arg_kind: OptArgKind::Required, val: IO_BLKSIZE_VAL },
     OptSpec { long: "verbose", short: None, arg_kind: OptArgKind::None, val: VERBOSE_VAL },
+    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
+    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
+    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
+    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
+    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
+    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
+    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
+    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
+    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
+    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
 ];
 
 #[derive(Clone, Copy)]
@@ -244,14 +257,89 @@ fn emit_chunk(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SplitWay {
+    Undef,
+    Digits,
+    Other,
+}
+
+fn count_digit_groups(args: &[&[u8]], posixly_correct: bool) -> Vec<usize> {
+    let mut groups = Vec::new();
+    let mut idx = 0usize;
+    while idx < args.len() {
+        let arg = args[idx];
+        if arg == b"--" {
+            break;
+        }
+        if !arg.starts_with(b"-") || arg == b"-" {
+            if posixly_correct {
+                break;
+            }
+            idx += 1;
+            continue;
+        }
+        if arg.starts_with(b"--") {
+            let rest = &arg[2..];
+            if !rest.contains(&b'=') {
+                let mut exact_req = None;
+                let mut prefix_req = 0usize;
+                let mut prefix_total = 0usize;
+                for spec in &SPECS {
+                    if spec.long.is_empty() {
+                        continue;
+                    }
+                    if spec.long.as_bytes() == rest {
+                        exact_req = Some(spec.arg_kind == OptArgKind::Required);
+                        break;
+                    }
+                    if spec.long.as_bytes().starts_with(rest) {
+                        prefix_total += 1;
+                        if spec.arg_kind == OptArgKind::Required {
+                            prefix_req += 1;
+                        }
+                    }
+                }
+                let needs_arg = exact_req.unwrap_or(prefix_total == 1 && prefix_req == 1);
+                if needs_arg && idx + 1 < args.len() {
+                    idx += 1;
+                }
+            }
+            idx += 1;
+            continue;
+        }
+        let mut cnt = 0usize;
+        let mut pos = 1usize;
+        while pos < arg.len() {
+            let ch = arg[pos];
+            if matches!(ch, b'a' | b'b' | b'C' | b'l' | b'n' | b't') {
+                if pos + 1 == arg.len() && idx + 1 < args.len() {
+                    idx += 1;
+                }
+                break;
+            }
+            if ch.is_ascii_digit() {
+                cnt += 1;
+            }
+            pos += 1;
+        }
+        if cnt > 0 {
+            groups.push(cnt);
+        }
+        idx += 1;
+    }
+    groups
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
+    let posix_env = is_posixly_correct(sys);
     let parsed = match parse_getopt_long(
         program_name,
         args,
         &SPECS,
         GetoptMode::Permute,
-        is_posixly_correct(sys),
+        posix_env,
         locale,
     ) {
         Ok(p) => p,
@@ -260,6 +348,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         }
     };
+
+    let digit_groups = count_digit_groups(args, posix_env);
+    let mut digit_group_idx = 0usize;
+    let mut digit_rem = 0usize;
+    let mut digit_val = 0u64;
+    let mut split_way = SplitWay::Undef;
 
     let mut mode = SplitMode::Lines(1000);
     let mut suffix_style = SuffixStyle {
@@ -272,6 +366,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut elide_empty = false;
     let mut filter_cmd: Option<&[u8]> = None;
     let mut sep: u8 = b'\n';
+    let mut unbuffered = false;
+    let mut io_blksize: usize = 0;
     let mut verbose = false;
 
     for ev in &parsed.events {
@@ -298,6 +394,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
             OptEvent::Option { val, arg } => match val {
+                x if (b'0' as i32..=b'9' as i32).contains(&x) => {
+                    if split_way == SplitWay::Undef {
+                        split_way = SplitWay::Digits;
+                    } else if split_way != SplitWay::Digits {
+                        let mut err = format_error(program_name, None, b"cannot split in more than one way");
+                        append_try_help(&mut err, program_name);
+                        emit_stderr(sys, &err);
+                        return 1;
+                    }
+                    if digit_rem == 0 {
+                        digit_val = 0;
+                        digit_rem = digit_groups.get(digit_group_idx).copied().unwrap_or(1);
+                        digit_group_idx += 1;
+                    }
+                    digit_rem -= 1;
+                    let d = u64::from(x as u8 - b'0');
+                    digit_val = digit_val
+                        .saturating_mul(10)
+                        .saturating_add(d)
+                        .min(i64::MAX as u64);
+                }
                 x if x == b'a' as i32 => {
                     let raw = arg.unwrap_or_default();
                     let Some(n) = parse_pos_u64(raw) else {
@@ -313,6 +430,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     add_suffix = arg.unwrap_or_default();
                 }
                 x if x == b'b' as i32 || x == b'C' as i32 => {
+                    if split_way != SplitWay::Undef {
+                        let mut err = format_error(program_name, None, b"cannot split in more than one way");
+                        append_try_help(&mut err, program_name);
+                        emit_stderr(sys, &err);
+                        return 1;
+                    }
+                    split_way = SplitWay::Other;
                     let raw = arg.unwrap_or_default();
                     match parse_unsigned_with_suffix(raw, b"bBkKMGTPEZYRQ", false) {
                         Ok(v) if v > 0 && v <= u64::MAX as u128 => {
@@ -331,6 +455,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 x if x == b'l' as i32 => {
+                    if split_way != SplitWay::Undef {
+                        let mut err = format_error(program_name, None, b"cannot split in more than one way");
+                        append_try_help(&mut err, program_name);
+                        emit_stderr(sys, &err);
+                        return 1;
+                    }
+                    split_way = SplitWay::Other;
                     let raw = arg.unwrap_or_default();
                     let Some(n) = parse_pos_u64(raw) else {
                         let mut msg = Vec::from(&b"invalid number of lines: "[..]);
@@ -341,6 +472,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     mode = SplitMode::Lines(n);
                 }
                 x if x == b'n' as i32 => {
+                    if split_way != SplitWay::Undef {
+                        let mut err = format_error(program_name, None, b"cannot split in more than one way");
+                        append_try_help(&mut err, program_name);
+                        emit_stderr(sys, &err);
+                        return 1;
+                    }
+                    split_way = SplitWay::Other;
                     let raw = arg.unwrap_or_default();
                     let Some(cm) = parse_chunk_spec(raw) else {
                         let mut msg = Vec::from(&b"invalid number of chunks: "[..]);
@@ -394,10 +532,38 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         return 1;
                     };
                 }
+                x if x == b'u' as i32 => unbuffered = true,
+                IO_BLKSIZE_VAL => {
+                    let raw = arg.unwrap_or_default();
+                    match parse_unsigned_with_suffix(raw, b"bEGKkMmPQRTYZ", true) {
+                        Ok(v) if v > 0 && v < (isize::MAX as u128) => {
+                            io_blksize = v as usize;
+                        }
+                        Ok(_) | Err(SizeError::Invalid) | Err(SizeError::Overflow) => {
+                            let mut msg = Vec::from(&b"invalid IO block size: "[..]);
+                            msg.extend_from_slice(&quote_locale(raw, locale));
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            return 1;
+                        }
+                    }
+                }
                 VERBOSE_VAL => verbose = true,
                 _ => {}
             },
         }
+    }
+
+    let _ = (unbuffered, io_blksize);
+    if split_way == SplitWay::Digits {
+        if digit_val == 0 {
+            let mut msg = Vec::from(&b"invalid number of lines: "[..]);
+            msg.extend_from_slice(&quote_locale(b"0", locale));
+            let mut err = format_error(program_name, None, &msg);
+            append_try_help(&mut err, program_name);
+            emit_stderr(sys, &err);
+            return 1;
+        }
+        mode = SplitMode::Lines(digit_val);
     }
 
     let in_file = parsed.operands.first().copied().unwrap_or(b"-");

@@ -38,8 +38,7 @@ enum ParsedAction {
 }
 
 fn parse_nologin_args(program_name: &[u8], args: &[&[u8]]) -> Result<ParsedAction, Vec<u8>> {
-    // Matches nologin.c longopts strictly: note `--version` is NOT present.
-    const LONG_OPTS: [(&[u8], bool, u8); 10] = [
+    const LONG_OPTS: [(&[u8], bool, u8); 11] = [
         (b"command", true, b'c'),
         (b"init-file", true, 1),
         (b"interactive", false, b'i'),
@@ -50,6 +49,7 @@ fn parse_nologin_args(program_name: &[u8], args: &[&[u8]]) -> Result<ParsedActio
         (b"rcfile", true, 5),
         (b"restricted", false, b'r'),
         (b"help", false, b'h'),
+        (b"version", false, b'V'),
     ];
 
     let mut i = 0usize;
@@ -110,6 +110,9 @@ fn parse_nologin_args(program_name: &[u8], args: &[&[u8]]) -> Result<ParsedActio
             }
             if code == b'h' {
                 return Ok(ParsedAction::Help);
+            }
+            if code == b'V' {
+                return Ok(ParsedAction::ShortVersion);
             }
         } else if arg.starts_with(b"-") && arg.len() > 1 {
             let mut j = 1usize;

@@ -164,6 +164,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
         OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
         OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+        OptSpec { long: "", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
     ];
 
     let parsed = match parse_getopt_long(
@@ -290,6 +291,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             types_filter.push(part.to_vec());
                         }
                     }
+                } else if v == b'w' as i32 {
+                    // Ignored for backward compatibility (util-linux blkid.c).
                 }
             }
         }

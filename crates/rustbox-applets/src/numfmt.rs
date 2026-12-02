@@ -19,6 +19,7 @@ use crate::common::{
 };
 
 const DEBUG_VAL: i32 = 256;
+const DEV_DEBUG_VAL: i32 = 270;
 const FIELD_VAL: i32 = 257;
 const FORMAT_VAL: i32 = 258;
 const FROM_VAL: i32 = 259;
@@ -33,8 +34,9 @@ const UNIT_SEP_VAL: i32 = 267;
 const TO_VAL: i32 = 268;
 const TO_UNIT_VAL: i32 = 269;
 
-const SPECS: [OptSpec<'static>; 16] = [
+const SPECS: [OptSpec<'static>; 17] = [
     OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
+    OptSpec { long: "-debug", short: None, arg_kind: OptArgKind::None, val: DEV_DEBUG_VAL },
     OptSpec { long: "delimiter", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
     OptSpec { long: "field", short: None, arg_kind: OptArgKind::Required, val: FIELD_VAL },
     OptSpec { long: "format", short: None, arg_kind: OptArgKind::Required, val: FORMAT_VAL },
@@ -333,7 +335,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
             OptEvent::Option { val, arg } => match val {
-                DEBUG_VAL => _debug = true,
+                DEBUG_VAL | DEV_DEBUG_VAL => _debug = true,
                 x if x == b'd' as i32 => {
                     let raw = arg.unwrap_or_default();
                     if raw.len() != 1 {

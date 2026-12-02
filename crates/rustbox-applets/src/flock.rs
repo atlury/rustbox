@@ -25,7 +25,7 @@ const OPT_START: i32 = 129;
 const OPT_LENGTH: i32 = 130;
 const OPT_VERBOSE: i32 = 131;
 
-const SPECS: [OptSpec<'static>; 16] = [
+const SPECS: [OptSpec<'static>; 17] = [
     OptSpec {
         long: "shared",
         short: Some(b's'),
@@ -35,6 +35,12 @@ const SPECS: [OptSpec<'static>; 16] = [
     OptSpec {
         long: "exclusive",
         short: Some(b'x'),
+        arg_kind: OptArgKind::None,
+        val: b'x' as i32,
+    },
+    OptSpec {
+        long: "",
+        short: Some(b'e'),
         arg_kind: OptArgKind::None,
         val: b'x' as i32,
     },
@@ -124,7 +130,7 @@ const SPECS: [OptSpec<'static>; 16] = [
     },
 ];
 
-const SPECS_WITH_HELP: [OptSpec<'static>; 17] = [
+const SPECS_WITH_HELP: [OptSpec<'static>; 18] = [
     SPECS[0],
     SPECS[1],
     SPECS[2],
@@ -141,6 +147,7 @@ const SPECS_WITH_HELP: [OptSpec<'static>; 17] = [
     SPECS[13],
     SPECS[14],
     SPECS[15],
+    SPECS[16],
     OptSpec {
         long: "help",
         short: Some(b'h'),

@@ -22,7 +22,7 @@ const OUTPUT_VAL: i32 = 257;
 const SYNC_VAL: i32 = 258;
 const TOTAL_VAL: i32 = 259;
 
-const SPECS: [OptSpec<'static>; 16] = [
+const SPECS: [OptSpec<'static>; 18] = [
     OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
     OptSpec { long: "block-size", short: Some(b'B'), arg_kind: OptArgKind::Required, val: b'B' as i32 },
     OptSpec { long: "human-readable", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
@@ -30,12 +30,14 @@ const SPECS: [OptSpec<'static>; 16] = [
     OptSpec { long: "inodes", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
     OptSpec { long: "", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
     OptSpec { long: "local", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
+    OptSpec { long: "", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
     OptSpec { long: "no-sync", short: None, arg_kind: OptArgKind::None, val: NO_SYNC_VAL },
     OptSpec { long: "output", short: None, arg_kind: OptArgKind::Optional, val: OUTPUT_VAL },
     OptSpec { long: "portability", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
     OptSpec { long: "sync", short: None, arg_kind: OptArgKind::None, val: SYNC_VAL },
     OptSpec { long: "total", short: None, arg_kind: OptArgKind::None, val: TOTAL_VAL },
     OptSpec { long: "type", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
+    OptSpec { long: "", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b't' as i32 },
     OptSpec { long: "print-type", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
     OptSpec { long: "exclude-type", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
     OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
@@ -423,6 +425,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'i' as i32 => inodes_mode = true,
                 x if x == b'k' as i32 => {
                     block_size = 1024;
+                    human_1024 = false;
+                    human_1000 = false;
+                }
+                x if x == b'm' as i32 => {
+                    block_size = 1024 * 1024;
                     human_1024 = false;
                     human_1000 = false;
                 }

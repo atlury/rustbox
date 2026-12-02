@@ -130,6 +130,12 @@ fn builtin_id_by_name(name: &[u8]) -> Option<u8> {
     BUILTINS.iter().find(|&&(n, _)| n == name).map(|&(_, id)| id)
 }
 
+fn builtin_name_by_id(id: u8) -> Option<&'static [u8]> {
+    BUILTINS.iter().find(|&&(_, bid)| bid == id).map(|&(n, _)| n)
+}
+
+const DEFAULT_MACRO_SEQUENCE: &[u8] = br"\$\({[^}]*}\|[0-9][0-9]+\)";
+
 const DBG_A: u16 = 1 << 0;
 const DBG_E: u16 = 1 << 1;
 const DBG_Q: u16 = 1 << 2;
@@ -173,7 +179,17 @@ pub struct M4Options {
     pub prefix_builtins: bool,
     pub traditional: bool,
     pub fatal_warnings: bool,
+    pub fatal_warnings_stop: bool,
+    pub suppress_warnings: bool,
     pub synclines: bool,
+    pub arglength: usize,
+    pub nesting_limit: Option<usize>,
+    pub word_regexp: Option<Vec<u8>>,
+    pub warn_macro_sequence: Option<Vec<u8>>,
+    pub regex_syntax: Option<RegexSyntax>,
+    pub debug_file: Option<Option<Vec<u8>>>,
+    pub freeze_state: Option<Vec<u8>>,
+    pub reload_state: Option<Vec<u8>>,
     pub debug_specs: Vec<Vec<u8>>,
     pub include_dirs: Vec<Vec<u8>>,
     pub defines: Vec<(Vec<u8>, Vec<u8>)>,
@@ -196,7 +212,16 @@ struct M4State {
     debug_flags: u16,
     trace_all: bool,
     fatal_warnings: bool,
+    fatal_warnings_stop: bool,
+    suppress_warnings: bool,
     synclines: bool,
+    arglength: usize,
+    nesting_limit: usize,
+    word_regexp: Option<CompiledRegex>,
+    macro_sequence: Option<CompiledRegex>,
+    regex_syntax: RegexSyntax,
+    debug_file: Option<Option<Vec<u8>>>,
+    debug_buf: Vec<u8>,
     program_name: Vec<u8>,
     include_dirs: Vec<Vec<u8>>,
     virtual_root: Vec<u8>,
@@ -227,13 +252,37 @@ impl M4State {
         for spec in &opts.debug_specs {
             debug_flags = apply_debug_flags(debug_flags, spec, DBG_DEFAULT);
         }
+        let regex_syntax = opts.regex_syntax.unwrap_or(RegexSyntax::GnuDefault);
+        let word_regexp = opts.word_regexp.as_deref().and_then(|pat| {
+            if pat.is_empty() || pat == b"[_a-zA-Z][_a-zA-Z0-9]*" {
+                None
+            } else {
+                compile_regex(pat, regex_syntax).ok()
+            }
+        });
+        let macro_sequence = opts.warn_macro_sequence.as_deref().and_then(|pat| {
+            if pat.is_empty() {
+                None
+            } else {
+                compile_regex(pat, regex_syntax).ok()
+            }
+        });
         let mut s = Self {
             macros: BTreeMap::new(),
             traced: BTreeMap::new(),
             debug_flags,
             trace_all: (debug_flags & DBG_T) != 0,
             fatal_warnings: opts.fatal_warnings,
+            fatal_warnings_stop: opts.fatal_warnings_stop,
+            suppress_warnings: opts.suppress_warnings,
             synclines: opts.synclines,
+            arglength: opts.arglength,
+            nesting_limit: opts.nesting_limit.unwrap_or(1024),
+            word_regexp,
+            macro_sequence,
+            regex_syntax,
+            debug_file: opts.debug_file.clone(),
+            debug_buf: Vec::new(),
             program_name: if opts.program_name.is_empty() {
                 b"m4".to_vec()
             } else {
@@ -356,6 +405,7 @@ impl M4State {
     }
 
     fn warn(&mut self, sys: &mut dyn Sys, msg: &[u8]) {
+        let _ = self.suppress_warnings;
         let mut line = Vec::new();
         line.extend_from_slice(b"m4:");
         line.extend_from_slice(self.current_file());
@@ -365,6 +415,51 @@ impl M4State {
         emit_stderr(sys, &line);
         if self.fatal_warnings && self.warning_exit.is_none() {
             self.warning_exit = Some(1);
+        }
+        if self.fatal_warnings_stop && self.exit_requested.is_none() {
+            self.exit_requested = Some(1);
+        }
+    }
+
+    fn check_macro_sequence(&mut self, sys: &mut dyn Sys, name: &[u8], text: &[u8]) {
+        let Some(re) = self.macro_sequence.clone() else {
+            return;
+        };
+        let mut off = 0usize;
+        while off <= text.len() {
+            let Some((s, e, _)) = re.find_next_captures(text, off, true) else {
+                break;
+            };
+            if s == e {
+                off += 1;
+                continue;
+            }
+            let seq = String::from_utf8_lossy(&text[s..e]);
+            let nm = String::from_utf8_lossy(name);
+            let msg = format!("Warning: definition of `{nm}' contains sequence `{seq}'");
+            self.warn(sys, msg.as_bytes());
+            off = e;
+        }
+    }
+
+    fn flush_debug_file(&mut self, sys: &mut dyn Sys) {
+        if self.debug_buf.is_empty() {
+            return;
+        }
+        if let Some(Some(ref path)) = self.debug_file {
+            if let Ok(fd) = sys.open_write_target(path, true) {
+                let _ = sys.write_fd(fd, &self.debug_buf);
+                let _ = sys.close_fd(fd);
+            }
+        }
+        self.debug_buf.clear();
+    }
+
+    fn emit_debug(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
+        match &self.debug_file {
+            None => emit_stderr(sys, bytes),
+            Some(None) => {}
+            Some(Some(_)) => self.debug_buf.extend_from_slice(bytes),
         }
     }
 
@@ -520,6 +615,21 @@ impl M4State {
         self.starts_at(&ec)
     }
 
+    fn peek_window(&mut self, max_len: usize) -> Vec<u8> {
+        self.pop_finished();
+        let mut buf = Vec::new();
+        for ch in self.chunks.iter().rev() {
+            let rem = &ch.bytes[ch.pos..];
+            let need = max_len.saturating_sub(buf.len());
+            if need == 0 {
+                break;
+            }
+            let take = rem.len().min(need);
+            buf.extend_from_slice(&rem[..take]);
+        }
+        buf
+    }
+
     fn consume_n(&mut self, n: usize, out: Option<&mut Vec<u8>>) {
         match out {
             Some(buf) => {
@@ -664,6 +774,30 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
     None
 }
 
+fn try_scan_word_regexp(state: &mut M4State) -> Option<(Vec<u8>, Vec<u8>)> {
+    let re = state.word_regexp.as_ref()?.clone();
+    let view = state.peek_window(512);
+    if view.is_empty() {
+        return None;
+    }
+    let (mlen, g1) = re.match_anchored_expr(&view)?;
+    if mlen == 0 {
+        return None;
+    }
+    let orig = view[..mlen].to_vec();
+    state.consume_n(mlen, None);
+    let key = if let Some((gs, ge)) = g1 {
+        if ge <= mlen && gs <= ge {
+            orig[gs..ge].to_vec()
+        } else {
+            orig.clone()
+        }
+    } else {
+        orig.clone()
+    };
+    Some((orig, key))
+}
+
 fn scan_ident_into(state: &mut M4State, ident: &mut Vec<u8>) {
     ident.clear();
     state.pop_finished();
@@ -766,7 +900,19 @@ fn collect_args_stream(
             cur.push(state.next_byte().unwrap_or(b));
             continue;
         }
-        if is_ident_start(b) {
+        if state.word_regexp.is_some() {
+            if let Some((orig, key)) = try_scan_word_regexp(state) {
+                if state.macros.contains_key(key.as_slice()) {
+                    expand_macro_invocation(state, sys, out, &key);
+                    if state.exit_requested.is_some() {
+                        return Some(args);
+                    }
+                } else {
+                    cur.extend_from_slice(&orig);
+                }
+                continue;
+            }
+        } else if is_ident_start(b) {
             scan_ident_into(state, &mut ident_buf);
             if state.macros.contains_key(ident_buf.as_slice()) {
                 expand_macro_invocation(state, sys, out, &ident_buf);
@@ -1440,7 +1586,10 @@ fn eval_builtin(
         B_DEFINE => {
             let def = match decode_builtin_token(a1) {
                 Some(bid) => MacroDef::Builtin(bid),
-                None => MacroDef::User(a1.to_vec()),
+                None => {
+                    state.check_macro_sequence(sys, a0, a1);
+                    MacroDef::User(a1.to_vec())
+                }
             };
             state.define(a0.to_vec(), def);
             (Vec::new(), None)
@@ -1448,7 +1597,10 @@ fn eval_builtin(
         B_PUSHDEF => {
             let def = match decode_builtin_token(a1) {
                 Some(bid) => MacroDef::Builtin(bid),
-                None => MacroDef::User(a1.to_vec()),
+                None => {
+                    state.check_macro_sequence(sys, a0, a1);
+                    MacroDef::User(a1.to_vec())
+                }
             };
             state.pushdef(a0.to_vec(), def);
             (Vec::new(), None)
@@ -1566,7 +1718,7 @@ fn eval_builtin(
         }
         B_REGEXP => {
             if !state.regex_cache.contains_key(a1) {
-                let Ok(compiled) = compile_regex(a1, RegexSyntax::GnuDefault) else {
+                let Ok(compiled) = compile_regex(a1, state.regex_syntax) else {
                     return (Vec::new(), None);
                 };
                 state.regex_cache.insert(a1.to_vec(), compiled);
@@ -1593,7 +1745,7 @@ fn eval_builtin(
         }
         B_PATSUBST => {
             if !state.regex_cache.contains_key(a1) {
-                let Ok(compiled) = compile_regex(a1, RegexSyntax::GnuDefault) else {
+                let Ok(compiled) = compile_regex(a1, state.regex_syntax) else {
                     return (a0.to_vec(), None);
                 };
                 state.regex_cache.insert(a1.to_vec(), compiled);
@@ -1840,7 +1992,26 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_DEBUGFILE => (Vec::new(), None),
+        B_DEBUGFILE => {
+            state.flush_debug_file(sys);
+            if args.is_empty() {
+                state.debug_file = None;
+            } else if a0.is_empty() {
+                state.debug_file = Some(None);
+            } else {
+                match sys.open_create_mode(a0, 0o666, true, false) {
+                    Ok(fd) => {
+                        let _ = sys.close_fd(fd);
+                        state.debug_file = Some(Some(a0.to_vec()));
+                    }
+                    Err(_) => {
+                        let msg = format!("cannot set debug file `{}'", String::from_utf8_lossy(a0));
+                        state.warn(sys, msg.as_bytes());
+                    }
+                }
+            }
+            (Vec::new(), None)
+        }
         B_TRACEON => {
             if args.is_empty() {
                 state.trace_all = true;
@@ -1903,8 +2074,17 @@ fn eat_to_newline(state: &mut M4State) {
     }
 }
 
+fn push_trace_slice(tr: &mut Vec<u8>, data: &[u8], arglength: usize) {
+    if arglength > 0 && data.len() > arglength {
+        tr.extend_from_slice(&data[..arglength]);
+        tr.extend_from_slice(b"...");
+    } else {
+        tr.extend_from_slice(data);
+    }
+}
+
 fn emit_trace(
-    state: &M4State,
+    state: &mut M4State,
     sys: &mut dyn Sys,
     depth: usize,
     ident: &[u8],
@@ -1930,10 +2110,10 @@ fn emit_trace(
                 }
                 if (state.debug_flags & DBG_Q) != 0 {
                     tr.extend_from_slice(&state.lquote);
-                    tr.extend_from_slice(arg);
+                    push_trace_slice(&mut tr, arg, state.arglength);
                     tr.extend_from_slice(&state.rquote);
                 } else {
-                    tr.extend_from_slice(arg);
+                    push_trace_slice(&mut tr, arg, state.arglength);
                 }
             }
             tr.push(b')');
@@ -1944,15 +2124,15 @@ fn emit_trace(
             tr.extend_from_slice(b" -> ");
             if (state.debug_flags & DBG_Q) != 0 {
                 tr.extend_from_slice(&state.lquote);
-                tr.extend_from_slice(exp);
+                push_trace_slice(&mut tr, exp, state.arglength);
                 tr.extend_from_slice(&state.rquote);
             } else {
-                tr.extend_from_slice(exp);
+                push_trace_slice(&mut tr, exp, state.arglength);
             }
         }
     }
     tr.push(b'\n');
-    emit_stderr(sys, &tr);
+    state.emit_debug(sys, &tr);
 }
 
 fn expand_macro_invocation(
@@ -2006,6 +2186,22 @@ fn expand_macro_invocation(
         Some((state.call_file.clone(), state.call_line))
     };
     state.depth += 1;
+    if state.nesting_limit > 0 && state.depth > state.nesting_limit {
+        let mut msg = b"m4:".to_vec();
+        msg.extend_from_slice(state.current_file());
+        msg.extend_from_slice(
+            format!(
+                ":{}: recursion limit of {} exceeded, use -L<N> to change it\n",
+                state.current_line(),
+                state.nesting_limit
+            )
+            .as_bytes(),
+        );
+        emit_stderr(sys, &msg);
+        state.exit_requested = Some(1);
+        state.depth -= 1;
+        return;
+    }
     let args = if has_paren {
         collect_args_stream(state, sys, out).unwrap_or_default()
     } else {
@@ -2111,6 +2307,21 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             }
             continue;
         }
+        if state.word_regexp.is_some() {
+            if let Some((orig, key)) = try_scan_word_regexp(state) {
+                if state.macros.contains_key(key.as_slice()) {
+                    expand_macro_invocation(state, sys, out, &key);
+                } else {
+                    state.emit_bytes(out, &orig);
+                }
+                continue;
+            }
+            if let Some(ch) = state.next_byte() {
+                let one = [ch];
+                state.emit_bytes(out, &one);
+            }
+            continue;
+        }
         if is_ident_start(b) {
             scan_ident_into(state, &mut ident_buf);
             if state.macros.contains_key(ident_buf.as_slice()) {
@@ -2184,17 +2395,300 @@ pub fn eval_m4_files(
             }
         }
     }
+    state.flush_debug_file(sys);
     let exit_code = state.exit_requested.or(state.warning_exit).unwrap_or(0);
     Ok((out, exit_code))
+}
+
+fn produce_frozen_state(state: &M4State, sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"# This is a frozen state file generated by GNU M4 1.4.21\nV1\n");
+    if state.lquote != b"`" || state.rquote != b"'" {
+        buf.extend_from_slice(format!("Q{},{}\n", state.lquote.len(), state.rquote.len()).as_bytes());
+        buf.extend_from_slice(&state.lquote);
+        buf.extend_from_slice(&state.rquote);
+        buf.push(b'\n');
+    }
+    if state.bcom != b"#" || state.ecom != b"\n" {
+        buf.extend_from_slice(format!("C{},{}\n", state.bcom.len(), state.ecom.len()).as_bytes());
+        buf.extend_from_slice(&state.bcom);
+        buf.extend_from_slice(&state.ecom);
+        buf.push(b'\n');
+    }
+    for (name, stack) in &state.macros {
+        for def in stack {
+            match def {
+                MacroDef::User(text) => {
+                    buf.extend_from_slice(
+                        format!("T{},{}\n", name.len(), text.len()).as_bytes(),
+                    );
+                    buf.extend_from_slice(name);
+                    buf.extend_from_slice(text);
+                    buf.push(b'\n');
+                }
+                MacroDef::Builtin(bid) => {
+                    if let Some(bname) = builtin_name_by_id(*bid) {
+                        buf.extend_from_slice(
+                            format!("F{},{}\n", name.len(), bname.len()).as_bytes(),
+                        );
+                        buf.extend_from_slice(name);
+                        buf.extend_from_slice(bname);
+                        buf.push(b'\n');
+                    }
+                }
+            }
+        }
+    }
+    for (&divnum, data) in &state.diversions {
+        if divnum > 0 && !data.is_empty() {
+            buf.extend_from_slice(format!("D{divnum},{}\n", data.len()).as_bytes());
+            buf.extend_from_slice(data);
+            buf.push(b'\n');
+        }
+    }
+    buf.extend_from_slice(b"# End of frozen state file\n");
+    let fd = sys.open_create_mode(path, 0o666, true, false).map_err(|_| 1)?;
+    let wr = sys.write_fd(fd, &buf);
+    let cl = sys.close_fd(fd);
+    if wr.is_err() || cl.is_err() {
+        return Err(1);
+    }
+    Ok(())
+}
+
+fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
+    let mut data = sys.read_file(path);
+    if data.is_err() && !path.starts_with(b"/") {
+        for dir in &state.include_dirs {
+            let mut cand = dir.clone();
+            if !cand.ends_with(b"/") {
+                cand.push(b'/');
+            }
+            cand.extend_from_slice(path);
+            if let Ok(d) = sys.read_file(&cand) {
+                data = Ok(d);
+                break;
+            }
+        }
+    }
+    let bytes = match data {
+        Ok(b) => b,
+        Err(_) => {
+            let msg = format!("m4: cannot open {}\n", String::from_utf8_lossy(path));
+            emit_stderr(sys, msg.as_bytes());
+            return Err(1);
+        }
+    };
+
+    let mut pos = 0usize;
+    let skip_directives = |p: &mut usize| {
+        while *p < bytes.len() {
+            if bytes[*p] == b'\n' {
+                *p += 1;
+            } else if bytes[*p] == b'#' {
+                while *p < bytes.len() && bytes[*p] != b'\n' {
+                    *p += 1;
+                }
+                if *p < bytes.len() && bytes[*p] == b'\n' {
+                    *p += 1;
+                }
+            } else {
+                break;
+            }
+        }
+    };
+    let parse_u = |p: &mut usize| -> Option<usize> {
+        let s = *p;
+        let mut v = 0usize;
+        while *p < bytes.len() && bytes[*p].is_ascii_digit() {
+            v = v.checked_mul(10)?.checked_add((bytes[*p] - b'0') as usize)?;
+            *p += 1;
+        }
+        if *p == s { None } else { Some(v) }
+    };
+    let parse_i = |p: &mut usize| -> Option<i32> {
+        let neg = if *p < bytes.len() && bytes[*p] == b'-' {
+            *p += 1;
+            true
+        } else {
+            false
+        };
+        let u = parse_u(p)?;
+        let v = i32::try_from(u).ok()?;
+        Some(if neg { -v } else { v })
+    };
+
+    skip_directives(&mut pos);
+    if bytes.get(pos) != Some(&b'V') {
+        emit_stderr(sys, b"m4: ill-formed frozen file, version directive expected\n");
+        return Err(1);
+    }
+    pos += 1;
+    let Some(ver) = parse_u(&mut pos) else {
+        emit_stderr(sys, b"m4: ill-formed frozen file, version directive expected\n");
+        return Err(1);
+    };
+    if ver > 1 {
+        let msg = format!("m4: frozen file version {ver} greater than max supported of 1\n");
+        emit_stderr(sys, msg.as_bytes());
+        return Err(63);
+    }
+    if ver < 1 || bytes.get(pos) != Some(&b'\n') {
+        emit_stderr(sys, b"m4: ill-formed frozen file, version directive expected\n");
+        return Err(1);
+    }
+    pos += 1;
+
+    state.macros.clear();
+
+    loop {
+        skip_directives(&mut pos);
+        if pos >= bytes.len() {
+            break;
+        }
+        let op = bytes[pos];
+        pos += 1;
+        if !matches!(op, b'C' | b'D' | b'F' | b'T' | b'Q') {
+            emit_stderr(sys, b"m4: ill-formed frozen file\n");
+            return Err(1);
+        }
+        let n0 = if op == b'D' {
+            parse_i(&mut pos)
+        } else {
+            parse_u(&mut pos).and_then(|u| i32::try_from(u).ok())
+        };
+        let Some(n0) = n0 else {
+            emit_stderr(sys, b"m4: ill-formed frozen file\n");
+            return Err(1);
+        };
+        if bytes.get(pos) != Some(&b',') {
+            emit_stderr(sys, b"m4: ill-formed frozen file\n");
+            return Err(1);
+        }
+        pos += 1;
+        let Some(n1) = parse_u(&mut pos) else {
+            emit_stderr(sys, b"m4: ill-formed frozen file\n");
+            return Err(1);
+        };
+        if bytes.get(pos) != Some(&b'\n') {
+            emit_stderr(sys, b"m4: ill-formed frozen file\n");
+            return Err(1);
+        }
+        pos += 1;
+
+        let s0 = if op == b'D' {
+            Vec::new()
+        } else {
+            let Ok(u0) = usize::try_from(n0) else {
+                emit_stderr(sys, b"m4: ill-formed frozen file\n");
+                return Err(1);
+            };
+            if pos + u0 > bytes.len() {
+                emit_stderr(sys, b"m4: premature end of frozen file\n");
+                return Err(1);
+            }
+            let v = bytes[pos..pos + u0].to_vec();
+            pos += u0;
+            v
+        };
+        if pos + n1 > bytes.len() {
+            emit_stderr(sys, b"m4: premature end of frozen file\n");
+            return Err(1);
+        }
+        let s1 = bytes[pos..pos + n1].to_vec();
+        pos += n1;
+        if bytes.get(pos) != Some(&b'\n') {
+            emit_stderr(sys, b"m4: expecting line feed in frozen file\n");
+            return Err(1);
+        }
+        pos += 1;
+
+        match op {
+            b'Q' => {
+                state.lquote = s0;
+                state.rquote = s1;
+            }
+            b'C' => {
+                state.bcom = s0;
+                state.ecom = s1;
+            }
+            b'T' => {
+                state.check_macro_sequence(sys, &s0, &s1);
+                state.pushdef(s0, MacroDef::User(s1));
+            }
+            b'F' => {
+                if let Some(bid) = builtin_id_by_name(&s1) {
+                    state.pushdef(s0, MacroDef::Builtin(bid));
+                }
+            }
+            b'D' => {
+                state.cur_div = n0;
+                if n0 >= 0 && !s1.is_empty() {
+                    state.diversions.entry(n0).or_default().extend_from_slice(&s1);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn parse_m4_regex_syntax(name: &[u8]) -> Option<RegexSyntax> {
+    if name.eq_ignore_ascii_case(b"emacs")
+        || name.eq_ignore_ascii_case(b"gnu")
+        || name.eq_ignore_ascii_case(b"gnu-m4")
+        || name.eq_ignore_ascii_case(b"default")
+    {
+        Some(RegexSyntax::GnuDefault)
+    } else if name.eq_ignore_ascii_case(b"extended")
+        || name.eq_ignore_ascii_case(b"posix-extended")
+        || name.eq_ignore_ascii_case(b"ere")
+        || name.eq_ignore_ascii_case(b"egrep")
+        || name.eq_ignore_ascii_case(b"posix-egrep")
+        || name.eq_ignore_ascii_case(b"awk")
+        || name.eq_ignore_ascii_case(b"gnu-awk")
+        || name.eq_ignore_ascii_case(b"posix-awk")
+    {
+        Some(RegexSyntax::PosixExtended)
+    } else if name.eq_ignore_ascii_case(b"basic")
+        || name.eq_ignore_ascii_case(b"posix-basic")
+        || name.eq_ignore_ascii_case(b"bre")
+        || name.eq_ignore_ascii_case(b"grep")
+        || name.eq_ignore_ascii_case(b"sed")
+        || name.eq_ignore_ascii_case(b"ed")
+    {
+        Some(RegexSyntax::PosixBasic)
+    } else if name.eq_ignore_ascii_case(b"perl") || name.eq_ignore_ascii_case(b"pcre") {
+        Some(RegexSyntax::Perl)
+    } else {
+        None
+    }
 }
 
 enum CliAction {
     Define(Vec<u8>, Vec<u8>),
     Undefine(Vec<u8>),
     Trace(Vec<u8>),
+    Synclines,
     IncludeDir(Vec<u8>),
     DebugSpec(Vec<u8>),
+    DebugFile(Option<Vec<u8>>),
     File(Vec<u8>),
+}
+
+fn m4_take_req<'a>(
+    eq_val: Option<&'a [u8]>,
+    args: &[&'a [u8]],
+    idx: &mut usize,
+) -> Option<&'a [u8]> {
+    if let Some(v) = eq_val {
+        Some(v)
+    } else if *idx + 1 < args.len() {
+        *idx += 1;
+        Some(args[*idx])
+    } else {
+        None
+    }
 }
 
 pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
@@ -2206,6 +2700,29 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut actions: Vec<CliAction> = Vec::new();
     let mut i = 1usize;
     let mut end_opts = false;
+
+    let missing_arg_long = |sys: &mut dyn Sys, flag: &[u8]| -> i32 {
+        let mut msg = Vec::new();
+        msg.extend_from_slice(prog);
+        msg.extend_from_slice(b": option '");
+        msg.extend_from_slice(flag);
+        msg.extend_from_slice(b"' requires an argument\nTry `");
+        msg.extend_from_slice(prog);
+        msg.extend_from_slice(b" --help' for more information.\n");
+        emit_stderr(sys, &msg);
+        1
+    };
+    let missing_arg_short = |sys: &mut dyn Sys, ch: u8| -> i32 {
+        let mut msg = Vec::new();
+        msg.extend_from_slice(prog);
+        msg.extend_from_slice(b": option requires an argument -- '");
+        msg.push(ch);
+        msg.extend_from_slice(b"'\nTry `");
+        msg.extend_from_slice(prog);
+        msg.extend_from_slice(b" --help' for more information.\n");
+        emit_stderr(sys, &msg);
+        1
+    };
 
     while i < args.len() {
         let a = args[i];
@@ -2247,137 +2764,263 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             return finish_stdout(sys, prog, 0, 1);
         }
-        if !end_opts && (a == b"-P" || a == b"--prefix-builtins") {
-            opts.prefix_builtins = true;
-        } else if !end_opts && (a == b"-g" || a == b"--gnu") {
-            opts.traditional = false;
-        } else if !end_opts && (a == b"-G" || a == b"--traditional") {
-            opts.traditional = true;
-        } else if !end_opts && (a == b"-E" || a == b"--fatal-warnings") {
-            opts.fatal_warnings = true;
-        } else if !end_opts && (a == b"-s" || a == b"--synclines") {
-            opts.synclines = true;
-        } else if !end_opts
-            && matches!(
-                a,
-                b"-Q" | b"--quiet" | b"--silent" | b"-i" | b"--interactive" | b"-b" | b"--batch" | b"-e"
-            )
-        {
-            // accepted compatibility flag
-        } else if !end_opts && (a == b"-d" || a == b"--debug") {
-            actions.push(CliAction::DebugSpec(Vec::new()));
-        } else if !end_opts && a.starts_with(b"-d") {
-            actions.push(CliAction::DebugSpec(a[2..].to_vec()));
-        } else if !end_opts && a.starts_with(b"--debug=") {
-            actions.push(CliAction::DebugSpec(a[b"--debug=".len()..].to_vec()));
-        } else if !end_opts && (a == b"--debugfile" || a.starts_with(b"--debugfile=")) {
-            if a == b"--debugfile" && i + 1 < args.len() {
-                i += 1;
-            }
-        } else if !end_opts
-            && (a.starts_with(b"-l")
-                || a.starts_with(b"-L")
-                || a.starts_with(b"-o")
-                || a.starts_with(b"-H")
-                || a.starts_with(b"-B")
-                || a.starts_with(b"-S")
-                || a.starts_with(b"-T")
-                || a == b"--arglength"
-                || a == b"--nesting-limit"
-                || a == b"--error-output"
-                || a == b"--hashsize"
-                || a.starts_with(b"--arglength=")
-                || a.starts_with(b"--nesting-limit=")
-                || a.starts_with(b"--error-output=")
-                || a.starts_with(b"--hashsize="))
-        {
-            if (a.len() == 2 && a.starts_with(b"-"))
-                || matches!(a, b"--arglength" | b"--nesting-limit" | b"--error-output" | b"--hashsize")
-            {
-                if i + 1 < args.len() {
-                    i += 1;
+        if !end_opts && a.starts_with(b"--") {
+            let (flag, eq_val) = match a.iter().position(|&b| b == b'=') {
+                Some(p) => (&a[..p], Some(&a[p + 1..])),
+                None => (a, None),
+            };
+            match flag {
+                b"--prefix-builtins" => opts.prefix_builtins = true,
+                b"--gnu" => opts.traditional = false,
+                b"--traditional" => opts.traditional = true,
+                b"--fatal-warnings" => {
+                    if !opts.fatal_warnings {
+                        opts.fatal_warnings = true;
+                    } else {
+                        opts.fatal_warnings_stop = true;
+                    }
+                }
+                b"--synclines" => actions.push(CliAction::Synclines),
+                b"--quiet" | b"--silent" => opts.suppress_warnings = true,
+                b"--interactive" | b"--batch" => {}
+                b"--debug" => {
+                    actions.push(CliAction::DebugSpec(eq_val.unwrap_or(b"").to_vec()));
+                }
+                b"--debugfile" => {
+                    actions.push(CliAction::DebugFile(eq_val.map(|v| v.to_vec())));
+                }
+                b"--error-output" => {
+                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    actions.push(CliAction::DebugFile(Some(v.to_vec())));
+                }
+                b"--arglength" => {
+                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    let n = parse_m4_i32(v).unwrap_or(0);
+                    opts.arglength = if n > 0 { n as usize } else { 0 };
+                }
+                b"--nesting-limit" => {
+                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    let n = parse_m4_i32(v).unwrap_or(0);
+                    opts.nesting_limit = Some(if n > 0 { n as usize } else { 0 });
+                }
+                b"--hashsize" | b"--diversions" => {
+                    if m4_take_req(eq_val, args, &mut i).is_none() {
+                        return missing_arg_long(sys, flag);
+                    }
+                }
+                b"--trace" => {
+                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    actions.push(CliAction::Trace(v.to_vec()));
+                }
+                b"--define" => {
+                    let Some(spec) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    if let Some(eq) = spec.iter().position(|&c| c == b'=') {
+                        actions.push(CliAction::Define(
+                            spec[..eq].to_vec(),
+                            spec[eq + 1..].to_vec(),
+                        ));
+                    } else {
+                        actions.push(CliAction::Define(spec.to_vec(), Vec::new()));
+                    }
+                }
+                b"--undefine" => {
+                    let Some(spec) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    actions.push(CliAction::Undefine(spec.to_vec()));
+                }
+                b"--include" => {
+                    let Some(dir) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    actions.push(CliAction::IncludeDir(dir.to_vec()));
+                }
+                b"--freeze-state" => {
+                    let Some(f) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    opts.freeze_state = Some(f.to_vec());
+                }
+                b"--reload-state" => {
+                    let Some(f) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    opts.reload_state = Some(f.to_vec());
+                }
+                b"--word-regexp" => {
+                    let Some(re) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    opts.word_regexp = Some(re.to_vec());
+                }
+                b"--warn-macro-sequence" => {
+                    let re = eq_val.unwrap_or(DEFAULT_MACRO_SEQUENCE);
+                    opts.warn_macro_sequence = Some(re.to_vec());
+                }
+                b"--regexp-syntax" => {
+                    let Some(syn) = m4_take_req(eq_val, args, &mut i) else {
+                        return missing_arg_long(sys, flag);
+                    };
+                    let Some(parsed_syn) = parse_m4_regex_syntax(syn) else {
+                        let msg = format!(
+                            "{}: unknown regexp syntax '{}'\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(syn)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    };
+                    opts.regex_syntax = Some(parsed_syn);
+                }
+                _ => {
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(prog);
+                    msg.extend_from_slice(b": unrecognized option '");
+                    msg.extend_from_slice(a);
+                    msg.extend_from_slice(b"'\nTry `");
+                    msg.extend_from_slice(prog);
+                    msg.extend_from_slice(b" --help' for more information.\n");
+                    emit_stderr(sys, &msg);
+                    return 1;
                 }
             }
-        } else if !end_opts && (a.starts_with(b"-t") || a == b"--trace" || a.starts_with(b"--trace=")) {
-            let sym = if let Some(rest) = a.strip_prefix(b"--trace=") {
-                rest
-            } else if a == b"--trace" || a == b"-t" {
-                if i + 1 < args.len() {
-                    i += 1;
-                    args[i]
-                } else {
-                    b""
+            i += 1;
+            continue;
+        }
+        if !end_opts && a.len() > 1 && a[0] == b'-' {
+            let mut k = 1usize;
+            while k < a.len() {
+                let ch = a[k];
+                match ch {
+                    b'P' => opts.prefix_builtins = true,
+                    b'g' => opts.traditional = false,
+                    b'G' => opts.traditional = true,
+                    b'E' => {
+                        if !opts.fatal_warnings {
+                            opts.fatal_warnings = true;
+                        } else {
+                            opts.fatal_warnings_stop = true;
+                        }
+                    }
+                    b's' => actions.push(CliAction::Synclines),
+                    b'Q' => opts.suppress_warnings = true,
+                    b'i' | b'e' | b'b' => {}
+                    b'd' => {
+                        let spec = if k + 1 < a.len() { &a[k + 1..] } else { b"" };
+                        actions.push(CliAction::DebugSpec(spec.to_vec()));
+                        break;
+                    }
+                    b'D' | b'U' | b'I' | b'F' | b'R' | b'W' | b'N' | b't' | b'l' | b'L'
+                    | b'o' | b'H' | b'B' | b'S' | b'T' => {
+                        let val = if k + 1 < a.len() {
+                            &a[k + 1..]
+                        } else if i + 1 < args.len() {
+                            i += 1;
+                            args[i]
+                        } else {
+                            return missing_arg_short(sys, ch);
+                        };
+                        match ch {
+                            b'D' => {
+                                if let Some(eq) = val.iter().position(|&c| c == b'=') {
+                                    actions.push(CliAction::Define(
+                                        val[..eq].to_vec(),
+                                        val[eq + 1..].to_vec(),
+                                    ));
+                                } else {
+                                    actions.push(CliAction::Define(val.to_vec(), Vec::new()));
+                                }
+                            }
+                            b'U' => actions.push(CliAction::Undefine(val.to_vec())),
+                            b'I' => actions.push(CliAction::IncludeDir(val.to_vec())),
+                            b'F' => opts.freeze_state = Some(val.to_vec()),
+                            b'R' => opts.reload_state = Some(val.to_vec()),
+                            b'W' => opts.word_regexp = Some(val.to_vec()),
+                            b't' => actions.push(CliAction::Trace(val.to_vec())),
+                            b'l' => {
+                                let n = parse_m4_i32(val).unwrap_or(0);
+                                opts.arglength = if n > 0 { n as usize } else { 0 };
+                            }
+                            b'L' => {
+                                let n = parse_m4_i32(val).unwrap_or(0);
+                                opts.nesting_limit = Some(if n > 0 { n as usize } else { 0 });
+                            }
+                            b'o' => {
+                                actions.push(CliAction::DebugFile(Some(val.to_vec())));
+                            }
+                            _ => {}
+                        }
+                        break;
+                    }
+                    other => {
+                        let mut msg = Vec::new();
+                        msg.extend_from_slice(prog);
+                        msg.extend_from_slice(b": invalid option -- '");
+                        msg.push(other);
+                        msg.extend_from_slice(b"'\nTry `");
+                        msg.extend_from_slice(prog);
+                        msg.extend_from_slice(b" --help' for more information.\n");
+                        emit_stderr(sys, &msg);
+                        return 1;
+                    }
                 }
-            } else {
-                &a[2..]
-            };
-            actions.push(CliAction::Trace(sym.to_vec()));
-        } else if !end_opts && a.starts_with(b"-D") {
-            let spec = if a.len() > 2 {
-                &a[2..]
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
-            } else {
-                b""
-            };
-            if let Some(eq) = spec.iter().position(|&c| c == b'=') {
-                actions.push(CliAction::Define(
-                    spec[..eq].to_vec(),
-                    spec[eq + 1..].to_vec(),
-                ));
-            } else {
-                actions.push(CliAction::Define(spec.to_vec(), Vec::new()));
+                k += 1;
             }
-        } else if !end_opts && a.starts_with(b"-U") {
-            let spec = if a.len() > 2 {
-                &a[2..]
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
-            } else {
-                b""
-            };
-            actions.push(CliAction::Undefine(spec.to_vec()));
-        } else if !end_opts && (a.starts_with(b"-I") || a.starts_with(b"--include=")) {
-            let dir = if let Some(rest) = a.strip_prefix(b"--include=") {
-                rest
-            } else if a.len() > 2 {
-                &a[2..]
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
-            } else {
-                b""
-            };
-            actions.push(CliAction::IncludeDir(dir.to_vec()));
-        } else if !end_opts && a.starts_with(b"--") {
-            let mut msg = Vec::new();
-            msg.extend_from_slice(prog);
-            msg.extend_from_slice(b": unrecognized option '");
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"'\nTry `");
-            msg.extend_from_slice(prog);
-            msg.extend_from_slice(b" --help' for more information.\n");
-            emit_stderr(sys, &msg);
-            return 1;
-        } else if !end_opts && a.len() > 1 && a[0] == b'-' {
-            let mut msg = Vec::new();
-            msg.extend_from_slice(prog);
-            msg.extend_from_slice(b": invalid option -- '");
-            msg.push(a[1]);
-            msg.extend_from_slice(b"'\nTry `");
-            msg.extend_from_slice(prog);
-            msg.extend_from_slice(b" --help' for more information.\n");
-            emit_stderr(sys, &msg);
-            return 1;
         } else {
             actions.push(CliAction::File(a.to_vec()));
         }
         i += 1;
     }
 
+    if let Some(m4path) = sys.env_var(b"M4PATH") {
+        for dir in m4path.split(|&b| b == b':') {
+            if !dir.is_empty() {
+                opts.include_dirs.push(dir.to_vec());
+            }
+        }
+    }
+
+    let eff_syntax = opts.regex_syntax.unwrap_or(RegexSyntax::GnuDefault);
+    if let Some(ref seq) = opts.warn_macro_sequence {
+        if !seq.is_empty() && compile_regex(seq, eff_syntax).is_err() {
+            let msg = format!(
+                "{}: --warn-macro-sequence: bad regular expression `{}'\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(seq)
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+    }
+    if let Some(ref wre) = opts.word_regexp {
+        if !wre.is_empty() && wre != b"[_a-zA-Z][_a-zA-Z0-9]*" && compile_regex(wre, eff_syntax).is_err() {
+            let msg = format!(
+                "{}: bad regular expression `{}'\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(wre)
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+    }
+
     let mut state = M4State::new(&opts);
+    if let Some(ref rf) = opts.reload_state {
+        if let Err(rc) = reload_frozen_state(&mut state, sys, rf) {
+            return rc;
+        }
+    }
+
     let mut out = Vec::new();
     let mut saw_file = false;
     for act in actions {
@@ -2385,17 +3028,37 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             break;
         }
         match act {
-            CliAction::Define(k, v) => state.define(k, MacroDef::User(v)),
+            CliAction::Define(k, v) => {
+                state.check_macro_sequence(sys, &k, &v);
+                state.define(k, MacroDef::User(v));
+            }
             CliAction::Undefine(k) => {
                 state.macros.remove(&k);
             }
             CliAction::Trace(t) => {
                 state.traced.insert(t, true);
             }
+            CliAction::Synclines => state.synclines = true,
             CliAction::IncludeDir(d) => state.include_dirs.push(d),
             CliAction::DebugSpec(sp) => {
                 state.debug_flags = apply_debug_flags(state.debug_flags, &sp, DBG_DEFAULT);
                 state.trace_all = (state.debug_flags & DBG_T) != 0;
+            }
+            CliAction::DebugFile(opt_path) => {
+                state.flush_debug_file(sys);
+                match opt_path {
+                    None => state.debug_file = None,
+                    Some(p) if p.is_empty() => state.debug_file = Some(None),
+                    Some(p) => {
+                        if let Ok(fd) = sys.open_create_mode(&p, 0o666, true, false) {
+                            let _ = sys.close_fd(fd);
+                            state.debug_file = Some(Some(p));
+                        } else {
+                            let msg = format!("cannot set debug file `{}'", String::from_utf8_lossy(&p));
+                            state.warn(sys, msg.as_bytes());
+                        }
+                    }
+                }
             }
             CliAction::File(f) => {
                 saw_file = true;
@@ -2452,7 +3115,13 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     drain_m4_wraps(&mut state, sys, &mut out);
-    if state.exit_requested.is_none() {
+    state.flush_debug_file(sys);
+
+    if let Some(ref ff) = opts.freeze_state {
+        if let Err(rc) = produce_frozen_state(&state, sys, ff) {
+            return rc;
+        }
+    } else if state.exit_requested.is_none() {
         let keys: Vec<i32> = state.diversions.keys().copied().filter(|&k| k > 0).collect();
         for k in keys {
             if let Some(d) = state.diversions.remove(&k) {

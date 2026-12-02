@@ -1295,7 +1295,40 @@ def_e2_applet!(run_fsck, b"fsck");
 def_e2_applet!(run_fsck_ext2, b"fsck.ext2");
 def_e2_applet!(run_fsck_ext3, b"fsck.ext3");
 def_e2_applet!(run_fsck_ext4, b"fsck.ext4");
-def_e2_applet!(run_fuse2fs, b"fuse2fs");
+pub fn run_fuse2fs(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    for &arg in args {
+        if arg == b"--" {
+            break;
+        }
+        if matches!(arg, b"-h" | b"--help" | b"--helpfull") {
+            if let Some(entry) = E2_CATALOG.iter().find(|e| e.name == b"fuse2fs") {
+                let err = decompress(entry.help.err.0, entry.help.err.1);
+                let out = decompress(entry.help.out.0, entry.help.out.1);
+                if !out.is_empty() {
+                    let _ = sys.write_fd(1, &out);
+                }
+                if !err.is_empty() {
+                    let _ = sys.write_fd(1, &err);
+                }
+                return 0;
+            }
+        }
+        if matches!(arg, b"-V" | b"--version") {
+            if let Some(entry) = E2_CATALOG.iter().find(|e| e.name == b"fuse2fs") {
+                let err = decompress(entry.v.err.0, entry.v.err.1);
+                let out = decompress(entry.v.out.0, entry.v.out.1);
+                if !err.is_empty() {
+                    let _ = sys.write_fd(1, &err);
+                }
+                if !out.is_empty() {
+                    let _ = sys.write_fd(1, &out);
+                }
+                return 0;
+            }
+        }
+    }
+    run_e2fs_c_applet(b"fuse2fs", prog, args, sys)
+}
 def_e2_applet!(run_logsave, b"logsave");
 def_e2_applet!(run_lsattr, b"lsattr");
 pub fn run_mke2fs(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

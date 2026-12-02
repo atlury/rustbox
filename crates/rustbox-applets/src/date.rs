@@ -32,17 +32,19 @@ const SPECS: [OptSpec<'static>; 11] = [
     OptSpec { long: "utc", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
 ];
 
-const EXTRA_UTC_SPECS: [OptSpec<'static>; 12] = [
+const EXTRA_UTC_SPECS: [OptSpec<'static>; 14] = [
     OptSpec { long: "date", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
     OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
     OptSpec { long: "file", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
     OptSpec { long: "iso-8601", short: Some(b'I'), arg_kind: OptArgKind::Optional, val: b'I' as i32 },
     OptSpec { long: "resolution", short: None, arg_kind: OptArgKind::None, val: RESOLUTION_VAL },
     OptSpec { long: "rfc-email", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
+    OptSpec { long: "rfc-822", short: None, arg_kind: OptArgKind::None, val: b'R' as i32 },
     OptSpec { long: "rfc-2822", short: None, arg_kind: OptArgKind::None, val: b'R' as i32 },
     OptSpec { long: "rfc-3339", short: None, arg_kind: OptArgKind::Required, val: RFC3339_VAL },
     OptSpec { long: "reference", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
     OptSpec { long: "set", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
+    OptSpec { long: "uct", short: None, arg_kind: OptArgKind::None, val: b'u' as i32 },
     OptSpec { long: "utc", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
     OptSpec { long: "universal", short: None, arg_kind: OptArgKind::None, val: b'u' as i32 },
 ];
@@ -423,7 +425,7 @@ fn pad_num(out: &mut Vec<u8>, val: i64, default_width: usize, flag: u8, width: O
     out.extend_from_slice(abs_s.as_bytes());
 }
 
-fn format_date(sec: i64, ns: i64, fmt: &[u8], tz_abbr: &[u8]) -> Vec<u8> {
+pub(crate) fn format_date(sec: i64, ns: i64, fmt: &[u8], tz_abbr: &[u8]) -> Vec<u8> {
     let (year, month, day, hour, min, second) = unix_to_ymd_hms_utc(sec);
     let wday = ((sec.div_euclid(86400) + 4).rem_euclid(7)) as usize; // 0 = Sun
     let iso_u = if wday == 0 { 7 } else { wday };

@@ -414,7 +414,10 @@ fn parse_cli(args: &[&[u8]], opts: &mut FlexOpts, sys: &mut dyn Sys) -> Result<O
                 b"\x75nsafe-no-m4-sect3-escape" | b"no3" | b"no-sect3-escape" => {
                     opts.no_sect3_escape = true
                 }
-                b"noansi-definitions" | b"noansi-prototypes" => {}
+                b"ansi-definitions"
+                | b"ansi-prototypes"
+                | b"noansi-definitions"
+                | b"noansi-prototypes" => {}
                 _ if name.starts_with(b"no") => {
                     if !opts.apply_nofunc(&name[2..]) {
                         return Err(scanopt_unrecognized(opts, arg, sys));
@@ -1370,7 +1373,10 @@ fn parse_option_tokens(
             b"noyymore" => opts.yymore_really_used = Some(false),
             b"reject" => opts.reject_really_used = Some(true),
             b"noreject" => opts.reject_really_used = Some(false),
-            b"noansi-definitions" | b"noansi-prototypes" => {}
+            b"ansi-definitions"
+            | b"ansi-prototypes"
+            | b"noansi-definitions"
+            | b"noansi-prototypes" => {}
             _ if key.starts_with(b"no") => {
                 if !opts.apply_nofunc(&key[2..]) {
                     diag.line_err(lineno, b"unrecognized %option directive");

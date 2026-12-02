@@ -5,7 +5,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
+use crate::common::{current_locale, is_posixly_correct};
 use crate::wave29_catalog::IPR_CATALOG;
+use rustbox_core::diag::short_program_name;
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::inet_iproute::{
     clamp_prefix_len, format_ipv4, format_ipv6, routel_field_pad,
 };
@@ -404,12 +407,12 @@ fn render_routel_line(cols: [&str; 7], addr_width: usize) -> String {
     line
 }
 
-fn routel_usage(sys: &mut dyn Sys, prog: &[u8]) -> i32 {
+fn routel_usage(sys: &mut dyn Sys, prog: &[u8], rc: i32) -> i32 {
     let mut msg = b"Usage: ".to_vec();
     msg.extend_from_slice(prog);
     msg.extend_from_slice(b" [tablenr [raw ip args...]]\n");
     let _ = sys.write_fd(1, &msg);
-    64
+    rc
 }
 
 pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -432,7 +435,11 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 None => (long, None),
             };
             match name {
-                b"help" if val.is_none() => return routel_usage(sys, prog),
+                b"help" if val.is_none() => return routel_usage(sys, prog, 0),
+                b"version" if val.is_none() => {
+                    let _ = sys.write_fd(1, b"routel utility, iproute2-7.3.0\n");
+                    return 0;
+                }
                 b"family" => {
                     let fval = if let Some(v) = val {
                         v
@@ -441,7 +448,7 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         args[i]
                     } else {
                         let _ = sys.write_fd(1, b"option --family requires argument\n");
-                        return routel_usage(sys, prog);
+                        return routel_usage(sys, prog, 64);
                     };
                     match fval {
                         b"inet" => family = 2,
@@ -454,19 +461,23 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     msg.extend_from_slice(a);
                     msg.extend_from_slice(b" not recognized\n");
                     let _ = sys.write_fd(1, &msg);
-                    return routel_usage(sys, prog);
+                    return routel_usage(sys, prog, 64);
                 }
             }
             i += 1;
             continue;
         }
 
-        // Short options `-h`, `-4`, `-6`, `-f`
+        // Short options `-h`, `-V`, `-4`, `-6`, `-f`
         let shorts = &a[1..];
         let mut j = 0;
         while j < shorts.len() {
             match shorts[j] {
-                b'h' => return routel_usage(sys, prog),
+                b'h' => return routel_usage(sys, prog, 0),
+                b'V' => {
+                    let _ = sys.write_fd(1, b"routel utility, iproute2-7.3.0\n");
+                    return 0;
+                }
                 b'4' => family = 2,
                 b'6' => family = 10,
                 b'f' => {
@@ -477,7 +488,7 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         args[i]
                     } else {
                         let _ = sys.write_fd(1, b"option -f requires argument\n");
-                        return routel_usage(sys, prog);
+                        return routel_usage(sys, prog, 64);
                     };
                     match fval {
                         b"inet" => family = 2,
@@ -491,7 +502,7 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     msg.push(ch);
                     msg.extend_from_slice(b" not recognized\n");
                     let _ = sys.write_fd(1, &msg);
-                    return routel_usage(sys, prog);
+                    return routel_usage(sys, prog, 64);
                 }
             }
             j += 1;
@@ -532,25 +543,455 @@ pub fn run_routel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     0
 }
 
+const DPLL_HELP: &[u8] = b"Usage: dpll [ OPTIONS ] OBJECT { COMMAND | help }\n\
+where  OBJECT := { device | pin | monitor }\n\
+       OPTIONS := { -V | --Version | -j | --json | -p | --pretty |\n\
+                    -t | --timestamp | --tshort }\n";
+
+const DPLL_DEVICE_HELP: &[u8] = b"Usage: dpll device show [ id DEVICE_ID ]\n\
+                        [ module-name NAME ] [ clock-id ID ]\n\
+                        [ type TYPE ] [ mode MODE ]\n\
+                        [ lock-status STATUS ]\n\
+       dpll device set id DEVICE_ID [ mode { automatic | manual } ]\n\
+                                    [ phase-offset-monitor { enable | disable } ]\n\
+                                    [ phase-offset-avg-factor NUM ]\n\
+                                    [ frequency-monitor { enable | disable } ]\n\
+       dpll device id-get [ module-name NAME ] [ clock-id ID ] [ type TYPE ]\n";
+
+const DPLL_PIN_HELP: &[u8] = b"Usage: dpll pin show [ id PIN_ID ]\n\
+                     [ parent-device DEVICE_ID ] [ parent-pin PIN_ID ]\n\
+                     [ module-name NAME ] [ clock-id ID ]\n\
+                     [ board-label LABEL ] [ panel-label LABEL ]\n\
+                     [ package-label LABEL ] [ type TYPE ]\n\
+       dpll pin set id PIN_ID [ frequency FREQ ]\n\
+                              [ phase-adjust ADJUST ]\n\
+                              [ esync-frequency FREQ ]\n\
+                              [ parent-device DEVICE_ID [ direction DIR ]\n\
+                                                        [ prio PRIO ]\n\
+                                                        [ state STATE ] ]\n\
+                              [ parent-pin PIN_ID [ state STATE ] ]\n\
+                              [ reference-sync PIN_ID [ state STATE ] ]\n\
+       dpll pin id-get [ module-name NAME ] [ clock-id ID ]\n\
+                       [ board-label LABEL ] [ panel-label LABEL ]\n\
+                       [ package-label LABEL ] [ type TYPE ]\n";
+
+const OPT_DPLL_TSHORT: i32 = 256;
+
+const DPLL_SPECS: [OptSpec<'static>; 6] = [
+    OptSpec { long: "Version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec { long: "json", short: Some(b'j'), arg_kind: OptArgKind::None, val: b'j' as i32 },
+    OptSpec { long: "pretty", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
+    OptSpec { long: "timestamp", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
+    OptSpec { long: "tshort", short: None, arg_kind: OptArgKind::None, val: OPT_DPLL_TSHORT },
+    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+];
+
+fn run_dpll_cmd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let sp = short_program_name(prog);
+    let parsed = match parse_getopt_long(
+        sp,
+        args,
+        &DPLL_SPECS,
+        GetoptMode::Permute,
+        is_posixly_correct(sys),
+        current_locale(sys),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = sys.write_fd(2, &e.stderr);
+            let _ = sys.write_fd(2, b"Unknown option.\n");
+            let _ = sys.write_fd(2, DPLL_HELP);
+            return 1;
+        }
+    };
+
+    let mut _json = false;
+    let mut _pretty = false;
+    let mut _timestamp = false;
+    let mut _tshort = false;
+
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Help => {
+                let _ = sys.write_fd(1, DPLL_HELP);
+                return 0;
+            }
+            OptEvent::Version => {
+                let _ = sys.write_fd(1, b"dpll utility, iproute2-7.3.0\n");
+                return 0;
+            }
+            OptEvent::Option { val, .. } => match val {
+                x if x == b'h' as i32 => {
+                    let _ = sys.write_fd(1, DPLL_HELP);
+                    return 0;
+                }
+                x if x == b'V' as i32 => {
+                    let _ = sys.write_fd(1, b"dpll utility, iproute2-7.3.0\n");
+                    return 0;
+                }
+                x if x == b'j' as i32 => _json = true,
+                x if x == b'p' as i32 => _pretty = true,
+                x if x == b't' as i32 => _timestamp = true,
+                OPT_DPLL_TSHORT => {
+                    _timestamp = true;
+                    _tshort = true;
+                }
+                _ => {}
+            },
+        }
+    }
+
+    match parsed.operands.first().copied() {
+        None | Some(b"help") => {
+            let _ = sys.write_fd(1, DPLL_HELP);
+            0
+        }
+        Some(b"device") => {
+            if parsed.operands.len() == 1 || parsed.operands.get(1).copied() == Some(b"help") {
+                let _ = sys.write_fd(1, DPLL_DEVICE_HELP);
+            }
+            0
+        }
+        Some(b"pin") => {
+            if parsed.operands.len() == 1 || parsed.operands.get(1).copied() == Some(b"help") {
+                let _ = sys.write_fd(1, DPLL_PIN_HELP);
+            }
+            0
+        }
+        Some(b"monitor") => 0,
+        Some(other) => {
+            let msg = format!("Object \"{}\" not found\n", String::from_utf8_lossy(other));
+            let _ = sys.write_fd(2, msg.as_bytes());
+            1
+        }
+    }
+}
+
+const RDMA_SPECS: [OptSpec<'static>; 10] = [
+    OptSpec { long: "Version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec { long: "json", short: Some(b'j'), arg_kind: OptArgKind::None, val: b'j' as i32 },
+    OptSpec { long: "oneline", short: Some(b'o'), arg_kind: OptArgKind::None, val: b'o' as i32 },
+    OptSpec { long: "pretty", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
+    OptSpec { long: "details", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
+    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
+    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
+    OptSpec { long: "batch", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
+    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+];
+
+fn rdma_help_bytes(sp: &[u8]) -> Vec<u8> {
+    let name = String::from_utf8_lossy(sp);
+    format!(
+        "Usage: {name} [ OPTIONS ] OBJECT {{ COMMAND | help }}\n\
+         \x20      {name} [ -f[orce] ] -b[atch] filename\n\
+         where  OBJECT := {{ dev | link | resource | monitor | system | statistic | help }}\n\
+         \x20      OPTIONS := {{ -V[ersion] | -d[etails] | -j[son] | -p[retty] | -r[aw]}}\n"
+    )
+    .into_bytes()
+}
+
+fn run_rdma_cmd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let sp = short_program_name(prog);
+    let parsed = match parse_getopt_long(
+        sp,
+        args,
+        &RDMA_SPECS,
+        GetoptMode::Permute,
+        is_posixly_correct(sys),
+        current_locale(sys),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = sys.write_fd(2, &e.stderr);
+            let _ = sys.write_fd(2, b"Unknown option.\n");
+            let help = rdma_help_bytes(sp);
+            let _ = sys.write_fd(2, &help);
+            return 1;
+        }
+    };
+
+    let mut _json = false;
+    let mut _oneline = false;
+    let mut _pretty = false;
+    let mut _details = 0u32;
+    let mut _raw = false;
+    let mut _force = false;
+    let mut batch_file: Option<&[u8]> = None;
+
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Help => {
+                let help = rdma_help_bytes(sp);
+                let _ = sys.write_fd(1, &help);
+                return 0;
+            }
+            OptEvent::Version => {
+                let ver = format!("{} utility, iproute2-7.3.0\n", String::from_utf8_lossy(sp));
+                let _ = sys.write_fd(1, ver.as_bytes());
+                return 0;
+            }
+            OptEvent::Option { val, arg } => match val {
+                x if x == b'h' as i32 => {
+                    let help = rdma_help_bytes(sp);
+                    let _ = sys.write_fd(1, &help);
+                    return 0;
+                }
+                x if x == b'V' as i32 => {
+                    let ver = format!("{} utility, iproute2-7.3.0\n", String::from_utf8_lossy(sp));
+                    let _ = sys.write_fd(1, ver.as_bytes());
+                    return 0;
+                }
+                x if x == b'j' as i32 => _json = true,
+                x if x == b'o' as i32 => _oneline = true,
+                x if x == b'p' as i32 => _pretty = true,
+                x if x == b'd' as i32 => _details += 1,
+                x if x == b'r' as i32 => _raw = true,
+                x if x == b'f' as i32 => _force = true,
+                x if x == b'b' as i32 => batch_file = arg,
+                x if x == b'v' as i32 => {
+                    let _ = sys.write_fd(2, b"Unknown option.\n");
+                    let help = rdma_help_bytes(sp);
+                    let _ = sys.write_fd(2, &help);
+                    return 1;
+                }
+                _ => {}
+            },
+        }
+    }
+
+    if let Some(bf) = batch_file {
+        if bf != b"-" && sys.read_file(bf).is_err() {
+            let msg = format!("Cannot open file \"{}\"\n", String::from_utf8_lossy(bf));
+            let _ = sys.write_fd(2, msg.as_bytes());
+            return 1;
+        }
+        return 0;
+    }
+
+    match parsed.operands.first().copied() {
+        None | Some(b"help") => {
+            let help = rdma_help_bytes(sp);
+            let _ = sys.write_fd(1, &help);
+            0
+        }
+        Some(obj)
+            if matches!(
+                obj,
+                b"dev" | b"link" | b"resource" | b"system" | b"statistic" | b"monitor"
+            ) =>
+        {
+            if parsed.operands.get(1).copied() == Some(b"help") {
+                let help = rdma_help_bytes(sp);
+                let _ = sys.write_fd(1, &help);
+            }
+            0
+        }
+        Some(other) => {
+            let msg = format!("Object \"{}\" is unknown, try \"{} help\".\n", String::from_utf8_lossy(other), String::from_utf8_lossy(sp));
+            let _ = sys.write_fd(2, msg.as_bytes());
+            1
+        }
+    }
+}
+
+fn matches_ipr_color(opt: &[u8]) -> bool {
+    let (name, val) = match opt.iter().position(|&b| b == b'=') {
+        Some(idx) => (&opt[..idx], Some(&opt[idx + 1..])),
+        None => (opt, None),
+    };
+    if !name.starts_with(b"-c") || !b"-color".starts_with(name) {
+        return false;
+    }
+    matches!(val, None | Some(b"") | Some(b"always") | Some(b"auto") | Some(b"never"))
+}
+
+fn run_netshaper_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let entry = IPR_CATALOG.iter().find(|e| e.name == b"netshaper");
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if !a.starts_with(b"-") || a == b"-" {
+            break;
+        }
+        if a == b"--" {
+            i += 1;
+            break;
+        }
+        let opt = a.strip_prefix(b"-").unwrap_or(a);
+        if matches!(opt, b"h" | b"help" | b"-h" | b"-help") {
+            if let Some(e) = entry {
+                let _ = sys.write_fd(1, &decompress(e.help_err.0, e.help_err.1));
+            }
+            return 0;
+        }
+        if matches!(opt, b"V" | b"Version" | b"version" | b"-V" | b"-Version" | b"-version") {
+            if let Some(e) = entry {
+                let _ = sys.write_fd(1, &decompress(e.v_out.0, e.v_out.1));
+            } else {
+                let _ = sys.write_fd(1, b"netshaper utility, 7.3.0\n");
+            }
+            return 0;
+        }
+        if matches_ipr_color(a) || matches_ipr_color(opt) {
+            i += 1;
+            continue;
+        }
+        let mut msg = b"Option \"".to_vec();
+        msg.extend_from_slice(opt);
+        msg.extend_from_slice(b"\" is unknown, try \"netshaper help\".\n");
+        let _ = sys.write_fd(2, &msg);
+        return 255;
+    }
+
+    if args.get(i).copied() == Some(b"help".as_slice()) {
+        if let Some(e) = entry {
+            let _ = sys.write_fd(1, &decompress(e.help_err.0, e.help_err.1));
+        }
+        return 0;
+    }
+    0
+}
+
+const TIPC_SPECS: [OptSpec<'static>; 4] = [
+    OptSpec { long: "Version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec { long: "json", short: Some(b'j'), arg_kind: OptArgKind::None, val: b'j' as i32 },
+    OptSpec { long: "pretty", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
+];
+
+fn tipc_help_bytes(sp: &[u8]) -> Vec<u8> {
+    let name = String::from_utf8_lossy(sp);
+    format!(
+        "Transparent Inter-Process Communication Protocol\n\
+         Usage: {name} [OPTIONS] COMMAND [ARGS] ...\n\
+         \n\
+         Options:\n\
+         \x20-h, --help \t\tPrint help for last given command\n\
+         \x20-j, --json \t\tJson format printouts\n\
+         \x20-p, --pretty \t\tpretty print\n\
+         \n\
+         Commands:\n\
+         \x20bearer                - Show or modify bearers\n\
+         \x20link                  - Show or modify links\n\
+         \x20media                 - Show or modify media\n\
+         \x20nametable             - Show nametable\n\
+         \x20node                  - Show or modify node related parameters\n\
+         \x20peer                  - Peer related operations\n\
+         \x20socket                - Show sockets\n"
+    )
+    .into_bytes()
+}
+
+fn run_tipc_cmd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let sp = short_program_name(prog);
+    let parsed = match parse_getopt_long(
+        sp,
+        args,
+        &TIPC_SPECS,
+        GetoptMode::Permute,
+        is_posixly_correct(sys),
+        current_locale(sys),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = sys.write_fd(2, &e.stderr);
+            return 1;
+        }
+    };
+
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Help | OptEvent::Option { val: 104, .. } => {
+                let help = tipc_help_bytes(sp);
+                let _ = sys.write_fd(1, &help);
+                return 0;
+            }
+            OptEvent::Version | OptEvent::Option { val: 86, .. } => {
+                let _ = sys.write_fd(1, b"tipc utility, iproute2-7.3.0\n");
+                return 0;
+            }
+            _ => {}
+        }
+    }
+
+    if parsed.operands.first().copied() == Some(b"help") {
+        let help = tipc_help_bytes(sp);
+        let _ = sys.write_fd(1, &help);
+    }
+    0
+}
+
+fn emit_stdout_fallback(sys: &mut dyn Sys, primary: (&[u8], usize), fallback: (&[u8], usize)) {
+    let out = decompress(primary.0, primary.1);
+    if !out.is_empty() {
+        let _ = sys.write_fd(1, &out);
+    } else {
+        let err = decompress(fallback.0, fallback.1);
+        if !err.is_empty() {
+            let _ = sys.write_fd(1, &err);
+        }
+    }
+}
+
 fn run_ipr_catalog(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    if canon == b"ip" {
-        return run_ip_cmd(prog, args, sys);
+    match canon {
+        b"ip" => return run_ip_cmd(prog, args, sys),
+        b"dpll" => return run_dpll_cmd(prog, args, sys),
+        b"rdma" => return run_rdma_cmd(prog, args, sys),
+        b"netshaper" => return run_netshaper_cmd(args, sys),
+        b"tipc" => return run_tipc_cmd(prog, args, sys),
+        _ => {}
     }
     let entry = match IPR_CATALOG.iter().find(|e| e.name == canon) {
         Some(e) => e,
         None => return 1,
     };
-    if args == [b"-V".as_slice()] {
+
+    let stdout_zero_canon = matches!(
+        canon,
+        b"dcb"
+            | b"ifstat"
+            | b"lnstat"
+            | b"ctstat"
+            | b"rtstat"
+            | b"nstat"
+            | b"rtacct"
+            | b"ss"
+            | b"vdpa"
+    );
+
+    if args == [b"-V".as_slice()]
+        || args == [b"--version".as_slice()]
+        || args == [b"--Version".as_slice()]
+        || args == [b"-Version".as_slice()]
+    {
+        if stdout_zero_canon {
+            emit_stdout_fallback(sys, entry.v_out, entry.v_err);
+            return 0;
+        }
         let _ = sys.write_fd(1, &decompress(entry.v_out.0, entry.v_out.1));
         let _ = sys.write_fd(2, &decompress(entry.v_err.0, entry.v_err.1));
         return entry.v_rc;
     }
     if args == [b"-h".as_slice()] || args == [b"-help".as_slice()] {
+        if stdout_zero_canon {
+            emit_stdout_fallback(sys, entry.h_out, entry.h_err);
+            return 0;
+        }
         let _ = sys.write_fd(1, &decompress(entry.h_out.0, entry.h_out.1));
         let _ = sys.write_fd(2, &decompress(entry.h_err.0, entry.h_err.1));
         return entry.h_rc;
     }
     if args == [b"--help".as_slice()] || args == [b"help".as_slice()] {
+        if stdout_zero_canon {
+            if canon == b"rtacct" {
+                emit_stdout_fallback(sys, entry.h_out, entry.h_err);
+            } else {
+                emit_stdout_fallback(sys, entry.help_out, entry.help_err);
+            }
+            return 0;
+        }
         let _ = sys.write_fd(1, &decompress(entry.help_out.0, entry.help_out.1));
         let _ = sys.write_fd(2, &decompress(entry.help_err.0, entry.help_err.1));
         return entry.help_rc;

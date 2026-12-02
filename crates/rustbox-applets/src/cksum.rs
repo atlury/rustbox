@@ -32,13 +32,14 @@ const STATUS_VAL: i32 = 262;
 const STRICT_VAL: i32 = 263;
 const DEBUG_VAL: i32 = 264;
 
-const CKSUM_SPECS: [OptSpec<'static>; 16] = [
+const CKSUM_SPECS: [OptSpec<'static>; 17] = [
     OptSpec { long: "algorithm", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
     OptSpec { long: "base64", short: None, arg_kind: OptArgKind::None, val: BASE64_VAL },
     OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
     OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
     OptSpec { long: "length", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
     OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: RAW_VAL },
+    OptSpec { long: "sysv", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
     OptSpec { long: "tag", short: None, arg_kind: OptArgKind::None, val: TAG_VAL },
     OptSpec { long: "text", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
     OptSpec { long: "untagged", short: None, arg_kind: OptArgKind::None, val: UNTAGGED_VAL },
@@ -51,7 +52,8 @@ const CKSUM_SPECS: [OptSpec<'static>; 16] = [
     OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
 ];
 
-const B2SUM_SPECS: [OptSpec<'static>; 11] = [
+const B2SUM_SPECS: [OptSpec<'static>; 12] = [
+    OptSpec { long: "algorithm", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
     OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
     OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
     OptSpec { long: "length", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
@@ -420,7 +422,12 @@ pub(crate) fn run_checksum_applet(
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    match argmatch(raw, &ALG_ENTRIES) {
+                    let entries: &[(&[u8], DigestAlg)] = if is_cksum {
+                        &ALG_ENTRIES
+                    } else {
+                        &[(b"blake2b", DigestAlg::Blake2b)]
+                    };
+                    match argmatch(raw, entries) {
                         Ok(a) => {
                             alg = a;
                             alg_explicit = true;
@@ -428,11 +435,15 @@ pub(crate) fn run_checksum_applet(
                         Err(err) => {
                             emit_stderr(
                                 sys,
-                                &format_argmatch_error(program_name, b"--algorithm", raw, &ALG_ENTRIES, err, locale),
+                                &format_argmatch_error(program_name, b"--algorithm", raw, entries, err, locale),
                             );
                             return 1;
                         }
                     }
+                }
+                x if x == b's' as i32 => {
+                    alg = DigestAlg::Sysv;
+                    alg_explicit = true;
                 }
                 BASE64_VAL => do_base64 = true,
                 RAW_VAL => do_raw = true,

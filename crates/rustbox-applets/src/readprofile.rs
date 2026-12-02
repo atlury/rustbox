@@ -15,7 +15,7 @@ use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdou
 const DEFAULT_MAP: &[u8] = b"/boot/System.map";
 const DEFAULT_PRO: &[u8] = b"/proc/profile";
 
-const SPECS: [OptSpec<'static>; 12] = [
+const SPECS: [OptSpec<'static>; 13] = [
     OptSpec {
         long: "mapfile",
         short: Some(b'm'),
@@ -75,6 +75,12 @@ const SPECS: [OptSpec<'static>; 12] = [
         short: Some(b'n'),
         arg_kind: OptArgKind::None,
         val: b'n' as i32,
+    },
+    OptSpec {
+        long: "",
+        short: Some(b't'),
+        arg_kind: OptArgKind::None,
+        val: b't' as i32,
     },
     OptSpec {
         long: "version",
@@ -165,6 +171,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut opt_bins = false;
     let mut opt_sub = false;
     let mut opt_verbose = false;
+    let mut opt_terse = false;
 
     for ev in &parsed.events {
         match *ev {
@@ -227,6 +234,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b's' as i32 => opt_sub = true,
                 x if x == b'r' as i32 => opt_reset = true,
                 x if x == b'n' as i32 => opt_native = true,
+                x if x == b't' as i32 => opt_terse = true,
                 _ => return 1,
             },
         }
@@ -303,7 +311,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let step = buf[0];
     if opt_info {
-        let msg = format!("Sampling_step: {step}\n");
+        let msg = if opt_terse {
+            format!("{step}\n")
+        } else {
+            format!("Sampling_step: {step}\n")
+        };
         return match write_stdout_checked(sys, program_name, msg.as_bytes(), 1) {
             Ok(()) => 0,
             Err(c) => c,

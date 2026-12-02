@@ -7,10 +7,14 @@ use rustbox_core::dev_text_tools::{
     locate02_escape_hi, locate02_escape_lo, locate02_escape_unpack, locate02_is_single_byte,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
-use rustbox_core::regex_bre::{RegexSyntax, compile_regex_icase};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_icase};
 use rustbox_sys::{FileKind, FileStat, Sys, TimeoutOutcome};
 
-use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, finish_stdout, is_posixly_correct, read_all_stdin,
+    write_stdout_checked,
+};
 use crate::wave27_catalog::{
     FIND_HELP, FIND_VERSION, LOCATE_HELP, LOCATE_VERSION, UPDATEDB_HELP, UPDATEDB_VERSION,
     XARGS_HELP, XARGS_VERSION,
@@ -721,19 +725,44 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                b""
+                return parse_err(a);
             };
-            max_args = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
-        } else if a == b"-L" || a == b"--max-lines" || a.starts_with(b"--max-lines=") {
-            let val = if let Some(v) = a.strip_prefix(b"--max-lines=") {
-                v
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
+            let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                emit_stderr(sys, b"xargs: invalid number for -n\n");
+                return 1;
+            };
+            max_args = Some(n);
+            max_lines = None;
+            replace_str = None;
+        } else if a == b"-L" {
+            if i + 1 >= args.len() {
+                return parse_err(a);
+            }
+            i += 1;
+            let Some(n) = core::str::from_utf8(args[i]).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                emit_stderr(sys, b"xargs: invalid number for -L\n");
+                return 1;
+            };
+            max_lines = Some(n);
+            max_args = None;
+            replace_str = None;
+        } else if a == b"--max-lines" {
+            max_lines = Some(1);
+            max_args = None;
+            replace_str = None;
+        } else if let Some(val) = a.strip_prefix(b"--max-lines=") {
+            let n = if val.is_empty() {
+                1
             } else {
-                b""
+                let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                    emit_stderr(sys, b"xargs: invalid number for --max-lines\n");
+                    return 1;
+                };
+                n
             };
-            max_lines = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+            max_lines = Some(n);
+            max_args = None;
+            replace_str = None;
         } else if a == b"-s" || a == b"--max-chars" || a.starts_with(b"--max-chars=") {
             let val = if let Some(v) = a.strip_prefix(b"--max-chars=") {
                 v
@@ -741,24 +770,43 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 i += 1;
                 args[i]
             } else {
-                b""
+                return parse_err(a);
             };
-            max_chars = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
+            let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                emit_stderr(sys, b"xargs: value for -s option should be >= 1\n");
+                return 1;
+            };
+            max_chars = Some(n);
         } else if a == b"-P" || a == b"--max-procs" || a.starts_with(b"--max-procs=") {
-            if !a.starts_with(b"--max-procs=") && i + 1 < args.len() {
+            let val = if let Some(v) = a.strip_prefix(b"--max-procs=") {
+                v
+            } else if i + 1 < args.len() {
                 i += 1;
+                args[i]
+            } else {
+                return parse_err(a);
+            };
+            if core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).is_none() {
+                emit_stderr(sys, b"xargs: invalid number for -P\n");
+                return 1;
             }
         } else if a == b"-I" {
             if i + 1 < args.len() {
                 i += 1;
                 replace_str = Some(args[i].to_vec());
             } else {
-                replace_str = Some(b"{}".to_vec());
+                return parse_err(a);
             }
+            max_args = None;
+            max_lines = None;
         } else if a == b"--replace" {
             replace_str = Some(b"{}".to_vec());
+            max_args = None;
+            max_lines = None;
         } else if let Some(v) = a.strip_prefix(b"--replace=") {
             replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
+            max_args = None;
+            max_lines = None;
         } else if a.starts_with(b"--") {
             return parse_err(a);
         } else if a.starts_with(b"-") && a.len() > 1 {
@@ -782,11 +830,19 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'i' => {
                         let v = if k + 1 < a.len() { &a[k + 1..] } else { b"{}" };
                         replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
+                        max_args = None;
+                        max_lines = None;
                         break;
                     }
                     b'l' => {
                         let v = if k + 1 < a.len() { &a[k + 1..] } else { b"1" };
-                        max_lines = Some(core::str::from_utf8(v).ok().and_then(|s| s.parse().ok()).unwrap_or(1));
+                        let Some(n) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                            emit_stderr(sys, b"xargs: invalid number for -l\n");
+                            return 1;
+                        };
+                        max_lines = Some(n);
+                        max_args = None;
+                        replace_str = None;
                         break;
                     }
                     b'd' | b'n' | b'L' | b'I' | b's' | b'P' | b'a' => {
@@ -796,7 +852,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             i += 1;
                             args[i]
                         } else {
-                            b""
+                            return parse_err(a);
                         };
                         match ch {
                             b'd' => {
@@ -804,12 +860,43 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     delim = Some(val[0]);
                                 }
                             }
-                            b'n' => max_args = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
-                            b'L' => max_lines = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
-                            b'I' => replace_str = Some(val.to_vec()),
-                            b's' => max_chars = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok()),
+                            b'n' => {
+                                let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                                    emit_stderr(sys, b"xargs: invalid number for -n\n");
+                                    return 1;
+                                };
+                                max_args = Some(n);
+                                max_lines = None;
+                                replace_str = None;
+                            }
+                            b'L' => {
+                                let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                                    emit_stderr(sys, b"xargs: invalid number for -L\n");
+                                    return 1;
+                                };
+                                max_lines = Some(n);
+                                max_args = None;
+                                replace_str = None;
+                            }
+                            b'I' => {
+                                replace_str = Some(val.to_vec());
+                                max_args = None;
+                                max_lines = None;
+                            }
+                            b's' => {
+                                let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+                                    emit_stderr(sys, b"xargs: value for -s option should be >= 1\n");
+                                    return 1;
+                                };
+                                max_chars = Some(n);
+                            }
                             b'a' => arg_file = Some(val.to_vec()),
-                            b'P' => {}
+                            b'P' => {
+                                if core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).is_none() {
+                                    emit_stderr(sys, b"xargs: invalid number for -P\n");
+                                    return 1;
+                                }
+                            }
                             _ => {}
                         }
                         break;
@@ -856,10 +943,13 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let char_limit = max_chars.unwrap_or(usize::MAX);
     if let Some(rep) = replace_str {
         for raw_line in input.split(|&b| b == b'\n') {
-            if raw_line.is_empty() {
+            let mut line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+            while let Some(rest) = line.strip_prefix(b" ").or_else(|| line.strip_prefix(b"\t")) {
+                line = rest;
+            }
+            if line.is_empty() {
                 continue;
             }
-            let line = raw_line.strip_prefix(b" ").unwrap_or(raw_line);
             let mut argv_owned = Vec::with_capacity(cmd.len());
             for part in &cmd {
                 let mut replaced = Vec::new();
@@ -887,6 +977,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     if let Some(ml) = max_lines {
         let mut lines_buf = Vec::new();
         let mut line_cnt = 0usize;
+        let mut ran_any = false;
         for raw_line in input.split(|&b| b == b'\n') {
             let toks = parse_xargs_whitespace(raw_line, eof_str.as_deref());
             if toks.is_empty() {
@@ -902,6 +993,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     return 1;
                 }
                 xargs_exec_one(sys, &argv_owned, trace, interactive, &mut status);
+                ran_any = true;
                 line_cnt = 0;
             }
         }
@@ -913,6 +1005,10 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 return 1;
             }
             xargs_exec_one(sys, &argv_owned, trace, interactive, &mut status);
+            ran_any = true;
+        }
+        if !ran_any && !no_run_empty {
+            xargs_exec_one(sys, &cmd, trace, interactive, &mut status);
         }
         return finish_stdout(sys, prog, status, 1);
     }
@@ -970,26 +1066,88 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     finish_stdout(sys, prog, status, 1)
 }
 
-fn decode_locate02(data: &[u8]) -> Vec<Vec<u8>> {
-    let mut entries = Vec::new();
-    if !data.starts_with(b"\0LOCATE02\0") {
-        return entries;
+const DEFAULT_LOCATE_DB: &[u8] = b"/var/cache/locate/locatedb";
+
+const LOCATE_SPECS: [OptSpec<'static>; 24] = [
+    OptSpec { long: "database", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
+    OptSpec { long: "existing", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
+    OptSpec { long: "non-existing", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
+    OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
+    OptSpec { long: "all", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
+    OptSpec { long: "null", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
+    OptSpec { long: "count", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
+    OptSpec { long: "wholename", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
+    OptSpec { long: "wholepath", short: None, arg_kind: OptArgKind::None, val: b'w' as i32 },
+    OptSpec { long: "basename", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
+    OptSpec { long: "print", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
+    OptSpec { long: "stdio", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
+    OptSpec { long: "mmap", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
+    OptSpec { long: "limit", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
+    OptSpec { long: "regex", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
+    OptSpec { long: "regexp", short: None, arg_kind: OptArgKind::None, val: b'r' as i32 },
+    OptSpec { long: "regextype", short: None, arg_kind: OptArgKind::Required, val: 256 },
+    OptSpec { long: "statistics", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
+    OptSpec { long: "follow", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
+    OptSpec { long: "nofollow", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
+    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
+    OptSpec { long: "max-database-age", short: None, arg_kind: OptArgKind::Required, val: 257 },
+    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExistenceCheck {
+    Either,
+    Existing,
+    NonExisting,
+}
+
+fn parse_locate_regextype(name: &[u8]) -> Option<RegexSyntax> {
+    match name {
+        b"findutils-default" | b"emacs" => Some(RegexSyntax::GnuDefault),
+        b"ed" | b"grep" | b"posix-basic" | b"posix-minimal-basic" | b"sed" => {
+            Some(RegexSyntax::PosixBasic)
+        }
+        b"gnu-awk" | b"posix-awk" | b"awk" | b"posix-egrep" | b"egrep" | b"posix-extended" => {
+            Some(RegexSyntax::PosixExtended)
+        }
+        _ => None,
     }
-    let mut pos = 10usize;
+}
+
+fn decode_locate_db(data: &[u8]) -> Option<(&'static str, Vec<Vec<u8>>)> {
+    let mut entries = Vec::new();
+    let (fmt_name, mut pos, first_raw) = if data.starts_with(b"\0LOCATE02\0") {
+        ("GNU LOCATE02", 10usize, false)
+    } else if data.len() >= 2 && data[1] == 0 && data[0].is_ascii_digit() {
+        if data[0] > b'1' {
+            return None;
+        }
+        ("slocate", 2usize, true)
+    } else {
+        return None;
+    };
+
     let mut prev: Vec<u8> = Vec::new();
     let mut count: isize = 0;
+    let mut first = first_raw;
     while pos < data.len() {
-        let c = data[pos];
-        pos += 1;
-        let diff: isize = if c == 0x80 {
-            if pos + 2 > data.len() {
-                break;
-            }
-            let d = locate02_escape_unpack(data[pos], data[pos + 1]) as isize;
-            pos += 2;
-            d
+        let diff: isize = if first {
+            first = false;
+            0
         } else {
-            (c as i8) as isize
+            let c = data[pos];
+            pos += 1;
+            if c == 0x80 {
+                if pos + 2 > data.len() {
+                    break;
+                }
+                let d = locate02_escape_unpack(data[pos], data[pos + 1]) as isize;
+                pos += 2;
+                d
+            } else {
+                (c as i8) as isize
+            }
         };
         count += diff;
         let prefix_len = count.max(0) as usize;
@@ -1005,147 +1163,373 @@ fn decode_locate02(data: &[u8]) -> Vec<Vec<u8>> {
         prev = cur.clone();
         entries.push(cur);
     }
-    entries
+    Some((fmt_name, entries))
+}
+
+fn locate_match_pattern(
+    pat: &[u8],
+    compiled_re: Option<&CompiledRegex>,
+    hay: &[u8],
+    icase: bool,
+) -> bool {
+    if let Some(re) = compiled_re {
+        return re.has_match(hay);
+    }
+    let has_glob = pat.iter().any(|&c| matches!(c, b'*' | b'?' | b'[' | b'\\'));
+    if has_glob {
+        if icase {
+            let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+            let h_low: Vec<u8> = hay.iter().map(|b| b.to_ascii_lowercase()).collect();
+            fnmatch_noflags(&p_low, &h_low)
+        } else {
+            fnmatch_noflags(pat, hay)
+        }
+    } else if icase {
+        if pat.is_empty() {
+            return true;
+        }
+        let pat_l: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+        hay.windows(pat_l.len())
+            .any(|w| w.iter().zip(&pat_l).all(|(x, y)| x.to_ascii_lowercase() == *y))
+    } else {
+        pat.is_empty() || hay.windows(pat.len()).any(|w| w == pat)
+    }
 }
 
 pub fn run_locate(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"locate");
+    let parsed = match parse_getopt_long(
+        prog,
+        &args[1..],
+        &LOCATE_SPECS,
+        GetoptMode::Permute,
+        is_posixly_correct(sys),
+        current_locale(sys),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            emit_stderr(sys, &e.stderr);
+            return 1;
+        }
+    };
+
     let mut icase = false;
     let mut basename_only = false;
     let mut regex_mode = false;
+    let mut regex_syntax = RegexSyntax::GnuDefault;
     let mut count_only = false;
+    let mut force_print = false;
+    let mut stats = false;
+    let mut op_and = false;
+    let mut follow_symlinks = true;
+    let mut existence = ExistenceCheck::Either;
     let mut limit: Option<usize> = None;
     let mut nul_sep = false;
-    let mut db_paths: Vec<Vec<u8>> = Vec::new();
-    let mut patterns: Vec<Vec<u8>> = Vec::new();
-    let mut i = 1usize;
+    let mut max_db_age_days: u64 = 8;
+    let mut user_db_spec: Option<Vec<u8>> = None;
 
-    while i < args.len() {
-        let a = args[i];
-        if a == b"--help" {
-            if let Err(c) = write_stdout_checked(sys, prog, LOCATE_HELP, 1) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 1);
-        }
-        if a == b"--version" {
-            if let Err(c) = write_stdout_checked(sys, prog, LOCATE_VERSION, 1) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 1);
-        }
-        if a == b"-i" || a == b"--ignore-case" {
-            icase = true;
-        } else if a == b"-b" || a == b"--basename" {
-            basename_only = true;
-        } else if a == b"--regex" || a == b"-r" || a == b"--regexp" {
-            regex_mode = true;
-        } else if a == b"-c" || a == b"--count" {
-            count_only = true;
-        } else if a == b"-0" || a == b"--null" {
-            nul_sep = true;
-        } else if a == b"-l" || a.starts_with(b"-l") || a.starts_with(b"--limit=") {
-            let val = if let Some(v) = a.strip_prefix(b"--limit=") {
-                v
-            } else if a.len() > 2 {
-                &a[2..]
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
-            } else {
-                b""
-            };
-            limit = core::str::from_utf8(val).ok().and_then(|s| s.parse().ok());
-        } else if a == b"-d" || a.starts_with(b"--database=") {
-            let val = if let Some(v) = a.strip_prefix(b"--database=") {
-                v
-            } else if i + 1 < args.len() {
-                i += 1;
-                args[i]
-            } else {
-                b""
-            };
-            db_paths.push(val.to_vec());
-        } else if a.starts_with(b"-") && a.len() > 1 {
-            let mut msg = b"locate: unrecognized option '".to_vec();
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"'\nTry 'locate --help' for more information.\n");
-            emit_stderr(sys, &msg);
-            return 1;
-        } else {
-            patterns.push(a.to_vec());
-        }
-        i += 1;
-    }
-
-    if db_paths.is_empty() {
-        if let Some(lp) = sys.env_var(b"LOCATE_PATH") {
-            for p in lp.split(|&b| b == b':') {
-                if !p.is_empty() {
-                    db_paths.push(p.to_vec());
+    for ev in parsed.events {
+        match ev {
+            OptEvent::Help => {
+                if let Err(c) = write_stdout_checked(sys, prog, LOCATE_HELP, 1) {
+                    return c;
                 }
+                return finish_stdout(sys, prog, 0, 1);
             }
+            OptEvent::Version => {
+                if let Err(c) = write_stdout_checked(sys, prog, LOCATE_VERSION, 1) {
+                    return c;
+                }
+                return finish_stdout(sys, prog, 0, 1);
+            }
+            OptEvent::Option { val, arg } => match val {
+                104 => {
+                    if let Err(c) = write_stdout_checked(sys, prog, LOCATE_HELP, 1) {
+                        return c;
+                    }
+                    return finish_stdout(sys, prog, 0, 1);
+                }
+                118 => {
+                    if let Err(c) = write_stdout_checked(sys, prog, LOCATE_VERSION, 1) {
+                        return c;
+                    }
+                    return finish_stdout(sys, prog, 0, 1);
+                }
+                100 => user_db_spec = Some(arg.unwrap_or(b"").to_vec()),
+                101 => existence = ExistenceCheck::Existing,
+                69 => existence = ExistenceCheck::NonExisting,
+                105 => icase = true,
+                65 => op_and = true,
+                48 => nul_sep = true,
+                99 => count_only = true,
+                119 => basename_only = false,
+                98 => basename_only = true,
+                112 => force_print = true,
+                115 | 109 => {}
+                108 => {
+                    let s = arg.unwrap_or(b"");
+                    let Some(n) = core::str::from_utf8(s).ok().and_then(|v| v.parse::<usize>().ok()) else {
+                        let msg = format!(
+                            "{}: invalid argument '{}' for '--limit'\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(s)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    };
+                    limit = Some(n);
+                }
+                114 => regex_mode = true,
+                256 => {
+                    let s = arg.unwrap_or(b"");
+                    let Some(syn) = parse_locate_regextype(s) else {
+                        let msg = format!(
+                            "{}: Unknown regular expression type '{}'.\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(s)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    };
+                    regex_syntax = syn;
+                }
+                83 => stats = true,
+                76 => follow_symlinks = true,
+                80 | 72 => follow_symlinks = false,
+                257 => {
+                    let s = arg.unwrap_or(b"");
+                    if s.is_empty() {
+                        emit_stderr(
+                            sys,
+                            b"locate: The argument for option --max-database-age must not be empty\n",
+                        );
+                        return 1;
+                    }
+                    let Some(days) = core::str::from_utf8(s).ok().and_then(|v| v.parse::<u64>().ok()) else {
+                        let msg = format!(
+                            "{}: Invalid argument '{}' for option --max-database-age\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(s)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    };
+                    max_db_age_days = days;
+                }
+                _ => {}
+            },
         }
     }
 
-    let compiled_re = if regex_mode && !patterns.is_empty() {
-        match compile_regex_icase(&patterns[0], RegexSyntax::PosixExtended, icase) {
-            Ok(r) => Some(r),
-            Err(_) => return 1,
+    let patterns = parsed.operands;
+    if stats && patterns.is_empty() {
+        limit = None;
+    } else if !stats && !count_only && patterns.is_empty() {
+        emit_stderr(sys, b"locate: pattern argument expected\n");
+        emit_stderr(sys, LOCATE_HELP);
+        return 1;
+    }
+
+    let db_spec = user_db_spec.or_else(|| sys.env_var(b"LOCATE_PATH"));
+    let mut db_paths: Vec<Vec<u8>> = Vec::new();
+    if let Some(spec) = db_spec {
+        for part in spec.split(|&b| b == b':') {
+            if part.is_empty() || part == b"." {
+                db_paths.push(DEFAULT_LOCATE_DB.to_vec());
+            } else {
+                db_paths.push(part.to_vec());
+            }
         }
     } else {
-        None
-    };
+        db_paths.push(DEFAULT_LOCATE_DB.to_vec());
+    }
 
+    let mut compiled_res: Vec<CompiledRegex> = Vec::new();
+    if regex_mode {
+        for pat in &patterns {
+            match compile_regex_icase(pat, regex_syntax, icase) {
+                Ok(r) => compiled_res.push(r),
+                Err(e) => {
+                    let mut msg = prog.to_vec();
+                    msg.extend_from_slice(b": ");
+                    msg.extend_from_slice(e);
+                    msg.push(b'\n');
+                    emit_stderr(sys, &msg);
+                    return 1;
+                }
+            }
+        }
+    }
+
+    let should_print = force_print || (!count_only && !stats);
+    let filtered = !patterns.is_empty() || existence != ExistenceCheck::Either;
     let mut matched = 0usize;
     let mut out = Vec::new();
-    for db in db_paths {
-        let Ok(data) = sys.read_file(&db) else {
+    let mut did_stdin = false;
+
+    'outer: for db in db_paths {
+        if limit.is_some_and(|lim| matched >= lim) {
+            break;
+        }
+        let (db_label, data) = if db.as_slice() == b"-" {
+            if did_stdin {
+                emit_stderr(
+                    sys,
+                    b"locate: warning: the locate database can only be read from stdin once.\n",
+                );
+                break;
+            }
+            did_stdin = true;
+            let Ok(d) = read_all_stdin(sys) else {
+                break;
+            };
+            (b"<stdin>".to_vec(), d)
+        } else {
+            if let (Ok(now), Ok(st)) = (sys.clock_realtime_sec(), sys.stat(&db, true)) {
+                if now > st.mtime_sec {
+                    let age_secs = (now - st.mtime_sec) as f64;
+                    let warn_secs = (max_db_age_days as f64) * 86400.0;
+                    if age_secs > warn_secs {
+                        let msg = format!(
+                            "{}: warning: database `{}' is more than {} days old (actual age is {:.1} days)\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(&db),
+                            max_db_age_days,
+                            age_secs / 86400.0
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                    }
+                }
+            }
+            let Ok(d) = sys.read_file(&db) else {
+                continue;
+            };
+            (db, d)
+        };
+
+        let Some((fmt_name, entries)) = decode_locate_db(&data) else {
             continue;
         };
-        for entry in decode_locate02(&data) {
-            if let Some(lim) = limit {
-                if matched >= lim {
-                    break;
-                }
+        if stats {
+            out.extend_from_slice(
+                format!(
+                    "Database {} is in the {fmt_name} format.\n",
+                    String::from_utf8_lossy(&db_label)
+                )
+                .as_bytes(),
+            );
+        }
+
+        let mut db_count = 0usize;
+        let mut db_total_len = 0usize;
+        let mut db_ws = 0usize;
+        let mut db_nl = 0usize;
+        let mut db_hb = 0usize;
+
+        for entry in entries {
+            if limit.is_some_and(|lim| matched >= lim) {
+                break 'outer;
             }
             let hay = if basename_only {
                 entry.rsplit(|&b| b == b'/').next().unwrap_or(entry.as_slice())
             } else {
                 entry.as_slice()
             };
-            let ok = if let Some(re) = &compiled_re {
-                re.has_match(hay)
+            let pat_ok = if patterns.is_empty() {
+                true
+            } else if op_and {
+                patterns.iter().enumerate().all(|(idx, pat)| {
+                    locate_match_pattern(pat, compiled_res.get(idx), hay, icase)
+                })
             } else {
-                patterns.iter().all(|pat| {
-                    let has_glob = pat.iter().any(|&c| matches!(c, b'*' | b'?' | b'['));
-                    if has_glob {
-                        if icase {
-                            let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-                            let h_low: Vec<u8> = hay.iter().map(|b| b.to_ascii_lowercase()).collect();
-                            fnmatch_noflags(&p_low, &h_low)
-                        } else {
-                            fnmatch_noflags(pat, hay)
-                        }
-                    } else if icase {
-                        let pat_l: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
-                        hay.windows(pat_l.len()).any(|w| {
-                            w.iter().zip(&pat_l).all(|(x, y)| x.to_ascii_lowercase() == *y)
-                        })
-                    } else {
-                        pat.is_empty() || hay.windows(pat.len()).any(|w| w == pat.as_slice())
-                    }
+                patterns.iter().enumerate().any(|(idx, pat)| {
+                    locate_match_pattern(pat, compiled_res.get(idx), hay, icase)
                 })
             };
-            if ok {
-                matched += 1;
-                if !count_only {
-                    out.extend_from_slice(&entry);
-                    out.push(if nul_sep { 0 } else { b'\n' });
+            if !pat_ok {
+                continue;
+            }
+            let exist_ok = match existence {
+                ExistenceCheck::Either => true,
+                ExistenceCheck::Existing => sys.stat(&entry, follow_symlinks).is_ok(),
+                ExistenceCheck::NonExisting => sys.stat(&entry, follow_symlinks).is_err(),
+            };
+            if !exist_ok {
+                continue;
+            }
+            if stats {
+                db_count += 1;
+                db_total_len += entry.len();
+                let mut has_ws = false;
+                let mut has_nl = false;
+                let mut has_hb = false;
+                for &b in &entry {
+                    if (b & 0x80) != 0 {
+                        has_hb = true;
+                    }
+                    if b == b'\n' {
+                        has_nl = true;
+                        has_ws = true;
+                    } else if b.is_ascii_whitespace() {
+                        has_ws = true;
+                    }
+                }
+                if has_ws {
+                    db_ws += 1;
+                }
+                if has_nl {
+                    db_nl += 1;
+                }
+                if has_hb {
+                    db_hb += 1;
                 }
             }
+            matched += 1;
+            if should_print {
+                out.extend_from_slice(&entry);
+                out.push(if nul_sep { 0 } else { b'\n' });
+            }
+        }
+
+        if stats {
+            let db_size = data.len();
+            let unit = if db_size == 1 { "byte" } else { "bytes" };
+            let label_kind = if filtered {
+                "Matching Filenames"
+            } else {
+                "All Filenames"
+            };
+            out.extend_from_slice(
+                format!(
+                    "Locate database size: {db_size} {unit}\n\
+                     {label_kind}: {db_count}\n\
+                     File names have a cumulative length of {db_total_len} bytes.\n\
+                     Of those file names,\n\
+                     \n\t{db_ws} contain whitespace, \
+                     \n\t{db_nl} contain newline characters, \
+                     \n\tand {db_hb} contain characters with the high bit set.\n"
+                )
+                .as_bytes(),
+            );
+            if patterns.is_empty() {
+                if filtered {
+                    out.extend_from_slice(
+                        b"Some filenames may have been filtered out, so we cannot compute the compression ratio.\n",
+                    );
+                } else if db_total_len > 0 {
+                    let ratio = 100.0 * ((db_total_len as f64) - (db_size as f64))
+                        / (db_total_len as f64);
+                    out.extend_from_slice(
+                        format!("Compression ratio {ratio:.2}% (higher is better)\n").as_bytes(),
+                    );
+                } else {
+                    out.extend_from_slice(b"Compression ratio is undefined\n");
+                }
+            }
+            out.push(b'\n');
         }
     }
+
     if count_only {
         out.extend_from_slice(format!("{matched}\n").as_bytes());
     }
@@ -1154,7 +1538,8 @@ pub fn run_locate(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             return c;
         }
     }
-    finish_stdout(sys, prog, i32::from(matched == 0), 1)
+    let exit_ok = matched > 0 || limit == Some(0) || stats;
+    finish_stdout(sys, prog, i32::from(!exit_ok), 1)
 }
 
 fn walk_updatedb(sys: &dyn Sys, path: &[u8], prune: &[Vec<u8>], list: &mut Vec<Vec<u8>>) {
@@ -1182,10 +1567,15 @@ fn walk_updatedb(sys: &dyn Sys, path: &[u8], prune: &[Vec<u8>], list: &mut Vec<V
 pub fn run_updatedb(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"updatedb");
     let mut localpaths: Vec<Vec<u8>> = alloc::vec![b"/".to_vec()];
+    let mut netpaths: Vec<Vec<u8>> = Vec::new();
     let mut prunepaths: Vec<Vec<u8>> = Vec::new();
     let mut output_path: Vec<u8> = b"/var/cache/locate/locatedb".to_vec();
+    let mut slocate_fmt = false;
 
-    for &a in args.iter().skip(1) {
+    let mut idx = 1usize;
+    while idx < args.len() {
+        let a = args[idx];
+        idx += 1;
         if a == b"--help" {
             let text = String::from_utf8_lossy(UPDATEDB_HELP).replacen(
                 "Usage: updatedb ",
@@ -1203,25 +1593,75 @@ pub fn run_updatedb(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             return finish_stdout(sys, prog, 0, 1);
         }
-        if let Some(v) = a.strip_prefix(b"--localpaths=") {
+        let split_opt = |name: &[u8]| -> Option<Vec<u8>> {
+            if let Some(rest) = a.strip_prefix(name) {
+                if let Some(v) = rest.strip_prefix(b"=") {
+                    return Some(v.to_vec());
+                }
+            }
+            None
+        };
+        let take_opt = |name: &[u8], i: &mut usize| -> Option<Result<Vec<u8>, ()>> {
+            if let Some(v) = split_opt(name) {
+                return Some(Ok(v));
+            }
+            if a == name {
+                if *i < args.len() {
+                    let v = args[*i].to_vec();
+                    *i += 1;
+                    return Some(Ok(v));
+                }
+                return Some(Err(()));
+            }
+            None
+        };
+        if let Some(res) = take_opt(b"--localpaths", &mut idx) {
+            let Ok(v) = res else { return 1; };
             localpaths = v
                 .split(|&b| b == b' ')
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_vec())
                 .collect();
-        } else if let Some(v) = a.strip_prefix(b"--prunepaths=") {
+        } else if let Some(res) = take_opt(b"--netpaths", &mut idx) {
+            let Ok(v) = res else { return 1; };
+            netpaths = v
+                .split(|&b| b == b' ')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_vec())
+                .collect();
+        } else if let Some(res) = take_opt(b"--prunepaths", &mut idx) {
+            let Ok(v) = res else { return 1; };
             prunepaths = v
                 .split(|&b| b == b' ')
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_vec())
                 .collect();
-        } else if let Some(v) = a.strip_prefix(b"--output=") {
-            output_path = v.to_vec();
-        } else if a.starts_with(b"--netpaths=")
-            || a.starts_with(b"--prunefs=")
-            || a.starts_with(b"--changecwd=")
+        } else if let Some(res) = take_opt(b"--output", &mut idx) {
+            let Ok(v) = res else { return 1; };
+            output_path = v;
+        } else if let Some(res) = take_opt(b"--dbformat", &mut idx) {
+            let Ok(v) = res else { return 1; };
+            if v.is_empty() || v == b"LOCATE02" {
+                slocate_fmt = false;
+            } else if v == b"slocate" {
+                slocate_fmt = true;
+            } else {
+                let msg = format!(
+                    "Unsupported locate database format {}: Supported formats are:\nLOCATE02, slocate\n",
+                    String::from_utf8_lossy(&v)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+        } else if let Some(res) = take_opt(b"--findoptions", &mut idx)
+            .or_else(|| take_opt(b"--prunefs", &mut idx))
+            .or_else(|| take_opt(b"--localuser", &mut idx))
+            .or_else(|| take_opt(b"--netuser", &mut idx))
+            .or_else(|| take_opt(b"--changecwd", &mut idx))
         {
-            // accepted for script compatibility
+            if res.is_err() {
+                return 1;
+            }
         } else if a.starts_with(b"-") {
             let mut msg = b"updatedb: invalid option ".to_vec();
             msg.extend_from_slice(a);
@@ -1234,30 +1674,40 @@ pub fn run_updatedb(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     let mut entries = Vec::new();
-    for root in localpaths {
+    for root in localpaths.into_iter().chain(netpaths.into_iter()) {
         walk_updatedb(sys, &root, &prunepaths, &mut entries);
     }
     entries.sort();
     entries.dedup();
 
-    let mut db = b"\0LOCATE02\0".to_vec();
+    let mut db = if slocate_fmt {
+        b"0\0".to_vec()
+    } else {
+        b"\0LOCATE02\0".to_vec()
+    };
     let mut prev: Vec<u8> = Vec::new();
     let mut prev_count: isize = 0;
+    let mut first = slocate_fmt;
     for path in entries {
         let prefix = prev
             .iter()
             .zip(path.iter())
             .take_while(|(x, y)| x == y)
             .count();
-        let diff = (prefix as isize) - prev_count;
-        prev_count = prefix as isize;
-        let diff16 = diff as i16;
-        if locate02_is_single_byte(diff16) {
-            db.push((diff16 as i8) as u8);
+        if first {
+            first = false;
+            prev_count = 0;
         } else {
-            db.push(0x80);
-            db.push(locate02_escape_hi(diff16));
-            db.push(locate02_escape_lo(diff16));
+            let diff = (prefix as isize) - prev_count;
+            prev_count = prefix as isize;
+            let diff16 = diff as i16;
+            if locate02_is_single_byte(diff16) {
+                db.push((diff16 as i8) as u8);
+            } else {
+                db.push(0x80);
+                db.push(locate02_escape_hi(diff16));
+                db.push(locate02_escape_lo(diff16));
+            }
         }
         db.extend_from_slice(&path[prefix..]);
         db.push(0);

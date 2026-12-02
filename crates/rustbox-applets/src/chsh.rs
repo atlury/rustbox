@@ -10,7 +10,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 6] = [
+const SPECS: [OptSpec<'static>; 7] = [
     OptSpec {
         long: "shell",
         short: Some(b's'),
@@ -22,6 +22,12 @@ const SPECS: [OptSpec<'static>; 6] = [
         short: Some(b'l'),
         arg_kind: OptArgKind::None,
         val: b'l' as i32,
+    },
+    OptSpec {
+        long: "root",
+        short: Some(b'R'),
+        arg_kind: OptArgKind::Required,
+        val: b'R' as i32,
     },
     OptSpec {
         long: "help",
@@ -162,6 +168,46 @@ fn read_line_trimmed(sys: &mut dyn Sys) -> Option<Vec<u8>> {
     }
 }
 
+fn apply_chroot(prog: &[u8], root_dir: &[u8], sys: &mut dyn Sys) -> Result<(), i32> {
+    if !root_dir.starts_with(b"/") {
+        let msg = format!(
+            "{}: invalid chroot path '{}', only absolute paths are supported.\n",
+            alloc::string::String::from_utf8_lossy(prog),
+            alloc::string::String::from_utf8_lossy(root_dir)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.stat(root_dir, true).is_err() {
+        let msg = format!(
+            "{}: cannot access chroot directory {}\n",
+            alloc::string::String::from_utf8_lossy(prog),
+            alloc::string::String::from_utf8_lossy(root_dir)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.chroot_dir(root_dir).is_err() {
+        let msg = format!(
+            "{}: unable to chroot to directory {}\n",
+            alloc::string::String::from_utf8_lossy(prog),
+            alloc::string::String::from_utf8_lossy(root_dir)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.chdir(b"/").is_err() {
+        let msg = format!(
+            "{}: cannot chdir in chroot directory {}\n",
+            alloc::string::String::from_utf8_lossy(prog),
+            alloc::string::String::from_utf8_lossy(root_dir)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    Ok(())
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -179,7 +225,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let mut shell_arg: Option<Vec<u8>> = None;
+    let prog = short_program_name(program_name);
+    let mut root_dir: Option<&[u8]> = None;
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
@@ -211,6 +258,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Err(code) => code,
                     };
                 }
+                x if x == b'R' as i32 => {
+                    if root_dir.is_some() {
+                        let msg = format!(
+                            "{}: multiple --root options\n",
+                            alloc::string::String::from_utf8_lossy(prog)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 3;
+                    }
+                    root_dir = Some(arg.unwrap_or(b""));
+                }
+                _ => {}
+            },
+        }
+    }
+
+    if let Some(dir) = root_dir {
+        if let Err(rc) = apply_chroot(prog, dir, sys) {
+            return rc;
+        }
+    }
+
+    let mut shell_arg: Option<Vec<u8>> = None;
+    for ev in &parsed.events {
+        if let OptEvent::Option { val, arg } = *ev {
+            match val {
                 x if x == b'l' as i32 => {
                     let mut out = Vec::new();
                     for sh in read_shells_list(sys) {
@@ -226,7 +299,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     shell_arg = arg.map(|a| a.to_vec());
                 }
                 _ => {}
-            },
+            }
         }
     }
 

@@ -74,7 +74,8 @@ General help using GNU software: <https://www.gnu.org/gethelp/>.
 
 const SED_HELP_EMAIL: &[u8] = b"E-mail bug reports to: <bug-sed@gnu.org>.\n";
 
-const SED_SPECS: [OptSpec<'static>; 16] = [
+const SED_SPECS: [OptSpec<'static>; 18] = [
+    OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
     OptSpec { long: "quiet", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
     OptSpec { long: "silent", short: None, arg_kind: OptArgKind::None, val: b'n' as i32 },
     OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: 256 },
@@ -90,6 +91,7 @@ const SED_SPECS: [OptSpec<'static>; 16] = [
     OptSpec { long: "sandbox", short: None, arg_kind: OptArgKind::None, val: 259 },
     OptSpec { long: "unbuffered", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
     OptSpec { long: "null-data", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec { long: "zero-terminated", short: None, arg_kind: OptArgKind::None, val: b'z' as i32 },
     OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
 ];
 
@@ -795,7 +797,7 @@ fn apply_subst(
     replaced
 }
 
-fn format_sed_list(pat: &[u8]) -> Vec<u8> {
+fn format_sed_list(pat: &[u8], delim: u8) -> Vec<u8> {
     let mut out = Vec::new();
     for &b in pat {
         match b {
@@ -815,7 +817,8 @@ fn format_sed_list(pat: &[u8]) -> Vec<u8> {
             }
         }
     }
-    out.extend_from_slice(b"$\n");
+    out.push(b'$');
+    out.push(delim);
     out
 }
 
@@ -1050,9 +1053,10 @@ impl<'a> SedVm<'a> {
                     *sub_since_read = false;
                 }
                 SedCmdKind::LineNumber => {
-                    out.extend_from_slice(format!("{line_num}\n").as_bytes());
+                    out.extend_from_slice(format!("{line_num}").as_bytes());
+                    out.push(self.delim);
                 }
-                SedCmdKind::List => out.extend_from_slice(&format_sed_list(pat)),
+                SedCmdKind::List => out.extend_from_slice(&format_sed_list(pat, self.delim)),
                 SedCmdKind::AppendText(txt) => {
                     append_queue.extend_from_slice(&txt);
                     append_queue.push(self.delim);
@@ -1219,7 +1223,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, .. } if val == 258 => posix_flag = true,
             OptEvent::Option { val, .. }
-                if val == b'l' as i32 || matches!(val, 256 | 257) || val == b'u' as i32 => {}
+                if val == b'b' as i32
+                    || val == b'l' as i32
+                    || matches!(val, 256 | 257)
+                    || val == b'u' as i32 => {}
             OptEvent::Help => return emit_usage(sys, program_name, false),
             OptEvent::Version => {
                 let mut msg = Vec::new();

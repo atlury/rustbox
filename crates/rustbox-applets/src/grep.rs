@@ -150,13 +150,16 @@ const GREP_SPECS: [OptSpec<'static>; 41] = [
     OptSpec { long: "after-context", short: Some(b'A'), arg_kind: OptArgKind::Required, val: b'A' as i32 },
 ];
 
-const GREP_EXTRA_SPECS: [OptSpec<'static>; 6] = [
+const GREP_EXTRA_SPECS: [OptSpec<'static>; 9] = [
     OptSpec { long: "context", short: Some(b'C'), arg_kind: OptArgKind::Required, val: b'C' as i32 },
     OptSpec { long: "group-separator", short: None, arg_kind: OptArgKind::Required, val: 263 },
     OptSpec { long: "no-group-separator", short: None, arg_kind: OptArgKind::None, val: 264 },
     OptSpec { long: "color", short: None, arg_kind: OptArgKind::Optional, val: 265 },
     OptSpec { long: "colour", short: None, arg_kind: OptArgKind::Optional, val: 265 },
     OptSpec { long: "", short: Some(b'U'), arg_kind: OptArgKind::None, val: b'U' as i32 },
+    OptSpec { long: "fixed-regexp", short: None, arg_kind: OptArgKind::None, val: b'F' as i32 },
+    OptSpec { long: "exclude-from", short: Some(b'X'), arg_kind: OptArgKind::Required, val: 266 },
+    OptSpec { long: "", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'i' as i32 },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -352,7 +355,10 @@ fn collect_recursive_files(
         if !includes.is_empty() && !includes.iter().any(|g| fnmatch_noflags(g, base)) {
             return;
         }
-        if excludes.iter().any(|g| fnmatch_noflags(g, base)) {
+        if excludes.iter().any(|g| {
+            let target = if g.contains(&b'/') { path } else { base };
+            fnmatch_noflags(g, target)
+        }) {
             return;
         }
         out.push(path.to_vec());
@@ -529,6 +535,25 @@ fn run_with_preset(
             OptEvent::Option { val: 260, arg: Some(g) } => includes.push(g.to_vec()),
             OptEvent::Option { val: 261, arg: Some(g) } => excludes.push(g.to_vec()),
             OptEvent::Option { val: 262, arg: Some(g) } => exclude_dirs.push(g.to_vec()),
+            OptEvent::Option { val: 266, arg: Some(p) } => {
+                let data = if p == b"-" {
+                    read_stdin_all(sys)
+                } else {
+                    match sys.read_file(p) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            emit_path_errno(sys, program_name, p, e, false);
+                            return 2;
+                        }
+                    }
+                };
+                for line in data.split(|&b| b == b'\n') {
+                    let clean = line.strip_suffix(b"\r").unwrap_or(line);
+                    if !clean.is_empty() {
+                        excludes.push(clean.to_vec());
+                    }
+                }
+            }
             OptEvent::Option { val, .. } if val == b'L' as i32 => files_without = true,
             OptEvent::Option { val, .. } if val == b'l' as i32 => files_with = true,
             OptEvent::Option { val, .. } if val == b'c' as i32 => count_only = true,
@@ -666,6 +691,15 @@ fn run_with_preset(
             if op == b"-" {
                 targets.push(None);
             } else {
+                let base = op.rsplit(|&b| b == b'/').next().unwrap_or(op);
+                if (!includes.is_empty() && !includes.iter().any(|g| fnmatch_noflags(g, base)))
+                    || excludes.iter().any(|g| {
+                        let target = if g.contains(&b'/') { op } else { base };
+                        fnmatch_noflags(g, target)
+                    })
+                {
+                    continue;
+                }
                 targets.push(Some(op.to_vec()));
             }
         }

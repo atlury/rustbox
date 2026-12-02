@@ -5,7 +5,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::{format_ul_version, parse_ul_pid_or_err, scols_column_width};
+use rustbox_core::util_linux::{
+    format_ul_version, format_ul_warnx, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_column_width,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -44,7 +46,7 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
 ];
 
-const EXTRA_SPECS: [OptSpec<'static>; 14] = [
+const EXTRA_SPECS: [OptSpec<'static>; 19] = [
     OptSpec { long: "list", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
     OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
     OptSpec { long: "options", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
@@ -55,7 +57,12 @@ const EXTRA_SPECS: [OptSpec<'static>; 14] = [
     OptSpec { long: "tree", short: None, arg_kind: OptArgKind::None, val: 263 },
     OptSpec { long: "notruncate", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
     OptSpec { long: "nofsroot", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec { long: "timeout", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
     OptSpec { long: "verify", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
+    OptSpec { long: "shell", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
+    OptSpec { long: "verbose", short: None, arg_kind: OptArgKind::None, val: 264 },
+    OptSpec { long: "vfs-all", short: None, arg_kind: OptArgKind::None, val: 265 },
+    OptSpec { long: "hyperlink", short: None, arg_kind: OptArgKind::Optional, val: 266 },
     OptSpec { long: "list-columns", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
     OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
     OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
@@ -227,6 +234,42 @@ fn parse_fstab(sys: &dyn Sys, path: &[u8]) -> Vec<MntRow> {
     rows
 }
 
+fn scols_shellvar_name(name: &str) -> String {
+    if name.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(name.len() + 4);
+    if !name.as_bytes()[0].is_ascii_alphabetic() {
+        out.push('_');
+    }
+    for &b in name.as_bytes() {
+        if b.is_ascii_alphanumeric() {
+            out.push(b as char);
+        } else {
+            out.push('_');
+        }
+    }
+    if name.ends_with('%') {
+        out.push_str("PCT");
+    }
+    out
+}
+
+fn hyperlink_wanted(prog: &[u8], arg: Option<&[u8]>, sys: &dyn Sys) -> Result<bool, Vec<u8>> {
+    match arg {
+        None | Some(b"auto") => Ok(sys.is_tty(1)),
+        Some(b"never") => Ok(false),
+        Some(b"always") => Ok(true),
+        Some(other) => {
+            let msg = format!(
+                "invalid argument of --hyperlink: {}",
+                String::from_utf8_lossy(other)
+            );
+            Err(format_ul_warnx(prog, msg.as_bytes()))
+        }
+    }
+}
+
 fn format_mnt_cell(r: &MntRow, col: &str) -> String {
     match col {
         "TARGET" => r.target.clone(),
@@ -277,6 +320,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut pairs = false;
     let mut json = false;
     let mut invert = false;
+    let mut shellvar = false;
+    let mut _timeout_ms: Option<i32> = None;
+    let mut _verbose = false;
+    let mut _vfs_all = false;
+    let mut _hyperlink = false;
     let mut cols: Vec<String> = alloc::vec![
         "TARGET".into(),
         "SOURCE".into(),
@@ -339,6 +387,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         .map(|s| s.to_ascii_uppercase())
                         .collect();
                 }
+                119 => match parse_ul_s32_or_err(prog, arg.unwrap_or(b""), b"invalid timeout") {
+                    Ok(t) => _timeout_ms = Some(t),
+                    Err(e) => {
+                        let _ = emit_stderr(sys, &e);
+                        return 1;
+                    }
+                },
+                121 => shellvar = true,
+                264 => _verbose = true,
+                265 => _vfs_all = true,
+                266 => match hyperlink_wanted(prog, arg, sys) {
+                    Ok(h) => _hyperlink = h,
+                    Err(e) => {
+                        let _ = emit_stderr(sys, &e);
+                        return 1;
+                    }
+                },
                 _ => {}
             },
         }
@@ -421,6 +486,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
+    let disp_cols: Vec<String> = if shellvar {
+        cols.iter().map(|c| scols_shellvar_name(c)).collect()
+    } else {
+        cols.clone()
+    };
+
     if json {
         let mut out = String::from("{\n   \"filesystems\": [\n");
         for (ri, r) in rows.iter().enumerate() {
@@ -431,7 +502,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             for (ci, col) in cols.iter().enumerate() {
                 let val = format_mnt_cell(r, col);
-                let key = col.to_ascii_lowercase();
+                let key = disp_cols[ci].to_ascii_lowercase();
                 let comma = if ci + 1 < cols.len() { "," } else { "" };
                 out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
             }
@@ -448,12 +519,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut out = String::new();
     if pairs || raw {
         if raw && !noheadings {
-            out.push_str(&cols.join(" "));
+            out.push_str(&disp_cols.join(" "));
             out.push('\n');
         }
         for row in &table {
             if pairs {
-                let parts: Vec<String> = cols
+                let parts: Vec<String> = disp_cols
                     .iter()
                     .enumerate()
                     .map(|(i, c)| format!("{c}=\"{}\"", row[i]))
@@ -468,18 +539,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return emit_out(sys, prog, out.as_bytes());
     }
 
-    let widths: Vec<usize> = (0..cols.len())
+    let widths: Vec<usize> = (0..disp_cols.len())
         .map(|ci| {
             let wmax = table.iter().map(|r| r[ci].len()).max().unwrap_or(0);
-            scols_column_width(wmax, cols[ci].len(), 0, noheadings)
+            scols_column_width(wmax, disp_cols[ci].len(), 0, noheadings)
         })
         .collect();
     if !noheadings {
-        for (ci, h) in cols.iter().enumerate() {
+        for (ci, h) in disp_cols.iter().enumerate() {
             if ci > 0 {
                 out.push(' ');
             }
-            if ci + 1 == cols.len() {
+            if ci + 1 == disp_cols.len() {
                 out.push_str(h);
             } else {
                 out.push_str(&format!("{h:<w$}", w = widths[ci]));

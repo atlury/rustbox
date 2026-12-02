@@ -119,10 +119,11 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
 ];
 
-const EXTRA_SPECS: [OptSpec<'static>; 3] = [
+const EXTRA_SPECS: [OptSpec<'static>; 4] = [
     OptSpec { long: "one-file-system", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
     OptSpec { long: "context", short: None, arg_kind: OptArgKind::Optional, val: CONTEXT_VAL },
     OptSpec { long: "", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
+    OptSpec { long: "path", short: None, arg_kind: OptArgKind::None, val: PARENTS_VAL },
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

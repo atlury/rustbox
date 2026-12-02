@@ -1,756 +1,157 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "FAIL": 236,
-      "PASS": 2475,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 878,
-      "UNIMPLEMENTED_UTILITY": 149
+      "PASS": 2675,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 907,
+      "UNIMPLEMENTED_UTILITY": 153
     },
     "gnu_shortopt": {
-      "FAIL": 147,
-      "PASS": 1509,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 878,
-      "UNIMPLEMENTED_UTILITY": 292
+      "PASS": 1536,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 925,
+      "UNIMPLEMENTED_UTILITY": 249
     },
     "man_opt": {
-      "FAIL": 440,
-      "PASS": 5055,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2309,
-      "UNIMPLEMENTED_UTILITY": 428
+      "PASS": 4996,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2335,
+      "UNIMPLEMENTED_UTILITY": 100
     },
     "prose": {
-      "UNMAPPED_PROSE": 383
+      "UNMAPPED_PROSE": 344
     },
     "texi_opt": {
-      "FAIL": 453,
-      "PASS": 834,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 441,
-      "UNIMPLEMENTED_UTILITY": 11
+      "PASS": 981,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 411,
+      "UNIMPLEMENTED_UTILITY": 14
     }
   },
   "by_package": {
     "acl-2.4.0.gnu": {
-      "FAIL": 2,
-      "PASS": 102
+      "PASS": 96
     },
     "attr-2.6.0.gnu": {
-      "FAIL": 6,
-      "PASS": 70
+      "PASS": 74
     },
     "bc-1.08.2.gnu": {
-      "FAIL": 2,
-      "PASS": 39,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 14
+      "PASS": 51
     },
     "bison-3.8.2.gnu": {
-      "FAIL": 2,
-      "PASS": 107,
+      "PASS": 106,
       "UNIMPLEMENTED_UTILITY": 33,
-      "UNMAPPED_PROSE": 213
+      "UNMAPPED_PROSE": 174
     },
     "coreutils-9.12.gnu": {
-      "FAIL": 62,
-      "PASS": 2631,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 98,
-      "UNIMPLEMENTED_UTILITY": 71
+      "PASS": 2663,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 88,
+      "UNIMPLEMENTED_UTILITY": 69
     },
     "curl-8.23.0.gnu": {
-      "PASS": 276,
-      "UNIMPLEMENTED_UTILITY": 1
+      "PASS": 271
     },
     "diffutils-3.12.gnu": {
-      "FAIL": 151,
-      "PASS": 342
+      "PASS": 416
     },
     "e2fsprogs-1.47.4.gnu": {
-      "FAIL": 6,
-      "PASS": 212,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 192,
-      "UNIMPLEMENTED_UTILITY": 137
+      "PASS": 187,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 181,
+      "UNIMPLEMENTED_UTILITY": 97
     },
     "file-5.48.gnu": {
-      "FAIL": 47,
-      "PASS": 7,
+      "PASS": 54,
       "UNIMPLEMENTED_UTILITY": 1
     },
     "findutils-4.10.0.gnu": {
-      "FAIL": 134,
-      "PASS": 138,
+      "PASS": 214,
       "UNIMPLEMENTED_UTILITY": 7,
       "UNMAPPED_PROSE": 58
     },
     "flex-2.6.4.gnu": {
-      "FAIL": 41,
-      "PASS": 78
+      "PASS": 105
     },
     "gawk-5.4.0.gnu": {
-      "FAIL": 35,
-      "PASS": 107,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 8,
-      "UNIMPLEMENTED_UTILITY": 88
+      "PASS": 96
     },
     "grep-3.12.gnu": {
-      "FAIL": 20,
-      "PASS": 61,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 53,
-      "UNIMPLEMENTED_UTILITY": 36
+      "PASS": 133,
+      "UNIMPLEMENTED_UTILITY": 35
     },
     "gzip-1.14.gnu": {
-      "FAIL": 6,
-      "PASS": 82,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 34
+      "PASS": 94
     },
     "inetutils-2.8.gnu": {
-      "FAIL": 174,
-      "PASS": 365,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 497
+      "PASS": 126,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 833,
+      "UNIMPLEMENTED_UTILITY": 3
     },
     "iproute2-7.3.0.gnu": {
-      "FAIL": 176,
-      "PASS": 22,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 315,
-      "UNIMPLEMENTED_UTILITY": 182
+      "PASS": 60,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 431
     },
     "kmod-34.3.gnu": {
-      "PASS": 66,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 132,
+      "PASS": 26,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 47,
       "UNIMPLEMENTED_UTILITY": 3
     },
     "less-710.gnu": {
       "UNIMPLEMENTED_UTILITY": 13
     },
     "lz4-1.11.1.gnu": {
-      "PASS": 43,
+      "PASS": 37,
       "UNIMPLEMENTED_UTILITY": 2
     },
     "m4-1.4.21.gnu": {
-      "FAIL": 18,
-      "PASS": 50,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 47,
+      "PASS": 115,
       "UNMAPPED_PROSE": 60
     },
     "ncurses-6.6.gnu": {
-      "PASS": 153,
+      "PASS": 145,
       "UNIMPLEMENTED_UTILITY": 9
     },
     "patch-2.8.gnu": {
-      "FAIL": 12,
-      "PASS": 29
+      "PASS": 41
     },
     "pkgconf-3.0.11.gnu": {
-      "FAIL": 1,
-      "PASS": 94
+      "PASS": 90
     },
     "procps-ng-4.0.7.gnu": {
-      "FAIL": 20,
-      "PASS": 458,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 288
+      "PASS": 476,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 272
     },
     "sed-4.10.gnu": {
-      "FAIL": 2,
-      "PASS": 44,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 27
+      "PASS": 73
     },
     "shadow-4.20.4.gnu": {
-      "FAIL": 18,
-      "PASS": 224,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 530,
+      "PASS": 237,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 516,
       "UNIMPLEMENTED_UTILITY": 3
     },
     "tar-1.35.gnu": {
-      "FAIL": 158,
-      "PASS": 500,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 6,
-      "UNIMPLEMENTED_UTILITY": 97,
+      "PASS": 522,
+      "UNIMPLEMENTED_UTILITY": 11,
       "UNMAPPED_PROSE": 52
     },
     "util-linux-2.42.4.gnu": {
-      "FAIL": 86,
-      "PASS": 3403,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2265,
-      "UNIMPLEMENTED_UTILITY": 192
+      "PASS": 3420,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2210,
+      "UNIMPLEMENTED_UTILITY": 227
     },
     "xz-5.8.4.gnu": {
-      "FAIL": 97,
-      "PASS": 103
+      "PASS": 196
     },
     "zlib-1.4.gnu": {
-      "UNIMPLEMENTED_UTILITY": 5
+      "UNIMPLEMENTED_UTILITY": 3
     },
     "zstd-1.5.7.gnu": {
-      "PASS": 67
+      "PASS": 64
     }
   },
   "denominator": "GNU & upstream 31 packages .gnu.uapi",
-  "sample_failures": [
-    {
-      "applet": "chacl",
-      "detail": "rc=1 err=b\"chacl: invalid option -- 'e'\\nUsage:\\n\\tchacl acl pathname...\\n\\tchacl -b acl dacl pa\"",
-      "id": "gnu:acl-2.4.0.gnu:49",
-      "kind": "man_opt",
-      "raw": "man_opt chacl -e (src:man/man1/chacl.1);"
-    },
-    {
-      "applet": "setfacl",
-      "detail": "rc=2 err=b\"setfacl: unrecognized option '--access'\\nTry 'setfacl --help' for more informatio\"",
-      "id": "gnu:acl-2.4.0.gnu:105",
-      "kind": "man_opt",
-      "raw": "man_opt setfacl --access (src:man/man1/setfacl.1);"
-    },
-    {
-      "applet": "attr",
-      "detail": "rc=1 err=b\"attr: option requires an argument -- 'g'\\nUnrecognized option: ?\\nUsage: attr [-LR\"",
-      "id": "gnu:attr-2.6.0.gnu:33",
-      "kind": "man_opt",
-      "raw": "man_opt attr -g (src:man/man1/attr.1);"
-    },
-    {
-      "applet": "attr",
-      "detail": "rc=1 err=b\"attr: option requires an argument -- 'r'\\nUnrecognized option: ?\\nUsage: attr [-LR\"",
-      "id": "gnu:attr-2.6.0.gnu:36",
-      "kind": "man_opt",
-      "raw": "man_opt attr -r (src:man/man1/attr.1);"
-    },
-    {
-      "applet": "attr",
-      "detail": "rc=1 err=b\"attr: option requires an argument -- 's'\\nUnrecognized option: ?\\nUsage: attr [-LR\"",
-      "id": "gnu:attr-2.6.0.gnu:37",
-      "kind": "man_opt",
-      "raw": "man_opt attr -s (src:man/man1/attr.1);"
-    },
-    {
-      "applet": "attr",
-      "detail": "rc=1 err=b\"attr: option requires an argument -- 'V'\\nUnrecognized option: ?\\nUsage: attr [-LR\"",
-      "id": "gnu:attr-2.6.0.gnu:38",
-      "kind": "man_opt",
-      "raw": "man_opt attr -V (src:man/man1/attr.1);"
-    },
-    {
-      "applet": "setfattr",
-      "detail": "rc=2 err=b\"setfattr: unrecognized option '--encoding'\\nTry 'setfattr --help' for more inform\"",
-      "id": "gnu:attr-2.6.0.gnu:66",
-      "kind": "man_opt",
-      "raw": "man_opt setfattr --encoding (src:man/man1/setfattr.1);"
-    },
-    {
-      "applet": "setfattr",
-      "detail": "rc=2 err=b\"setfattr: unrecognized option '--dump'\\nTry 'setfattr --help' for more informatio\"",
-      "id": "gnu:attr-2.6.0.gnu:74",
-      "kind": "man_opt",
-      "raw": "man_opt setfattr --dump (src:man/man1/setfattr.1);"
-    },
-    {
-      "applet": "bc",
-      "detail": "rc=1 err=b\"bc: invalid option -- 'x'\\n\"",
-      "id": "gnu:bc-1.08.2.gnu:45",
-      "kind": "man_opt",
-      "raw": "man_opt bc -x (src:doc/bc.1);"
-    },
-    {
-      "applet": "bc",
-      "detail": "rc=1 err=b\"bc: invalid option -- '1'\\n\"",
-      "id": "gnu:bc-1.08.2.gnu:46",
-      "kind": "man_opt",
-      "raw": "man_opt bc -1 (src:doc/bc.1);"
-    },
-    {
-      "applet": "bison",
-      "detail": "rc=1 err=b\"bison: unrecognized option '--locations'\\nTry 'bison --help' for more information\"",
-      "id": "gnu:bison-3.8.2.gnu:154",
-      "kind": "texi_opt",
-      "raw": "texi_opt bison \"--locations\" (node:\"Tuning the Parser\");"
-    },
-    {
-      "applet": "bison",
-      "detail": "rc=1 err=b\"bison: unrecognized option '--locations'\\nTry 'bison --help' for more information\"",
-      "id": "gnu:bison-3.8.2.gnu:324",
-      "kind": "man_opt",
-      "raw": "man_opt bison --locations (src:doc/bison.1);"
-    },
-    {
-      "applet": "b2sum",
-      "detail": "rc=1 err=b\"b2sum: invalid option -- 'a'\\nTry 'b2sum --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:27",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt b2sum -a reqarg (src:src/blake2/b2sum.c);"
-    },
-    {
-      "applet": "cksum",
-      "detail": "rc=1 err=b\"cksum: unrecognized option '--sysv'\\nTry 'cksum --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:115",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt cksum --sysv noarg -s (src:src/cksum.c);"
-    },
-    {
-      "applet": "cp",
-      "detail": "rc=1 err=b\"cp: unrecognized option '--path'\\nTry 'cp --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:140",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt cp --path noarg - (src:src/cp.c);"
-    },
-    {
-      "applet": "date",
-      "detail": "rc=1 err=b\"date: unrecognized option '--rfc-822'\\nTry 'date --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:216",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt date --rfc-822 noarg -R (src:src/date.c);"
-    },
-    {
-      "applet": "date",
-      "detail": "rc=1 err=b\"date: unrecognized option '--uct'\\nTry 'date --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:220",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt date --uct noarg -u (src:src/date.c);"
-    },
-    {
-      "applet": "df",
-      "detail": "rc=1 err=b\"df: invalid option -- 'F'\\nTry 'df --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:240",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt df -F reqarg (src:src/df.c);"
-    },
-    {
-      "applet": "df",
-      "detail": "rc=1 err=b\"df: invalid option -- 'm'\\nTry 'df --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:245",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt df -m noarg (src:src/df.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '---debug'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:267",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du ---debug noarg - (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--exclude-from'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:271",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du --exclude-from reqarg -X (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--files0-from'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:272",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du --files0-from reqarg - (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--threshold'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:283",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du --threshold reqarg -t (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:284",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du --time optarg - (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time-style'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:285",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt du --time-style reqarg - (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: invalid option -- 't'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:298",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt du -t reqarg (src:src/du.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: invalid option -- 'X'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:305",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt du -X reqarg (src:src/du.c);"
-    },
-    {
-      "applet": "env",
-      "detail": "rc=127 err=b'env: 1: No such file or directory\\n'",
-      "id": "gnu:coreutils-9.12.gnu:317",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt env --split-string reqarg -S (src:src/env.c);"
-    },
-    {
-      "applet": "numfmt",
-      "detail": "rc=1 err=b\"numfmt: unrecognized option '---debug'\\nTry 'numfmt --help' for more information.\"",
-      "id": "gnu:coreutils-9.12.gnu:631",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt numfmt ---debug noarg - (src:src/numfmt.c);"
-    },
-    {
-      "applet": "shuf",
-      "detail": "timeout",
-      "id": "gnu:coreutils-9.12.gnu:822",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt shuf --repeat noarg -r (src:src/shuf.c);"
-    },
-    {
-      "applet": "shuf",
-      "detail": "timeout",
-      "id": "gnu:coreutils-9.12.gnu:828",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt shuf -r noarg (src:src/shuf.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: unrecognized option '--unbuffered'\\nTry 'split --help' for more informatio\"",
-      "id": "gnu:coreutils-9.12.gnu:863",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt split --unbuffered noarg -u (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: unrecognized option '---io-blksize'\\nTry 'split --help' for more informati\"",
-      "id": "gnu:coreutils-9.12.gnu:871",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt split ---io-blksize reqarg - (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '0'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:872",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -0 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '1'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:873",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -1 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '2'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:874",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -2 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '3'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:875",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -3 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '4'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:876",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -4 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '5'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:877",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -5 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '6'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:878",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -6 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '7'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:879",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -7 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '8'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:880",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -8 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- '9'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:881",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -9 noarg (src:src/split.c);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- 'u'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:890",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt split -u noarg (src:src/split.c);"
-    },
-    {
-      "applet": "tr",
-      "detail": "rc=1 err=b\"tr: invalid option -- 'A'\\nTry 'tr --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:990",
-      "kind": "gnu_shortopt",
-      "raw": "gnu_shortopt tr -A noarg (src:src/tr.c);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1170",
-      "kind": "texi_opt",
-      "raw": "texi_opt du \"--time=ctime\" (node:\"du invocation\");"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1171",
-      "kind": "texi_opt",
-      "raw": "texi_opt du \"--time=status\" (node:\"du invocation\");"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1172",
-      "kind": "texi_opt",
-      "raw": "texi_opt du \"--time=use\" (node:\"du invocation\");"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1173",
-      "kind": "texi_opt",
-      "raw": "texi_opt du \"--time=atime\" (node:\"du invocation\");"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1174",
-      "kind": "texi_opt",
-      "raw": "texi_opt du \"--time=access\" (node:\"du invocation\");"
-    },
-    {
-      "applet": "cksum",
-      "detail": "rc=1 err=b\"cksum: invalid option -- 's'\\nTry 'cksum --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1373",
-      "kind": "man_opt",
-      "raw": "man_opt cksum -s (src:man/cksum.1);"
-    },
-    {
-      "applet": "cksum",
-      "detail": "rc=1 err=b\"cksum: invalid option -- 'r'\\nTry 'cksum --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1374",
-      "kind": "man_opt",
-      "raw": "man_opt cksum -r (src:man/cksum.1);"
-    },
-    {
-      "applet": "cut",
-      "detail": "rc=1 err=b\"cut: invalid option -- 'M'\\nTry 'cut --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1478",
-      "kind": "man_opt",
-      "raw": "man_opt cut -M (src:man/cut.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--files0-from'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1627",
-      "kind": "man_opt",
-      "raw": "man_opt du --files0-from (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: invalid option -- 't'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1661",
-      "kind": "man_opt",
-      "raw": "man_opt du -t (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--threshold'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1662",
-      "kind": "man_opt",
-      "raw": "man_opt du --threshold (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1663",
-      "kind": "man_opt",
-      "raw": "man_opt du --time (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--time-style'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1664",
-      "kind": "man_opt",
-      "raw": "man_opt du --time-style (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: invalid option -- 'X'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1665",
-      "kind": "man_opt",
-      "raw": "man_opt du -X (src:man/du.1);"
-    },
-    {
-      "applet": "du",
-      "detail": "rc=1 err=b\"du: unrecognized option '--exclude-from'\\nTry 'du --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1666",
-      "kind": "man_opt",
-      "raw": "man_opt du --exclude-from (src:man/du.1);"
-    },
-    {
-      "applet": "env",
-      "detail": "rc=125 err=b\"env: invalid option -- 'w'\\nTry 'env --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1698",
-      "kind": "man_opt",
-      "raw": "man_opt env -w (src:man/env.1);"
-    },
-    {
-      "applet": "false",
-      "detail": "rc=1 out=709",
-      "id": "gnu:coreutils-9.12.gnu:1711",
-      "kind": "man_opt",
-      "raw": "man_opt false --help (src:man/false.1);"
-    },
-    {
-      "applet": "false",
-      "detail": "rc=1 out=304",
-      "id": "gnu:coreutils-9.12.gnu:1712",
-      "kind": "man_opt",
-      "raw": "man_opt false --version (src:man/false.1);"
-    },
-    {
-      "applet": "join",
-      "detail": "rc=1 err=b\"join: invalid option -- 'k'\\nTry 'join --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:1825",
-      "kind": "man_opt",
-      "raw": "man_opt join -k (src:man/join.1);"
-    },
-    {
-      "applet": "numfmt",
-      "detail": "rc=1 err=b\"numfmt: invalid option -- 'M'\\nTry 'numfmt --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:2081",
-      "kind": "man_opt",
-      "raw": "man_opt numfmt -M (src:man/numfmt.1);"
-    },
-    {
-      "applet": "numfmt",
-      "detail": "rc=1 err=b\"numfmt: invalid option -- 'l'\\nTry 'numfmt --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:2082",
-      "kind": "man_opt",
-      "raw": "man_opt numfmt -l (src:man/numfmt.1);"
-    },
-    {
-      "applet": "shuf",
-      "detail": "timeout",
-      "id": "gnu:coreutils-9.12.gnu:2426",
-      "kind": "man_opt",
-      "raw": "man_opt shuf -r (src:man/shuf.1);"
-    },
-    {
-      "applet": "shuf",
-      "detail": "timeout",
-      "id": "gnu:coreutils-9.12.gnu:2427",
-      "kind": "man_opt",
-      "raw": "man_opt shuf --repeat (src:man/shuf.1);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: invalid option -- 'u'\\nTry 'split --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:2506",
-      "kind": "man_opt",
-      "raw": "man_opt split -u (src:man/split.1);"
-    },
-    {
-      "applet": "split",
-      "detail": "rc=1 err=b\"split: unrecognized option '--unbuffered'\\nTry 'split --help' for more informatio\"",
-      "id": "gnu:coreutils-9.12.gnu:2507",
-      "kind": "man_opt",
-      "raw": "man_opt split --unbuffered (src:man/split.1);"
-    },
-    {
-      "applet": "stdbuf",
-      "detail": "rc=125 err=b\"stdbuf: invalid option -- 'f'\\nTry 'stdbuf --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:2531",
-      "kind": "man_opt",
-      "raw": "man_opt stdbuf -f (src:man/stdbuf.1);"
-    },
-    {
-      "applet": "stdbuf",
-      "detail": "rc=125 err=b\"stdbuf: invalid option -- 'd'\\nTry 'stdbuf --help' for more information.\\n\"",
-      "id": "gnu:coreutils-9.12.gnu:2532",
-      "kind": "man_opt",
-      "raw": "man_opt stdbuf -d (src:man/stdbuf.1);"
-    },
-    {
-      "applet": "test",
-      "detail": "rc=0 out=0",
-      "id": "gnu:coreutils-9.12.gnu:2590",
-      "kind": "man_opt",
-      "raw": "man_opt test --help (src:man/test.1);"
-    },
-    {
-      "applet": "test",
-      "detail": "rc=0 out=0",
-      "id": "gnu:coreutils-9.12.gnu:2591",
-      "kind": "man_opt",
-      "raw": "man_opt test --version (src:man/test.1);"
-    },
-    {
-      "applet": "cmp",
-      "detail": "rc=2 err=b\"cmp: unrecognized option '--print-chars'\\ncmp: Try 'cmp --help' for more informat\"",
-      "id": "gnu:diffutils-3.12.gnu:3",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt cmp --print-chars noarg -c (src:src/cmp.c);"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: unrecognized option '--binary'\\ndiff: Try 'diff --help' for more informatio\"",
-      "id": "gnu:diffutils-3.12.gnu:11",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt diff --binary noarg - (src:src/diff.c);"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: unrecognized option '--changed-group-format'\\ndiff: Try 'diff --help' for m\"",
-      "id": "gnu:diffutils-3.12.gnu:13",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt diff --changed-group-format reqarg - (src:src/diff.c);"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: unrecognized option '--color'\\ndiff: Try 'diff --help' for more information\"",
-      "id": "gnu:diffutils-3.12.gnu:14",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt diff --color optarg - (src:src/diff.c);"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: unrecognized option '--exclude-from'\\ndiff: Try 'diff --help' for more info\"",
-      "id": "gnu:diffutils-3.12.gnu:18",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt diff --exclude-from reqarg -X (src:src/diff.c);"
-    },
-    {
-      "applet": "diff",
-      "detail": "rc=2 err=b\"diff: unrecognized option '--expand-tabs'\\ndiff: Try 'diff --help' for more infor\"",
-      "id": "gnu:diffutils-3.12.gnu:19",
-      "kind": "gnu_opt",
-      "raw": "gnu_opt diff --expand-tabs noarg -t (src:src/diff.c);"
-    }
-  ],
+  "sample_failures": [],
   "schema": 1,
-  "total_items": 16918,
+  "total_items": 15626,
   "verdict_counts": {
-    "FAIL": 1276,
-    "PASS": 9873,
-    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4506,
-    "UNIMPLEMENTED_UTILITY": 880,
-    "UNMAPPED_PROSE": 383
+    "PASS": 10188,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4578,
+    "UNIMPLEMENTED_UTILITY": 516,
+    "UNMAPPED_PROSE": 344
   }
 }

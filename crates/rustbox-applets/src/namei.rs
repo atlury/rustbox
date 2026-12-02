@@ -21,6 +21,7 @@ const FLAG_MODES: u32 = 1 << 2;
 const FLAG_MNTS: u32 = 1 << 3;
 const FLAG_OWNERS: u32 = 1 << 4;
 const FLAG_VERTICAL: u32 = 1 << 5;
+const FLAG_CONTEXT: u32 = 1 << 6;
 
 struct NameiNode {
     st: FileStat,
@@ -30,9 +31,10 @@ struct NameiNode {
     level: usize,
     mountpoint: bool,
     noent: i32,
+    context: Option<Vec<u8>>,
 }
 
-const SPECS: [OptSpec<'static>; 8] = [
+const SPECS: [OptSpec<'static>; 9] = [
     OptSpec {
         long: "help",
         short: Some(b'h'),
@@ -80,6 +82,12 @@ const SPECS: [OptSpec<'static>; 8] = [
         short: Some(b'v'),
         arg_kind: OptArgKind::None,
         val: b'v' as i32,
+    },
+    OptSpec {
+        long: "context",
+        short: Some(b'Z'),
+        arg_kind: OptArgKind::None,
+        val: b'Z' as i32,
     },
 ];
 
@@ -137,7 +145,18 @@ fn make_node(
         level,
         mountpoint: false,
         noent: 0,
+        context: None,
     };
+    if (flags & FLAG_CONTEXT) != 0 {
+        if let Ok(mut ctx) = sys.xattr_get(path, b"security.selinux", false) {
+            while ctx.last() == Some(&0) {
+                ctx.pop();
+            }
+            if !ctx.is_empty() {
+                node.context = Some(ctx);
+            }
+        }
+    }
     match sys.stat(path, false) {
         Ok(st) => node.st = st,
         Err(errno) => {
@@ -333,6 +352,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'o' as i32 => flags |= FLAG_OWNERS,
                 x if x == b'x' as i32 => flags |= FLAG_MNTS,
                 x if x == b'v' as i32 => flags |= FLAG_VERTICAL,
+                x if x == b'Z' as i32 => flags |= FLAG_CONTEXT,
                 _ => return 1,
             },
         }
@@ -394,7 +414,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if (flags & FLAG_VERTICAL) == 0 {
                     blanks += 1;
                 }
-                blanks += 1 + nm.level * 2;
+                if (flags & FLAG_CONTEXT) == 0 {
+                    blanks += 1;
+                }
+                blanks += nm.level * 2;
                 out.resize(out.len() + blanks + 1, b' ');
                 out.extend_from_slice(&nm.name);
                 out.extend_from_slice(b" - ");
@@ -436,6 +459,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.extend_from_slice(gname);
                 if gname.len() < gwidth {
                     out.resize(out.len() + (gwidth - gname.len()), b' ');
+                }
+            }
+            if (flags & FLAG_CONTEXT) != 0 {
+                out.push(b' ');
+                if let Some(ref ctx) = nm.context {
+                    out.extend_from_slice(ctx);
+                    out.push(b' ');
+                } else {
+                    out.push(b'?');
                 }
             }
             if (flags & FLAG_VERTICAL) != 0 {

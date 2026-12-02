@@ -10,11 +10,17 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 7] = [
+const OPT_OFFICE: i32 = 256;
+
+const SPECS: [OptSpec<'static>; 11] = [
     OptSpec { long: "full-name", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "office", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
+    OptSpec { long: "room", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
+    OptSpec { long: "office", short: None, arg_kind: OptArgKind::Required, val: OPT_OFFICE },
+    OptSpec { long: "work-phone", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
     OptSpec { long: "office-phone", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
     OptSpec { long: "home-phone", short: Some(b'h'), arg_kind: OptArgKind::Required, val: b'h' as i32 },
+    OptSpec { long: "other", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
+    OptSpec { long: "root", short: Some(b'R'), arg_kind: OptArgKind::Required, val: b'R' as i32 },
     OptSpec { long: "", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
     OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'V' as i32 },
     OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
@@ -100,6 +106,72 @@ fn valid_gecos_field(prog: &[u8], val: &[u8], sys: &mut dyn Sys) -> bool {
     true
 }
 
+fn valid_other_field(prog: &[u8], val: &[u8], sys: &mut dyn Sys) -> bool {
+    if val.len() > 80 {
+        let _ = emit_stderr(
+            sys,
+            format!("{}: fields too long\n", String::from_utf8_lossy(prog)).as_bytes(),
+        );
+        return false;
+    }
+    if val
+        .iter()
+        .any(|&b| b == b':' || b == b'\n' || b < 0x20 || b == 0x7f)
+    {
+        let _ = emit_stderr(
+            sys,
+            format!(
+                "{}: '{}' contains illegal characters\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(val)
+            )
+            .as_bytes(),
+        );
+        return false;
+    }
+    true
+}
+
+fn apply_chroot(prog: &[u8], root_dir: &[u8], sys: &mut dyn Sys) -> Result<(), i32> {
+    if !root_dir.starts_with(b"/") {
+        let msg = format!(
+            "{}: invalid chroot path '{}', only absolute paths are supported.\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(root_dir)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.stat(root_dir, true).is_err() {
+        let msg = format!(
+            "{}: cannot access chroot directory {}\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(root_dir)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.chroot_dir(root_dir).is_err() {
+        let msg = format!(
+            "{}: unable to chroot to directory {}\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(root_dir)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    if sys.chdir(b"/").is_err() {
+        let msg = format!(
+            "{}: cannot chdir in chroot directory {}\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(root_dir)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return Err(3);
+    }
+    Ok(())
+}
+
 struct PasswdEntry {
     name: Vec<u8>,
     uid: u32,
@@ -151,7 +223,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let allow_mask = read_chfn_restrict_mask(sys);
     let parsed = match parse_getopt_long(
         prog,
         args,
@@ -167,14 +238,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let mut full_name: Option<Vec<u8>> = None;
-    let mut office: Option<Vec<u8>> = None;
-    let mut office_phone: Option<Vec<u8>> = None;
-    let mut home_phone: Option<Vec<u8>> = None;
-    let mut any_field = false;
-
-    for ev in parsed.events {
-        match ev {
+    let mut root_dir: Option<&[u8]> = None;
+    for ev in &parsed.events {
+        match *ev {
             OptEvent::Help | OptEvent::Option { val: 117, .. } => {
                 let help = format_help(prog);
                 return emit_out(sys, prog, &help);
@@ -183,71 +249,115 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let ver = format_ul_version(prog);
                 return emit_out(sys, prog, &ver);
             }
-            OptEvent::Option { val, arg } => {
-                let val_bytes = arg.unwrap_or(b"");
-                match val as u8 {
-                    b'f' => {
-                        if (allow_mask & 1) == 0 {
-                            let msg = format!(
-                                "{}: login.defs forbids setting Name\n",
-                                String::from_utf8_lossy(prog)
-                            );
-                            let _ = emit_stderr(sys, msg.as_bytes());
-                            return 1;
-                        }
-                        if !valid_gecos_field(prog, val_bytes, sys) {
-                            return 1;
-                        }
-                        full_name = Some(val_bytes.to_vec());
-                        any_field = true;
-                    }
-                    b'o' => {
-                        if (allow_mask & 2) == 0 {
-                            let msg = format!(
-                                "{}: login.defs forbids setting Office\n",
-                                String::from_utf8_lossy(prog)
-                            );
-                            let _ = emit_stderr(sys, msg.as_bytes());
-                            return 1;
-                        }
-                        if !valid_gecos_field(prog, val_bytes, sys) {
-                            return 1;
-                        }
-                        office = Some(val_bytes.to_vec());
-                        any_field = true;
-                    }
-                    b'p' => {
-                        if (allow_mask & 4) == 0 {
-                            let msg = format!(
-                                "{}: login.defs forbids setting Office Phone\n",
-                                String::from_utf8_lossy(prog)
-                            );
-                            let _ = emit_stderr(sys, msg.as_bytes());
-                            return 1;
-                        }
-                        if !valid_gecos_field(prog, val_bytes, sys) {
-                            return 1;
-                        }
-                        office_phone = Some(val_bytes.to_vec());
-                        any_field = true;
-                    }
-                    b'h' => {
-                        if (allow_mask & 8) == 0 {
-                            let msg = format!(
-                                "{}: login.defs forbids setting Home Phone\n",
-                                String::from_utf8_lossy(prog)
-                            );
-                            let _ = emit_stderr(sys, msg.as_bytes());
-                            return 1;
-                        }
-                        if !valid_gecos_field(prog, val_bytes, sys) {
-                            return 1;
-                        }
-                        home_phone = Some(val_bytes.to_vec());
-                        any_field = true;
-                    }
-                    _ => {}
+            OptEvent::Option { val, arg } if val == b'R' as i32 => {
+                if root_dir.is_some() {
+                    let msg = format!(
+                        "{}: multiple --root options\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 3;
                 }
+                root_dir = Some(arg.unwrap_or(b""));
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(dir) = root_dir {
+        if let Err(rc) = apply_chroot(prog, dir, sys) {
+            return rc;
+        }
+    }
+
+    let allow_mask = read_chfn_restrict_mask(sys);
+    let mut full_name: Option<Vec<u8>> = None;
+    let mut office: Option<Vec<u8>> = None;
+    let mut office_phone: Option<Vec<u8>> = None;
+    let mut home_phone: Option<Vec<u8>> = None;
+    let mut other: Option<Vec<u8>> = None;
+    let mut any_field = false;
+
+    for ev in parsed.events {
+        if let OptEvent::Option { val, arg } = ev {
+            let val_bytes = arg.unwrap_or(b"");
+            match val {
+                x if x == b'f' as i32 => {
+                    if (allow_mask & 1) == 0 {
+                        let msg = format!(
+                            "{}: login.defs forbids setting Name\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if !valid_gecos_field(prog, val_bytes, sys) {
+                        return 1;
+                    }
+                    full_name = Some(val_bytes.to_vec());
+                    any_field = true;
+                }
+                x if x == b'r' as i32 || x == OPT_OFFICE => {
+                    if (allow_mask & 2) == 0 {
+                        let msg = format!(
+                            "{}: login.defs forbids setting Office\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if !valid_gecos_field(prog, val_bytes, sys) {
+                        return 1;
+                    }
+                    office = Some(val_bytes.to_vec());
+                    any_field = true;
+                }
+                x if x == b'w' as i32 || x == b'p' as i32 => {
+                    if (allow_mask & 4) == 0 {
+                        let msg = format!(
+                            "{}: login.defs forbids setting Office Phone\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if !valid_gecos_field(prog, val_bytes, sys) {
+                        return 1;
+                    }
+                    office_phone = Some(val_bytes.to_vec());
+                    any_field = true;
+                }
+                x if x == b'h' as i32 => {
+                    if (allow_mask & 8) == 0 {
+                        let msg = format!(
+                            "{}: login.defs forbids setting Home Phone\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if !valid_gecos_field(prog, val_bytes, sys) {
+                        return 1;
+                    }
+                    home_phone = Some(val_bytes.to_vec());
+                    any_field = true;
+                }
+                x if x == b'o' as i32 => {
+                    if sys.getuid() != 0 {
+                        let msg = format!(
+                            "{}: Permission denied.\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if !valid_other_field(prog, val_bytes, sys) {
+                        return 1;
+                    }
+                    other = Some(val_bytes.to_vec());
+                    any_field = true;
+                }
+                _ => {}
             }
         }
     }
@@ -306,7 +416,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut gecos_parts: Vec<Vec<u8>> = entries[target_idx]
         .gecos
-        .split(|&b| b == b',')
+        .splitn(5, |&b| b == b',')
         .map(|s| s.to_vec())
         .collect();
     while gecos_parts.len() < 5 {
@@ -323,6 +433,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     if let Some(v) = home_phone {
         gecos_parts[3] = v;
+    }
+    if let Some(v) = other {
+        gecos_parts[4] = v;
     }
     while gecos_parts.len() > 1 && gecos_parts.last().is_some_and(|p| p.is_empty()) {
         gecos_parts.pop();

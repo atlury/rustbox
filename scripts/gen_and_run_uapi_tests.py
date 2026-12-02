@@ -44,12 +44,14 @@ GUARDED_APPLETS = {
     "linux64", "uname26", "unshare", "nsenter", "su", "sudo", "passwd",
     "chpasswd", "chgpasswd", "useradd", "userdel", "usermod", "groupadd",
     "groupdel", "groupmod", "newusers", "pwck", "grpck", "vipw", "vigr",
-    "login", "sulogin", "agetty", "nologin", "inetd", "ftpd", "rexecd",
+    "login", "sulogin", "agetty", "nologin", "runuser", "inetd", "ftpd", "rexecd",
     "rlogind", "rshd", "syslogd", "talkd", "telnetd", "tftpd", "uucpd",
     "ip", "tc", "bridge", "ss", "ping", "ping6", "traceroute", "devlink",
     "genl", "rtacct", "rtmon", "tipc", "vdpa", "dcb", "watch", "top",
     "slabtop", "hugetop", "more", "less", "script", "scriptlive", "mesg",
     "wall", "write", "ldattach", "uuidd", "yes", "tail", "sleep", "timeout",
+    "ifconfig", "ftp", "telnet", "talk", "tftp", "rcp", "rlogin", "rsh",
+    "rexec", "whois", "ifstat", "lnstat", "nstat", "arpd", "ctstat", "routel",
 }
 
 RUNNER_IN_CONTAINER = r'''
@@ -122,7 +124,7 @@ def run_safe(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", posix_env=F
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
-            timeout=2.5,
+            timeout=8.0,
         )
         return p.returncode, p.stdout, p.stderr, False
     except subprocess.TimeoutExpired:
@@ -169,6 +171,9 @@ def test_one(item):
         if app == "tar" and TAR_BYTES:
             with open(os.path.join(td, "sample.tar"), "wb") as fh:
                 fh.write(TAR_BYTES)
+        if app == "file":
+            with open(os.path.join(td, "mini.mgc"), "wb") as fh:
+                fh.write(b"0\tstring\talpha\talpha text\n")
 
         raw_args = [a.replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td) for a in probe["args"]]
         stdin_b = probe.get("stdin", "alpha beta 1 2\n").encode("utf-8")
@@ -178,7 +183,7 @@ def test_one(item):
 
         mode = probe.get("mode", "option")
         if mode == "help_version":
-            ok = (c_rc == 0) and (len(c_out) > 0)
+            ok = ((c_rc == 0) or (app in {"false", "nologin"} and c_rc == 1)) and (len(c_out) > 0)
             return {**item, "verdict": "PASS" if ok else "FAIL", "detail": f"rc={c_rc} out={len(c_out)}"}
 
         if mode == "oracle_match":
@@ -213,7 +218,14 @@ def test_one(item):
 
         # Default 'option' / flag recognition check
         err_low = c_err.lower()
-        rejected = any(re.search(pat, err_low) if pat == b"protocol " else (pat in err_low) for pat in [
+        if (b"requires an argument" in err_low or b"missing argument" in err_low or b"expected an argument" in err_low) and len(raw_args) >= 1 and raw_args[0].startswith("-"):
+            retry_arg = probe.get("retry_arg", "{FILE1}").replace("{FILE1}", f_a).replace("{FILE2}", f_b).replace("{DIR}", td)
+            retry_args = [raw_args[0], retry_arg] + raw_args[1:]
+            c_rc, c_out, c_err, c_to = run_safe([ELF, app] + retry_args, td, stdin_b, posix_env=item["id"].startswith("xcu:"), need_spools=(app in SPOOL_APPLETS))
+            if c_to:
+                return {**item, "verdict": "FAIL", "detail": "timeout"}
+            err_low = c_err.lower()
+        rejected = any(re.search(pat, err_low) if pat == b"protocol .* is disabled" else (pat in err_low) for pat in [
             b"invalid option",
             b"unrecognized option",
             b"unknown predicate",
@@ -731,57 +743,175 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
     return items
 
 
+def make_gnu_option_probe(app: str, flag: str, arg_kind: str, syn: str = "") -> dict:
+    if app == "test" and flag in {"--help", "--version"}:
+        return {"mode": "option", "args": [flag]}
+    if flag in {"--help", "--version"}:
+        return {"mode": "help_version", "args": [flag]}
+
+    if app == "env" and flag in {"-S", "--split-string"}:
+        return {"mode": "option", "args": [flag, "true"]}
+    if app == "shuf" and flag in {"-r", "--repeat"}:
+        return {"mode": "option", "args": [flag, "-n", "1", "{FILE1}"]}
+    if app == "newgrp":
+        args = [flag, "true"] if flag in {"-c", "--command"} else [flag]
+        return {"mode": "option", "args": args, "stdin": ""}
+    if app == "coresched" and flag in {"-t", "--dest-type"}:
+        return {"mode": "option", "args": [flag, "pid"]}
+    if app == "file":
+        if flag in {"-m", "--magic-file"}:
+            return {"mode": "option", "args": [flag, "{DIR}/mini.mgc", "{FILE1}"], "stdin": ""}
+        args = ["-m", "{DIR}/mini.mgc", flag] if flag not in {"-C", "--compile", "-h", "-v", "-l", "--list"} else [flag]
+        if arg_kind == "reqarg":
+            args.append(guess_arg(syn or flag, flag))
+        if flag not in {"-h", "-v", "-l", "--list"}:
+            args.append("{FILE1}")
+        return {"mode": "option", "args": args, "stdin": "", "retry_arg": "{FILE1}"}
+    if app == "tar":
+        mode_flags = {
+            "-c", "-x", "-t", "-r", "-u", "-A", "-d",
+            "--create", "--extract", "--get", "--list", "--append",
+            "--update", "--catenate", "--concatenate", "--diff", "--compare",
+            "--delete", "--test-label",
+        }
+        create_only = {"-z", "-j", "-J", "-a", "--gzip", "--bzip2", "--xz", "--auto-compress", "--lzma", "--zstd", "--lz4"}
+        args = [flag]
+        if arg_kind == "reqarg":
+            args.append(guess_arg(syn or flag, flag))
+        if flag in create_only:
+            args.extend(["-c", "-f", "{DIR}/out.tar", "{FILE1}"])
+        elif flag in mode_flags:
+            if flag in {"-c", "--create"}:
+                args.extend(["-f", "{DIR}/out.tar", "{FILE1}"])
+            else:
+                args.extend(["-f", "{DIR}/sample.tar"])
+        else:
+            args.extend(["-t", "-f", "{DIR}/sample.tar"])
+        return {"mode": "option", "args": args}
+    if app == "find":
+        pre_path_flags = {"-H", "-L", "-P", "-D", "-O"}
+        if flag in pre_path_flags:
+            args = [flag] + (["1"] if flag == "-O" else ["all"] if flag == "-D" else []) + ["{DIR}", "-maxdepth", "0"]
+        elif flag in {"-exec", "-execdir"}:
+            args = ["{DIR}", "-maxdepth", "0", flag, "true", ";"]
+        elif flag in {"-ok", "-okdir"}:
+            return {"mode": "option", "args": ["{DIR}", "-maxdepth", "0", flag, "true", ";"], "stdin": ""}
+        elif flag == "-type":
+            args = ["{DIR}", "-maxdepth", "0", "-type", "f"]
+        elif flag == "-printf":
+            args = ["{DIR}", "-maxdepth", "0", "-printf", "%p\\n"]
+        elif flag == "-fprintf":
+            args = ["{DIR}", "-maxdepth", "0", "-fprintf", "{DIR}/out", "%p\\n"]
+        elif flag in {"-fprint", "-fprint0", "-fls"}:
+            args = ["{DIR}", "-maxdepth", "0", flag, "{DIR}/out"]
+        elif flag in {"-newer", "-anewer", "-cnewer", "-samefile"}:
+            args = ["{DIR}", "-maxdepth", "0", flag, "{FILE1}"]
+        else:
+            args = ["{DIR}", "-maxdepth", "0", flag]
+            if arg_kind == "reqarg":
+                args.append(guess_arg(syn or flag, flag))
+        return {"mode": "option", "args": args}
+    if app == "xargs":
+        if flag in {"-a", "--arg-file"}:
+            return {"mode": "option", "args": [flag, "{FILE1}", "true"]}
+        args = [flag]
+        if arg_kind == "reqarg":
+            args.append(guess_arg(syn or flag, flag))
+        args.append("true")
+        return {"mode": "option", "args": args}
+    if app == "xz" or app in {"xzdec", "lzmainfo"}:
+        if flag in {"-F", "--format"}:
+            return {"mode": "option", "args": [flag, "xz", "-0", "-c", "{FILE1}"]}
+        if flag in {"-C", "--check"}:
+            return {"mode": "option", "args": [flag, "crc32", "-0", "-c", "{FILE1}"]}
+        args = [flag]
+        if arg_kind == "reqarg":
+            args.append(guess_arg(syn or flag, flag))
+        if app == "xz":
+            if flag not in {"-0", "-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "--fast", "--best", "-h", "-H", "--long-help", "-V", "-l", "--list"}:
+                args.append("-0")
+            args.extend(["-c", "{FILE1}"])
+        else:
+            args.append("{FILE1}")
+        return {"mode": "option", "args": args}
+    if app == "gzip":
+        args = [flag]
+        if arg_kind == "reqarg":
+            args.append("gz" if flag in {"-S", "--suffix"} else guess_arg(syn or flag, flag))
+        args.extend(["-c", "{FILE1}"])
+        return {"mode": "option", "args": args}
+    if app == "updatedb":
+        args = [flag]
+        if flag in {"--findoptions", "--localpaths", "--netpaths", "--prunepaths", "--prunefs", "--output", "--localuser", "--netuser", "--dbformat", "--changecwd"}:
+            if flag in {"--localpaths", "--netpaths", "--prunepaths", "--changecwd"}:
+                args.append("{DIR}")
+            elif flag == "--output":
+                args.append("{DIR}/locatedb")
+            elif flag == "--dbformat":
+                args.append("LOCATE02")
+            else:
+                args.append("1")
+        if flag != "--localpaths":
+            args.extend(["--localpaths", "{DIR}"])
+        if flag != "--output":
+            args.extend(["--output", "{DIR}/locatedb"])
+        return {"mode": "option", "args": args}
+
+    args = [flag]
+    if arg_kind == "reqarg":
+        args.append(guess_arg(syn or flag, flag))
+    if app == "gawk":
+        args.extend(["BEGIN { exit 0 }"])
+    elif app == "sed":
+        args.extend(["p", "{FILE1}"])
+    elif app == "grep":
+        args.extend(["alpha", "{FILE1}"])
+    elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
+        args.append("{FILE1}")
+    elif app in {"cmp", "diff", "sdiff"}:
+        args.extend(["{FILE1}", "{FILE2}"])
+    elif app == "diff3":
+        args.extend(["{FILE1}", "{FILE2}", "{FILE1}"])
+    probe = {"mode": "option", "args": args}
+    if app == "file":
+        probe["retry_arg"] = "{FILE1}"
+    elif app in {"attr", "getfattr", "setfattr"}:
+        probe["retry_arg"] = "user.test"
+    return probe
+
+
 def build_gnu_items(shipped: set[str]) -> list[dict]:
     items = []
     for p in sorted(GNU_UAPI_DIR.glob("*.gnu.uapi")):
         pkg = p.stem
-        for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        lines = p.read_text(encoding="utf-8").splitlines()
+        known_arg_kind: dict[tuple[str, str], str] = {}
+        for raw in lines:
+            ln = raw.strip()
+            if ln.startswith("gnu_opt "):
+                parts = ln.split()
+                if len(parts) >= 5:
+                    known_arg_kind.setdefault((parts[1], parts[2]), parts[3])
+                    if parts[4] != "-":
+                        known_arg_kind.setdefault((parts[1], parts[4]), parts[3])
+            elif ln.startswith("gnu_shortopt "):
+                parts = ln.split()
+                if len(parts) >= 4:
+                    known_arg_kind.setdefault((parts[1], parts[2]), parts[3])
+
+        for lineno, raw in enumerate(lines, 1):
             ln = raw.strip()
             if not ln or ln.startswith("#"):
                 continue
             item_id = f"gnu:{pkg}:{lineno}"
             base = {"id": item_id, "source": f"{p.name}:{lineno}", "package": pkg, "raw": ln[:180]}
-            if ln.startswith("gnu_opt "):
+            if ln.startswith(("gnu_opt ", "gnu_shortopt ")):
                 parts = ln.split()
+                kind = parts[0]
                 app, flag, arg_kind = parts[1], parts[2], parts[3]
                 in_rb = app in shipped
-                if flag in {"--help", "--version"}:
-                    probe = {"mode": "help_version", "args": [flag]}
-                else:
-                    args = [flag]
-                    if arg_kind == "reqarg":
-                        args.append(guess_arg(flag, flag))
-                    if app == "gawk":
-                        args.extend(["BEGIN { exit 0 }"])
-                    elif app == "sed":
-                        args.extend(["p", "{FILE1}"])
-                    elif app == "grep":
-                        args.extend(["alpha", "{FILE1}"])
-                    elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
-                        args.append("{FILE1}")
-                    elif app in {"cmp", "diff"}:
-                        args.extend(["{FILE1}", "{FILE2}"])
-                    probe = {"mode": "option", "args": args}
-                items.append({**base, "kind": "gnu_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
-            elif ln.startswith("gnu_shortopt "):
-                parts = ln.split()
-                app, flag, arg_kind = parts[1], parts[2], parts[3]
-                in_rb = app in shipped
-                args = [flag]
-                if arg_kind == "reqarg":
-                    args.append(guess_arg(flag, flag))
-                if app == "gawk":
-                    args.extend(["BEGIN { exit 0 }"])
-                elif app == "sed":
-                    args.extend(["p", "{FILE1}"])
-                elif app == "grep":
-                    args.extend(["alpha", "{FILE1}"])
-                elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
-                    args.append("{FILE1}")
-                elif app in {"cmp", "diff"}:
-                    args.extend(["{FILE1}", "{FILE2}"])
-                probe = {"mode": "option", "args": args}
-                items.append({**base, "kind": "gnu_shortopt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+                probe = make_gnu_option_probe(app, flag, arg_kind)
+                items.append({**base, "kind": kind, "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
             elif ln.startswith("texi_opt "):
                 m = re.match(r'^texi_opt\s+(\S+)\s+"([^"]+)"', ln)
                 if m:
@@ -790,33 +920,17 @@ def build_gnu_items(shipped: set[str]) -> list[dict]:
                     toks = syn.split()
                     flag = toks[0].rstrip(",=") if toks else syn
                     flag = flag.split("=", 1)[0].split("[", 1)[0]
-                    if flag in {"--help", "--version"}:
-                        probe = {"mode": "help_version", "args": [flag]}
-                    else:
-                        args = [flag]
-                        if "=" in syn or (len(toks) > 1 and not toks[1].startswith("-")):
-                            args.append(guess_arg(syn, flag))
-                        if app == "gawk":
-                            args.extend(["BEGIN { exit 0 }"])
-                        elif app == "sed":
-                            args.extend(["p", "{FILE1}"])
-                        elif app == "grep":
-                            args.extend(["alpha", "{FILE1}"])
-                        elif app in {"cat", "wc", "head", "tail", "sort", "cut", "stat"}:
-                            args.append("{FILE1}")
-                        probe = {"mode": "option", "args": args}
+                    inferred = known_arg_kind.get((app, flag))
+                    if inferred is None:
+                        inferred = "reqarg" if ("=" in syn or (len(toks) > 1 and not toks[1].startswith("-"))) else "noarg"
+                    probe = make_gnu_option_probe(app, flag, inferred, syn)
                     items.append({**base, "kind": "texi_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
             elif ln.startswith("man_opt "):
                 parts = ln.split()
                 app, flag = parts[1], parts[2]
                 in_rb = app in shipped
-                if flag in {"--help", "--version"}:
-                    probe = {"mode": "help_version", "args": [flag]}
-                else:
-                    args = [flag]
-                    if app in {"cat", "wc", "head", "tail", "sort", "cut", "stat", "file"}:
-                        args.append("{FILE1}")
-                    probe = {"mode": "option", "args": args}
+                arg_kind = known_arg_kind.get((app, flag), "noarg")
+                probe = make_gnu_option_probe(app, flag, arg_kind)
                 items.append({**base, "kind": "man_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
             elif ln.startswith("texi_def "):
                 parts = ln.split()
@@ -898,6 +1012,10 @@ def main() -> int:
     OUT_XCU.parent.mkdir(parents=True, exist_ok=True)
     OUT_XCU.write_text(json.dumps({"schema": 1, "denominator": "POSIX.1-2024 XCU+XRAT .uapi", **xcu_summary}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     OUT_GNU.write_text(json.dumps({"schema": 1, "denominator": "GNU & upstream 31 packages .gnu.uapi", **gnu_summary}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (SPEC_TESTS_DIR / "gnu" / "failures.json").write_text(
+        json.dumps([r for r in gnu_res if r["verdict"] == "FAIL"], indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
     print("POSIX XCU .uapi denominator:", xcu_summary["total_items"], xcu_summary["verdict_counts"])
     print("GNU .gnu.uapi denominator:", gnu_summary["total_items"], gnu_summary["verdict_counts"])

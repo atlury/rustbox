@@ -162,6 +162,7 @@ struct Config {
     token_table_flag: bool,
     no_parser_flag: bool,
     debug_flag: bool,
+    locations_flag: bool,
     verbose_flag: bool,
     graph_flag: bool,
     xml_flag: bool,
@@ -201,6 +202,7 @@ impl Config {
             token_table_flag: false,
             no_parser_flag: false,
             debug_flag: false,
+            locations_flag: false,
             verbose_flag: false,
             graph_flag: false,
             xml_flag: false,
@@ -2149,6 +2151,9 @@ fn is_cxx_skeleton(st: &BisonState) -> bool {
 fn prepare_percent_define_defaults(st: &mut BisonState) {
     if st.cfg.debug_flag {
         st.muscle_percent_define_ensure(b"parse.trace", &Loc::default(), true);
+    }
+    if st.cfg.locations_flag {
+        st.muscle_percent_define_ensure(b"locations", &Loc::default(), true);
     }
     if let Some(pfx) = st.cfg.spec_name_prefix.clone() {
         st.muscle_percent_define_insert(
@@ -6176,6 +6181,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 b"--token-table" => cfg.token_table_flag = true,
                 b"--no-parser" => cfg.no_parser_flag = true,
                 b"--debug" => cfg.debug_flag = true,
+                b"--locations" => cfg.locations_flag = true,
                 b"--verbose" => {
                     cfg.verbose_flag = true;
                     cfg.report_states = true;
@@ -6702,6 +6708,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             traces: Vec::new(),
             virtual_root: datadir.to_vec(),
             virtual_files: BISON_DATADIR_FILES,
+            ..M4Options::default()
         };
 
         let Ok((m4_out, m4_code)) = eval_m4_files(sys, &opts, &inputs) else {

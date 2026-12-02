@@ -254,11 +254,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "table-wrap", short: Some(b'W'), arg_kind: OptArgKind::Required, val: b'W' as i32 },
         OptSpec { long: "wrap-separator", short: None, arg_kind: OptArgKind::Required, val: OPT_WRAP_SEP },
         OptSpec { long: "keep-empty-lines", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
+        OptSpec { long: "table-empty-lines", short: None, arg_kind: OptArgKind::None, val: b'L' as i32 },
         OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
         OptSpec { long: "tree", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
         OptSpec { long: "tree-id", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
         OptSpec { long: "tree-parent", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
         OptSpec { long: "output-width", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
+        OptSpec { long: "columns", short: None, arg_kind: OptArgKind::Required, val: b'c' as i32 },
         OptSpec { long: "output-separator", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
         OptSpec { long: "input-separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
         OptSpec { long: "separator", short: None, arg_kind: OptArgKind::Required, val: b's' as i32 },
@@ -322,11 +324,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         mode = ColMode::FillRows;
                     }
                 } else if v == b'c' as i32 {
-                    match parse_ul_u64_or_err(program_name, arg.as_deref().unwrap_or(b""), b"invalid columns argument") {
-                        Ok(n) => termwidth = Some((n as usize).max(1)),
-                        Err(m) => {
-                            emit_stderr(sys, &m);
-                            return 1;
+                    let raw_c = arg.as_deref().unwrap_or(b"");
+                    if raw_c == b"unlimited" {
+                        termwidth = Some(0);
+                    } else {
+                        match parse_ul_u64_or_err(program_name, raw_c, b"invalid columns argument") {
+                            Ok(n) => termwidth = Some((n as usize).max(1)),
+                            Err(m) => {
+                                emit_stderr(sys, &m);
+                                return 1;
+                            }
                         }
                     }
                 } else if v == b'S' as i32 {

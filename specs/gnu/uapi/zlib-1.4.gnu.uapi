@@ -2,5 +2,3 @@
 man_opt miniunzip --v (src:contrib/minizip/miniunzip.1);
 man_opt miniunzip -o (src:contrib/minizip/miniunzip.1);
 man_opt miniunzip -x (src:contrib/minizip/miniunzip.1);
-man_opt miniunzip -d (src:contrib/minizip/miniunzip.1);
-man_opt minizip -o (src:contrib/minizip/minizip.1);

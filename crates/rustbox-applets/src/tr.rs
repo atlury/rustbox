@@ -22,7 +22,8 @@ const SPECS: [OptSpec<'static>; 6] = [
     OptSpec { long: "", short: None, arg_kind: OptArgKind::None, val: 0 },
 ];
 
-const REAL_SPECS: [OptSpec<'static>; 5] = [
+const REAL_SPECS: [OptSpec<'static>; 6] = [
+    OptSpec { long: "", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
     OptSpec { long: "complement", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
     OptSpec { long: "", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'c' as i32 },
     OptSpec { long: "delete", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
@@ -415,6 +416,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut delete = false;
     let mut squeeze = false;
     let mut truncate_set1 = false;
+    let mut c_locale = false;
 
     for ev in &parsed.events {
         match *ev {
@@ -433,6 +435,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
             OptEvent::Option { val, .. } => match val {
+                x if x == b'A' as i32 => c_locale = true,
                 x if x == b'c' as i32 => complement = true,
                 x if x == b'd' as i32 => delete = true,
                 x if x == b's' as i32 => squeeze = true,
@@ -469,12 +472,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let s1 = match parse_set(parsed.operands[0], false, program_name, locale, sys) {
+    let set_locale = if c_locale { LocaleKind::Posix } else { locale };
+
+    let s1 = match parse_set(parsed.operands[0], false, program_name, set_locale, sys) {
         Ok(v) => v,
         Err(c) => return c,
     };
     let s2 = if parsed.operands.len() == 2 {
-        match parse_set(parsed.operands[1], true, program_name, locale, sys) {
+        match parse_set(parsed.operands[1], true, program_name, set_locale, sys) {
             Ok(v) => Some(v),
             Err(c) => return c,
         }
@@ -492,7 +497,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut out = Vec::with_capacity(input.len());
     if squeeze && s2.is_none() && !delete {
-        let in_sq = expand_membership(&s1, complement, locale);
+        let in_sq = expand_membership(&s1, complement, set_locale);
         let mut prev: Option<u8> = None;
         for &b in &input {
             if prev == Some(b) && in_sq[usize::from(b)] {
@@ -502,7 +507,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             prev = Some(b);
         }
     } else if delete && s2.is_none() {
-        let in_del = expand_membership(&s1, complement, locale);
+        let in_del = expand_membership(&s1, complement, set_locale);
         for &b in &input {
             if !in_del[usize::from(b)] {
                 out.push(b);
@@ -510,8 +515,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     } else if delete && squeeze {
         let s2 = s2.as_ref().unwrap();
-        let in_del = expand_membership(&s1, complement, locale);
-        let in_sq = expand_membership(s2, false, locale);
+        let in_del = expand_membership(&s1, complement, set_locale);
+        let in_sq = expand_membership(s2, false, set_locale);
         let mut prev: Option<u8> = None;
         for &b in &input {
             if in_del[usize::from(b)] {
@@ -542,8 +547,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 _ => {
-                    let b1 = expand_to_bytes(&s1, None, locale);
-                    let b2 = expand_to_bytes(s2, Some(b1.len()), locale);
+                    let b1 = expand_to_bytes(&s1, None, set_locale);
+                    let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
                     let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
                     for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
                         xlate[usize::from(src)] = dst;
@@ -551,21 +556,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         } else if complement {
-            let in_s1 = expand_membership(&s1, false, locale);
+            let in_s1 = expand_membership(&s1, false, set_locale);
             let mut b1 = Vec::new();
             for b in 0u8..=255 {
                 if !in_s1[usize::from(b)] {
                     b1.push(b);
                 }
             }
-            let b2 = expand_to_bytes(s2, Some(b1.len()), locale);
+            let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
             let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
             for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
                 xlate[usize::from(src)] = dst;
             }
         } else {
-            let b1 = expand_to_bytes(&s1, None, locale);
-            let b2 = expand_to_bytes(s2, Some(b1.len()), locale);
+            let b1 = expand_to_bytes(&s1, None, set_locale);
+            let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
             let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
             for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
                 xlate[usize::from(src)] = dst;
@@ -573,7 +578,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         if squeeze {
-            let in_sq = expand_membership(s2, false, locale);
+            let in_sq = expand_membership(s2, false, set_locale);
             let mut prev: Option<u8> = None;
             for &b in &input {
                 let xb = xlate[usize::from(b)];

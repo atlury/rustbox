@@ -7,13 +7,13 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    format_ul_version, linux_makedev, lsfd_file_type_bits, scols_column_width,
+    format_ul_try_help, format_ul_version, linux_makedev, lsfd_file_type_bits, scols_column_width,
 };
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 19] = [
+const SPECS: [OptSpec<'static>; 20] = [
     OptSpec { long: "threads", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
     OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
     OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
@@ -31,6 +31,7 @@ const SPECS: [OptSpec<'static>; 19] = [
     OptSpec { long: "_drop-privilege", short: None, arg_kind: OptArgKind::None, val: 260 },
     OptSpec { long: "output-all", short: Some(b'O'), arg_kind: OptArgKind::None, val: b'O' as i32 },
     OptSpec { long: "list-columns", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
+    OptSpec { long: "", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
     OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
     OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
 ];
@@ -348,6 +349,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             }
                         }
                     }
+                }
+                115 => {
+                    emit_stderr(sys, &format_ul_try_help(prog));
+                    return 1;
                 }
                 _ => {}
             },

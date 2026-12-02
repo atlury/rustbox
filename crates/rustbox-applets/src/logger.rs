@@ -118,6 +118,110 @@ fn pencode(program_name: &[u8], s: &[u8]) -> Result<u32, Vec<u8>> {
     }
 }
 
+fn rtrim_ws(mut s: &[u8]) -> &[u8] {
+    while let Some(&b) = s.last() {
+        if matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+            s = &s[..s.len() - 1];
+        } else {
+            break;
+        }
+    }
+    s
+}
+
+fn run_journald(
+    program_name: &[u8],
+    path_opt: Option<&[u8]>,
+    no_act: bool,
+    stderr_out: bool,
+    sys: &mut dyn Sys,
+) -> i32 {
+    let data = match path_opt {
+        Some(p) => match sys.read_file(p) {
+            Ok(d) => d,
+            Err(e) => {
+                let mut msg = b"cannot open ".to_vec();
+                msg.extend_from_slice(p);
+                emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                return 1;
+            }
+        },
+        None => match read_all_stdin(sys) {
+            Ok(d) => d,
+            Err(e) => {
+                emit_stderr(sys, &format_ul_warn(program_name, b"stdin", e));
+                return 1;
+            }
+        },
+    };
+
+    let mut entries: Vec<Vec<u8>> = Vec::new();
+    let mut msg_idx: Option<usize> = None;
+    for raw_line in data.split(|&b| b == b'\n') {
+        let line = rtrim_ws(raw_line);
+        if line.is_empty() {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix(b"MESSAGE=") {
+            if let Some(idx) = msg_idx {
+                entries[idx].push(b'\n');
+                entries[idx].extend_from_slice(rest);
+                continue;
+            }
+            msg_idx = Some(entries.len());
+        }
+        entries.push(line.to_vec());
+    }
+
+    if !no_act {
+        match sys.unix_socket_connect(b"/run/systemd/journal/socket", 1) {
+            Ok(fd) => {
+                let mut payload = Vec::new();
+                for entry in &entries {
+                    if entry.contains(&b'\n') {
+                        if let Some(eq) = entry.iter().position(|&b| b == b'=') {
+                            payload.extend_from_slice(&entry[..eq]);
+                            payload.push(b'\n');
+                            let val = &entry[eq + 1..];
+                            payload.extend_from_slice(&(val.len() as u64).to_le_bytes());
+                            payload.extend_from_slice(val);
+                            payload.push(b'\n');
+                            continue;
+                        }
+                    }
+                    payload.extend_from_slice(entry);
+                    payload.push(b'\n');
+                }
+                let wr = sys.write_fd(fd, &payload);
+                let _ = sys.close_fd(fd);
+                if wr.is_err() {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warnx(program_name, b"journald entry could not be written"),
+                    );
+                    return 1;
+                }
+            }
+            Err(_) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warnx(program_name, b"journald entry could not be written"),
+                );
+                return 1;
+            }
+        }
+    }
+
+    if stderr_out {
+        for entry in &entries {
+            let mut line = entry.clone();
+            line.push(b'\n');
+            emit_stderr(sys, &line);
+        }
+    }
+    0
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_ID: i32 = 256;
     const OPT_NO_ACT: i32 = 257;
@@ -129,6 +233,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_SD_PARAM: i32 = 263;
     const OPT_MSGID: i32 = 264;
     const OPT_SOCK_ERR: i32 = 265;
+    const OPT_JOURNALD: i32 = 266;
+    const OPT_OUTPUT: i32 = 267;
+    const OPT_IPV4: i32 = 268;
+    const OPT_IPV6: i32 = 269;
+    const OPT_HOST: i32 = 270;
+    const OPT_SOURCE: i32 = 271;
+    const OPT_USAGE: i32 = 272;
 
     let specs = [
         OptSpec { long: "", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
@@ -152,7 +263,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "sd-param", short: None, arg_kind: OptArgKind::Required, val: OPT_SD_PARAM },
         OptSpec { long: "msgid", short: None, arg_kind: OptArgKind::Required, val: OPT_MSGID },
         OptSpec { long: "socket", short: Some(b'u'), arg_kind: OptArgKind::Required, val: b'u' as i32 },
+        OptSpec { long: "unix", short: None, arg_kind: OptArgKind::Required, val: b'u' as i32 },
         OptSpec { long: "socket-errors", short: None, arg_kind: OptArgKind::Required, val: OPT_SOCK_ERR },
+        OptSpec { long: "journald", short: None, arg_kind: OptArgKind::Optional, val: OPT_JOURNALD },
+        OptSpec { long: "output", short: None, arg_kind: OptArgKind::Required, val: OPT_OUTPUT },
+        OptSpec { long: "ipv4", short: Some(b'4'), arg_kind: OptArgKind::None, val: OPT_IPV4 },
+        OptSpec { long: "ipv6", short: Some(b'6'), arg_kind: OptArgKind::None, val: OPT_IPV6 },
+        OptSpec { long: "host", short: None, arg_kind: OptArgKind::Required, val: OPT_HOST },
+        OptSpec { long: "source", short: None, arg_kind: OptArgKind::Required, val: OPT_SOURCE },
+        OptSpec { long: "usage", short: None, arg_kind: OptArgKind::None, val: OPT_USAGE },
         OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
         OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
     ];
@@ -182,6 +301,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut socket_path: Vec<u8> = b"/dev/log".to_vec();
     let mut sock_mode: u8 = 0; // auto
     let mut sock_err_mode = SockErrMode::Auto;
+    let mut journald: Option<Option<Vec<u8>>> = None;
+    let mut _output_fmt: Option<Vec<u8>> = None;
+    let mut _host_family: u8 = 0; // 0 = unspec, 4 = ipv4, 6 = ipv6
+    let mut _remote_host: Option<Vec<u8>> = None;
+    let mut _source_addr: Option<Vec<u8>> = None;
 
     for ev in &parsed.events {
         match ev {
@@ -255,9 +379,38 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             return 1;
                         }
                     };
+                } else if v == OPT_JOURNALD {
+                    journald = Some(
+                        arg.as_deref()
+                            .map(|a| a.strip_prefix(b"=").unwrap_or(a).to_vec()),
+                    );
+                } else if v == OPT_OUTPUT {
+                    _output_fmt = arg.map(|a| a.to_vec());
+                } else if v == OPT_IPV4 {
+                    _host_family = 4;
+                } else if v == OPT_IPV6 {
+                    _host_family = 6;
+                } else if v == OPT_HOST {
+                    let h = arg.unwrap_or_default();
+                    if h.contains(&b'/') {
+                        socket_path = h.to_vec();
+                    } else {
+                        _remote_host = Some(h.to_vec());
+                    }
+                } else if v == OPT_SOURCE {
+                    _source_addr = arg.map(|a| a.to_vec());
+                } else if v == OPT_USAGE {
+                    let prog = core::str::from_utf8(rustbox_core::diag::short_program_name(program_name))
+                        .unwrap_or("logger");
+                    let msg = format!("Usage: {prog} [options] [<message>]\n");
+                    return if write_stdout_checked(sys, program_name, msg.as_bytes(), 1).is_ok() { 0 } else { 1 };
                 }
             }
         }
+    }
+
+    if let Some(jpath) = journald {
+        return run_journald(program_name, jpath.as_deref(), no_act, stderr_out, sys);
     }
 
     let report_sock_err = match sock_err_mode {

@@ -2,9 +2,11 @@
 
 use alloc::format;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use rustbox_core::diag::append_strerror;
+use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::quote::{QuotingStyle, quote_with_style};
+use rustbox_core::quote::{QuotingStyle, quote_locale, quote_with_style};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_core::size::parse_unsigned_with_suffix;
 use rustbox_core::text_diff::{
@@ -422,8 +424,9 @@ fn format_cmp_byte_char(b: u8) -> Vec<u8> {
 }
 
 pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 5] = [
+    const SPECS: [OptSpec<'static>; 6] = [
         OptSpec { long: "print-bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
+        OptSpec { long: "print-chars", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
         OptSpec { long: "ignore-initial", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
         OptSpec { long: "verbose", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
         OptSpec { long: "bytes", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
@@ -461,9 +464,37 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     for ev in parsed.events {
         match ev {
-            OptEvent::Option { val, .. } if val == b'b' as i32 => print_bytes = true,
-            OptEvent::Option { val, .. } if val == b'l' as i32 => verbose = true,
-            OptEvent::Option { val, .. } if val == b's' as i32 => quiet = true,
+            OptEvent::Option { val, .. } if val == b'b' as i32 || val == b'c' as i32 => {
+                print_bytes = true
+            }
+            OptEvent::Option { val, .. } if val == b'l' as i32 => {
+                if quiet {
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": options -l and -s are incompatible\n");
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": Try '");
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b" --help' for more information.\n");
+                    emit_stderr(sys, &msg);
+                    return 2;
+                }
+                verbose = true;
+            }
+            OptEvent::Option { val, .. } if val == b's' as i32 => {
+                if verbose {
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": options -l and -s are incompatible\n");
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": Try '");
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b" --help' for more information.\n");
+                    emit_stderr(sys, &msg);
+                    return 2;
+                }
+                quiet = true;
+            }
             OptEvent::Option { val, arg: Some(a) } if val == b'i' as i32 => {
                 if let Some(colon) = a.iter().position(|&b| b == b':') {
                     skip1 = parse_cmp_size(&a[..colon]).ok().flatten().unwrap_or(u64::MAX);
@@ -784,7 +815,270 @@ enum DiffFormat {
     ForwardEd,
     Rcs,
     Ifdef,
-    Brief,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColorMode {
+    Never,
+    Auto,
+    Always,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColorCtx {
+    Reset,
+    Header,
+    LineNumber,
+    Add,
+    Delete,
+}
+
+#[derive(Clone)]
+struct ColorPalette {
+    lc: Vec<u8>,
+    rc: Vec<u8>,
+    ec: Vec<u8>,
+    rs: Vec<u8>,
+    hd: Vec<u8>,
+    ad: Vec<u8>,
+    de: Vec<u8>,
+    ln: Vec<u8>,
+}
+
+impl Default for ColorPalette {
+    fn default() -> Self {
+        Self {
+            lc: b"\x1b[".to_vec(),
+            rc: b"m".to_vec(),
+            ec: Vec::new(),
+            rs: b"0".to_vec(),
+            hd: b"1".to_vec(),
+            ad: b"32".to_vec(),
+            de: b"31".to_vec(),
+            ln: b"36".to_vec(),
+        }
+    }
+}
+
+fn parse_palette_funky(src: &[u8], pos: &mut usize, equals_end: bool) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    while *pos < src.len() {
+        let b = src[*pos];
+        if b == b':' || (equals_end && b == b'=') {
+            return Some(out);
+        }
+        if b == b'\\' {
+            *pos += 1;
+            if *pos >= src.len() {
+                return None;
+            }
+            let esc = src[*pos];
+            match esc {
+                b'0'..=b'7' => {
+                    let mut val = esc - b'0';
+                    *pos += 1;
+                    while *pos < src.len() && (b'0'..=b'7').contains(&src[*pos]) {
+                        val = val.wrapping_shl(3).wrapping_add(src[*pos] - b'0');
+                        *pos += 1;
+                    }
+                    out.push(val);
+                    continue;
+                }
+                b'x' | b'X' => {
+                    *pos += 1;
+                    let mut val = 0u8;
+                    while *pos < src.len() {
+                        let d = match src[*pos] {
+                            b'0'..=b'9' => src[*pos] - b'0',
+                            b'a'..=b'f' => src[*pos] - b'a' + 10,
+                            b'A'..=b'F' => src[*pos] - b'A' + 10,
+                            _ => break,
+                        };
+                        val = val.wrapping_shl(4).wrapping_add(d);
+                        *pos += 1;
+                    }
+                    out.push(val);
+                    continue;
+                }
+                b'a' => out.push(0x07),
+                b'b' => out.push(0x08),
+                b'e' => out.push(0x1b),
+                b'f' => out.push(0x0c),
+                b'n' => out.push(b'\n'),
+                b'r' => out.push(b'\r'),
+                b't' => out.push(b'\t'),
+                b'v' => out.push(0x0b),
+                b'?' => out.push(0x7f),
+                b'_' => out.push(b' '),
+                other => out.push(other),
+            }
+            *pos += 1;
+        } else if b == b'^' {
+            *pos += 1;
+            if *pos >= src.len() {
+                return None;
+            }
+            let ch = src[*pos];
+            if (b'@'..=b'~').contains(&ch) {
+                out.push(ch & 0o37);
+                *pos += 1;
+            } else if ch == b'?' {
+                out.push(0x7f);
+                *pos += 1;
+            } else {
+                return None;
+            }
+        } else {
+            out.push(b);
+            *pos += 1;
+        }
+    }
+    Some(out)
+}
+
+enum PaletteErr {
+    Prefix([u8; 2]),
+    Unparsable,
+}
+
+impl ColorPalette {
+    fn parse(&mut self, palette: &[u8]) -> Result<(), PaletteErr> {
+        if palette.is_empty() {
+            return Ok(());
+        }
+        let mut p = 0usize;
+        while p < palette.len() {
+            let b = palette[p];
+            if b == b':' {
+                p += 1;
+                continue;
+            }
+            if b == b'*' {
+                p += 1;
+                if parse_palette_funky(palette, &mut p, true).is_none() {
+                    return Err(PaletteErr::Unparsable);
+                }
+                if p >= palette.len() || palette[p] != b'=' {
+                    return Err(PaletteErr::Unparsable);
+                }
+                p += 1;
+                if parse_palette_funky(palette, &mut p, false).is_none() {
+                    return Err(PaletteErr::Unparsable);
+                }
+                continue;
+            }
+            if p + 2 >= palette.len() || palette[p + 2] != b'=' {
+                return Err(PaletteErr::Unparsable);
+            }
+            let lbl = [palette[p], palette[p + 1]];
+            p += 3;
+            let Some(val) = parse_palette_funky(palette, &mut p, false) else {
+                return Err(PaletteErr::Unparsable);
+            };
+            match &lbl {
+                b"lc" => self.lc = val,
+                b"rc" => self.rc = val,
+                b"ec" => self.ec = val,
+                b"rs" => self.rs = val,
+                b"hd" => self.hd = val,
+                b"ad" => self.ad = val,
+                b"de" => self.de = val,
+                b"ln" => self.ln = val,
+                _ => return Err(PaletteErr::Prefix(lbl)),
+            }
+        }
+        Ok(())
+    }
+
+    fn set(&self, out: &mut Vec<u8>, last: &mut ColorCtx, next: ColorCtx, enabled: bool) {
+        if !enabled || *last == next {
+            return;
+        }
+        if next == ColorCtx::Reset && !self.ec.is_empty() {
+            out.extend_from_slice(&self.ec);
+        } else {
+            out.extend_from_slice(&self.lc);
+            let code = match next {
+                ColorCtx::Reset => &self.rs,
+                ColorCtx::Header => &self.hd,
+                ColorCtx::LineNumber => &self.ln,
+                ColorCtx::Add => &self.ad,
+                ColorCtx::Delete => &self.de,
+            };
+            out.extend_from_slice(code);
+            out.extend_from_slice(&self.rc);
+        }
+        *last = next;
+    }
+}
+
+#[derive(Clone, Default)]
+struct IfdefFormats {
+    // 0: unchanged, 1: old, 2: new, 3: changed
+    group_format: [Option<Vec<u8>>; 4],
+    // 0: unchanged, 1: old, 2: new
+    line_format: [Option<Vec<u8>>; 3],
+}
+
+impl IfdefFormats {
+    fn set_ifdef_symbol(&mut self, sym: &[u8]) {
+        self.group_format[0] = Some(b"%=".to_vec());
+        let mut old_fmt = b"#ifndef ".to_vec();
+        old_fmt.extend_from_slice(sym);
+        old_fmt.extend_from_slice(b"\n%<#endif /* ! ");
+        old_fmt.extend_from_slice(sym);
+        old_fmt.extend_from_slice(b" */\n");
+        self.group_format[1] = Some(old_fmt);
+
+        let mut new_fmt = b"#ifdef ".to_vec();
+        new_fmt.extend_from_slice(sym);
+        new_fmt.extend_from_slice(b"\n%>#endif /* ");
+        new_fmt.extend_from_slice(sym);
+        new_fmt.extend_from_slice(b" */\n");
+        self.group_format[2] = Some(new_fmt);
+
+        let mut chg_fmt = b"#ifndef ".to_vec();
+        chg_fmt.extend_from_slice(sym);
+        chg_fmt.extend_from_slice(b"\n%<#else /* ");
+        chg_fmt.extend_from_slice(sym);
+        chg_fmt.extend_from_slice(b" */\n%>#endif /* ");
+        chg_fmt.extend_from_slice(sym);
+        chg_fmt.extend_from_slice(b" */\n");
+        self.group_format[3] = Some(chg_fmt);
+    }
+
+    fn finalized(&self) -> ResolvedIfdefFormats {
+        let line_unch = self.line_format[0].clone().unwrap_or_else(|| b"%l\n".to_vec());
+        let line_old = self.line_format[1].clone().unwrap_or_else(|| b"%l\n".to_vec());
+        let line_new = self.line_format[2].clone().unwrap_or_else(|| b"%l\n".to_vec());
+        let grp_unch = self.group_format[0].clone().unwrap_or_else(|| b"%=".to_vec());
+        let grp_old = self.group_format[1].clone().unwrap_or_else(|| {
+            self.group_format[3].clone().unwrap_or_else(|| b"%<".to_vec())
+        });
+        let grp_new = self.group_format[2].clone().unwrap_or_else(|| {
+            self.group_format[3].clone().unwrap_or_else(|| b"%>".to_vec())
+        });
+        let grp_chg = self.group_format[3].clone().unwrap_or_else(|| {
+            let mut v = grp_old.clone();
+            v.extend_from_slice(&grp_new);
+            v
+        });
+        ResolvedIfdefFormats {
+            group: [grp_unch, grp_old, grp_new, grp_chg],
+            line: [line_unch, line_old, line_new],
+        }
+    }
+}
+
+struct ResolvedIfdefFormats {
+    group: [Vec<u8>; 4],
+    line: [Vec<u8>; 3],
+}
+
+impl ResolvedIfdefFormats {
+    fn no_diff_means_no_output(&self) -> bool {
+        self.group[0].is_empty() || (self.group[0] == b"%=" && self.line[0].is_empty())
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -796,14 +1090,66 @@ struct CompareOpts {
     ignore_tab_expansion: bool,
     ignore_trailing_space: bool,
     text: bool,
+    strip_trailing_cr: bool,
+}
+
+#[derive(Clone)]
+struct ExcludePattern {
+    pattern: Vec<u8>,
+    casefold: bool,
+}
+
+struct DiffConfig {
+    fmt: DiffFormat,
+    brief: bool,
+    opts: CompareOpts,
+    report_identical: bool,
+    recursive: bool,
+    new_file: bool,
+    unidirectional_new_file: bool,
+    no_dereference: bool,
+    no_directory: bool,
+    ignore_file_name_case: bool,
+    width: usize,
+    tabsize: usize,
+    expand_tabs: bool,
+    initial_tab: bool,
+    suppress_blank_empty: bool,
+    left_column: bool,
+    suppress_common: bool,
+    sdiff_merge_assist: bool,
+    binary: bool,
+    paginate: bool,
+    colors_enabled: bool,
+    palette: ColorPalette,
+    ifdef: ResolvedIfdefFormats,
+    ignore_regexes: Vec<CompiledRegex>,
+    function_regexes: Vec<CompiledRegex>,
+    excludes: Vec<ExcludePattern>,
+    starting_file: Option<Vec<u8>>,
+}
+
+fn strip_cr_before_lf(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
 }
 
 fn expand_tabs_line(line: &[u8], tabsize: usize) -> Vec<u8> {
+    let ts = tabsize.max(1);
     let mut out = Vec::with_capacity(line.len());
     let mut col = 0usize;
     for &b in line {
         if b == b'\t' {
-            let adv = tabsize - (col % tabsize);
+            let adv = ts - (col % ts);
             for _ in 0..adv {
                 out.push(b' ');
             }
@@ -814,6 +1160,111 @@ fn expand_tabs_line(line: &[u8], tabsize: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+fn emit_output_line_text(
+    out: &mut Vec<u8>,
+    line: &[u8],
+    expand_tabs: bool,
+    tabsize: usize,
+    flag_on_cr: Option<&[u8]>,
+) {
+    if !expand_tabs {
+        out.extend_from_slice(line);
+        return;
+    }
+    let ts = tabsize.max(1);
+    let mut tab = 0usize;
+    let mut col = 0usize;
+    let mut i = 0usize;
+    while i < line.len() {
+        match line[i] {
+            b'\t' => {
+                i += 1;
+                loop {
+                    out.push(b' ');
+                    col += 1;
+                    if col >= ts {
+                        break;
+                    }
+                }
+                tab += 1;
+                col = 0;
+            }
+            b'\r' => {
+                i += 1;
+                out.push(b'\r');
+                if let Some(pfx) = flag_on_cr {
+                    if i < line.len() && line[i] != b'\n' {
+                        out.extend_from_slice(pfx);
+                    }
+                }
+                tab = 0;
+                col = 0;
+            }
+            b'\x08' => {
+                i += 1;
+                if col > 0 {
+                    col -= 1;
+                } else if tab > 0 {
+                    tab -= 1;
+                    col = ts - 1;
+                } else {
+                    continue;
+                }
+                out.push(b'\x08');
+            }
+            b => {
+                let (w, len) = if b < 0x80 {
+                    let w = if (0x20..=0x7e).contains(&b) { 1 } else { 0 };
+                    (w, 1)
+                } else {
+                    let mut seq_len = 1usize;
+                    if (b & 0xe0) == 0xc0 {
+                        seq_len = 2;
+                    } else if (b & 0xf0) == 0xe0 {
+                        seq_len = 3;
+                    } else if (b & 0xf8) == 0xf0 {
+                        seq_len = 4;
+                    }
+                    seq_len = seq_len.min(line.len() - i);
+                    (1, seq_len)
+                };
+                col += w;
+                tab += col / ts;
+                col %= ts;
+                out.extend_from_slice(&line[i..i + len]);
+                i += len;
+            }
+        }
+    }
+}
+
+fn emit_flagged_line(
+    out: &mut Vec<u8>,
+    flag: &[u8],
+    line: &[u8],
+    expand_tabs: bool,
+    initial_tab: bool,
+    suppress_blank_empty: bool,
+    tabsize: usize,
+) {
+    let mut cr_pfx: Option<Vec<u8>> = None;
+    if !flag.is_empty() {
+        let mut pfx = flag.to_vec();
+        pfx.push(if initial_tab { b'\t' } else { b' ' });
+        if suppress_blank_empty && line.is_empty() {
+            if flag == b" " {
+                // Omitted entirely
+            } else {
+                out.extend_from_slice(flag);
+            }
+        } else {
+            out.extend_from_slice(&pfx);
+        }
+        cr_pfx = Some(pfx);
+    }
+    emit_output_line_text(out, line, expand_tabs, tabsize, cr_pfx.as_deref());
 }
 
 fn normalize_diff_line(line: &[u8], opts: CompareOpts) -> Vec<u8> {
@@ -898,103 +1349,647 @@ fn format_normal_range(start: usize, len: usize) -> Vec<u8> {
     }
 }
 
+fn find_function_line<'a>(
+    alines: &[&'a [u8]],
+    linenum: usize,
+    last_search: &mut usize,
+    last_match: &mut Option<usize>,
+    regexes: &[CompiledRegex],
+) -> Option<&'a [u8]> {
+    if regexes.is_empty() {
+        return None;
+    }
+    let last = *last_search;
+    *last_search = linenum;
+    let mut i = linenum;
+    while i > last {
+        i -= 1;
+        let line = alines[i];
+        if regexes.iter().any(|re| re.has_match(line)) {
+            *last_match = Some(i);
+            return Some(line);
+        }
+    }
+    last_match.map(|idx| alines[idx])
+}
+
+fn push_context_function(out: &mut Vec<u8>, func: &[u8]) {
+    out.push(b' ');
+    let mut i = 0usize;
+    while i < func.len() && matches!(func[i], b' ' | b'\t' | 0x0b | 0x0c | b'\r') {
+        i += 1;
+    }
+    let mut j = (i + 40).min(func.len());
+    while j > i && matches!(func[j - 1], b' ' | b'\t' | 0x0b | 0x0c | b'\r') {
+        j -= 1;
+    }
+    out.extend_from_slice(&func[i..j]);
+}
+
+fn sdiff_geometry(width: usize, tabsize: usize, expand_tabs: bool) -> (usize, usize, usize) {
+    let t = if expand_tabs { 1 } else { tabsize.max(1) } as isize;
+    let w = width as isize;
+    let t_plus_g = t + 3;
+    let unaligned_off = (w >> 1) + (t_plus_g >> 1) + (w & t_plus_g & 1);
+    let off = unaligned_off - unaligned_off % t;
+    let half = 0.max((off - 3).min(w - off)) as usize;
+    let col2 = if half > 0 { off as usize } else { width };
+    let pipe = (half + col2 - 1) >> 1;
+    (half, pipe, col2)
+}
+
 fn emit_sdiff_side(
     out: &mut Vec<u8>,
-    left: Option<&[u8]>,
+    left: Option<(&[u8], bool)>,
     gutter: u8,
-    right: Option<&[u8]>,
+    right: Option<(&[u8], bool)>,
     width: usize,
+    tabsize: usize,
+    expand_tabs: bool,
     left_column: bool,
+    palette: &ColorPalette,
+    last_ctx: &mut ColorCtx,
+    colors_enabled: bool,
 ) {
-    let col2 = ((width / 2 + 4) / 8) * 8;
-    let pipe = (width / 2).saturating_sub(1).min(col2.saturating_sub(2));
-    let half = pipe.saturating_sub(1).min(width.saturating_sub(col2));
+    let (half, pipe, col2) = sdiff_geometry(width, tabsize, expand_tabs);
+    let ts = tabsize.max(1);
 
-    let push_truncated = |buf: &mut Vec<u8>, s: &[u8], max_c: usize| -> usize {
-        let mut col = 0usize;
-        for &b in s {
-            if col >= max_c {
-                break;
-            }
-            buf.push(b);
-            if b == b'\t' {
-                col = ((col / 8) + 1) * 8;
-            } else {
-                col += 1;
+    let tab_to = |buf: &mut Vec<u8>, mut from: usize, to: usize| {
+        if !expand_tabs {
+            let mut tab = from + ts - (from % ts);
+            while tab <= to {
+                buf.push(b'\t');
+                from = tab;
+                tab += ts;
             }
         }
-        col
-    };
-
-    let tab_to = |buf: &mut Vec<u8>, mut col: usize, target: usize| {
-        if col >= target {
-            return;
-        }
-        while col + 8 <= target || ((col / 8) + 1) * 8 <= target {
-            buf.push(b'\t');
-            col = ((col / 8) + 1) * 8;
-        }
-        while col < target {
+        while from < to {
             buf.push(b' ');
-            col += 1;
+            from += 1;
         }
+        to
     };
+
+    let print_half = |buf: &mut Vec<u8>, s: &[u8], indent: usize, out_bound: usize| -> usize {
+        let mut in_pos = 0usize;
+        let mut out_pos = 0usize;
+        let mut i = 0usize;
+        while i < s.len() {
+            let b = s[i];
+            match b {
+                b'\t' => {
+                    i += 1;
+                    let spaces = ts - (in_pos % ts);
+                    let mut tabstop = in_pos.saturating_add(spaces);
+                    if in_pos == out_pos {
+                        if expand_tabs {
+                            if out_bound < tabstop {
+                                tabstop = out_bound;
+                            }
+                            while out_pos < tabstop {
+                                buf.push(b' ');
+                                out_pos += 1;
+                            }
+                        } else if tabstop < out_bound {
+                            out_pos = tabstop;
+                            buf.push(b'\t');
+                        }
+                    }
+                    in_pos = tabstop;
+                }
+                b'\r' => {
+                    i += 1;
+                    buf.push(b'\r');
+                    tab_to(buf, 0, indent);
+                    in_pos = 0;
+                    out_pos = 0;
+                }
+                b'\x08' => {
+                    i += 1;
+                    if in_pos > 0 {
+                        in_pos -= 1;
+                        if in_pos < out_bound {
+                            if out_pos <= in_pos {
+                                while out_pos < in_pos {
+                                    buf.push(b' ');
+                                    out_pos += 1;
+                                }
+                            } else {
+                                out_pos = in_pos;
+                                buf.push(b'\x08');
+                            }
+                        }
+                    }
+                }
+                0x00 | 0x07 | 0x0b | 0x0c => {
+                    i += 1;
+                    if in_pos <= out_bound {
+                        buf.push(b);
+                    }
+                }
+                _ => {
+                    let len = if b < 0x80 {
+                        1
+                    } else if (b & 0xe0) == 0xc0 {
+                        2.min(s.len() - i)
+                    } else if (b & 0xf0) == 0xe0 {
+                        3.min(s.len() - i)
+                    } else if (b & 0xf8) == 0xf0 {
+                        4.min(s.len() - i)
+                    } else {
+                        1
+                    };
+                    in_pos += 1;
+                    if in_pos <= out_bound {
+                        out_pos = in_pos;
+                        buf.extend_from_slice(&s[i..i + len]);
+                    }
+                    i += len;
+                }
+            }
+        }
+        out_pos
+    };
+
+    let color_to_reset = if gutter == b'<' {
+        palette.set(out, last_ctx, ColorCtx::Delete, colors_enabled);
+        true
+    } else if gutter == b'>' {
+        palette.set(out, last_ctx, ColorCtx::Add, colors_enabled);
+        true
+    } else {
+        false
+    };
+
+    let mut col = 0usize;
+    let mut put_newline = false;
+    if let Some((l, l_nl)) = left {
+        put_newline |= l_nl;
+        col = print_half(out, l, 0, half);
+    }
 
     if gutter == b' ' {
-        let l = left.unwrap_or(b"");
-        let r = right.unwrap_or(b"");
-        let c1 = push_truncated(out, l, half);
         if left_column {
-            tab_to(out, c1, pipe);
+            col = tab_to(out, col, pipe) + 1;
+            let _ = col;
             out.push(b'(');
-            out.push(b'\n');
-        } else {
-            tab_to(out, c1, col2);
-            push_truncated(out, r, half);
-            out.push(b'\n');
+        } else if let Some((r, r_nl)) = right {
+            put_newline |= r_nl;
+            if !r.is_empty() || !r_nl {
+                col = tab_to(out, col, col2);
+                print_half(out, r, col, half);
+            }
         }
-    } else if gutter == b'>' {
-        let r = right.unwrap_or(b"");
-        tab_to(out, 0, pipe);
-        out.push(b'>');
-        tab_to(out, pipe + 1, col2);
-        push_truncated(out, r, half);
-        out.push(b'\n');
-    } else if gutter == b'<' {
-        let l = left.unwrap_or(b"");
-        let c1 = push_truncated(out, l, half);
-        tab_to(out, c1, pipe);
-        out.push(b'<');
-        out.push(b'\n');
     } else {
-        let l = left.unwrap_or(b"");
-        let r = right.unwrap_or(b"");
-        let c1 = push_truncated(out, l, half);
-        tab_to(out, c1, pipe);
-        out.push(gutter);
-        tab_to(out, pipe + 1, col2);
-        push_truncated(out, r, half);
+        col = tab_to(out, col, pipe) + 1;
+        let sep = if gutter == b'|' {
+            match (left, right) {
+                (Some((_, ln)), Some((_, rn))) if ln != rn => {
+                    if ln { b'/' } else { b'\\' }
+                }
+                _ => b'|',
+            }
+        } else {
+            gutter
+        };
+        out.push(sep);
+        if let Some((r, r_nl)) = right {
+            put_newline |= r_nl;
+            if !r.is_empty() || !r_nl {
+                col = tab_to(out, col, col2);
+                print_half(out, r, col, half);
+            }
+        }
+    }
+
+    if put_newline {
         out.push(b'\n');
+    }
+    if color_to_reset {
+        palette.set(out, last_ctx, ColorCtx::Reset, colors_enabled);
     }
 }
 
+fn scan_char_literal(lit: &[u8]) -> Option<(u8, usize)> {
+    if lit.is_empty() || lit[0] == b'\'' {
+        return None;
+    }
+    if lit[0] == b'\\' {
+        let mut val = 0u8;
+        let mut idx = 1usize;
+        while idx < lit.len() && lit[idx] != b'\'' {
+            let d = lit[idx].wrapping_sub(b'0');
+            if d >= 8 {
+                return None;
+            }
+            val = val.wrapping_mul(8).wrapping_add(d);
+            idx += 1;
+        }
+        if idx >= lit.len() || lit[idx] != b'\'' {
+            return None;
+        }
+        let digits = idx - 1;
+        if !(1..=3).contains(&digits) {
+            return None;
+        }
+        Some((val, idx + 1))
+    } else if lit.len() >= 2 && lit[1] == b'\'' {
+        Some((lit[0], 2))
+    } else {
+        None
+    }
+}
+
+fn format_printf_int(
+    out: &mut Vec<u8>,
+    val: usize,
+    left_align: bool,
+    zero_pad: bool,
+    width: usize,
+    prec: Option<usize>,
+    conv: u8,
+) {
+    let mut digits = match conv {
+        b'd' => format!("{val}").into_bytes(),
+        b'o' => format!("{val:o}").into_bytes(),
+        b'x' => format!("{val:x}").into_bytes(),
+        b'X' => format!("{val:X}").into_bytes(),
+        _ => return,
+    };
+    if let Some(p) = prec {
+        if p == 0 && val == 0 {
+            digits.clear();
+        } else if digits.len() < p {
+            let mut padded = alloc::vec![b'0'; p - digits.len()];
+            padded.extend_from_slice(&digits);
+            digits = padded;
+        }
+    }
+    if digits.len() >= width {
+        out.extend_from_slice(&digits);
+        return;
+    }
+    let pad_len = width - digits.len();
+    if left_align {
+        out.extend_from_slice(&digits);
+        out.resize(out.len() + pad_len, b' ');
+    } else {
+        let pad_ch = if zero_pad && prec.is_none() { b'0' } else { b' ' };
+        out.resize(out.len() + pad_len, pad_ch);
+        out.extend_from_slice(&digits);
+    }
+}
+
+struct GroupSpan {
+    from0: usize,
+    upto0: usize,
+    from1: usize,
+    upto1: usize,
+}
+
+impl GroupSpan {
+    fn letter_value(&self, letter: u8) -> Option<usize> {
+        let (is_new, base) = match letter {
+            b'E' => (true, b'e'),
+            b'F' => (true, b'f'),
+            b'L' => (true, b'l'),
+            b'M' => (true, b'm'),
+            b'N' => (true, b'n'),
+            b'e' | b'f' | b'l' | b'm' | b'n' => (false, letter),
+            _ => return None,
+        };
+        let (from, upto) = if is_new {
+            (self.from1, self.upto1)
+        } else {
+            (self.from0, self.upto0)
+        };
+        match base {
+            b'e' => Some(from),
+            b'f' => Some(from + 1),
+            b'l' => Some(upto),
+            b'm' => Some(upto + 1),
+            b'n' => Some(upto - from),
+            _ => None,
+        }
+    }
+}
+
+fn try_printf_spec(
+    out: Option<&mut Vec<u8>>,
+    spec: &[u8],
+    line_num_1: Option<usize>,
+    group: Option<&GroupSpan>,
+) -> Option<usize> {
+    if spec.is_empty() || spec[0] != b'%' {
+        return None;
+    }
+    let mut p = 1usize;
+    let mut left_align = false;
+    let mut zero_pad = false;
+    while p < spec.len() && matches!(spec[p], b'-' | b'\'' | b'0') {
+        if spec[p] == b'-' {
+            left_align = true;
+        } else if spec[p] == b'0' {
+            zero_pad = true;
+        }
+        p += 1;
+    }
+    let mut width = 0usize;
+    while p < spec.len() && spec[p].is_ascii_digit() {
+        width = width.saturating_mul(10).saturating_add((spec[p] - b'0') as usize);
+        p += 1;
+    }
+    let mut prec: Option<usize> = None;
+    if p < spec.len() && spec[p] == b'.' {
+        p += 1;
+        let mut pr = 0usize;
+        while p < spec.len() && spec[p].is_ascii_digit() {
+            pr = pr.saturating_mul(10).saturating_add((spec[p] - b'0') as usize);
+            p += 1;
+        }
+        prec = Some(pr);
+    }
+    if p + 1 >= spec.len() {
+        return None;
+    }
+    let conv = spec[p];
+    let c1 = spec[p + 1];
+    p += 2;
+    match conv {
+        b'c' => {
+            if c1 != b'\'' {
+                return None;
+            }
+            let (ch, adv) = scan_char_literal(&spec[p..])?;
+            p += adv;
+            if let Some(buf) = out {
+                buf.push(ch);
+            }
+            Some(p)
+        }
+        b'd' | b'o' | b'x' | b'X' => {
+            let val = if let Some(ln) = line_num_1 {
+                if c1 != b'n' {
+                    return None;
+                }
+                ln
+            } else if let Some(g) = group {
+                g.letter_value(c1)?
+            } else {
+                return None;
+            };
+            if let Some(buf) = out {
+                format_printf_int(buf, val, left_align, zero_pad, width, prec, conv);
+            }
+            Some(p)
+        }
+        _ => None,
+    }
+}
+
+fn format_ifdef_lines(
+    out: &mut Vec<u8>,
+    fmt: &[u8],
+    lines: &[&[u8]],
+    from: usize,
+    upto: usize,
+    has_trailing_nl: bool,
+    expand_tabs: bool,
+    tabsize: usize,
+) {
+    for idx in from..upto {
+        let mut p = 0usize;
+        while p < fmt.len() {
+            if fmt[p] == b'%' && p + 1 < fmt.len() {
+                let next = fmt[p + 1];
+                match next {
+                    b'%' => {
+                        out.push(b'%');
+                        p += 2;
+                    }
+                    b'l' => {
+                        emit_output_line_text(out, lines[idx], expand_tabs, tabsize, None);
+                        p += 2;
+                    }
+                    b'L' => {
+                        emit_output_line_text(out, lines[idx], expand_tabs, tabsize, None);
+                        if idx + 1 < lines.len() || has_trailing_nl {
+                            out.push(b'\n');
+                        }
+                        p += 2;
+                    }
+                    _ => {
+                        if let Some(adv) = try_printf_spec(Some(out), &fmt[p..], Some(idx + 1), None) {
+                            p += adv;
+                        } else {
+                            out.push(b'%');
+                            p += 1;
+                        }
+                    }
+                }
+            } else {
+                out.push(fmt[p]);
+                p += 1;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_ifdef_group(
+    mut out: Option<&mut Vec<u8>>,
+    fmt: &[u8],
+    endchar: Option<u8>,
+    span: &GroupSpan,
+    alines: &[&[u8]],
+    blines: &[&[u8]],
+    a_nl: bool,
+    b_nl: bool,
+    ifdef: &ResolvedIfdefFormats,
+    expand_tabs: bool,
+    tabsize: usize,
+) -> usize {
+    let mut p = 0usize;
+    while p < fmt.len() {
+        let c = fmt[p];
+        if endchar == Some(c) {
+            return p;
+        }
+        if c == b'%' && p + 1 < fmt.len() {
+            let next = fmt[p + 1];
+            match next {
+                b'%' => {
+                    if let Some(ref mut buf) = out {
+                        buf.push(b'%');
+                    }
+                    p += 2;
+                    continue;
+                }
+                b'(' => {
+                    let mut q = p + 2;
+                    let mut vals = [0usize; 2];
+                    let mut ok = true;
+                    for (vi, &delim) in [b'=', b'?'].iter().enumerate() {
+                        if q < fmt.len() && fmt[q].is_ascii_digit() {
+                            let start = q;
+                            while q < fmt.len() && fmt[q].is_ascii_digit() {
+                                q += 1;
+                            }
+                            if let Some(v) = core::str::from_utf8(&fmt[start..q])
+                                .ok()
+                                .and_then(|s| s.parse::<usize>().ok())
+                            {
+                                vals[vi] = v;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        } else if q < fmt.len() {
+                            if let Some(v) = span.letter_value(fmt[q]) {
+                                vals[vi] = v;
+                                q += 1;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                        if q >= fmt.len() || fmt[q] != delim {
+                            ok = false;
+                            break;
+                        }
+                        q += 1;
+                    }
+                    if ok {
+                        let eq = vals[0] == vals[1];
+                        let then_adv = format_ifdef_group(
+                            if eq { out.as_deref_mut() } else { None },
+                            &fmt[q..],
+                            Some(b':'),
+                            span,
+                            alines,
+                            blines,
+                            a_nl,
+                            b_nl,
+                            ifdef,
+                            expand_tabs,
+                            tabsize,
+                        );
+                        q += then_adv;
+                        if q < fmt.len() && fmt[q] == b':' {
+                            q += 1;
+                            let else_adv = format_ifdef_group(
+                                if !eq { out.as_deref_mut() } else { None },
+                                &fmt[q..],
+                                Some(b')'),
+                                span,
+                                alines,
+                                blines,
+                                a_nl,
+                                b_nl,
+                                ifdef,
+                                expand_tabs,
+                                tabsize,
+                            );
+                            q += else_adv;
+                            if q < fmt.len() && fmt[q] == b')' {
+                                q += 1;
+                            }
+                        }
+                        p = q;
+                        continue;
+                    }
+                }
+                b'<' => {
+                    if let Some(ref mut buf) = out {
+                        format_ifdef_lines(
+                            buf,
+                            &ifdef.line[1],
+                            alines,
+                            span.from0,
+                            span.upto0,
+                            a_nl,
+                            expand_tabs,
+                            tabsize,
+                        );
+                    }
+                    p += 2;
+                    continue;
+                }
+                b'=' => {
+                    if let Some(ref mut buf) = out {
+                        format_ifdef_lines(
+                            buf,
+                            &ifdef.line[0],
+                            alines,
+                            span.from0,
+                            span.upto0,
+                            a_nl,
+                            expand_tabs,
+                            tabsize,
+                        );
+                    }
+                    p += 2;
+                    continue;
+                }
+                b'>' => {
+                    if let Some(ref mut buf) = out {
+                        format_ifdef_lines(
+                            buf,
+                            &ifdef.line[2],
+                            blines,
+                            span.from1,
+                            span.upto1,
+                            b_nl,
+                            expand_tabs,
+                            tabsize,
+                        );
+                    }
+                    p += 2;
+                    continue;
+                }
+                _ => {
+                    if let Some(adv) =
+                        try_printf_spec(out.as_deref_mut(), &fmt[p..], None, Some(span))
+                    {
+                        p += adv;
+                        continue;
+                    }
+                }
+            }
+        }
+        if let Some(ref mut buf) = out {
+            buf.push(c);
+        }
+        p += 1;
+    }
+    p
+}
+
+#[allow(clippy::too_many_arguments)]
 fn diff_file_pair(
-    a_bytes: &[u8],
-    b_bytes: &[u8],
+    raw_a: &[u8],
+    raw_b: &[u8],
     label_a: &[u8],
     label_b: &[u8],
     mtime_a: Option<(i64, i64)>,
     mtime_b: Option<(i64, i64)>,
-    fmt: DiffFormat,
-    opts: CompareOpts,
-    sdiff_width: usize,
-    sdiff_left_col: bool,
-    sdiff_suppress_common: bool,
-    ifdef_sym: &[u8],
-    ignore_re: Option<&CompiledRegex>,
+    cfg: &DiffConfig,
     recursive_header: Option<(&[u8], &[u8])>,
 ) -> (u8, Vec<u8>) {
-    let is_bin = !opts.text && (a_bytes.contains(&0) || b_bytes.contains(&0));
+    let a_owned;
+    let b_owned;
+    let (a_bytes, b_bytes): (&[u8], &[u8]) = if cfg.opts.strip_trailing_cr {
+        a_owned = strip_cr_before_lf(raw_a);
+        b_owned = strip_cr_before_lf(raw_b);
+        (&a_owned, &b_owned)
+    } else {
+        (raw_a, raw_b)
+    };
+
+    let is_bin = !cfg.opts.text && (a_bytes.contains(&0) || b_bytes.contains(&0));
     if is_bin {
         if a_bytes == b_bytes {
             return (0, Vec::new());
@@ -1010,47 +2005,57 @@ fn diff_file_pair(
     let (alines, a_nl) = split_lines_no_eol(a_bytes);
     let (blines, b_nl) = split_lines_no_eol(b_bytes);
 
-    let anorm: Vec<Vec<u8>> = alines.iter().map(|l| normalize_diff_line(l, opts)).collect();
-    let bnorm: Vec<Vec<u8>> = blines.iter().map(|l| normalize_diff_line(l, opts)).collect();
+    let anorm: Vec<Vec<u8>> = alines.iter().map(|l| normalize_diff_line(l, cfg.opts)).collect();
+    let bnorm: Vec<Vec<u8>> = blines.iter().map(|l| normalize_diff_line(l, cfg.opts)).collect();
     let ops = diff_by(&anorm, &bnorm, |x, y| x == y);
     let mut hunks = diff_change_hunks(&ops);
 
-    if opts.ignore_blank_lines || ignore_re.is_some() {
+    if cfg.opts.ignore_blank_lines || !cfg.ignore_regexes.is_empty() {
         hunks.retain(|h| {
             let a_skip = (h.a_start..h.a_start + h.a_len).all(|i| {
-                (opts.ignore_blank_lines && alines[i].is_empty())
-                    || ignore_re.is_some_and(|re| re.has_match(alines[i]))
+                (cfg.opts.ignore_blank_lines && alines[i].is_empty())
+                    || cfg.ignore_regexes.iter().any(|re| re.has_match(alines[i]))
             });
             let b_skip = (h.b_start..h.b_start + h.b_len).all(|j| {
-                (opts.ignore_blank_lines && blines[j].is_empty())
-                    || ignore_re.is_some_and(|re| re.has_match(blines[j]))
+                (cfg.opts.ignore_blank_lines && blines[j].is_empty())
+                    || cfg.ignore_regexes.iter().any(|re| re.has_match(blines[j]))
             });
             !(a_skip && b_skip)
         });
     }
 
-    if (!matches!(fmt, DiffFormat::SideBySide) || sdiff_suppress_common)
-        && hunks.is_empty()
-        && !(a_nl != b_nl && a_bytes != b_bytes)
-    {
-        return (0, Vec::new());
-    }
-    let _ = &ops;
-    let exact_same = hunks.is_empty() && a_bytes == b_bytes;
-    if exact_same && (!matches!(fmt, DiffFormat::SideBySide) || sdiff_suppress_common) {
-        return (0, Vec::new());
-    }
+    let has_diff = !hunks.is_empty() || (a_nl != b_nl && a_bytes != b_bytes);
+    let status = if has_diff { 1u8 } else { 0u8 };
 
-    let mut out = Vec::new();
-    match fmt {
-        DiffFormat::Brief => {
-            out.extend_from_slice(b"Files ");
+    if cfg.brief {
+        if has_diff {
+            let mut out = b"Files ".to_vec();
             out.extend_from_slice(label_a);
             out.extend_from_slice(b" and ");
             out.extend_from_slice(label_b);
             out.extend_from_slice(b" differ\n");
             return (1, out);
         }
+        return (0, Vec::new());
+    }
+
+    if !has_diff {
+        let suppress = match cfg.fmt {
+            DiffFormat::Ifdef => cfg.ifdef.no_diff_means_no_output(),
+            DiffFormat::SideBySide => cfg.suppress_common,
+            _ => true,
+        };
+        if suppress {
+            return (0, Vec::new());
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut last_ctx = ColorCtx::Reset;
+    let pal = &cfg.palette;
+    let ce = cfg.colors_enabled;
+
+    match cfg.fmt {
         DiffFormat::Normal => {
             for h in &hunks {
                 let kind = if h.a_len == 0 {
@@ -1060,13 +2065,24 @@ fn diff_file_pair(
                 } else {
                     b'c'
                 };
+                pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
                 out.extend_from_slice(&format_normal_range(h.a_start, h.a_len));
                 out.push(kind);
                 out.extend_from_slice(&format_normal_range(h.b_start, h.b_len));
+                pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 out.push(b'\n');
                 for i in h.a_start..h.a_start + h.a_len {
-                    out.extend_from_slice(b"< ");
-                    out.extend_from_slice(alines[i]);
+                    pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
+                    emit_flagged_line(
+                        &mut out,
+                        b"<",
+                        alines[i],
+                        cfg.expand_tabs,
+                        cfg.initial_tab,
+                        cfg.suppress_blank_empty,
+                        cfg.tabsize,
+                    );
+                    pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                     out.push(b'\n');
                     if i + 1 == alines.len() && !a_nl {
                         out.extend_from_slice(b"\\ No newline at end of file\n");
@@ -1076,8 +2092,17 @@ fn diff_file_pair(
                     out.extend_from_slice(b"---\n");
                 }
                 for j in h.b_start..h.b_start + h.b_len {
-                    out.extend_from_slice(b"> ");
-                    out.extend_from_slice(blines[j]);
+                    pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
+                    emit_flagged_line(
+                        &mut out,
+                        b">",
+                        blines[j],
+                        cfg.expand_tabs,
+                        cfg.initial_tab,
+                        cfg.suppress_blank_empty,
+                        cfg.tabsize,
+                    );
+                    pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                     out.push(b'\n');
                     if j + 1 == blines.len() && !b_nl {
                         out.extend_from_slice(b"\\ No newline at end of file\n");
@@ -1094,22 +2119,28 @@ fn diff_file_pair(
                 out.extend_from_slice(pb);
                 out.push(b'\n');
             }
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"--- ");
             out.extend_from_slice(label_a);
             if let Some((sec, nsec)) = mtime_a {
                 out.push(b'\t');
                 out.extend_from_slice(&format_unified_mtime(sec, nsec));
             }
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"+++ ");
             out.extend_from_slice(label_b);
             if let Some((sec, nsec)) = mtime_b {
                 out.push(b'\t');
                 out.extend_from_slice(&format_unified_mtime(sec, nsec));
             }
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
 
-            // Group hunks within 2 * ctx lines
+            let mut fn_last_search = 0usize;
+            let mut fn_last_match: Option<usize> = None;
+
             let mut gi = 0usize;
             while gi < hunks.len() {
                 let mut gj = gi + 1;
@@ -1130,31 +2161,78 @@ fn diff_file_pair(
                 let b_cnt = b_end - b_beg;
                 let hdr_a1 = if a_cnt == 0 { a_beg } else { a_beg + 1 };
                 let hdr_b1 = if b_cnt == 0 { b_beg } else { b_beg + 1 };
+                let func = find_function_line(
+                    &alines,
+                    a_beg,
+                    &mut fn_last_search,
+                    &mut fn_last_match,
+                    &cfg.function_regexes,
+                );
+
+                pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
                 out.extend_from_slice(b"@@ -");
                 out.extend_from_slice(&format_range_pair(hdr_a1, a_cnt));
                 out.extend_from_slice(b" +");
                 out.extend_from_slice(&format_range_pair(hdr_b1, b_cnt));
-                out.extend_from_slice(b" @@\n");
+                out.extend_from_slice(b" @@");
+                pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
+                if let Some(fline) = func {
+                    push_context_function(&mut out, fline);
+                }
+                out.push(b'\n');
 
                 let mut ca = a_beg;
                 for h in &hunks[gi..gj] {
                     while ca < h.a_start {
-                        out.push(b' ');
-                        out.extend_from_slice(alines[ca]);
+                        if !(cfg.suppress_blank_empty && alines[ca].is_empty()) {
+                            out.push(if cfg.initial_tab { b'\t' } else { b' ' });
+                        }
+                        let cr_pfx = if cfg.initial_tab { &b"\t"[..] } else { &b" "[..] };
+                        emit_output_line_text(
+                            &mut out,
+                            alines[ca],
+                            cfg.expand_tabs,
+                            cfg.tabsize,
+                            Some(cr_pfx),
+                        );
                         out.push(b'\n');
                         ca += 1;
                     }
                     for i in h.a_start..h.a_start + h.a_len {
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
                         out.push(b'-');
-                        out.extend_from_slice(alines[i]);
+                        if cfg.initial_tab && !(cfg.suppress_blank_empty && alines[i].is_empty()) {
+                            out.push(b'\t');
+                        }
+                        let cr_pfx = if cfg.initial_tab { &b"-\t"[..] } else { &b"-"[..] };
+                        emit_output_line_text(
+                            &mut out,
+                            alines[i],
+                            cfg.expand_tabs,
+                            cfg.tabsize,
+                            Some(cr_pfx),
+                        );
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
                         if i + 1 == alines.len() && !a_nl {
                             out.extend_from_slice(b"\\ No newline at end of file\n");
                         }
                     }
                     for j in h.b_start..h.b_start + h.b_len {
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
                         out.push(b'+');
-                        out.extend_from_slice(blines[j]);
+                        if cfg.initial_tab && !(cfg.suppress_blank_empty && blines[j].is_empty()) {
+                            out.push(b'\t');
+                        }
+                        let cr_pfx = if cfg.initial_tab { &b"+\t"[..] } else { &b"+"[..] };
+                        emit_output_line_text(
+                            &mut out,
+                            blines[j],
+                            cfg.expand_tabs,
+                            cfg.tabsize,
+                            Some(cr_pfx),
+                        );
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
                         if j + 1 == blines.len() && !b_nl {
                             out.extend_from_slice(b"\\ No newline at end of file\n");
@@ -1163,8 +2241,17 @@ fn diff_file_pair(
                     ca = h.a_start + h.a_len;
                 }
                 while ca < a_end {
-                    out.push(b' ');
-                    out.extend_from_slice(alines[ca]);
+                    if !(cfg.suppress_blank_empty && alines[ca].is_empty()) {
+                        out.push(if cfg.initial_tab { b'\t' } else { b' ' });
+                    }
+                    let cr_pfx = if cfg.initial_tab { &b"\t"[..] } else { &b" "[..] };
+                    emit_output_line_text(
+                        &mut out,
+                        alines[ca],
+                        cfg.expand_tabs,
+                        cfg.tabsize,
+                        Some(cr_pfx),
+                    );
                     out.push(b'\n');
                     ca += 1;
                 }
@@ -1172,20 +2259,27 @@ fn diff_file_pair(
             }
         }
         DiffFormat::Context(ctx) => {
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"*** ");
             out.extend_from_slice(label_a);
             if let Some((sec, _)) = mtime_a {
                 out.push(b'\t');
                 out.extend_from_slice(&format_context_mtime(sec));
             }
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
             out.extend_from_slice(b"--- ");
             out.extend_from_slice(label_b);
             if let Some((sec, _)) = mtime_b {
                 out.push(b'\t');
                 out.extend_from_slice(&format_context_mtime(sec));
             }
+            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
+
+            let mut fn_last_search = 0usize;
+            let mut fn_last_match: Option<usize> = None;
 
             let mut gi = 0usize;
             while gi < hunks.len() {
@@ -1205,60 +2299,136 @@ fn diff_file_pair(
                 let b_end = (hunks[gj - 1].b_start + hunks[gj - 1].b_len + ctx).min(blines.len());
                 let a_cnt = a_end - a_beg;
                 let b_cnt = b_end - b_beg;
-                out.extend_from_slice(b"***************\n*** ");
+                let func = find_function_line(
+                    &alines,
+                    a_beg,
+                    &mut fn_last_search,
+                    &mut fn_last_match,
+                    &cfg.function_regexes,
+                );
+                out.extend_from_slice(b"***************");
+                if let Some(fline) = func {
+                    push_context_function(&mut out, fline);
+                }
+                out.push(b'\n');
+                pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
+                out.extend_from_slice(b"*** ");
                 out.extend_from_slice(&format_ctx_range(a_beg, a_cnt));
-                out.extend_from_slice(b" ****\n");
+                out.extend_from_slice(b" ****");
+                pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
+                out.push(b'\n');
                 let has_old_changes = hunks[gi..gj].iter().any(|h| h.a_len > 0);
                 if has_old_changes {
                     let mut ca = a_beg;
                     for h in &hunks[gi..gj] {
                         while ca < h.a_start {
-                            out.extend_from_slice(b"  ");
-                            out.extend_from_slice(alines[ca]);
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
+                            emit_flagged_line(
+                                &mut out,
+                                b" ",
+                                alines[ca],
+                                cfg.expand_tabs,
+                                cfg.initial_tab,
+                                cfg.suppress_blank_empty,
+                                cfg.tabsize,
+                            );
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
                             ca += 1;
                         }
-                        let ch = if h.b_len > 0 { b'!' } else { b'-' };
+                        let ch = if h.b_len > 0 { b"!" } else { b"-" };
                         for i in h.a_start..h.a_start + h.a_len {
-                            out.push(ch);
-                            out.push(b' ');
-                            out.extend_from_slice(alines[i]);
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
+                            emit_flagged_line(
+                                &mut out,
+                                ch,
+                                alines[i],
+                                cfg.expand_tabs,
+                                cfg.initial_tab,
+                                cfg.suppress_blank_empty,
+                                cfg.tabsize,
+                            );
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
+                            if i + 1 == alines.len() && !a_nl {
+                                out.extend_from_slice(b"\\ No newline at end of file\n");
+                            }
                         }
                         ca = h.a_start + h.a_len;
                     }
                     while ca < a_end {
-                        out.extend_from_slice(b"  ");
-                        out.extend_from_slice(alines[ca]);
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Delete, ce);
+                        emit_flagged_line(
+                            &mut out,
+                            b" ",
+                            alines[ca],
+                            cfg.expand_tabs,
+                            cfg.initial_tab,
+                            cfg.suppress_blank_empty,
+                            cfg.tabsize,
+                        );
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
                         ca += 1;
                     }
                 }
+                pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
                 out.extend_from_slice(b"--- ");
                 out.extend_from_slice(&format_ctx_range(b_beg, b_cnt));
-                out.extend_from_slice(b" ----\n");
+                out.extend_from_slice(b" ----");
+                pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
+                out.push(b'\n');
                 let has_new_changes = hunks[gi..gj].iter().any(|h| h.b_len > 0);
                 if has_new_changes {
                     let mut cb = b_beg;
                     for h in &hunks[gi..gj] {
                         while cb < h.b_start {
-                            out.extend_from_slice(b"  ");
-                            out.extend_from_slice(blines[cb]);
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
+                            emit_flagged_line(
+                                &mut out,
+                                b" ",
+                                blines[cb],
+                                cfg.expand_tabs,
+                                cfg.initial_tab,
+                                cfg.suppress_blank_empty,
+                                cfg.tabsize,
+                            );
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
                             cb += 1;
                         }
-                        let ch = if h.a_len > 0 { b'!' } else { b'+' };
+                        let ch = if h.a_len > 0 { b"!" } else { b"+" };
                         for j in h.b_start..h.b_start + h.b_len {
-                            out.push(ch);
-                            out.push(b' ');
-                            out.extend_from_slice(blines[j]);
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
+                            emit_flagged_line(
+                                &mut out,
+                                ch,
+                                blines[j],
+                                cfg.expand_tabs,
+                                cfg.initial_tab,
+                                cfg.suppress_blank_empty,
+                                cfg.tabsize,
+                            );
+                            pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                             out.push(b'\n');
+                            if j + 1 == blines.len() && !b_nl {
+                                out.extend_from_slice(b"\\ No newline at end of file\n");
+                            }
                         }
                         cb = h.b_start + h.b_len;
                     }
                     while cb < b_end {
-                        out.extend_from_slice(b"  ");
-                        out.extend_from_slice(blines[cb]);
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Add, ce);
+                        emit_flagged_line(
+                            &mut out,
+                            b" ",
+                            blines[cb],
+                            cfg.expand_tabs,
+                            cfg.initial_tab,
+                            cfg.suppress_blank_empty,
+                            cfg.tabsize,
+                        );
+                        pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                         out.push(b'\n');
                         cb += 1;
                     }
@@ -1269,47 +2439,112 @@ fn diff_file_pair(
         DiffFormat::SideBySide => {
             let mut ca = 0usize;
             for h in &hunks {
-                while ca < h.a_start {
-                    if !sdiff_suppress_common {
+                if !cfg.suppress_common && ca < h.a_start {
+                    let count = h.a_start - ca;
+                    if cfg.sdiff_merge_assist {
+                        out.extend_from_slice(format!("i{count},{count}\n").as_bytes());
+                    }
+                    while ca < h.a_start {
                         let b_idx = h.b_start - (h.a_start - ca);
+                        let la_nl = ca + 1 < alines.len() || a_nl;
+                        let rb_nl = b_idx + 1 < blines.len() || b_nl;
                         emit_sdiff_side(
                             &mut out,
-                            Some(alines[ca]),
+                            Some((alines[ca], la_nl)),
                             b' ',
-                            Some(blines[b_idx]),
-                            sdiff_width,
-                            sdiff_left_col,
+                            Some((blines[b_idx], rb_nl)),
+                            cfg.width,
+                            cfg.tabsize,
+                            cfg.expand_tabs,
+                            cfg.left_column,
+                            pal,
+                            &mut last_ctx,
+                            ce,
                         );
+                        ca += 1;
                     }
-                    ca += 1;
                 }
-                let pairs = h.a_len.max(h.b_len);
+                if cfg.sdiff_merge_assist {
+                    out.extend_from_slice(format!("c{},{}\n", h.a_len, h.b_len).as_bytes());
+                }
+                let pairs = h.a_len.min(h.b_len);
                 for k in 0..pairs {
-                    let la = (k < h.a_len).then(|| alines[h.a_start + k]);
-                    let rb = (k < h.b_len).then(|| blines[h.b_start + k]);
-                    let g = match (la, rb) {
-                        (Some(_), Some(_)) => b'|',
-                        (Some(_), None) => b'<',
-                        (None, Some(_)) => b'>',
-                        (None, None) => b' ',
-                    };
-                    emit_sdiff_side(&mut out, la, g, rb, sdiff_width, sdiff_left_col);
+                    let ai = h.a_start + k;
+                    let bj = h.b_start + k;
+                    let la_nl = ai + 1 < alines.len() || a_nl;
+                    let rb_nl = bj + 1 < blines.len() || b_nl;
+                    emit_sdiff_side(
+                        &mut out,
+                        Some((alines[ai], la_nl)),
+                        b'|',
+                        Some((blines[bj], rb_nl)),
+                        cfg.width,
+                        cfg.tabsize,
+                        cfg.expand_tabs,
+                        cfg.left_column,
+                        pal,
+                        &mut last_ctx,
+                        ce,
+                    );
+                }
+                for bj in (h.b_start + pairs)..(h.b_start + h.b_len) {
+                    let rb_nl = bj + 1 < blines.len() || b_nl;
+                    emit_sdiff_side(
+                        &mut out,
+                        None,
+                        b'>',
+                        Some((blines[bj], rb_nl)),
+                        cfg.width,
+                        cfg.tabsize,
+                        cfg.expand_tabs,
+                        cfg.left_column,
+                        pal,
+                        &mut last_ctx,
+                        ce,
+                    );
+                }
+                for ai in (h.a_start + pairs)..(h.a_start + h.a_len) {
+                    let la_nl = ai + 1 < alines.len() || a_nl;
+                    emit_sdiff_side(
+                        &mut out,
+                        Some((alines[ai], la_nl)),
+                        b'<',
+                        None,
+                        cfg.width,
+                        cfg.tabsize,
+                        cfg.expand_tabs,
+                        cfg.left_column,
+                        pal,
+                        &mut last_ctx,
+                        ce,
+                    );
                 }
                 ca = h.a_start + h.a_len;
             }
-            while ca < alines.len() {
-                if !sdiff_suppress_common {
+            if !cfg.suppress_common && ca < alines.len() {
+                let count = alines.len() - ca;
+                if cfg.sdiff_merge_assist {
+                    out.extend_from_slice(format!("i{count},{count}\n").as_bytes());
+                }
+                while ca < alines.len() {
                     let b_idx = blines.len() - (alines.len() - ca);
+                    let la_nl = ca + 1 < alines.len() || a_nl;
+                    let rb_nl = b_idx + 1 < blines.len() || b_nl;
                     emit_sdiff_side(
                         &mut out,
-                        Some(alines[ca]),
+                        Some((alines[ca], la_nl)),
                         b' ',
-                        Some(blines[b_idx]),
-                        sdiff_width,
-                        sdiff_left_col,
+                        Some((blines[b_idx], rb_nl)),
+                        cfg.width,
+                        cfg.tabsize,
+                        cfg.expand_tabs,
+                        cfg.left_column,
+                        pal,
+                        &mut last_ctx,
+                        ce,
                     );
+                    ca += 1;
                 }
-                ca += 1;
             }
         }
         DiffFormat::Ed => {
@@ -1326,7 +2561,7 @@ fn diff_file_pair(
                 out.push(b'\n');
                 if h.b_len > 0 {
                     for j in h.b_start..h.b_start + h.b_len {
-                        out.extend_from_slice(blines[j]);
+                        emit_output_line_text(&mut out, blines[j], cfg.expand_tabs, cfg.tabsize, None);
                         out.push(b'\n');
                     }
                     out.extend_from_slice(b".\n");
@@ -1343,16 +2578,15 @@ fn diff_file_pair(
                         out.extend_from_slice(format!("{}{}\n", kind as char, h.a_start + 1).as_bytes());
                     } else {
                         out.extend_from_slice(
-                            format!("{} {} {}\n", kind as char, h.a_start + 1, h.a_start + h.a_len)
-                                .replace("d ", "d")
-                                .replace("c ", "c")
+                            format!("{}{},{}\n", kind as char, h.a_start + 1, h.a_start + h.a_len)
+                                .replace(',', " ")
                                 .as_bytes(),
                         );
                     }
                 }
                 if h.b_len > 0 {
                     for j in h.b_start..h.b_start + h.b_len {
-                        out.extend_from_slice(blines[j]);
+                        emit_output_line_text(&mut out, blines[j], cfg.expand_tabs, cfg.tabsize, None);
                         out.push(b'\n');
                     }
                     out.extend_from_slice(b".\n");
@@ -1374,7 +2608,7 @@ fn diff_file_pair(
                     };
                     out.extend_from_slice(format!("a{pos} {}\n", h.b_len).as_bytes());
                     for j in h.b_start..h.b_start + h.b_len {
-                        out.extend_from_slice(blines[j]);
+                        emit_output_line_text(&mut out, blines[j], cfg.expand_tabs, cfg.tabsize, None);
                         out.push(b'\n');
                     }
                 }
@@ -1382,78 +2616,243 @@ fn diff_file_pair(
         }
         DiffFormat::Ifdef => {
             let mut ca = 0usize;
+            let mut cb = 0usize;
             for h in &hunks {
-                while ca < h.a_start {
-                    out.extend_from_slice(alines[ca]);
-                    out.push(b'\n');
-                    ca += 1;
+                if ca < h.a_start || cb < h.b_start {
+                    let span = GroupSpan {
+                        from0: ca,
+                        upto0: h.a_start,
+                        from1: cb,
+                        upto1: h.b_start,
+                    };
+                    format_ifdef_group(
+                        Some(&mut out),
+                        &cfg.ifdef.group[0],
+                        None,
+                        &span,
+                        &alines,
+                        &blines,
+                        a_nl,
+                        b_nl,
+                        &cfg.ifdef,
+                        cfg.expand_tabs,
+                        cfg.tabsize,
+                    );
                 }
-                if h.a_len == 0 {
-                    out.extend_from_slice(b"#ifdef ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.push(b'\n');
-                    for j in h.b_start..h.b_start + h.b_len {
-                        out.extend_from_slice(blines[j]);
-                        out.push(b'\n');
-                    }
-                    out.extend_from_slice(b"#endif /* ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.extend_from_slice(b" */\n");
-                } else if h.b_len == 0 {
-                    out.extend_from_slice(b"#ifndef ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.push(b'\n');
-                    for i in h.a_start..h.a_start + h.a_len {
-                        out.extend_from_slice(alines[i]);
-                        out.push(b'\n');
-                    }
-                    out.extend_from_slice(b"#endif /* not ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.extend_from_slice(b" */\n");
-                } else {
-                    out.extend_from_slice(b"#ifndef ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.push(b'\n');
-                    for i in h.a_start..h.a_start + h.a_len {
-                        out.extend_from_slice(alines[i]);
-                        out.push(b'\n');
-                    }
-                    out.extend_from_slice(b"#else /* ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.extend_from_slice(b" */\n");
-                    for j in h.b_start..h.b_start + h.b_len {
-                        out.extend_from_slice(blines[j]);
-                        out.push(b'\n');
-                    }
-                    out.extend_from_slice(b"#endif /* ");
-                    out.extend_from_slice(ifdef_sym);
-                    out.extend_from_slice(b" */\n");
-                }
+                let grp_idx = match (h.a_len > 0, h.b_len > 0) {
+                    (true, false) => 1,
+                    (false, true) => 2,
+                    (true, true) => 3,
+                    (false, false) => 0,
+                };
+                let span = GroupSpan {
+                    from0: h.a_start,
+                    upto0: h.a_start + h.a_len,
+                    from1: h.b_start,
+                    upto1: h.b_start + h.b_len,
+                };
+                format_ifdef_group(
+                    Some(&mut out),
+                    &cfg.ifdef.group[grp_idx],
+                    None,
+                    &span,
+                    &alines,
+                    &blines,
+                    a_nl,
+                    b_nl,
+                    &cfg.ifdef,
+                    cfg.expand_tabs,
+                    cfg.tabsize,
+                );
                 ca = h.a_start + h.a_len;
+                cb = h.b_start + h.b_len;
             }
-            while ca < alines.len() {
-                out.extend_from_slice(alines[ca]);
-                out.push(b'\n');
-                ca += 1;
+            if ca < alines.len() || cb < blines.len() {
+                let span = GroupSpan {
+                    from0: ca,
+                    upto0: alines.len(),
+                    from1: cb,
+                    upto1: blines.len(),
+                };
+                format_ifdef_group(
+                    Some(&mut out),
+                    &cfg.ifdef.group[0],
+                    None,
+                    &span,
+                    &alines,
+                    &blines,
+                    a_nl,
+                    b_nl,
+                    &cfg.ifdef,
+                    cfg.expand_tabs,
+                    cfg.tabsize,
+                );
             }
         }
     }
 
-    let st = if hunks.is_empty() && a_nl == b_nl { 0 } else { 1 };
-    (st, out)
+    (status, out)
 }
 
-fn diff_recursive_prefix(prefix_opts: DiffFormat) -> &'static [u8] {
-    match prefix_opts {
-        DiffFormat::Unified(_) => b"diff -ru",
-        DiffFormat::Context(_) => b"diff -rc",
-        _ => b"diff -r",
+fn emit_diff_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
+    let mut msg = Vec::new();
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b": ");
+    msg.extend_from_slice(body);
+    msg.push(b'\n');
+    emit_stderr(sys, &msg);
+    2
+}
+
+fn emit_diff_try_help(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
+    let mut msg = Vec::new();
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b": ");
+    msg.extend_from_slice(body);
+    msg.push(b'\n');
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b": Try '");
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b" --help' for more information.\n");
+    emit_stderr(sys, &msg);
+    2
+}
+
+fn lower_ascii_vec(s: &[u8]) -> Vec<u8> {
+    s.iter().map(|&b| ascii_fold_lower(b)).collect()
+}
+
+fn compare_entry_names(a: &[u8], b: &[u8], ignore_case: bool) -> Ordering {
+    if ignore_case {
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            let ord = ascii_fold_lower(x).cmp(&ascii_fold_lower(y));
+            if ord != Ordering::Equal {
+                return ord;
+            }
+        }
+        a.len().cmp(&b.len())
+    } else {
+        a.cmp(b)
     }
 }
 
+fn is_excluded_name(name: &[u8], excludes: &[ExcludePattern]) -> bool {
+    for ex in excludes {
+        if ex.casefold {
+            let pl = lower_ascii_vec(&ex.pattern);
+            let nl = lower_ascii_vec(name);
+            if fnmatch_noflags(&pl, &nl) {
+                return true;
+            }
+        } else if fnmatch_noflags(&ex.pattern, name) {
+            return true;
+        }
+    }
+    false
+}
+
+fn file_type_label(mode: u32) -> &'static [u8] {
+    match mode & 0o170000 {
+        0o100000 => b"regular file",
+        0o040000 => b"directory",
+        0o120000 => b"symbolic link",
+        0o010000 => b"fifo",
+        0o020000 => b"character special file",
+        0o060000 => b"block special file",
+        0o140000 => b"socket",
+        _ => b"weird file",
+    }
+}
+
+fn last_path_component(path: &[u8]) -> &[u8] {
+    let mut end = path.len();
+    while end > 1 && path[end - 1] == b'/' {
+        end -= 1;
+    }
+    let trimmed = &path[..end];
+    match trimmed.iter().rposition(|&b| b == b'/') {
+        Some(pos) => &trimmed[pos + 1..],
+        None => trimmed,
+    }
+}
+
+fn join_dir_entry(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut p = dir.to_vec();
+    if !p.ends_with(b"/") {
+        p.push(b'/');
+    }
+    p.extend_from_slice(name);
+    p
+}
+
+fn find_dir_file_pathname(
+    sys: &dyn Sys,
+    dir: &[u8],
+    base: &[u8],
+    ignore_case: bool,
+) -> Vec<u8> {
+    if !ignore_case {
+        return join_dir_entry(dir, base);
+    }
+    let mut matched: Option<Vec<u8>> = None;
+    if let Ok(entries) = sys.read_dir(dir) {
+        for (name, _) in entries {
+            if name.as_slice() == b"." || name.as_slice() == b".." {
+                continue;
+            }
+            if compare_entry_names(&name, base, true) == Ordering::Equal {
+                if name.as_slice() == base {
+                    return join_dir_entry(dir, &name);
+                }
+                if matched.is_none() {
+                    matched = Some(name);
+                }
+            }
+        }
+    }
+    join_dir_entry(dir, matched.as_deref().unwrap_or(base))
+}
+
+fn paginate_with_pr(sys: &mut dyn Sys, header: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut pr_sys = rustbox_sys::mock::MockSys::default();
+    pr_sys.stdin = data.to_vec();
+    pr_sys.now_sec = sys.clock_realtime_sec().unwrap_or(0);
+    pr_sys.env = sys.env_vars();
+    let _ = crate::pr::run(b"pr", &[b"-h", header, b"-"], &mut pr_sys);
+    pr_sys.stdout
+}
+
 pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 26] = [
-        OptSpec { long: "normal", short: None, arg_kind: OptArgKind::None, val: 256 },
+    const OPT_NORMAL: i32 = 256;
+    const OPT_LEFT_COLUMN: i32 = 257;
+    const OPT_SUPPRESS_COMMON: i32 = 258;
+    const OPT_BINARY: i32 = 260;
+    const OPT_CHANGED_GROUP_FMT: i32 = 261;
+    const OPT_OLD_GROUP_FMT: i32 = 262;
+    const OPT_NEW_GROUP_FMT: i32 = 263;
+    const OPT_UNCHANGED_GROUP_FMT: i32 = 264;
+    const OPT_LINE_FMT: i32 = 265;
+    const OPT_OLD_LINE_FMT: i32 = 266;
+    const OPT_NEW_LINE_FMT: i32 = 267;
+    const OPT_UNCHANGED_LINE_FMT: i32 = 268;
+    const OPT_COLOR: i32 = 269;
+    const OPT_PALETTE: i32 = 270;
+    const OPT_FROM_FILE: i32 = 271;
+    const OPT_TO_FILE: i32 = 272;
+    const OPT_HORIZON_LINES: i32 = 273;
+    const OPT_IGNORE_FN_CASE: i32 = 274;
+    const OPT_NO_IGNORE_FN_CASE: i32 = 275;
+    const OPT_INHIBIT_HUNK_MERGE: i32 = 276;
+    const OPT_NO_DEREF: i32 = 277;
+    const OPT_SDIFF_MERGE_ASSIST: i32 = 278;
+    const OPT_STRIP_TRAILING_CR: i32 = 279;
+    const OPT_SUPPRESS_BLANK_EMPTY: i32 = 280;
+    const OPT_TABSIZE: i32 = 281;
+    const OPT_NO_DIRECTORY: i32 = 282;
+    const OPT_PRESUME_TTY: i32 = 283;
+
+    const SPECS: [OptSpec<'static>; 69] = [
+        OptSpec { long: "normal", short: None, arg_kind: OptArgKind::None, val: OPT_NORMAL },
         OptSpec { long: "brief", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
         OptSpec { long: "report-identical-files", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
         OptSpec { long: "context", short: None, arg_kind: OptArgKind::Optional, val: b'C' as i32 },
@@ -1463,14 +2862,16 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
         OptSpec { long: "", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
         OptSpec { long: "ed", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
+        OptSpec { long: "forward-ed", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
         OptSpec { long: "rcs", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
         OptSpec { long: "side-by-side", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
         OptSpec { long: "width", short: Some(b'W'), arg_kind: OptArgKind::Required, val: b'W' as i32 },
-        OptSpec { long: "left-column", short: None, arg_kind: OptArgKind::None, val: 257 },
-        OptSpec { long: "suppress-common-lines", short: None, arg_kind: OptArgKind::None, val: 258 },
-        OptSpec { long: "label", short: None, arg_kind: OptArgKind::Required, val: 259 },
+        OptSpec { long: "left-column", short: None, arg_kind: OptArgKind::None, val: OPT_LEFT_COLUMN },
+        OptSpec { long: "suppress-common-lines", short: None, arg_kind: OptArgKind::None, val: OPT_SUPPRESS_COMMON },
+        OptSpec { long: "label", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
         OptSpec { long: "recursive", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
         OptSpec { long: "new-file", short: Some(b'N'), arg_kind: OptArgKind::None, val: b'N' as i32 },
+        OptSpec { long: "unidirectional-new-file", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
         OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
         OptSpec { long: "ignore-tab-expansion", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
         OptSpec { long: "ignore-trailing-space", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
@@ -1479,29 +2880,96 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "ignore-blank-lines", short: Some(b'B'), arg_kind: OptArgKind::None, val: b'B' as i32 },
         OptSpec { long: "text", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
         OptSpec { long: "ifdef", short: Some(b'D'), arg_kind: OptArgKind::Required, val: b'D' as i32 },
-    ];
-    const EXTRA: [OptSpec<'static>; 5] = [
         OptSpec { long: "ignore-matching-lines", short: Some(b'I'), arg_kind: OptArgKind::Required, val: b'I' as i32 },
         OptSpec { long: "exclude", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
+        OptSpec { long: "exclude-from", short: Some(b'X'), arg_kind: OptArgKind::Required, val: b'X' as i32 },
         OptSpec { long: "minimal", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
+        OptSpec { long: "speed-large-files", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
+        OptSpec { long: "expand-tabs", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
+        OptSpec { long: "initial-tab", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
+        OptSpec { long: "paginate", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
+        OptSpec { long: "show-c-function", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
+        OptSpec { long: "show-function-line", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b'F' as i32 },
+        OptSpec { long: "starting-file", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
         OptSpec { long: "version", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-        OptSpec { long: "forward-ed", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
+        OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+        OptSpec { long: "binary", short: None, arg_kind: OptArgKind::None, val: OPT_BINARY },
+        OptSpec { long: "changed-group-format", short: None, arg_kind: OptArgKind::Required, val: OPT_CHANGED_GROUP_FMT },
+        OptSpec { long: "old-group-format", short: None, arg_kind: OptArgKind::Required, val: OPT_OLD_GROUP_FMT },
+        OptSpec { long: "new-group-format", short: None, arg_kind: OptArgKind::Required, val: OPT_NEW_GROUP_FMT },
+        OptSpec { long: "unchanged-group-format", short: None, arg_kind: OptArgKind::Required, val: OPT_UNCHANGED_GROUP_FMT },
+        OptSpec { long: "line-format", short: None, arg_kind: OptArgKind::Required, val: OPT_LINE_FMT },
+        OptSpec { long: "old-line-format", short: None, arg_kind: OptArgKind::Required, val: OPT_OLD_LINE_FMT },
+        OptSpec { long: "new-line-format", short: None, arg_kind: OptArgKind::Required, val: OPT_NEW_LINE_FMT },
+        OptSpec { long: "unchanged-line-format", short: None, arg_kind: OptArgKind::Required, val: OPT_UNCHANGED_LINE_FMT },
+        OptSpec { long: "color", short: None, arg_kind: OptArgKind::Optional, val: OPT_COLOR },
+        OptSpec { long: "palette", short: None, arg_kind: OptArgKind::Required, val: OPT_PALETTE },
+        OptSpec { long: "from-file", short: None, arg_kind: OptArgKind::Required, val: OPT_FROM_FILE },
+        OptSpec { long: "to-file", short: None, arg_kind: OptArgKind::Required, val: OPT_TO_FILE },
+        OptSpec { long: "horizon-lines", short: None, arg_kind: OptArgKind::Required, val: OPT_HORIZON_LINES },
+        OptSpec { long: "ignore-file-name-case", short: None, arg_kind: OptArgKind::None, val: OPT_IGNORE_FN_CASE },
+        OptSpec { long: "no-ignore-file-name-case", short: None, arg_kind: OptArgKind::None, val: OPT_NO_IGNORE_FN_CASE },
+        OptSpec { long: "inhibit-hunk-merge", short: None, arg_kind: OptArgKind::None, val: OPT_INHIBIT_HUNK_MERGE },
+        OptSpec { long: "no-dereference", short: None, arg_kind: OptArgKind::None, val: OPT_NO_DEREF },
+        OptSpec { long: "sdiff-merge-assist", short: None, arg_kind: OptArgKind::None, val: OPT_SDIFF_MERGE_ASSIST },
+        OptSpec { long: "strip-trailing-cr", short: None, arg_kind: OptArgKind::None, val: OPT_STRIP_TRAILING_CR },
+        OptSpec { long: "suppress-blank-empty", short: None, arg_kind: OptArgKind::None, val: OPT_SUPPRESS_BLANK_EMPTY },
+        OptSpec { long: "tabsize", short: None, arg_kind: OptArgKind::Required, val: OPT_TABSIZE },
+        OptSpec { long: "-no-directory", short: None, arg_kind: OptArgKind::None, val: OPT_NO_DIRECTORY },
+        OptSpec { long: "-presume-output-tty", short: None, arg_kind: OptArgKind::None, val: OPT_PRESUME_TTY },
+        OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
+        OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
+        OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
+        OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
     ];
-    let mut all = Vec::with_capacity(SPECS.len() + EXTRA.len());
+    const EXTRA_DIGITS: [OptSpec<'static>; 6] = [
+        OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
+        OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
+        OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
+        OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
+        OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
+        OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
+    ];
+    let mut all = Vec::with_capacity(SPECS.len() + EXTRA_DIGITS.len());
     all.extend_from_slice(&SPECS);
-    all.extend_from_slice(&EXTRA);
+    all.extend_from_slice(&EXTRA_DIGITS);
 
-    let mut fmt = DiffFormat::Normal;
+    let loc = current_locale(sys);
+    let mut fmt_opt: Option<DiffFormat> = None;
+    let mut explicit_context = false;
+    let mut ocontext: Option<usize> = None;
+    let mut brief = false;
     let mut opts = CompareOpts::default();
     let mut report_identical = false;
     let mut recursive = false;
     let mut new_file = false;
-    let mut width = 130usize;
+    let mut unidirectional_new_file = false;
+    let mut no_dereference = false;
+    let mut no_directory = false;
+    let mut ignore_file_name_case = false;
+    let mut width: Option<usize> = None;
+    let mut tabsize: Option<usize> = None;
+    let mut expand_tabs = false;
+    let mut initial_tab = false;
+    let mut suppress_blank_empty = false;
     let mut left_column = false;
     let mut suppress_common = false;
+    let mut sdiff_merge_assist = false;
+    let mut binary = false;
+    let mut paginate = false;
+    let mut presume_output_tty = false;
+    let mut color_mode = ColorMode::Never;
+    let mut palette_arg: Option<Vec<u8>> = None;
     let mut labels: Vec<Vec<u8>> = Vec::new();
-    let mut ifdef_sym = Vec::new();
-    let mut ignore_re: Option<CompiledRegex> = None;
+    let mut ifdef_fmts = IfdefFormats::default();
+    let mut ignore_regexes: Vec<CompiledRegex> = Vec::new();
+    let mut function_regexes: Vec<CompiledRegex> = Vec::new();
+    let mut show_c_function = false;
+    let mut excludes: Vec<ExcludePattern> = Vec::new();
+    let mut starting_file: Option<Vec<u8>> = None;
+    let mut from_file: Option<Vec<u8>> = None;
+    let mut to_file: Option<Vec<u8>> = None;
+    let mut horizon_lines: usize = 0;
 
     let parsed = match parse_getopt_long(
         program_name,
@@ -1509,7 +2977,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         &all,
         GetoptMode::Permute,
         is_posixly_correct(sys),
-        current_locale(sys),
+        loc,
     ) {
         Ok(p) => p,
         Err(err) => {
@@ -1518,33 +2986,148 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut prev_digit = false;
     for ev in parsed.events {
+        let is_digit = matches!(ev, OptEvent::Option { val, .. } if (b'0' as i32..=b'9' as i32).contains(&val));
+        if !is_digit {
+            prev_digit = false;
+        }
+        let mut specify_style = |new_fmt: DiffFormat| -> Result<(), i32> {
+            let same_kind = matches!(
+                (fmt_opt, new_fmt),
+                (Some(DiffFormat::Normal), DiffFormat::Normal)
+                    | (Some(DiffFormat::Context(_)), DiffFormat::Context(_))
+                    | (Some(DiffFormat::Unified(_)), DiffFormat::Unified(_))
+                    | (Some(DiffFormat::Ed), DiffFormat::Ed)
+                    | (Some(DiffFormat::ForwardEd), DiffFormat::ForwardEd)
+                    | (Some(DiffFormat::Rcs), DiffFormat::Rcs)
+                    | (Some(DiffFormat::SideBySide), DiffFormat::SideBySide)
+                    | (Some(DiffFormat::Ifdef), DiffFormat::Ifdef)
+            );
+            if fmt_opt.is_some() && !same_kind {
+                return Err(emit_diff_try_help(
+                    sys,
+                    program_name,
+                    b"conflicting output style options",
+                ));
+            }
+            match (fmt_opt, new_fmt) {
+                (Some(DiffFormat::Context(old)), DiffFormat::Context(n)) => {
+                    fmt_opt = Some(DiffFormat::Context(old.max(n)));
+                }
+                (Some(DiffFormat::Unified(old)), DiffFormat::Unified(n)) => {
+                    fmt_opt = Some(DiffFormat::Unified(old.max(n)));
+                }
+                _ => fmt_opt = Some(new_fmt),
+            }
+            Ok(())
+        };
+
         match ev {
-            OptEvent::Option { val: 256, .. } => fmt = DiffFormat::Normal,
-            OptEvent::Option { val, .. } if val == b'q' as i32 => fmt = DiffFormat::Brief,
+            OptEvent::Option { val, .. } if (b'0' as i32..=b'9' as i32).contains(&val) => {
+                let d = (val - b'0' as i32) as usize;
+                let cur = if prev_digit { ocontext.unwrap_or(0) } else { 0 };
+                ocontext = Some(cur.saturating_mul(10).saturating_add(d));
+                prev_digit = true;
+            }
+            OptEvent::Option { val: OPT_NORMAL, .. } => {
+                if let Err(c) = specify_style(DiffFormat::Normal) {
+                    return c;
+                }
+            }
+            OptEvent::Option { val, .. } if val == b'q' as i32 => brief = true,
             OptEvent::Option { val, .. } if val == b's' as i32 => report_identical = true,
-            OptEvent::Option { val, .. } if val == b'c' as i32 => fmt = DiffFormat::Context(3),
+            OptEvent::Option { val, .. } if val == b'c' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::Context(3)) {
+                    return c;
+                }
+            }
             OptEvent::Option { val, arg } if val == b'C' as i32 => {
-                let n = arg.and_then(|a| core::str::from_utf8(a).ok()?.parse().ok()).unwrap_or(3);
-                fmt = DiffFormat::Context(n);
+                let n = if let Some(a) = arg {
+                    match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                        Some(v) => v,
+                        None => {
+                            let mut body = b"invalid context length ".to_vec();
+                            body.extend_from_slice(&quote_locale(a, loc));
+                            return emit_diff_try_help(sys, program_name, &body);
+                        }
+                    }
+                } else {
+                    3
+                };
+                if let Err(c) = specify_style(DiffFormat::Context(n)) {
+                    return c;
+                }
+                explicit_context = true;
             }
-            OptEvent::Option { val, .. } if val == b'u' as i32 => fmt = DiffFormat::Unified(3),
+            OptEvent::Option { val, .. } if val == b'u' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::Unified(3)) {
+                    return c;
+                }
+            }
             OptEvent::Option { val, arg } if val == b'U' as i32 => {
-                let n = arg.and_then(|a| core::str::from_utf8(a).ok()?.parse().ok()).unwrap_or(3);
-                fmt = DiffFormat::Unified(n);
+                let n = if let Some(a) = arg {
+                    match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                        Some(v) => v,
+                        None => {
+                            let mut body = b"invalid context length ".to_vec();
+                            body.extend_from_slice(&quote_locale(a, loc));
+                            return emit_diff_try_help(sys, program_name, &body);
+                        }
+                    }
+                } else {
+                    3
+                };
+                if let Err(c) = specify_style(DiffFormat::Unified(n)) {
+                    return c;
+                }
+                explicit_context = true;
             }
-            OptEvent::Option { val, .. } if val == b'e' as i32 => fmt = DiffFormat::Ed,
-            OptEvent::Option { val, .. } if val == b'f' as i32 => fmt = DiffFormat::ForwardEd,
-            OptEvent::Option { val, .. } if val == b'n' as i32 => fmt = DiffFormat::Rcs,
-            OptEvent::Option { val, .. } if val == b'y' as i32 => fmt = DiffFormat::SideBySide,
+            OptEvent::Option { val, .. } if val == b'e' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::Ed) {
+                    return c;
+                }
+            }
+            OptEvent::Option { val, .. } if val == b'f' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::ForwardEd) {
+                    return c;
+                }
+            }
+            OptEvent::Option { val, .. } if val == b'n' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::Rcs) {
+                    return c;
+                }
+            }
+            OptEvent::Option { val, .. } if val == b'y' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::SideBySide) {
+                    return c;
+                }
+            }
             OptEvent::Option { val, arg: Some(a) } if val == b'W' as i32 => {
-                width = core::str::from_utf8(a).ok().and_then(|s| s.parse().ok()).unwrap_or(130);
+                let w = match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) if v > 0 => v,
+                    _ => {
+                        let mut body = b"invalid width ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
+                if width.is_some_and(|prev| prev != w) {
+                    return emit_diff_fatal(sys, program_name, b"conflicting width options");
+                }
+                width = Some(w);
             }
-            OptEvent::Option { val: 257, .. } => left_column = true,
-            OptEvent::Option { val: 258, .. } => suppress_common = true,
-            OptEvent::Option { val: 259, arg: Some(a) } => labels.push(a.to_vec()),
+            OptEvent::Option { val: OPT_LEFT_COLUMN, .. } => left_column = true,
+            OptEvent::Option { val: OPT_SUPPRESS_COMMON, .. } => suppress_common = true,
+            OptEvent::Option { val, arg: Some(a) } if val == b'L' as i32 => {
+                if labels.len() >= 2 {
+                    return emit_diff_fatal(sys, program_name, b"too many file label options");
+                }
+                labels.push(a.to_vec());
+            }
             OptEvent::Option { val, .. } if val == b'r' as i32 => recursive = true,
             OptEvent::Option { val, .. } if val == b'N' as i32 => new_file = true,
+            OptEvent::Option { val, .. } if val == b'P' as i32 => unidirectional_new_file = true,
             OptEvent::Option { val, .. } if val == b'i' as i32 => opts.ignore_case = true,
             OptEvent::Option { val, .. } if val == b'E' as i32 => opts.ignore_tab_expansion = true,
             OptEvent::Option { val, .. } if val == b'Z' as i32 => opts.ignore_trailing_space = true,
@@ -1552,13 +3135,261 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, .. } if val == b'w' as i32 => opts.ignore_all_space = true,
             OptEvent::Option { val, .. } if val == b'B' as i32 => opts.ignore_blank_lines = true,
             OptEvent::Option { val, .. } if val == b'a' as i32 => opts.text = true,
-            OptEvent::Option { val, arg: Some(a) } if val == b'D' as i32 => {
-                fmt = DiffFormat::Ifdef;
-                ifdef_sym = a.to_vec();
+            OptEvent::Option { val, .. } if val == b't' as i32 => expand_tabs = true,
+            OptEvent::Option { val, .. } if val == b'T' as i32 => initial_tab = true,
+            OptEvent::Option { val, .. } if val == b'l' as i32 => paginate = true,
+            OptEvent::Option { val, .. } if val == b'd' as i32 => {}
+            OptEvent::Option { val, .. } if val == b'H' as i32 => {}
+            OptEvent::Option { val, .. } if val == b'h' as i32 => {}
+            OptEvent::Option { val, .. } if val == b'p' as i32 => {
+                show_c_function = true;
+                if let Ok(re) = compile_regex(b"^[[:alpha:]$_]", RegexSyntax::PosixBasicNewline) {
+                    function_regexes.push(re);
+                }
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'F' as i32 => {
+                match compile_regex(a, RegexSyntax::PosixBasicNewline) {
+                    Ok(re) => function_regexes.push(re),
+                    Err(_) => {
+                        let mut body = quote_locale(a, loc);
+                        body.extend_from_slice(b": invalid regular expression");
+                        return emit_diff_fatal(sys, program_name, &body);
+                    }
+                }
             }
             OptEvent::Option { val, arg: Some(a) } if val == b'I' as i32 => {
-                ignore_re = compile_regex(a, RegexSyntax::PosixBasicNewline).ok();
+                match compile_regex(a, RegexSyntax::PosixBasicNewline) {
+                    Ok(re) => ignore_regexes.push(re),
+                    Err(_) => {
+                        let mut body = quote_locale(a, loc);
+                        body.extend_from_slice(b": invalid regular expression");
+                        return emit_diff_fatal(sys, program_name, &body);
+                    }
+                }
             }
+            OptEvent::Option { val, arg: Some(a) } if val == b'x' as i32 => {
+                excludes.push(ExcludePattern {
+                    pattern: a.to_vec(),
+                    casefold: ignore_file_name_case,
+                });
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'X' as i32 => {
+                let data = if a == b"-" {
+                    read_stdin_all(sys)
+                } else {
+                    match sys.read_file(a) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            emit_path_errno(sys, program_name, a, e);
+                            return 2;
+                        }
+                    }
+                };
+                let (lines, _) = split_lines_no_eol(&data);
+                for pat in lines {
+                    excludes.push(ExcludePattern {
+                        pattern: pat.to_vec(),
+                        casefold: ignore_file_name_case,
+                    });
+                }
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'S' as i32 => {
+                if let Some(ref prev) = starting_file {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting -S option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                starting_file = Some(a.to_vec());
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'D' as i32 => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                ifdef_fmts.set_ifdef_symbol(a);
+            }
+            OptEvent::Option { val: OPT_BINARY, .. } => binary = true,
+            OptEvent::Option { val: OPT_CHANGED_GROUP_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.group_format[3] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --changed-group-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.group_format[3] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_OLD_GROUP_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.group_format[1] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --old-group-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.group_format[1] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_NEW_GROUP_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.group_format[2] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --new-group-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.group_format[2] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_UNCHANGED_GROUP_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.group_format[0] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --unchanged-group-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.group_format[0] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_LINE_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                for slot in &mut ifdef_fmts.line_format {
+                    if let Some(prev) = slot {
+                        if prev.as_slice() != a {
+                            let mut body = b"conflicting --line-format option value ".to_vec();
+                            body.extend_from_slice(&quote_locale(a, loc));
+                            return emit_diff_try_help(sys, program_name, &body);
+                        }
+                    }
+                    *slot = Some(a.to_vec());
+                }
+            }
+            OptEvent::Option { val: OPT_UNCHANGED_LINE_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.line_format[0] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --unchanged-line-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.line_format[0] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_OLD_LINE_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.line_format[1] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --old-line-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.line_format[1] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_NEW_LINE_FMT, arg: Some(a) } => {
+                if let Err(c) = specify_style(DiffFormat::Ifdef) {
+                    return c;
+                }
+                if let Some(ref prev) = ifdef_fmts.line_format[2] {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --new-line-format option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                ifdef_fmts.line_format[2] = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_COLOR, arg } => {
+                color_mode = match arg {
+                    None | Some(b"auto") => ColorMode::Auto,
+                    Some(b"always") => ColorMode::Always,
+                    Some(b"never") => ColorMode::Never,
+                    Some(other) => {
+                        let mut body = b"invalid color ".to_vec();
+                        body.extend_from_slice(&quote_locale(other, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
+            }
+            OptEvent::Option { val: OPT_PALETTE, arg: Some(a) } => {
+                palette_arg = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_FROM_FILE, arg: Some(a) } => {
+                if let Some(ref prev) = from_file {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --from-file option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                from_file = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_TO_FILE, arg: Some(a) } => {
+                if let Some(ref prev) = to_file {
+                    if prev.as_slice() != a {
+                        let mut body = b"conflicting --to-file option value ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                }
+                to_file = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_HORIZON_LINES, arg: Some(a) } => {
+                let h = match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) => v,
+                    None => {
+                        let mut body = b"invalid horizon length ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
+                horizon_lines = horizon_lines.max(h);
+            }
+            OptEvent::Option { val: OPT_IGNORE_FN_CASE, .. } => ignore_file_name_case = true,
+            OptEvent::Option { val: OPT_NO_IGNORE_FN_CASE, .. } => ignore_file_name_case = false,
+            OptEvent::Option { val: OPT_INHIBIT_HUNK_MERGE, .. } => {}
+            OptEvent::Option { val: OPT_NO_DEREF, .. } => no_dereference = true,
+            OptEvent::Option { val: OPT_SDIFF_MERGE_ASSIST, .. } => {
+                if let Err(c) = specify_style(DiffFormat::SideBySide) {
+                    return c;
+                }
+                sdiff_merge_assist = true;
+            }
+            OptEvent::Option { val: OPT_STRIP_TRAILING_CR, .. } => opts.strip_trailing_cr = true,
+            OptEvent::Option { val: OPT_SUPPRESS_BLANK_EMPTY, .. } => suppress_blank_empty = true,
+            OptEvent::Option { val: OPT_TABSIZE, arg: Some(a) } => {
+                let ts = match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) if v > 0 && v <= usize::MAX - 3 => v,
+                    _ => {
+                        let mut body = b"invalid tabsize ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
+                if tabsize.is_some_and(|prev| prev != ts) {
+                    return emit_diff_fatal(sys, program_name, b"conflicting tabsize options");
+                }
+                tabsize = Some(ts);
+            }
+            OptEvent::Option { val: OPT_NO_DIRECTORY, .. } => no_directory = true,
+            OptEvent::Option { val: OPT_PRESUME_TTY, .. } => presume_output_tty = true,
             OptEvent::Option { val, .. } if val == b'v' as i32 => {
                 return match write_stdout_checked(sys, program_name, DIFF_VERSION, 2) {
                     Ok(()) => 0,
@@ -1587,324 +3418,640 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let operands = parsed.operands;
 
-    if operands.len() < 2 {
-        return emit_missing_operand(sys, program_name);
+    if color_mode == ColorMode::Auto && sys.env_var(b"TERM").as_deref() == Some(b"dumb") {
+        color_mode = ColorMode::Never;
+    }
+    let output_is_tty = presume_output_tty || (!paginate && sys.is_tty(1));
+    let mut colors_enabled = match color_mode {
+        ColorMode::Never => false,
+        ColorMode::Always => true,
+        ColorMode::Auto => output_is_tty,
+    };
+    let mut palette = ColorPalette::default();
+    if colors_enabled {
+        if let Some(ref p) = palette_arg {
+            match palette.parse(p) {
+                Ok(()) => {}
+                Err(PaletteErr::Prefix(lbl)) => {
+                    let mut body = b"unrecognized prefix: ".to_vec();
+                    body.extend_from_slice(&lbl);
+                    let _ = emit_diff_fatal(sys, program_name, &body);
+                    let _ = emit_diff_fatal(sys, program_name, b"unparsable value for --palette");
+                    colors_enabled = false;
+                }
+                Err(PaletteErr::Unparsable) => {
+                    let _ = emit_diff_fatal(sys, program_name, b"unparsable value for --palette");
+                    colors_enabled = false;
+                }
+            }
+        }
     }
 
-    let p1 = operands[0];
-    let p2 = operands[1];
-    let st1 = if p1 == b"-" { None } else { Some(sys.stat(p1, true)) };
-    let st2 = if p2 == b"-" { None } else { Some(sys.stat(p2, true)) };
+    let mut fmt = match fmt_opt {
+        Some(f) => f,
+        None => {
+            if show_c_function {
+                DiffFormat::Context(3)
+            } else {
+                DiffFormat::Normal
+            }
+        }
+    };
+    if let Some(oc) = ocontext {
+        match fmt {
+            DiffFormat::Context(c) if c < oc || (oc < c && !explicit_context) => {
+                fmt = DiffFormat::Context(oc);
+            }
+            DiffFormat::Unified(c) if c < oc || (oc < c && !explicit_context) => {
+                fmt = DiffFormat::Unified(oc);
+            }
+            _ => {}
+        }
+    }
+    let _ = horizon_lines;
+
+    let cfg = DiffConfig {
+        fmt,
+        brief,
+        opts,
+        report_identical,
+        recursive,
+        new_file,
+        unidirectional_new_file,
+        no_dereference,
+        no_directory,
+        ignore_file_name_case,
+        width: width.unwrap_or(130),
+        tabsize: tabsize.unwrap_or(8),
+        expand_tabs,
+        initial_tab,
+        suppress_blank_empty,
+        left_column,
+        suppress_common,
+        sdiff_merge_assist,
+        binary,
+        paginate,
+        colors_enabled,
+        palette,
+        ifdef: ifdef_fmts.finalized(),
+        ignore_regexes,
+        function_regexes,
+        excludes,
+        starting_file,
+    };
+
+    let mut status = 0u8;
+    let mut out = Vec::new();
+
+    if let Some(ref ff) = from_file {
+        if to_file.is_some() {
+            return emit_diff_fatal(sys, program_name, b"--from-file and --to-file both specified");
+        }
+        for &op in &operands {
+            let st = compare_top_pair(sys, program_name, ff, op, &labels, &cfg, &mut out);
+            status = diff_merge_status(status, st);
+        }
+    } else if let Some(ref tf) = to_file {
+        for &op in &operands {
+            let st = compare_top_pair(sys, program_name, op, tf, &labels, &cfg, &mut out);
+            status = diff_merge_status(status, st);
+        }
+    } else {
+        if operands.len() < 2 {
+            return emit_missing_operand(sys, program_name);
+        }
+        if operands.len() > 2 {
+            let mut body = b"extra operand ".to_vec();
+            body.extend_from_slice(&quote_locale(operands[2], loc));
+            return emit_diff_try_help(sys, program_name, &body);
+        }
+        status = compare_top_pair(
+            sys,
+            program_name,
+            operands[0],
+            operands[1],
+            &labels,
+            &cfg,
+            &mut out,
+        );
+    }
+
+    if !out.is_empty() {
+        if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
+            return c;
+        }
+    }
+    finish_stdout(sys, program_name, status as i32, 2)
+}
+
+fn compare_top_pair(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    raw_p1: &[u8],
+    raw_p2: &[u8],
+    labels: &[Vec<u8>],
+    cfg: &DiffConfig,
+    out: &mut Vec<u8>,
+) -> u8 {
+    let mut p1_buf = raw_p1.to_vec();
+    let mut p2_buf = raw_p2.to_vec();
+
+    let mut st1 = if raw_p1 == b"-" {
+        None
+    } else {
+        Some(sys.stat(raw_p1, !cfg.no_dereference))
+    };
+    let mut st2 = if raw_p2 == b"-" {
+        None
+    } else {
+        Some(sys.stat(raw_p2, !cfg.no_dereference))
+    };
 
     let is_dir1 = matches!(st1, Some(Ok(s)) if (s.mode & 0o170000) == 0o040000);
     let is_dir2 = matches!(st2, Some(Ok(s)) if (s.mode & 0o170000) == 0o040000);
 
-    if is_dir1 && is_dir2 {
-        let mut status = 0u8;
-        let mut out = Vec::new();
-        compare_dirs(
-            sys,
-            program_name,
-            p1,
-            p2,
-            fmt,
-            opts,
-            width,
-            left_column,
-            suppress_common,
-            &ifdef_sym,
-            ignore_re.as_ref(),
-            recursive,
-            new_file,
-            report_identical,
-            &mut status,
-            &mut out,
-        );
-        if !out.is_empty() {
-            if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
-                return c;
+    if !cfg.no_directory && is_dir1 != is_dir2 {
+        if is_dir1 {
+            if raw_p2 == b"-" {
+                let _ = emit_diff_fatal(sys, prog, b"cannot compare '-' to a directory");
+                return 2;
             }
+            p1_buf = find_dir_file_pathname(
+                sys,
+                raw_p1,
+                last_path_component(raw_p2),
+                cfg.ignore_file_name_case,
+            );
+            st1 = Some(sys.stat(&p1_buf, !cfg.no_dereference));
+        } else {
+            if raw_p1 == b"-" {
+                let _ = emit_diff_fatal(sys, prog, b"cannot compare '-' to a directory");
+                return 2;
+            }
+            p2_buf = find_dir_file_pathname(
+                sys,
+                raw_p2,
+                last_path_component(raw_p1),
+                cfg.ignore_file_name_case,
+            );
+            st2 = Some(sys.stat(&p2_buf, !cfg.no_dereference));
         }
-        return finish_stdout(sys, program_name, status as i32, 2);
     }
 
-    let mut trouble = false;
-    let d1 = if p1 == b"-" {
+    let p1 = p1_buf.as_slice();
+    let p2 = p2_buf.as_slice();
+
+    let miss1 = matches!(st1, Some(Err(e)) if e == 2 || e == 20)
+        && !matches!(st2, Some(Err(e)) if e == 2 || e == 20);
+    let miss2 = matches!(st2, Some(Err(e)) if e == 2 || e == 20)
+        && !matches!(st1, Some(Err(e)) if e == 2 || e == 20);
+    let treat_miss1 = miss1 && (cfg.new_file || cfg.unidirectional_new_file);
+    let treat_miss2 = miss2 && cfg.new_file;
+
+    if !treat_miss1 {
+        if let Some(Err(e)) = st1 {
+            emit_path_errno(sys, prog, p1, e);
+            return 2;
+        }
+    }
+    if !treat_miss2 {
+        if let Some(Err(e)) = st2 {
+            emit_path_errno(sys, prog, p2, e);
+            return 2;
+        }
+    }
+
+    let s1_ok = st1.and_then(|r| r.ok());
+    let s2_ok = st2.and_then(|r| r.ok());
+    let d1_is_dir = s1_ok.is_some_and(|s| (s.mode & 0o170000) == 0o040000);
+    let d2_is_dir = s2_ok.is_some_and(|s| (s.mode & 0o170000) == 0o040000);
+
+    if (d1_is_dir && d2_is_dir)
+        || (cfg.recursive && ((d1_is_dir && treat_miss2) || (d2_is_dir && treat_miss1)))
+    {
+        if cfg.fmt == DiffFormat::Ifdef {
+            let _ = emit_diff_fatal(sys, prog, b"-D option not supported with directories");
+            return 2;
+        }
+        let mut status = 0u8;
+        compare_dirs(
+            sys,
+            prog,
+            p1,
+            p2,
+            d1_is_dir,
+            d2_is_dir,
+            true,
+            cfg,
+            &mut status,
+            out,
+        );
+        return status;
+    }
+
+    if let (Some(s1), Some(s2)) = (s1_ok, s2_ok) {
+        let lnk1 = (s1.mode & 0o170000) == 0o120000;
+        let lnk2 = (s2.mode & 0o170000) == 0o120000;
+        if lnk1 != lnk2 {
+            let la = labels.first().map_or(p1, |v| v.as_slice());
+            let lb = labels.get(1).map_or(p2, |v| v.as_slice());
+            out.extend_from_slice(b"File ");
+            out.extend_from_slice(la);
+            out.extend_from_slice(b" is a ");
+            out.extend_from_slice(file_type_label(s1.mode));
+            out.extend_from_slice(b" while file ");
+            out.extend_from_slice(lb);
+            out.extend_from_slice(b" is a ");
+            out.extend_from_slice(file_type_label(s2.mode));
+            out.push(b'\n');
+            return 1;
+        }
+        if lnk1 && lnk2 {
+            let t1 = match sys.readlink(p1) {
+                Ok(t) => t,
+                Err(e) => {
+                    emit_path_errno(sys, prog, p1, e);
+                    return 2;
+                }
+            };
+            let t2 = match sys.readlink(p2) {
+                Ok(t) => t,
+                Err(e) => {
+                    emit_path_errno(sys, prog, p2, e);
+                    return 2;
+                }
+            };
+            if t1 == t2 {
+                if cfg.report_identical {
+                    let la = labels.first().map_or(p1, |v| v.as_slice());
+                    let lb = labels.get(1).map_or(p2, |v| v.as_slice());
+                    out.extend_from_slice(b"Files ");
+                    out.extend_from_slice(la);
+                    out.extend_from_slice(b" and ");
+                    out.extend_from_slice(lb);
+                    out.extend_from_slice(b" are identical\n");
+                }
+                return 0;
+            }
+            let loc = current_locale(sys);
+            out.extend_from_slice(b"Symbolic links ");
+            out.extend_from_slice(&quote_locale(p1, loc));
+            out.extend_from_slice(b" -> ");
+            out.extend_from_slice(&quote_locale(&t1, loc));
+            out.extend_from_slice(b" and ");
+            out.extend_from_slice(&quote_locale(p2, loc));
+            out.extend_from_slice(b" -> ");
+            out.extend_from_slice(&quote_locale(&t2, loc));
+            out.extend_from_slice(b" differ\n");
+            return 1;
+        }
+    }
+
+    let d1 = if treat_miss1 {
+        Vec::new()
+    } else if p1 == b"-" {
         read_stdin_all(sys)
     } else {
         match sys.read_file(p1) {
             Ok(d) => d,
             Err(e) => {
-                emit_path_errno(sys, program_name, p1, e);
-                trouble = true;
-                Vec::new()
+                emit_path_errno(sys, prog, p1, e);
+                return 2;
             }
         }
     };
-    let d2 = if p2 == b"-" {
+    let d2 = if treat_miss2 {
+        Vec::new()
+    } else if p2 == b"-" {
         read_stdin_all(sys)
     } else {
         match sys.read_file(p2) {
             Ok(d) => d,
             Err(e) => {
-                emit_path_errno(sys, program_name, p2, e);
-                trouble = true;
-                Vec::new()
+                emit_path_errno(sys, prog, p2, e);
+                return 2;
             }
         }
     };
-    if trouble {
-        return 2;
+
+    if cfg.brief
+        && cfg.binary
+        && !cfg.opts.ignore_case
+        && !cfg.opts.ignore_blank_lines
+        && !cfg.opts.strip_trailing_cr
+        && !cfg.opts.ignore_all_space
+        && !cfg.opts.ignore_space_change
+        && !cfg.opts.ignore_tab_expansion
+        && !cfg.opts.ignore_trailing_space
+        && cfg.ignore_regexes.is_empty()
+        && d1.len() != d2.len()
+    {
+        let la = labels.first().map_or(p1, |v| v.as_slice());
+        let lb = labels.get(1).map_or(p2, |v| v.as_slice());
+        out.extend_from_slice(b"Files ");
+        out.extend_from_slice(la);
+        out.extend_from_slice(b" and ");
+        out.extend_from_slice(lb);
+        out.extend_from_slice(b" differ\n");
+        return 1;
     }
 
-    let mt1 = match st1 {
-        Some(Ok(s)) => (s.mtime_sec, s.mtime_nsec),
-        _ => (0, 0),
-    };
-    let mt2 = match st2 {
-        Some(Ok(s)) => (s.mtime_sec, s.mtime_nsec),
-        _ => (0, 0),
-    };
+    let mt1 = s1_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
+    let mt2 = s2_ok.map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
     let la = labels.first().map_or(p1, |v| v.as_slice());
     let lb = labels.get(1).map_or(p2, |v| v.as_slice());
     let mta_opt = if !labels.is_empty() { None } else { Some(mt1) };
     let mtb_opt = if labels.len() >= 2 { None } else { Some(mt2) };
-    let (st, mut out) = diff_file_pair(
-        &d1,
-        &d2,
-        la,
-        lb,
-        mta_opt,
-        mtb_opt,
-        fmt,
-        opts,
-        width,
-        left_column,
-        suppress_common,
-        &ifdef_sym,
-        ignore_re.as_ref(),
-        None,
-    );
-    if st == 0 && report_identical {
+    let (st, mut file_out) = diff_file_pair(&d1, &d2, la, lb, mta_opt, mtb_opt, cfg, None);
+    if cfg.paginate && !file_out.is_empty() {
+        let mut hdr = b"diff ".to_vec();
+        hdr.extend_from_slice(p1);
+        hdr.push(b' ');
+        hdr.extend_from_slice(p2);
+        file_out = paginate_with_pr(sys, &hdr, &file_out);
+    }
+    out.extend_from_slice(&file_out);
+    if st == 0 && cfg.report_identical {
         out.extend_from_slice(b"Files ");
         out.extend_from_slice(la);
         out.extend_from_slice(b" and ");
         out.extend_from_slice(lb);
         out.extend_from_slice(b" are identical\n");
     }
-    if !out.is_empty() {
-        if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
-            return c;
-        }
-    }
-    finish_stdout(sys, program_name, st as i32, 2)
+    st
 }
 
 #[allow(clippy::too_many_arguments)]
 fn compare_dirs(
-    sys: &dyn Sys,
+    sys: &mut dyn Sys,
     prog: &[u8],
     d1: &[u8],
     d2: &[u8],
-    fmt: DiffFormat,
-    opts: CompareOpts,
-    width: usize,
-    left_column: bool,
-    suppress_common: bool,
-    ifdef_sym: &[u8],
-    ignore_re: Option<&CompiledRegex>,
-    recursive: bool,
-    new_file: bool,
-    report_identical: bool,
+    d1_exists: bool,
+    d2_exists: bool,
+    toplevel: bool,
+    cfg: &DiffConfig,
     status: &mut u8,
     out: &mut Vec<u8>,
 ) {
-    let mut n1: Vec<Vec<u8>> = sys
-        .read_dir(d1)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(n, _)| n)
-        .filter(|n| n.as_slice() != b"." && n.as_slice() != b"..")
-        .collect();
-    let mut n2: Vec<Vec<u8>> = sys
-        .read_dir(d2)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(n, _)| n)
-        .filter(|n| n.as_slice() != b"." && n.as_slice() != b"..")
-        .collect();
-    n1.sort();
-    n2.sort();
-    let _ = (prog, diff_recursive_prefix(fmt));
+    let read_filtered = |dir: &[u8], exists: bool| -> Vec<Vec<u8>> {
+        if !exists {
+            return Vec::new();
+        }
+        let mut names: Vec<Vec<u8>> = sys
+            .read_dir(dir)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(n, _)| n)
+            .filter(|n| {
+                if n.as_slice() == b"." || n.as_slice() == b".." {
+                    return false;
+                }
+                if toplevel {
+                    if let Some(ref sf) = cfg.starting_file {
+                        if compare_entry_names(n, sf, cfg.ignore_file_name_case) == Ordering::Less {
+                            return false;
+                        }
+                    }
+                }
+                !is_excluded_name(n, &cfg.excludes)
+            })
+            .collect();
+        names.sort_by(|a, b| {
+            let o = compare_entry_names(a, b, cfg.ignore_file_name_case);
+            if o == Ordering::Equal { a.cmp(b) } else { o }
+        });
+        names
+    };
+
+    let mut n1 = read_filtered(d1, d1_exists);
+    let mut n2 = read_filtered(d2, d2_exists);
 
     let mut i = 0usize;
     let mut j = 0usize;
     while i < n1.len() || j < n2.len() {
-        let ord = match (n1.get(i), n2.get(j)) {
-            (Some(a), Some(b)) => a.cmp(b),
-            (Some(_), None) => core::cmp::Ordering::Less,
-            (None, Some(_)) => core::cmp::Ordering::Greater,
+        let mut ord = match (n1.get(i), n2.get(j)) {
+            (Some(a), Some(b)) => compare_entry_names(a, b, cfg.ignore_file_name_case),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
             (None, None) => break,
         };
+        if ord == Ordering::Equal && cfg.ignore_file_name_case {
+            let raw_ord = n1[i].cmp(&n2[j]);
+            if raw_ord != Ordering::Equal {
+                let (lesser, lesser_idx, greater_name) = if raw_ord == Ordering::Less {
+                    (&mut n1, i, n2[j].clone())
+                } else {
+                    (&mut n2, j, n1[i].clone())
+                };
+                for k in (lesser_idx + 1)..lesser.len() {
+                    if compare_entry_names(&lesser[k], &greater_name, true) != Ordering::Equal {
+                        break;
+                    }
+                    let c = lesser[k].cmp(&greater_name);
+                    if c == Ordering::Equal {
+                        let matched = lesser.remove(k);
+                        lesser.insert(lesser_idx, matched);
+                        break;
+                    }
+                    if c == Ordering::Greater {
+                        break;
+                    }
+                }
+            }
+            ord = Ordering::Equal;
+        }
+
         match ord {
-            core::cmp::Ordering::Less => {
-                let name = &n1[i];
-                let mut p1 = d1.to_vec();
-                p1.push(b'/');
-                p1.extend_from_slice(name);
-                let mut p2 = d2.to_vec();
-                p2.push(b'/');
-                p2.extend_from_slice(name);
-                if new_file {
-                    if let Ok(data) = sys.read_file(&p1) {
-                        let mt = sys.stat(&p1, true).map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
-                        let (st, diff_out) = diff_file_pair(
-                            &data,
-                            b"",
-                            &p1,
-                            &p2,
-                            Some(mt),
-                            Some((0, 0)),
-                            fmt,
-                            opts,
-                            width,
-                            left_column,
-                            suppress_common,
-                            ifdef_sym,
-                            ignore_re,
-                            Some((p1.as_slice(), p2.as_slice())).filter(|_| matches!(fmt, DiffFormat::Unified(_))),
-                        );
-                        // Replace "diff -ru" with "diff -ruN" when -N is active:
-                        let fixed = if matches!(fmt, DiffFormat::Unified(_)) {
-                            let s = diff_out;
-                            if s.starts_with(b"diff -ru ") {
+            Ordering::Less => {
+                let name = n1[i].clone();
+                let p1 = join_dir_entry(d1, &name);
+                let p2 = join_dir_entry(d2, &name);
+                if cfg.new_file {
+                    if let Ok(s1) = sys.stat(&p1, !cfg.no_dereference) {
+                        if (s1.mode & 0o170000) == 0o040000 {
+                            if cfg.recursive {
+                                compare_dirs(sys, prog, &p1, &p2, true, false, false, cfg, status, out);
+                            } else {
+                                out.extend_from_slice(b"Only in ");
+                                out.extend_from_slice(d1);
+                                out.extend_from_slice(b": ");
+                                out.extend_from_slice(&name);
+                                out.push(b'\n');
+                                *status = diff_merge_status(*status, 1);
+                            }
+                        } else if let Ok(data) = sys.read_file(&p1) {
+                            let mt = (s1.mtime_sec, s1.mtime_nsec);
+                            let (st, diff_out) = diff_file_pair(
+                                &data,
+                                b"",
+                                &p1,
+                                &p2,
+                                Some(mt),
+                                Some((0, 0)),
+                                cfg,
+                                Some((p1.as_slice(), p2.as_slice()))
+                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                            );
+                            let fixed = if matches!(cfg.fmt, DiffFormat::Unified(_))
+                                && diff_out.starts_with(b"diff -ru ")
+                            {
                                 let mut r = b"diff -ruN ".to_vec();
-                                r.extend_from_slice(&s[9..]);
+                                r.extend_from_slice(&diff_out[9..]);
                                 r
                             } else {
-                                s
-                            }
-                        } else {
-                            diff_out
-                        };
-                        *status = diff_merge_status(*status, st);
-                        out.extend_from_slice(&fixed);
+                                diff_out
+                            };
+                            *status = diff_merge_status(*status, st);
+                            out.extend_from_slice(&fixed);
+                        }
                     }
                 } else {
                     out.extend_from_slice(b"Only in ");
                     out.extend_from_slice(d1);
                     out.extend_from_slice(b": ");
-                    out.extend_from_slice(name);
+                    out.extend_from_slice(&name);
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
                 i += 1;
             }
-            core::cmp::Ordering::Greater => {
-                let name = &n2[j];
-                let mut p1 = d1.to_vec();
-                p1.push(b'/');
-                p1.extend_from_slice(name);
-                let mut p2 = d2.to_vec();
-                p2.push(b'/');
-                p2.extend_from_slice(name);
-                if new_file {
-                    if let Ok(data) = sys.read_file(&p2) {
-                        let mt = sys.stat(&p2, true).map_or((0, 0), |s| (s.mtime_sec, s.mtime_nsec));
-                        let (st, diff_out) = diff_file_pair(
-                            b"",
-                            &data,
-                            &p1,
-                            &p2,
-                            Some((0, 0)),
-                            Some(mt),
-                            fmt,
-                            opts,
-                            width,
-                            left_column,
-                            suppress_common,
-                            ifdef_sym,
-                            ignore_re,
-                            Some((p1.as_slice(), p2.as_slice())).filter(|_| matches!(fmt, DiffFormat::Unified(_))),
-                        );
-                        let fixed = if matches!(fmt, DiffFormat::Unified(_)) && diff_out.starts_with(b"diff -ru ") {
-                            let mut r = b"diff -ruN ".to_vec();
-                            r.extend_from_slice(&diff_out[9..]);
-                            r
-                        } else {
-                            diff_out
-                        };
-                        *status = diff_merge_status(*status, st);
-                        out.extend_from_slice(&fixed);
+            Ordering::Greater => {
+                let name = n2[j].clone();
+                let p1 = join_dir_entry(d1, &name);
+                let p2 = join_dir_entry(d2, &name);
+                if cfg.new_file || cfg.unidirectional_new_file {
+                    if let Ok(s2) = sys.stat(&p2, !cfg.no_dereference) {
+                        if (s2.mode & 0o170000) == 0o040000 {
+                            if cfg.recursive {
+                                compare_dirs(sys, prog, &p1, &p2, false, true, false, cfg, status, out);
+                            } else {
+                                out.extend_from_slice(b"Only in ");
+                                out.extend_from_slice(d2);
+                                out.extend_from_slice(b": ");
+                                out.extend_from_slice(&name);
+                                out.push(b'\n');
+                                *status = diff_merge_status(*status, 1);
+                            }
+                        } else if let Ok(data) = sys.read_file(&p2) {
+                            let mt = (s2.mtime_sec, s2.mtime_nsec);
+                            let (st, diff_out) = diff_file_pair(
+                                b"",
+                                &data,
+                                &p1,
+                                &p2,
+                                Some((0, 0)),
+                                Some(mt),
+                                cfg,
+                                Some((p1.as_slice(), p2.as_slice()))
+                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                            );
+                            let fixed = if matches!(cfg.fmt, DiffFormat::Unified(_))
+                                && diff_out.starts_with(b"diff -ru ")
+                            {
+                                let mut r = if cfg.new_file {
+                                    b"diff -ruN ".to_vec()
+                                } else {
+                                    b"diff -ruP ".to_vec()
+                                };
+                                r.extend_from_slice(&diff_out[9..]);
+                                r
+                            } else {
+                                diff_out
+                            };
+                            *status = diff_merge_status(*status, st);
+                            out.extend_from_slice(&fixed);
+                        }
                     }
                 } else {
                     out.extend_from_slice(b"Only in ");
                     out.extend_from_slice(d2);
                     out.extend_from_slice(b": ");
-                    out.extend_from_slice(name);
+                    out.extend_from_slice(&name);
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
                 j += 1;
             }
-            core::cmp::Ordering::Equal => {
-                let name = &n1[i];
-                let mut p1 = d1.to_vec();
-                p1.push(b'/');
-                p1.extend_from_slice(name);
-                let mut p2 = d2.to_vec();
-                p2.push(b'/');
-                p2.extend_from_slice(name);
-                if let (Ok(s1), Ok(s2)) = (sys.stat(&p1, true), sys.stat(&p2, true)) {
+            Ordering::Equal => {
+                let p1 = join_dir_entry(d1, &n1[i]);
+                let p2 = join_dir_entry(d2, &n2[j]);
+                if let (Ok(s1), Ok(s2)) = (
+                    sys.stat(&p1, !cfg.no_dereference),
+                    sys.stat(&p2, !cfg.no_dereference),
+                ) {
                     let is_d1 = (s1.mode & 0o170000) == 0o040000;
                     let is_d2 = (s2.mode & 0o170000) == 0o040000;
+                    let is_r1 = (s1.mode & 0o170000) == 0o100000;
+                    let is_r2 = (s2.mode & 0o170000) == 0o100000;
+                    let is_l1 = (s1.mode & 0o170000) == 0o120000;
+                    let is_l2 = (s2.mode & 0o170000) == 0o120000;
                     if is_d1 && is_d2 {
-                        if recursive {
-                            compare_dirs(
-                                sys,
-                                prog,
-                                &p1,
-                                &p2,
-                                fmt,
-                                opts,
-                                width,
-                                left_column,
-                                suppress_common,
-                                ifdef_sym,
-                                ignore_re,
-                                recursive,
-                                new_file,
-                                report_identical,
-                                status,
-                                out,
-                            );
-                        }
-                    } else if let (Ok(data1), Ok(data2)) = (sys.read_file(&p1), sys.read_file(&p2)) {
-                        let (st, diff_out) = diff_file_pair(
-                            &data1,
-                            &data2,
-                            &p1,
-                            &p2,
-                            Some((s1.mtime_sec, s1.mtime_nsec)),
-                            Some((s2.mtime_sec, s2.mtime_nsec)),
-                            fmt,
-                            opts,
-                            width,
-                            left_column,
-                            suppress_common,
-                            ifdef_sym,
-                            ignore_re,
-                            Some((p1.as_slice(), p2.as_slice())).filter(|_| matches!(fmt, DiffFormat::Unified(_))),
-                        );
-                        *status = diff_merge_status(*status, st);
-                        out.extend_from_slice(&diff_out);
-                        if st == 0 && report_identical {
-                            out.extend_from_slice(b"Files ");
+                        if cfg.recursive {
+                            compare_dirs(sys, prog, &p1, &p2, true, true, false, cfg, status, out);
+                        } else {
+                            out.extend_from_slice(b"Common subdirectories: ");
                             out.extend_from_slice(&p1);
                             out.extend_from_slice(b" and ");
                             out.extend_from_slice(&p2);
-                            out.extend_from_slice(b" are identical\n");
+                            out.push(b'\n');
                         }
+                    } else if is_l1 && is_l2 {
+                        if let (Ok(t1), Ok(t2)) = (sys.readlink(&p1), sys.readlink(&p2)) {
+                            if t1 != t2 {
+                                let loc = current_locale(sys);
+                                out.extend_from_slice(b"Symbolic links ");
+                                out.extend_from_slice(&quote_locale(&p1, loc));
+                                out.extend_from_slice(b" -> ");
+                                out.extend_from_slice(&quote_locale(&t1, loc));
+                                out.extend_from_slice(b" and ");
+                                out.extend_from_slice(&quote_locale(&p2, loc));
+                                out.extend_from_slice(b" -> ");
+                                out.extend_from_slice(&quote_locale(&t2, loc));
+                                out.extend_from_slice(b" differ\n");
+                                *status = diff_merge_status(*status, 1);
+                            } else if cfg.report_identical {
+                                out.extend_from_slice(b"Files ");
+                                out.extend_from_slice(&p1);
+                                out.extend_from_slice(b" and ");
+                                out.extend_from_slice(&p2);
+                                out.extend_from_slice(b" are identical\n");
+                            }
+                        }
+                    } else if is_r1 && is_r2 {
+                        if let (Ok(data1), Ok(data2)) = (sys.read_file(&p1), sys.read_file(&p2)) {
+                            let (st, diff_out) = diff_file_pair(
+                                &data1,
+                                &data2,
+                                &p1,
+                                &p2,
+                                Some((s1.mtime_sec, s1.mtime_nsec)),
+                                Some((s2.mtime_sec, s2.mtime_nsec)),
+                                cfg,
+                                Some((p1.as_slice(), p2.as_slice()))
+                                    .filter(|_| matches!(cfg.fmt, DiffFormat::Unified(_))),
+                            );
+                            *status = diff_merge_status(*status, st);
+                            out.extend_from_slice(&diff_out);
+                            if st == 0 && cfg.report_identical {
+                                out.extend_from_slice(b"Files ");
+                                out.extend_from_slice(&p1);
+                                out.extend_from_slice(b" and ");
+                                out.extend_from_slice(&p2);
+                                out.extend_from_slice(b" are identical\n");
+                            }
+                        }
+                    } else {
+                        out.extend_from_slice(b"File ");
+                        out.extend_from_slice(&p1);
+                        out.extend_from_slice(b" is a ");
+                        out.extend_from_slice(file_type_label(s1.mode));
+                        out.extend_from_slice(b" while file ");
+                        out.extend_from_slice(&p2);
+                        out.extend_from_slice(b" is a ");
+                        out.extend_from_slice(file_type_label(s2.mode));
+                        out.push(b'\n');
+                        *status = diff_merge_status(*status, 1);
                     }
                 }
                 i += 1;
@@ -1914,8 +4061,34 @@ fn compare_dirs(
     }
 }
 
+fn emit_ed_dot_lines(out: &mut Vec<u8>, lines: &[&[u8]]) -> bool {
+    let mut leading_dot = false;
+    for l in lines {
+        if l.starts_with(b".") {
+            leading_dot = true;
+            out.push(b'.');
+        }
+        out.extend_from_slice(l);
+        out.push(b'\n');
+    }
+    leading_dot
+}
+
+fn emit_ed_undot(out: &mut Vec<u8>, leading_dot: bool, start: usize, num: usize) {
+    out.extend_from_slice(b".\n");
+    if leading_dot {
+        if num == 1 {
+            out.extend_from_slice(format!("{start}s/^\\.//\n").as_bytes());
+        } else {
+            out.extend_from_slice(format!("{start},{}s/^\\.//\n", start + num - 1).as_bytes());
+        }
+    }
+}
+
 pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 11] = [
+    const OPT_DIFF_PROG: i32 = 256;
+    const OPT_STRIP_CR: i32 = 257;
+    const SPECS: [OptSpec<'static>; 14] = [
         OptSpec { long: "show-all", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
         OptSpec { long: "ed", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
         OptSpec { long: "show-overlap", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
@@ -1925,16 +4098,23 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         OptSpec { long: "", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
         OptSpec { long: "merge", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
         OptSpec { long: "text", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
+        OptSpec { long: "initial-tab", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
         OptSpec { long: "label", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
+        OptSpec { long: "diff-program", short: None, arg_kind: OptArgKind::Required, val: OPT_DIFF_PROG },
+        OptSpec { long: "strip-trailing-cr", short: None, arg_kind: OptArgKind::None, val: OPT_STRIP_CR },
         OptSpec { long: "version", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
     ];
+    let loc = current_locale(sys);
     let mut merge = false;
-    let mut ed_script = false;
-    let mut show_all = false;
-    let mut show_overlap = false;
-    let mut easy_only = false;
+    let mut incompat: u32 = 0;
+    let mut show_2nd = false;
+    let mut flagging = false;
+    let mut simple_only = false;
     let mut overlap_only = false;
     let mut append_wq = false;
+    let mut initial_tab = false;
+    let mut strip_trailing_cr = false;
+    let mut diff_program: Option<Vec<u8>> = None;
     let mut labels: Vec<Vec<u8>> = Vec::new();
 
     let parsed = match parse_getopt_long(
@@ -1943,7 +4123,7 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         &SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
-        current_locale(sys),
+        loc,
     ) {
         Ok(p) => p,
         Err(err) => {
@@ -1955,28 +4135,40 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     for ev in parsed.events {
         match ev {
             OptEvent::Option { val, .. } if val == b'm' as i32 => merge = true,
-            OptEvent::Option { val, .. } if val == b'e' as i32 => ed_script = true,
-            OptEvent::Option { val, .. } if val == b'A' as i32 => show_all = true,
+            OptEvent::Option { val, .. } if val == b'e' as i32 => incompat |= 1 << 0,
+            OptEvent::Option { val, .. } if val == b'A' as i32 => {
+                show_2nd = true;
+                flagging = true;
+                incompat |= 1 << 1;
+            }
             OptEvent::Option { val, .. } if val == b'E' as i32 => {
-                ed_script = true;
-                show_overlap = true;
+                flagging = true;
+                incompat |= 1 << 2;
             }
             OptEvent::Option { val, .. } if val == b'3' as i32 => {
-                ed_script = true;
-                easy_only = true;
+                simple_only = true;
+                incompat |= 1 << 3;
             }
             OptEvent::Option { val, .. } if val == b'x' as i32 => {
-                ed_script = true;
                 overlap_only = true;
+                incompat |= 1 << 4;
             }
             OptEvent::Option { val, .. } if val == b'X' as i32 => {
-                ed_script = true;
                 overlap_only = true;
-                show_overlap = true;
+                flagging = true;
+                incompat |= 1 << 5;
             }
             OptEvent::Option { val, .. } if val == b'i' as i32 => append_wq = true,
+            OptEvent::Option { val, .. } if val == b'T' as i32 => initial_tab = true,
+            OptEvent::Option { val: OPT_STRIP_CR, .. } => strip_trailing_cr = true,
+            OptEvent::Option { val: OPT_DIFF_PROG, arg: Some(a) } => {
+                diff_program = Some(a.to_vec());
+            }
             OptEvent::Option { val, arg: Some(a) } if val == b'L' as i32 => {
-                labels.push(a.to_vec())
+                if labels.len() >= 3 {
+                    return emit_diff_try_help(sys, program_name, b"too many file label options");
+                }
+                labels.push(a.to_vec());
             }
             OptEvent::Option { val, .. } if val == b'a' as i32 => {}
             OptEvent::Option { val, .. } if val == b'v' as i32 => {
@@ -2005,34 +4197,62 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             _ => {}
         }
     }
-    let operands = parsed.operands;
 
-    if operands.len() != 3 {
-        return emit_missing_operand(sys, program_name);
+    let ed_script = incompat != 0 && !merge;
+    if incompat == 0 && merge {
+        show_2nd = true;
+        flagging = true;
+    }
+    if (incompat & incompat.wrapping_sub(1)) != 0
+        || (append_wq && merge)
+        || (!labels.is_empty() && !flagging)
+    {
+        return emit_diff_try_help(sys, program_name, b"incompatible options");
     }
 
+    let operands = parsed.operands;
+    if operands.len() < 3 {
+        return emit_missing_operand(sys, program_name);
+    }
+    if operands.len() > 3 {
+        let mut body = b"extra operand ".to_vec();
+        body.extend_from_slice(&quote_locale(operands[3], loc));
+        return emit_diff_try_help(sys, program_name, &body);
+    }
+
+    let diff_prog_name = diff_program.as_deref().unwrap_or(b"diff");
     let mut files = [Vec::new(), Vec::new(), Vec::new()];
+    let mut read_stdin_once = false;
     for (idx, &p) in operands.iter().enumerate() {
         files[idx] = if p == b"-" {
+            if read_stdin_once {
+                return emit_diff_fatal(sys, program_name, b"'-' specified for more than one input file");
+            }
+            read_stdin_once = true;
             read_stdin_all(sys)
         } else {
             match sys.read_file(p) {
                 Ok(d) => d,
                 Err(e) => {
-                    emit_path_errno(sys, b"diff", p, e);
+                    emit_path_errno(sys, diff_prog_name, p, e);
                     let mut msg = Vec::new();
                     msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": subsidiary program 'diff' failed (exit status 2)\n");
+                    msg.extend_from_slice(b": subsidiary program ");
+                    msg.extend_from_slice(&quote_locale(diff_prog_name, loc));
+                    msg.extend_from_slice(b" failed (exit status 2)\n");
                     emit_stderr(sys, &msg);
                     return 2;
                 }
             }
         };
+        if strip_trailing_cr {
+            files[idx] = strip_cr_before_lf(&files[idx]);
+        }
     }
 
-    let (m_lines, _) = split_lines_no_eol(&files[0]);
-    let (o_lines, _) = split_lines_no_eol(&files[1]);
-    let (y_lines, _) = split_lines_no_eol(&files[2]);
+    let (m_lines, m_nl) = split_lines_no_eol(&files[0]);
+    let (o_lines, o_nl) = split_lines_no_eol(&files[1]);
+    let (y_lines, y_nl) = split_lines_no_eol(&files[2]);
 
     // Compare O -> M and O -> Y
     let om_ops = diff_by(&o_lines, &m_lines, |a, b| a == b);
@@ -2041,7 +4261,6 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     let oy_hunks = diff_change_hunks(&oy_ops);
 
     let o_len = o_lines.len();
-    // Map each O range into a sequence of synced segments via sweeping active regions
     struct Span3 {
         o0: usize,
         o1: usize,
@@ -2053,7 +4272,6 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         oy_changed: bool,
     }
 
-    // Build mapping of O index -> M index / inserted before
     let mut om_after: Vec<usize> = alloc::vec![0; o_len + 1];
     let mut oy_after: Vec<usize> = alloc::vec![0; o_len + 1];
     {
@@ -2111,39 +4329,11 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         }
     }
 
-    // Walk O intervals marked dirty by om_hunks or oy_hunks
-    let mut dirty = alloc::vec![false; o_len + 1];
-    let mut dirty_m = alloc::vec![false; o_len + 1];
-    let mut dirty_y = alloc::vec![false; o_len + 1];
-    for h in &om_hunks {
-        if h.a_len == 0 {
-            dirty[h.a_start] = true;
-            dirty_m[h.a_start] = true;
-        } else {
-            for k in h.a_start..h.a_start + h.a_len {
-                dirty[k] = true;
-                dirty_m[k] = true;
-            }
-        }
-    }
-    for h in &oy_hunks {
-        if h.a_len == 0 {
-            dirty[h.a_start] = true;
-            dirty_y[h.a_start] = true;
-        } else {
-            for k in h.a_start..h.a_start + h.a_len {
-                dirty[k] = true;
-                dirty_y[k] = true;
-            }
-        }
-    }
-
     let mut spans = Vec::new();
     let mut pos = 0usize;
     let mut m_pos = 0usize;
     let mut y_pos = 0usize;
 
-    // Collect merged change regions over `o_lines`
     let mut regions: Vec<(usize, usize, bool, bool)> = Vec::new();
     let mut all_ev: Vec<(usize, usize, bool)> = Vec::new();
     for h in &om_hunks {
@@ -2200,7 +4390,6 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         } else {
             oy_after[o1]
         };
-        let _ = dirty;
         spans.push(Span3 {
             o0,
             o1,
@@ -2232,7 +4421,6 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     let lbl_m = labels.first().map_or(operands[0], |v| v.as_slice());
     let lbl_o = labels.get(1).map_or(operands[1], |v| v.as_slice());
     let lbl_y = labels.get(2).map_or(operands[2], |v| v.as_slice());
-    let _ = (show_all, show_overlap, easy_only, overlap_only);
 
     let mut out = Vec::new();
     let mut conflicts = false;
@@ -2240,26 +4428,69 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     if merge {
         for sp in &spans {
             if !sp.om_changed && !sp.oy_changed {
-                for l in &m_lines[sp.m0..sp.m1] {
+                for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
                     out.extend_from_slice(l);
-                    out.push(b'\n');
+                    if sp.m0 + k + 1 < m_lines.len() || m_nl {
+                        out.push(b'\n');
+                    }
                 }
             } else if sp.om_changed && !sp.oy_changed {
-                for l in &m_lines[sp.m0..sp.m1] {
+                for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
                     out.extend_from_slice(l);
-                    out.push(b'\n');
+                    if sp.m0 + k + 1 < m_lines.len() || m_nl {
+                        out.push(b'\n');
+                    }
                 }
             } else if !sp.om_changed && sp.oy_changed {
-                for l in &y_lines[sp.y0..sp.y1] {
-                    out.extend_from_slice(l);
-                    out.push(b'\n');
+                if overlap_only {
+                    for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
+                        out.extend_from_slice(l);
+                        if sp.m0 + k + 1 < m_lines.len() || m_nl {
+                            out.push(b'\n');
+                        }
+                    }
+                } else {
+                    for (k, l) in y_lines[sp.y0..sp.y1].iter().enumerate() {
+                        out.extend_from_slice(l);
+                        if sp.y0 + k + 1 < y_lines.len() || y_nl {
+                            out.push(b'\n');
+                        }
+                    }
                 }
             } else if m_lines[sp.m0..sp.m1] == y_lines[sp.y0..sp.y1] {
-                for l in &m_lines[sp.m0..sp.m1] {
-                    out.extend_from_slice(l);
+                if !show_2nd {
+                    for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
+                        out.extend_from_slice(l);
+                        if sp.m0 + k + 1 < m_lines.len() || m_nl {
+                            out.push(b'\n');
+                        }
+                    }
+                } else {
+                    conflicts = true;
+                    out.extend_from_slice(b"<<<<<<< ");
+                    out.extend_from_slice(lbl_o);
+                    out.push(b'\n');
+                    for l in &o_lines[sp.o0..sp.o1] {
+                        out.extend_from_slice(l);
+                        out.push(b'\n');
+                    }
+                    out.extend_from_slice(b"=======\n");
+                    for l in &y_lines[sp.y0..sp.y1] {
+                        out.extend_from_slice(l);
+                        out.push(b'\n');
+                    }
+                    out.extend_from_slice(b">>>>>>> ");
+                    out.extend_from_slice(lbl_y);
                     out.push(b'\n');
                 }
-            } else {
+            } else if simple_only {
+                for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
+                    out.extend_from_slice(l);
+                    if sp.m0 + k + 1 < m_lines.len() || m_nl {
+                        out.push(b'\n');
+                    }
+                }
+            } else if flagging {
                 conflicts = true;
                 out.extend_from_slice(b"<<<<<<< ");
                 out.extend_from_slice(lbl_m);
@@ -2268,12 +4499,14 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     out.extend_from_slice(l);
                     out.push(b'\n');
                 }
-                out.extend_from_slice(b"||||||| ");
-                out.extend_from_slice(lbl_o);
-                out.push(b'\n');
-                for l in &o_lines[sp.o0..sp.o1] {
-                    out.extend_from_slice(l);
+                if show_2nd {
+                    out.extend_from_slice(b"||||||| ");
+                    out.extend_from_slice(lbl_o);
                     out.push(b'\n');
+                    for l in &o_lines[sp.o0..sp.o1] {
+                        out.extend_from_slice(l);
+                        out.push(b'\n');
+                    }
                 }
                 out.extend_from_slice(b"=======\n");
                 for l in &y_lines[sp.y0..sp.y1] {
@@ -2283,6 +4516,13 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 out.extend_from_slice(b">>>>>>> ");
                 out.extend_from_slice(lbl_y);
                 out.push(b'\n');
+            } else {
+                for (k, l) in y_lines[sp.y0..sp.y1].iter().enumerate() {
+                    out.extend_from_slice(l);
+                    if sp.y0 + k + 1 < y_lines.len() || y_nl {
+                        out.push(b'\n');
+                    }
+                }
             }
         }
     } else if ed_script {
@@ -2290,27 +4530,90 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             if !sp.om_changed && !sp.oy_changed {
                 continue;
             }
-            if sp.oy_changed && (!sp.om_changed || overlap_only || !easy_only) {
+            if sp.om_changed && !sp.oy_changed {
+                continue;
+            }
+            if !sp.om_changed && sp.oy_changed {
+                if overlap_only {
+                    continue;
+                }
                 let mlen = sp.m1 - sp.m0;
                 let ylen = sp.y1 - sp.y0;
-                if sp.om_changed && sp.oy_changed && m_lines[sp.m0..sp.m1] != y_lines[sp.y0..sp.y1] {
-                    conflicts = true;
-                }
-                if mlen == 0 && ylen > 0 {
-                    out.extend_from_slice(format!("{}a\n", sp.m0).as_bytes());
-                } else if ylen == 0 && mlen > 0 {
+                if ylen == 0 && mlen > 0 {
                     out.extend_from_slice(&format_normal_range(sp.m0, mlen));
                     out.extend_from_slice(b"d\n");
-                } else if ylen > 0 {
-                    out.extend_from_slice(&format_normal_range(sp.m0, mlen));
-                    out.extend_from_slice(b"c\n");
-                }
-                if ylen > 0 {
-                    for l in &y_lines[sp.y0..sp.y1] {
-                        out.extend_from_slice(l);
-                        out.push(b'\n');
+                } else {
+                    if mlen == 0 {
+                        out.extend_from_slice(format!("{}a\n", sp.m0).as_bytes());
+                    } else {
+                        out.extend_from_slice(&format_normal_range(sp.m0, mlen));
+                        out.extend_from_slice(b"c\n");
                     }
-                    out.extend_from_slice(b".\n");
+                    let ld = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
+                    emit_ed_undot(&mut out, ld, sp.m0 + 1, ylen);
+                }
+            } else if m_lines[sp.m0..sp.m1] == y_lines[sp.y0..sp.y1] {
+                if !show_2nd {
+                    continue;
+                }
+                conflicts = true;
+                let high0 = sp.m1;
+                let low0 = sp.m0 + 1;
+                out.extend_from_slice(format!("{high0}a\n=======\n").as_bytes());
+                let ld1 = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
+                out.extend_from_slice(b">>>>>>> ");
+                out.extend_from_slice(lbl_y);
+                out.push(b'\n');
+                emit_ed_undot(&mut out, ld1, high0 + 2, (sp.o1 - sp.o0) + (sp.y1 - sp.y0) + 1);
+
+                out.extend_from_slice(format!("{}a\n<<<<<<< ", low0 - 1).as_bytes());
+                out.extend_from_slice(lbl_o);
+                out.push(b'\n');
+                let ld2 = emit_ed_dot_lines(&mut out, &o_lines[sp.o0..sp.o1]);
+                emit_ed_undot(&mut out, ld2, low0 + 1, sp.o1 - sp.o0);
+            } else {
+                if simple_only {
+                    continue;
+                }
+                if flagging {
+                    conflicts = true;
+                    let high0 = sp.m1;
+                    let low0 = sp.m0 + 1;
+                    out.extend_from_slice(format!("{high0}a\n").as_bytes());
+                    let mut ld1 = false;
+                    if show_2nd {
+                        out.extend_from_slice(b"||||||| ");
+                        out.extend_from_slice(lbl_o);
+                        out.push(b'\n');
+                        ld1 = emit_ed_dot_lines(&mut out, &o_lines[sp.o0..sp.o1]);
+                    }
+                    out.extend_from_slice(b"=======\n");
+                    ld1 |= emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
+                    out.extend_from_slice(b">>>>>>> ");
+                    out.extend_from_slice(lbl_y);
+                    out.push(b'\n');
+                    emit_ed_undot(&mut out, ld1, high0 + 2, (sp.o1 - sp.o0) + (sp.y1 - sp.y0) + 1);
+
+                    out.extend_from_slice(format!("{}a\n<<<<<<< ", low0 - 1).as_bytes());
+                    out.extend_from_slice(lbl_m);
+                    out.push(b'\n');
+                    emit_ed_undot(&mut out, false, low0 + 1, sp.o1 - sp.o0);
+                } else {
+                    let mlen = sp.m1 - sp.m0;
+                    let ylen = sp.y1 - sp.y0;
+                    if ylen == 0 && mlen > 0 {
+                        out.extend_from_slice(&format_normal_range(sp.m0, mlen));
+                        out.extend_from_slice(b"d\n");
+                    } else {
+                        if mlen == 0 {
+                            out.extend_from_slice(format!("{}a\n", sp.m0).as_bytes());
+                        } else {
+                            out.extend_from_slice(&format_normal_range(sp.m0, mlen));
+                            out.extend_from_slice(b"c\n");
+                        }
+                        let ld = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
+                        emit_ed_undot(&mut out, ld, sp.m0 + 1, ylen);
+                    }
                 }
             }
         }
@@ -2318,6 +4621,7 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             out.extend_from_slice(b"w\nq\n");
         }
     } else {
+        let line_prefix: &[u8] = if initial_tab { b"\t" } else { b"  " };
         let fmt_seg = |s: usize, e: usize, cmd_ch: u8| -> Vec<u8> {
             let len = e - s;
             if len == 0 {
@@ -2340,39 +4644,42 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             } else if same_my {
                 b"====2\n".as_slice()
             } else {
-                conflicts = true;
                 b"====\n".as_slice()
             };
             out.extend_from_slice(hdr);
-            let emit_block = |out: &mut Vec<u8>, tag: &[u8], lines: &[&[u8]], s: usize, e: usize, with_lines: bool| {
+            let emit_block = |out: &mut Vec<u8>, tag: &[u8], lines: &[&[u8]], has_nl: bool, s: usize, e: usize, with_lines: bool| {
                 let c = if e == s { b'a' } else { b'c' };
                 out.extend_from_slice(tag);
                 out.extend_from_slice(&fmt_seg(s, e, c));
                 out.push(b'\n');
                 if with_lines {
-                    for l in &lines[s..e] {
-                        out.extend_from_slice(b"  ");
+                    for (k, l) in lines[s..e].iter().enumerate() {
+                        out.extend_from_slice(line_prefix);
                         out.extend_from_slice(l);
-                        out.push(b'\n');
+                        if s + k + 1 < lines.len() || has_nl {
+                            out.push(b'\n');
+                        } else {
+                            out.extend_from_slice(b"\n\\ No newline at end of file\n");
+                        }
                     }
                 }
             };
             if sp.om_changed && !sp.oy_changed {
-                emit_block(&mut out, b"1:", &m_lines, sp.m0, sp.m1, true);
-                emit_block(&mut out, b"2:", &o_lines, sp.o0, sp.o1, false);
-                emit_block(&mut out, b"3:", &y_lines, sp.y0, sp.y1, true);
+                emit_block(&mut out, b"1:", &m_lines, m_nl, sp.m0, sp.m1, true);
+                emit_block(&mut out, b"2:", &o_lines, o_nl, sp.o0, sp.o1, false);
+                emit_block(&mut out, b"3:", &y_lines, y_nl, sp.y0, sp.y1, true);
             } else if !sp.om_changed && sp.oy_changed {
-                emit_block(&mut out, b"1:", &m_lines, sp.m0, sp.m1, false);
-                emit_block(&mut out, b"2:", &o_lines, sp.o0, sp.o1, true);
-                emit_block(&mut out, b"3:", &y_lines, sp.y0, sp.y1, true);
+                emit_block(&mut out, b"1:", &m_lines, m_nl, sp.m0, sp.m1, false);
+                emit_block(&mut out, b"2:", &o_lines, o_nl, sp.o0, sp.o1, true);
+                emit_block(&mut out, b"3:", &y_lines, y_nl, sp.y0, sp.y1, true);
             } else if same_my {
-                emit_block(&mut out, b"1:", &m_lines, sp.m0, sp.m1, false);
-                emit_block(&mut out, b"3:", &y_lines, sp.y0, sp.y1, true);
-                emit_block(&mut out, b"2:", &o_lines, sp.o0, sp.o1, true);
+                emit_block(&mut out, b"1:", &m_lines, m_nl, sp.m0, sp.m1, false);
+                emit_block(&mut out, b"3:", &y_lines, y_nl, sp.y0, sp.y1, true);
+                emit_block(&mut out, b"2:", &o_lines, o_nl, sp.o0, sp.o1, true);
             } else {
-                emit_block(&mut out, b"1:", &m_lines, sp.m0, sp.m1, true);
-                emit_block(&mut out, b"2:", &o_lines, sp.o0, sp.o1, true);
-                emit_block(&mut out, b"3:", &y_lines, sp.y0, sp.y1, true);
+                emit_block(&mut out, b"1:", &m_lines, m_nl, sp.m0, sp.m1, true);
+                emit_block(&mut out, b"2:", &o_lines, o_nl, sp.o0, sp.o1, true);
+                emit_block(&mut out, b"3:", &y_lines, y_nl, sp.y0, sp.y1, true);
             }
         }
     }
@@ -2382,12 +4689,15 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             return c;
         }
     }
-    let code = if merge && conflicts { 1 } else { 0 };
+    let code = if conflicts { 1 } else { 0 };
     finish_stdout(sys, program_name, code, 2)
 }
 
 pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 14] = [
+    const OPT_DIFF_PROG: i32 = 256;
+    const OPT_STRIP_CR: i32 = 257;
+    const OPT_TABSIZE: i32 = 258;
+    const SPECS: [OptSpec<'static>; 19] = [
         OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
         OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
         OptSpec { long: "ignore-tab-expansion", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
@@ -2401,12 +4711,23 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         OptSpec { long: "left-column", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
         OptSpec { long: "suppress-common-lines", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
         OptSpec { long: "expand-tabs", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
+        OptSpec { long: "minimal", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
+        OptSpec { long: "speed-large-files", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
+        OptSpec { long: "diff-program", short: None, arg_kind: OptArgKind::Required, val: OPT_DIFF_PROG },
+        OptSpec { long: "strip-trailing-cr", short: None, arg_kind: OptArgKind::None, val: OPT_STRIP_CR },
+        OptSpec { long: "tabsize", short: None, arg_kind: OptArgKind::Required, val: OPT_TABSIZE },
         OptSpec { long: "version", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
     ];
+    let loc = current_locale(sys);
     let mut opts = CompareOpts::default();
     let mut width = 130usize;
+    let mut tabsize = 8usize;
+    let mut expand_tabs = false;
     let mut left_col = false;
     let mut suppress_common = false;
+    let mut output_file: Option<Vec<u8>> = None;
+    let mut diff_program: Option<Vec<u8>> = None;
+    let mut ignore_regexes: Vec<CompiledRegex> = Vec::new();
 
     let parsed = match parse_getopt_long(
         program_name,
@@ -2414,7 +4735,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         &SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
-        current_locale(sys),
+        loc,
     ) {
         Ok(p) => p,
         Err(err) => {
@@ -2432,8 +4753,45 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             OptEvent::Option { val, .. } if val == b'W' as i32 => opts.ignore_all_space = true,
             OptEvent::Option { val, .. } if val == b'B' as i32 => opts.ignore_blank_lines = true,
             OptEvent::Option { val, .. } if val == b'a' as i32 => opts.text = true,
+            OptEvent::Option { val, .. } if val == b't' as i32 => expand_tabs = true,
+            OptEvent::Option { val, .. } if val == b'd' as i32 => {}
+            OptEvent::Option { val, .. } if val == b'H' as i32 => {}
+            OptEvent::Option { val: OPT_STRIP_CR, .. } => opts.strip_trailing_cr = true,
+            OptEvent::Option { val: OPT_DIFF_PROG, arg: Some(a) } => {
+                diff_program = Some(a.to_vec());
+            }
+            OptEvent::Option { val: OPT_TABSIZE, arg: Some(a) } => {
+                tabsize = match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) if v > 0 && v <= usize::MAX - 3 => v,
+                    _ => {
+                        let mut body = b"invalid tabsize ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'I' as i32 => {
+                match compile_regex(a, RegexSyntax::PosixBasicNewline) {
+                    Ok(re) => ignore_regexes.push(re),
+                    Err(_) => {
+                        let mut body = quote_locale(a, loc);
+                        body.extend_from_slice(b": invalid regular expression");
+                        return emit_diff_fatal(sys, program_name, &body);
+                    }
+                }
+            }
+            OptEvent::Option { val, arg: Some(a) } if val == b'o' as i32 => {
+                output_file = Some(a.to_vec());
+            }
             OptEvent::Option { val, arg: Some(a) } if val == b'w' as i32 => {
-                width = core::str::from_utf8(a).ok().and_then(|s| s.parse().ok()).unwrap_or(130);
+                width = match core::str::from_utf8(a).ok().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) if v > 0 => v,
+                    _ => {
+                        let mut body = b"invalid width ".to_vec();
+                        body.extend_from_slice(&quote_locale(a, loc));
+                        return emit_diff_try_help(sys, program_name, &body);
+                    }
+                };
             }
             OptEvent::Option { val, .. } if val == b'l' as i32 => left_col = true,
             OptEvent::Option { val, .. } if val == b's' as i32 => suppress_common = true,
@@ -2468,16 +4826,297 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     if operands.len() < 2 {
         return emit_missing_operand(sys, program_name);
     }
+    if operands.len() > 2 {
+        let mut body = b"extra operand ".to_vec();
+        body.extend_from_slice(&quote_locale(operands[2], loc));
+        return emit_diff_try_help(sys, program_name, &body);
+    }
 
-    let p1 = operands[0];
-    let p2 = operands[1];
+    let diff_prog_name = diff_program.as_deref().unwrap_or(b"diff");
+    let mut p1_buf = operands[0].to_vec();
+    let mut p2_buf = operands[1].to_vec();
+
+    if let Some(ref out_path) = output_file {
+        if p1_buf == b"-" || p2_buf == b"-" {
+            return emit_diff_fatal(sys, program_name, b"cannot interactively merge standard input");
+        }
+        let d1_dir = sys.stat(&p1_buf, true).is_ok_and(|s| (s.mode & 0o170000) == 0o040000);
+        let d2_dir = sys.stat(&p2_buf, true).is_ok_and(|s| (s.mode & 0o170000) == 0o040000);
+        if d1_dir && d2_dir {
+            return emit_diff_fatal(sys, program_name, b"both files to be compared are directories");
+        }
+        if d1_dir {
+            p1_buf = join_dir_entry(&p1_buf, last_path_component(&p2_buf));
+        } else if d2_dir {
+            p2_buf = join_dir_entry(&p2_buf, last_path_component(&p1_buf));
+        }
+        let d1_raw = match sys.read_file(&p1_buf) {
+            Ok(d) => d,
+            Err(e) => {
+                emit_path_errno(sys, program_name, &p1_buf, e);
+                return 2;
+            }
+        };
+        let d2_raw = match sys.read_file(&p2_buf) {
+            Ok(d) => d,
+            Err(e) => {
+                emit_path_errno(sys, program_name, &p2_buf, e);
+                return 2;
+            }
+        };
+        let d1_owned;
+        let d2_owned;
+        let (d1, d2): (&[u8], &[u8]) = if opts.strip_trailing_cr {
+            d1_owned = strip_cr_before_lf(&d1_raw);
+            d2_owned = strip_cr_before_lf(&d2_raw);
+            (&d1_owned, &d2_owned)
+        } else {
+            (&d1_raw, &d2_raw)
+        };
+        let (alines, a_nl) = split_lines_no_eol(d1);
+        let (blines, b_nl) = split_lines_no_eol(d2);
+        let anorm: Vec<Vec<u8>> = alines.iter().map(|l| normalize_diff_line(l, opts)).collect();
+        let bnorm: Vec<Vec<u8>> = blines.iter().map(|l| normalize_diff_line(l, opts)).collect();
+        let ops = diff_by(&anorm, &bnorm, |x, y| x == y);
+        let mut hunks = diff_change_hunks(&ops);
+        if opts.ignore_blank_lines || !ignore_regexes.is_empty() {
+            hunks.retain(|h| {
+                let a_skip = (h.a_start..h.a_start + h.a_len).all(|i| {
+                    (opts.ignore_blank_lines && alines[i].is_empty())
+                        || ignore_regexes.iter().any(|re| re.has_match(alines[i]))
+                });
+                let b_skip = (h.b_start..h.b_start + h.b_len).all(|j| {
+                    (opts.ignore_blank_lines && blines[j].is_empty())
+                        || ignore_regexes.iter().any(|re| re.has_match(blines[j]))
+                });
+                !(a_skip && b_skip)
+            });
+        }
+
+        let mut merged = Vec::new();
+        let mut suppress = suppress_common;
+        let stdin_data = read_stdin_all(sys);
+        let (cmd_lines, _) = split_lines_no_eol(&stdin_data);
+        let mut cmd_idx = 0usize;
+        let mut ca = 0usize;
+        let mut pal = ColorPalette::default();
+        let _ = &mut pal;
+        let mut last_ctx = ColorCtx::Reset;
+        let mut aborted = false;
+
+        for h in &hunks {
+            while ca < h.a_start {
+                if !suppress {
+                    let b_idx = h.b_start - (h.a_start - ca);
+                    let mut line_out = Vec::new();
+                    emit_sdiff_side(
+                        &mut line_out,
+                        Some((alines[ca], ca + 1 < alines.len() || a_nl)),
+                        b' ',
+                        Some((blines[b_idx], b_idx + 1 < blines.len() || b_nl)),
+                        width,
+                        tabsize,
+                        expand_tabs,
+                        left_col,
+                        &pal,
+                        &mut last_ctx,
+                        false,
+                    );
+                    if let Err(c) = write_stdout_checked(sys, program_name, &line_out, 2) {
+                        return c;
+                    }
+                }
+                merged.extend_from_slice(alines[ca]);
+                if ca + 1 < alines.len() || a_nl {
+                    merged.push(b'\n');
+                }
+                ca += 1;
+            }
+
+            let mut hunk_out = Vec::new();
+            let pairs = h.a_len.min(h.b_len);
+            for k in 0..pairs {
+                let ai = h.a_start + k;
+                let bj = h.b_start + k;
+                emit_sdiff_side(
+                    &mut hunk_out,
+                    Some((alines[ai], ai + 1 < alines.len() || a_nl)),
+                    b'|',
+                    Some((blines[bj], bj + 1 < blines.len() || b_nl)),
+                    width,
+                    tabsize,
+                    expand_tabs,
+                    left_col,
+                    &pal,
+                    &mut last_ctx,
+                    false,
+                );
+            }
+            for bj in (h.b_start + pairs)..(h.b_start + h.b_len) {
+                emit_sdiff_side(
+                    &mut hunk_out,
+                    None,
+                    b'>',
+                    Some((blines[bj], bj + 1 < blines.len() || b_nl)),
+                    width,
+                    tabsize,
+                    expand_tabs,
+                    left_col,
+                    &pal,
+                    &mut last_ctx,
+                    false,
+                );
+            }
+            for ai in (h.a_start + pairs)..(h.a_start + h.a_len) {
+                emit_sdiff_side(
+                    &mut hunk_out,
+                    Some((alines[ai], ai + 1 < alines.len() || a_nl)),
+                    b'<',
+                    None,
+                    width,
+                    tabsize,
+                    expand_tabs,
+                    left_col,
+                    &pal,
+                    &mut last_ctx,
+                    false,
+                );
+            }
+            if let Err(c) = write_stdout_checked(sys, program_name, &hunk_out, 2) {
+                return c;
+            }
+
+            loop {
+                let _ = write_stdout_checked(sys, program_name, b"%", 2);
+                let Some(raw_cmd) = cmd_lines.get(cmd_idx) else {
+                    aborted = true;
+                    break;
+                };
+                cmd_idx += 1;
+                let cmd = raw_cmd.trim_ascii();
+                match cmd {
+                    b"l" | b"1" => {
+                        for ai in h.a_start..h.a_start + h.a_len {
+                            merged.extend_from_slice(alines[ai]);
+                            if ai + 1 < alines.len() || a_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        break;
+                    }
+                    b"r" | b"2" => {
+                        for bj in h.b_start..h.b_start + h.b_len {
+                            merged.extend_from_slice(blines[bj]);
+                            if bj + 1 < blines.len() || b_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        break;
+                    }
+                    b"s" => {
+                        suppress = true;
+                    }
+                    b"v" => {
+                        suppress = false;
+                    }
+                    b"q" => {
+                        aborted = true;
+                        break;
+                    }
+                    b"el" => {
+                        for ai in h.a_start..h.a_start + h.a_len {
+                            merged.extend_from_slice(alines[ai]);
+                            if ai + 1 < alines.len() || a_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        break;
+                    }
+                    b"er" => {
+                        for bj in h.b_start..h.b_start + h.b_len {
+                            merged.extend_from_slice(blines[bj]);
+                            if bj + 1 < blines.len() || b_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        break;
+                    }
+                    b"eb" | b"e" => {
+                        for ai in h.a_start..h.a_start + h.a_len {
+                            merged.extend_from_slice(alines[ai]);
+                            if ai + 1 < alines.len() || a_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        for bj in h.b_start..h.b_start + h.b_len {
+                            merged.extend_from_slice(blines[bj]);
+                            if bj + 1 < blines.len() || b_nl {
+                                merged.push(b'\n');
+                            }
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if aborted {
+                break;
+            }
+            ca = h.a_start + h.a_len;
+        }
+        if !aborted {
+            while ca < alines.len() {
+                if !suppress {
+                    let b_idx = blines.len() - (alines.len() - ca);
+                    let mut line_out = Vec::new();
+                    emit_sdiff_side(
+                        &mut line_out,
+                        Some((alines[ca], ca + 1 < alines.len() || a_nl)),
+                        b' ',
+                        Some((blines[b_idx], b_idx + 1 < blines.len() || b_nl)),
+                        width,
+                        tabsize,
+                        expand_tabs,
+                        left_col,
+                        &pal,
+                        &mut last_ctx,
+                        false,
+                    );
+                    if let Err(c) = write_stdout_checked(sys, program_name, &line_out, 2) {
+                        return c;
+                    }
+                }
+                merged.extend_from_slice(alines[ca]);
+                if ca + 1 < alines.len() || a_nl {
+                    merged.push(b'\n');
+                }
+                ca += 1;
+            }
+        }
+        match sys.open_truncate_target(out_path, false) {
+            Ok(fd) => {
+                let _ = sys.ftruncate_fd(fd, 0);
+                let _ = sys.write_fd(fd, &merged);
+                let _ = sys.close_fd(fd);
+            }
+            Err(e) => {
+                emit_path_errno(sys, program_name, out_path, e);
+                return 2;
+            }
+        }
+        let st = if hunks.is_empty() && a_nl == b_nl { 0 } else { 1 };
+        return finish_stdout(sys, program_name, st, 2);
+    }
+
+    let p1 = p1_buf.as_slice();
+    let p2 = p2_buf.as_slice();
     let d1 = if p1 == b"-" {
         read_stdin_all(sys)
     } else {
         match sys.read_file(p1) {
             Ok(d) => d,
             Err(e) => {
-                emit_path_errno(sys, b"diff", p1, e);
+                emit_path_errno(sys, diff_prog_name, p1, e);
                 return 2;
             }
         }
@@ -2488,28 +5127,43 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         match sys.read_file(p2) {
             Ok(d) => d,
             Err(e) => {
-                emit_path_errno(sys, b"diff", p2, e);
+                emit_path_errno(sys, diff_prog_name, p2, e);
                 return 2;
             }
         }
     };
 
-    let (st, out) = diff_file_pair(
-        &d1,
-        &d2,
-        p1,
-        p2,
-        None,
-        None,
-        DiffFormat::SideBySide,
+    let cfg = DiffConfig {
+        fmt: DiffFormat::SideBySide,
+        brief: false,
         opts,
+        report_identical: false,
+        recursive: false,
+        new_file: false,
+        unidirectional_new_file: false,
+        no_dereference: false,
+        no_directory: false,
+        ignore_file_name_case: false,
         width,
-        left_col,
+        tabsize,
+        expand_tabs,
+        initial_tab: false,
+        suppress_blank_empty: false,
+        left_column: left_col,
         suppress_common,
-        b"",
-        None,
-        None,
-    );
+        sdiff_merge_assist: false,
+        binary: false,
+        paginate: false,
+        colors_enabled: false,
+        palette: ColorPalette::default(),
+        ifdef: IfdefFormats::default().finalized(),
+        ignore_regexes,
+        function_regexes: Vec::new(),
+        excludes: Vec::new(),
+        starting_file: None,
+    };
+
+    let (st, out) = diff_file_pair(&d1, &d2, p1, p2, None, None, &cfg, None);
     if !out.is_empty() {
         if let Err(c) = write_stdout_checked(sys, program_name, &out, 2) {
             return c;

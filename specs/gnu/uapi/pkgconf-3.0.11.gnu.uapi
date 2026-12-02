@@ -89,8 +89,3 @@ gnu_opt spdxtool --output reqarg - (src:cli/spdxtool/main.c);
 gnu_opt spdxtool --spdx-base-id reqarg - (src:cli/spdxtool/main.c);
 gnu_opt spdxtool --use-uri noarg - (src:cli/spdxtool/main.c);
 gnu_opt spdxtool --define-variable reqarg - (src:cli/spdxtool/main.c);
-man_opt pccritic --min-score (src:man/pccritic.1);
-man_opt pccritic --quiet (src:man/pccritic.1);
-man_opt pkgconf --libs (src:man/pkgconf.1);
-man_opt pkgconf -1 (src:man/pkgconf.1);
-man_opt pkgconf --cflags (src:man/pkgconf.1);

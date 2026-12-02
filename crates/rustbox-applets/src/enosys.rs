@@ -250,7 +250,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     };
                 }
                 x if x == b'd' as i32 => {
-                    dump_target = Some(arg.as_deref().map(|v| v.to_vec()));
+                    dump_target = Some(
+                        arg.as_deref()
+                            .map(|v| v.strip_prefix(b"=").unwrap_or(v).to_vec()),
+                    );
                 }
                 x if x == b's' as i32 => {
                     let a = arg.as_deref().unwrap_or(b"");
