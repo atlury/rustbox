@@ -67,6 +67,7 @@ def main() -> int:
     parser.add_argument("--ncurses-oracle-root", type=Path, required=True)
     parser.add_argument("--findutils-oracle-root", type=Path, required=True)
     parser.add_argument("--flex-oracle", type=Path, required=True)
+    parser.add_argument("--bison-oracle-root", type=Path, required=True)
     parser.add_argument("--curl-oracle", type=Path, required=True)
     parser.add_argument("--curl-config-oracle", type=Path, required=True)
     parser.add_argument("--inetutils-oracle-root", type=Path, required=True)
@@ -102,6 +103,7 @@ def main() -> int:
     ncurses_oracle_root = args.ncurses_oracle_root.resolve()
     findutils_oracle_root = args.findutils_oracle_root.resolve()
     flex_oracle = args.flex_oracle.resolve()
+    bison_oracle_root = args.bison_oracle_root.resolve()
     curl_oracle = args.curl_oracle.resolve()
     curl_config_oracle = args.curl_config_oracle.resolve()
     inetutils_oracle_root = args.inetutils_oracle_root.resolve()
@@ -131,20 +133,26 @@ def main() -> int:
         manifest = json.loads(path.read_text(encoding="utf-8"))
         suffix = str(manifest["name"]).removeprefix("util-linux-small-")
         hybrid = util_build / f"rustbox-util-linux-small-{suffix}"
+        batch_names: list[tuple[str, str]] = []
         for name in manifest["applets"]:
+            if name == "lastlog2":
+                continue
             dispatch_name = "util-linux-kill" if name == "kill" else name
-            util_names.append((name, dispatch_name))
+            batch_names.append((name, dispatch_name))
+        util_names.extend(batch_names)
         if not hybrid.is_file():
             raise RuntimeError(f"missing verified util-linux hybrid: {hybrid}")
-        for name, dispatch_name in util_names[-len(manifest["applets"]):]:
+        for name, dispatch_name in batch_names:
             for option in ("--help", "--version"):
                 cases += 1
                 oracle = invoke([str(hybrid), name, option])
                 actual = invoke([str(rustbox), dispatch_name, option])
                 if oracle != actual:
                     failures.append({"suite": "util-linux", "applet": name, "dispatch_name": dispatch_name, "option": option, "oracle": oracle, "actual": actual})
-    if len(util_names) != 155:
-        raise RuntimeError(f"expected 155 util-linux public names, found {len(util_names)}")
+    if len(util_names) != 154:
+        raise RuntimeError(f"expected 154 non-SQLite util-linux public names, found {len(util_names)}")
+    if invoke([str(rustbox), "lastlog2"])["status"] != 127:
+        failures.append({"suite": "util-linux", "applet": "lastlog2", "option": "excluded"})
 
     for option in ("--help", "--version"):
         cases += 1
@@ -438,6 +446,16 @@ def main() -> int:
                 failures.append({"suite": "flex", "applet": name,
                                  "option": option, "oracle": oracle, "actual": actual})
 
+    bison_names = ["bison", "yacc"]
+    for name in bison_names:
+        for option in ("--help", "--version"):
+            cases += 1
+            oracle = invoke([name, option], executable=bison_oracle_root / name)
+            actual = invoke([str(rustbox), name, option])
+            if oracle != actual:
+                failures.append({"suite": "bison", "applet": name,
+                                 "option": option, "oracle": oracle, "actual": actual})
+
     curl_names = {
         "curl": curl_oracle,
         "curl-config": curl_config_oracle,
@@ -541,6 +559,14 @@ def main() -> int:
                                  "dispatch_name": dispatch_name, "option": option,
                                  "oracle": oracle, "actual": actual})
 
+    listed_res = invoke([str(rustbox), "--list"])
+    listed_applets = [
+        line for line in listed_res.get("stdout", b"").decode("utf-8", "replace").splitlines()
+        if line
+    ]
+    if listed_res.get("status") != 0 or len(listed_applets) != 498:
+        failures.append({"suite": "multicall", "applet": "--list", "count": len(listed_applets)})
+
     result = {
         "schema": 1,
         "cases": cases,
@@ -567,11 +593,13 @@ def main() -> int:
         "ncurses_public_names": len(ncurses_names) + 1,
         "findutils_public_names": len(findutils_names),
         "flex_public_names": len(flex_names),
+        "bison_public_names": len(bison_names),
         "curl_public_names": len(curl_names),
         "inetutils_programs": len(inetutils_names),
         "kmod_programs": len(kmod_names),
         "procps_programs": len(procps_names),
         "shadow_programs": len(shadow_names),
+        "multicall_listed_applets": len(listed_applets),
         "gzip_help_oracle_path_normalized": True,
         "failures": failures,
     }
@@ -585,7 +613,7 @@ def main() -> int:
         + "\n",
         encoding="utf-8",
     )
-    print(json.dumps({key: result[key] for key in ("cases", "passed", "coreutils_applets", "util_linux_applets", "m4_applets", "pkgconf_public_names", "file_applets", "patch_applets", "sed_applets", "diffutils_applets", "grep_applets", "gawk_public_names", "bc_applets", "attr_applets", "acl_applets", "lz4_public_names", "less_public_names", "gzip_public_names", "xz_public_names", "zstd_public_names", "tar_applets", "ncurses_public_names", "findutils_public_names", "flex_public_names", "curl_public_names", "inetutils_programs", "kmod_programs", "procps_programs", "shadow_programs")}))
+    print(json.dumps({key: result[key] for key in ("cases", "passed", "coreutils_applets", "util_linux_applets", "m4_applets", "pkgconf_public_names", "file_applets", "patch_applets", "sed_applets", "diffutils_applets", "grep_applets", "gawk_public_names", "bc_applets", "attr_applets", "acl_applets", "lz4_public_names", "less_public_names", "gzip_public_names", "xz_public_names", "zstd_public_names", "tar_applets", "ncurses_public_names", "findutils_public_names", "flex_public_names", "bison_public_names", "curl_public_names", "inetutils_programs", "kmod_programs", "procps_programs", "shadow_programs", "multicall_listed_applets")}))
     return 1 if failures else 0
 
 

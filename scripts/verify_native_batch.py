@@ -122,12 +122,17 @@ def main() -> int:
     container_script = f"""
 set -eu
 cargo test --workspace --offline
-cargo build --release --offline --target-dir /work/target/native-release
+RUSTFLAGS="-C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \\
+  cargo build --release --offline -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding --target-dir /work/target/freestanding
 mkdir -p /tmp/rustbox-native-bin /work/{rel_out} /work/evidence
-cp -f /work/target/native-release/release/rustbox /tmp/rustbox-native-bin/rustbox
+strip --strip-all -o /tmp/rustbox-native-bin/rustbox /work/target/freestanding/release/rustbox-freestanding
 ln -sf /tmp/rustbox-native-bin/rustbox /tmp/rustbox-native-bin/rustbox-util-linux-small-09
 ls -l /tmp/rustbox-native-bin/rustbox
-readelf -d /tmp/rustbox-native-bin/rustbox | grep NEEDED || true
+if readelf -d /tmp/rustbox-native-bin/rustbox | grep -q NEEDED; then
+  echo "unexpected DT_NEEDED in freestanding rustbox" >&2
+  exit 1
+fi
+readelf -r /tmp/rustbox-native-bin/rustbox | grep -q "There are no relocations in this file."
 stat -c '%s' /tmp/rustbox-native-bin/rustbox > /work/{rel_out}/size.txt
 cp -f /rustbox-coreutils/canonical-clang-no-security-compdb/src/libstdbuf.so /tmp/rustbox-native-bin/libstdbuf.so
 
@@ -356,6 +361,17 @@ for app in (
     dst.unlink(missing_ok=True)
     dst.symlink_to(hybrid)
 
+# Wave 32: flex 2.6.4, bison 3.8.2
+flex_h = w24_dir / "flex"
+flex_h.unlink(missing_ok=True)
+flex_h.symlink_to(hybrid)
+bison_h = w24_dir / "bison"
+bison_h.unlink(missing_ok=True)
+bison_h.symlink_to(hybrid)
+yacc_h = w24_dir / "yacc"
+yacc_h.unlink(missing_ok=True)
+yacc_h.symlink_to(hybrid)
+
 for lbl in ("clang", "gcc"):
     jobs.append(["python3", "/work/tests/attr-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-attr-{{lbl}}.json"])
     jobs.append(["python3", "/work/tests/acl-oracle-differential.py", "--gcc-directory", str(w24_dir), "--gcc-suffix", f"oracle-{{lbl}}", "--clang-directory", str(w24_dir), "--clang-suffix", "hybrid", "--output", f"/work/{rel_out}/diff-acl-{{lbl}}.json"])
@@ -406,6 +422,10 @@ jobs.append((
     {{"PATH": f"{{zstd_can}}:" + os.environ.get("PATH", "")}},
 ))
 jobs.append(["python3", "/work/tests/xz-oracle-differential.py", "--gcc-directory", str(xz_can), "--clang-directory", str(xz_h), "--output", f"/work/{rel_out}/diff-xz.json"])
+jobs.append(["python3", "/work/tests/flex-oracle-differential.py", "--gcc", "/rustbox-flex/normalized-gcc/src/flex", "--clang", str(flex_h), "--source", "/rustbox-flex/normalized-source", "--output", f"/work/{rel_out}/diff-flex.json"])
+jobs.append(["python3", "/work/tests/flex-hybrid-frontends.py", "--canonical", "/rustbox-flex/normalized-gcc/src/flex", "--hybrid", hybrid, "--source", "/rustbox-flex/normalized-source", "--output", f"/work/{rel_out}/diff-flex-frontends.json"])
+jobs.append(["python3", "-B", "/work/tests/bison-oracle-differential.py", "--gcc", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/bin/bison", "--gcc-datadir", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/share/bison", "--clang", str(bison_h), "--clang-datadir", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/share/bison", "--right-embedded", "--source", "/work/work/upstream/bison-3.8.2", "--output", f"/work/{rel_out}/diff-bison.json"])
+jobs.append(["python3", "-B", "/work/tests/bison-yacc-frontend.py", "--canonical", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/bin/yacc", "--canonical-datadir", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/share/bison", "--hybrid", str(yacc_h), "--hybrid-datadir", "/work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/share/bison", "--hybrid-embedded", "--output", f"/work/{rel_out}/diff-bison-yacc.json"])
 
 def run_job(item):
     if isinstance(item, tuple):
@@ -777,6 +797,11 @@ for case in (
     {{"applet": "xz", "arguments": ["--version"], "status": 0}},
     {{"applet": "xzdec", "arguments": ["--version"], "status": 0}},
     {{"applet": "lzmainfo", "arguments": ["--version"], "status": 0}},
+    {{"applet": "flex", "arguments": ["--version"], "status": 0}},
+    {{"applet": "flex++", "arguments": ["--version"], "status": 0}},
+    {{"applet": "lex", "arguments": ["--version"], "status": 0}},
+    {{"applet": "bison", "arguments": ["--version"], "status": 0}},
+    {{"applet": "yacc", "arguments": ["--version"], "status": 0}},
 ):
     vg_cases.append(("ul", case))
 
@@ -843,8 +868,12 @@ PY
         )
         return {**d, "cases": n, "passed": n if ok else 0}
 
+    _norm_yacc = lambda d: {**d, "cases": 1, "passed": 1 if d.get("passed") is True else 0}
+
     summary = {
         "audit": audit,
+        "freestanding_no_std_static_elf": True,
+        "dt_needed": [],
         "true_false_clang": json.loads((out_dir / "diff-tf-clang.json").read_text()),
         "true_false_gcc": json.loads((out_dir / "diff-tf-gcc.json").read_text()),
         "batch_01_clang": json.loads((out_dir / "diff-01-clang.json").read_text()),
@@ -974,10 +1003,14 @@ PY
         "gzip": json.loads((out_dir / "diff-gzip.json").read_text()),
         "zstd": json.loads((out_dir / "diff-zstd.json").read_text()),
         "xz": json.loads((out_dir / "diff-xz.json").read_text()),
+        "flex": json.loads((out_dir / "diff-flex.json").read_text()),
+        "flex_frontends": json.loads((out_dir / "diff-flex-frontends.json").read_text()),
+        "bison": json.loads((out_dir / "diff-bison.json").read_text()),
+        "bison_yacc": _norm_yacc(json.loads((out_dir / "diff-bison-yacc.json").read_text())),
         "valgrind": json.loads((out_dir / "valgrind.json").read_text()),
         "stripped_bytes": int((out_dir / "size.txt").read_text().strip()),
     }
-    receipt_path = ROOT / "evidence" / "native-wave-493.json"
+    receipt_path = ROOT / "evidence" / "native-wave-498.json"
     receipt_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("SUMMARY:", json.dumps(summary, indent=2, sort_keys=True))
     return 0

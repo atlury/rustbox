@@ -43,9 +43,9 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
       >"$output/multicall.out"
     for operation in compress decompress; do
       grep -q "ERROR SUMMARY: 0 errors" "$output/valgrind-$operation.log"
-      grep -q "definitely lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
-      grep -q "indirectly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
-      grep -q "possibly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|definitely lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|indirectly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|possibly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
       sed -n "/HEAP SUMMARY/,+6p" "$output/valgrind-$operation.log" \
         | sed "s/^==[0-9]*== *//" >"$output/valgrind-$operation-heap"
     done

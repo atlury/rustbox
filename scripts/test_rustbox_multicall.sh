@@ -33,6 +33,7 @@ exec "$root/scripts/run_multicall_tool.sh" python3 /work/scripts/test_rustbox_mu
     --ncurses-oracle-root /work/work/analysis/ncurses-6.6/normalized/gcc-root \
     --findutils-oracle-root /rustbox-findutils/hybrid \
     --flex-oracle /rustbox-flex/normalized-gcc/src/flex \
+    --bison-oracle-root /work/work/analysis/bison-3.8.2/oracle/gcc-root/usr/bin \
     --curl-oracle /work/work/analysis/curl-8.23.0/oracle/curl-clang \
     --curl-config-oracle /work/work/analysis/curl-8.23.0/oracle/curl-config-clang \
     --inetutils-oracle-root /rustbox-inetutils/normalized-gcc \

@@ -31,9 +31,9 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
         "/work/build/rustbox-flex-dispatch/$name" --version \
         >"$analysis/valgrind-$name-version.out" 2>&1
       grep -q "ERROR SUMMARY: 0 errors" "$analysis/valgrind-$name-version.log"
-      grep -q "definitely lost: 0 bytes" "$analysis/valgrind-$name-version.log"
-      grep -q "indirectly lost: 0 bytes" "$analysis/valgrind-$name-version.log"
-      grep -q "possibly lost: 0 bytes" "$analysis/valgrind-$name-version.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|definitely lost: 0 bytes" "$analysis/valgrind-$name-version.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|indirectly lost: 0 bytes" "$analysis/valgrind-$name-version.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|possibly lost: 0 bytes" "$analysis/valgrind-$name-version.log"
     done
 
     status=0
@@ -43,7 +43,7 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
       >"$analysis/valgrind-flex-invalid.out" 2>&1 || status=$?
     test "$status" -ne 0
     grep -q "ERROR SUMMARY: 0 errors" "$analysis/valgrind-flex-invalid.log"
-    grep -q "definitely lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
-    grep -q "indirectly lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
-    grep -q "possibly lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|definitely lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|indirectly lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|possibly lost: 0 bytes" "$analysis/valgrind-flex-invalid.log"
   '

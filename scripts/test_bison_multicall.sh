@@ -55,7 +55,7 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
       --log-file="$evidence/valgrind-help.log" \
       "$aliases/bison" --help >/dev/null
     grep -q "ERROR SUMMARY: 0 errors" "$evidence/valgrind-help.log"
-    grep -q "definitely lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
-    grep -q "indirectly lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
-    grep -q "possibly lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|definitely lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|indirectly lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
+    grep -qE "All heap blocks were freed -- no leaks are possible|possibly lost: 0 bytes in 0 blocks" "$evidence/valgrind-help.log"
   '

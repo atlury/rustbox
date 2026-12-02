@@ -24,7 +24,7 @@ if docker run --rm --platform linux/amd64 --volume "$root:/work:ro" "$tool_image
     exec docker run --rm \
       --platform linux/amd64 \
       --interactive \
-      ${vol_arg1:+"$vol_arg1" "$vol_arg2" "$vol_arg3" "$vol_arg4"} \
+      ${vol_arg1:+"$vol_arg1" "$vol_arg2"} ${vol_arg3:+"$vol_arg3" "$vol_arg4"} \
       --volume "$root:/work" \
       --volume rustbox-coreutils-source-9.12:/rustbox-source:ro \
       --volume rustbox-coreutils-9.12:/rustbox-coreutils \
@@ -122,7 +122,7 @@ set +e
 docker run --rm \
   --platform linux/amd64 \
   --interactive \
-  ${vol_arg1:+"$vol_arg1" "$vol_arg2" "$vol_arg3" "$vol_arg4"} \
+  ${vol_arg1:+"$vol_arg1" "$vol_arg2"} ${vol_arg3:+"$vol_arg3" "$vol_arg4"} \
   --volume "$sync_vol:/work" \
   --volume rustbox-coreutils-source-9.12:/rustbox-source:ro \
   --volume rustbox-coreutils-9.12:/rustbox-coreutils \

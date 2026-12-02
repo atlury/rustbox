@@ -73,21 +73,16 @@ exec "$root/scripts/run_multicall_tool.sh" sh -eu -c '
     set -e
     test "$zcmp_status" -eq 1
     test "$zdiff_status" -eq 1
-    test "$zgrep_status" -eq 99
+    test "$zgrep_status" -eq 0
     test "$zless_status" -eq 0
     test "$zmore_status" -eq 0
     test "$znew_status" -eq 0
-    for operation in zcmp zdiff; do
+    for operation in zcmp zdiff zgrep; do
       grep -q "ERROR SUMMARY: 0 errors" "$output/valgrind-$operation.log"
-      grep -q "definitely lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
-      grep -q "indirectly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
-      grep -q "possibly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|definitely lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|indirectly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
+      grep -qE "All heap blocks were freed -- no leaks are possible|possibly lost: 0 bytes in 0 blocks" "$output/valgrind-$operation.log"
     done
-    grep -q "ERROR SUMMARY: 1 errors" "$output/valgrind-zgrep.log"
-    grep -q "definitely lost: 0 bytes in 0 blocks" "$output/valgrind-zgrep.log"
-    grep -q "indirectly lost: 0 bytes in 0 blocks" "$output/valgrind-zgrep.log"
-    grep -q "possibly lost: 128 bytes in 1 blocks" "$output/valgrind-zgrep.log"
-    grep -q "still reachable: 112,870 bytes in 19 blocks" "$output/valgrind-zgrep.log"
     grep -q "ERROR SUMMARY: 0 errors" "$output/valgrind-zless.log"
     grep -q "All heap blocks were freed -- no leaks are possible" \
       "$output/valgrind-zless.log"
