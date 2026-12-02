@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "overlay": "gnu-bootstrap",
+  "purpose": "Exact userland requirements for clean-room Rustbox to bootstrap binutils, gcc, and glibc with zero stubs or feature holes.",
+  "policy": {
+    "posix_baseline": "POSIX.1-2024 (Issue 8)",
+    "zero_stubs_allowed": true,
+    "upstream_suite_gate_required": true,
+    "non_bootstrap_stubs_should_be_quarantined_or_completed": true
+  },
+  "toolchain_targets": {
+    "binutils": {
+      "configure_and_make_needs": ["sh", "sed", "grep", "gawk", "m4", "bison", "flex", "diff", "cmp", "patch", "find", "xargs", "tar", "xz", "gzip", "bzip2/compressors", "coreutils"],
+      "grammar_files": ["arparse.y", "ldgram.y", "ldlex.l", "sysinfo.y", "syslex.l", "mcparse.y", "rcparse.y"]
+    },
+    "gcc": {
+      "configure_and_make_needs": ["sh", "sed", "grep", "gawk", "m4", "bison", "flex", "diff", "cmp", "patch", "find", "xargs", "tar", "xz", "gzip", "zstd", "coreutils"],
+      "critical_awk_generators": ["gcc/opt-functions.awk", "gcc/optc-gen.awk", "gcc/opth-gen.awk", "gcc/opt-read.awk", "gcc/opth-read.awk"],
+      "requires_gawk_multiline_strings_and_arrays": true
+    },
+    "glibc": {
+      "configure_and_make_needs": ["sh", "sed", "grep", "gawk", "m4", "bison", "diff", "cmp", "patch", "find", "xargs", "tar", "xz", "gzip", "coreutils", "getconf/env/ln/install/readlink"],
+      "critical_awk_generators": ["scripts/versions.awk", "scripts/sysd-sorted.awk", "scripts/gen-as-const.awk", "scripts/lib-names.awk"],
+      "critical_sed_patterns": ["config.status massive multi-command scripts", "versions map rewriting", "header dependency filtering"]
+    }
+  },
+  "required_bootstrap_applets": {
+    "coreutils": [
+      "[", "basename", "cat", "chmod", "chown", "chgrp", "cksum", "comm", "cp", "cut", "date", "dd",
+      "dirname", "du", "echo", "env", "expr", "false", "fold", "head", "id", "install", "join", "ln",
+      "ls", "md5sum", "mkdir", "mkfifo", "mknod", "mktemp", "mv", "nl", "nproc", "od", "paste", "pathchk",
+      "printenv", "printf", "pwd", "readlink", "realpath", "rm", "rmdir", "seq", "sha1sum", "sha256sum",
+      "sha512sum", "sleep", "sort", "split", "stat", "stty", "sync", "tail", "tee", "test", "touch",
+      "tr", "true", "truncate", "tsort", "tty", "uname", "uniq", "unlink", "wc", "whoami", "yes"
+    ],
+    "text_and_parsers": [
+      "awk", "gawk", "sed", "grep", "egrep", "fgrep", "m4", "bison", "yacc", "flex", "flex++", "lex"
+    ],
+    "diff_patch_find": [
+      "cmp", "diff", "diff3", "sdiff", "patch", "find", "xargs"
+    ],
+    "archive_and_compression": [
+      "tar", "gzip", "gunzip", "zcat", "xz", "unxz", "xzcat", "zstd", "unzstd", "zstdcat", "lz4"
+    ],
+    "build_metadata_and_misc": [
+      "bc", "file", "pkg-config", "pkgconf", "getopt", "flock", "hexdump", "rev", "setsid", "timeout"
+    ]
+  },
+  "mandatory_bootstrap_probes": [
+    {"id": "m4-debug-mode", "applet": "m4", "args": ["-d"], "stdin": "define(`x',`y')x\n", "why": "GNU m4 check-them and autoconf traces pass bare -d"},
+    {"id": "m4-prefix-builtins", "applet": "m4", "args": ["-P"], "stdin": "m4_define(`x',`42')x\n", "why": "bison/autoconf rely on -P / m4_ prefix"},
+    {"id": "find-opt-level-comma", "applet": "find", "args": [".", "-O2", "-maxdepth", "1", "-name", "Cargo.toml", ",", "-name", "src"], "why": "GNU findutils tests and build scripts use -O0..-O3 and comma expressions"},
+    {"id": "gawk-multiline-printf", "applet": "gawk", "args": ["BEGIN { printf \"a=\\\"%s\\\"\\nb=%d\\n\",\n\"ok\", 1 }"], "why": "gcc/glibc awk scripts break expressions across commas and escaped quotes"},
+    {"id": "cmp-quoted-eof", "applet": "cmp", "why": "diffutils 3.12 quotes filenames in EOF stderr diagnostics"},
+    {"id": "sed-bre-interval-ere", "applet": "sed", "args": ["-E", "-n", "s/([a-z]+)-([0-9]+)/\\2:\\1/p"], "stdin": "abc-123\n", "why": "config.status and POSIX.1-2024 require ERE -E"},
+    {"id": "grep-multi-file-error", "applet": "grep", "why": "POSIX XCU CONSEQUENCES OF ERRORS requires continuing remaining files after ENOENT and exiting >1"}
+  ],
+  "out_of_bootstrap_scope_candidates": {
+    "rationale": "Packages not needed for POSIX.1-2024 userland or binutils/gcc/glibc bootstrap; currently contain catalog/protocol stubs in Tier 3.",
+    "packages": ["curl (non-file protocols)", "e2fsprogs (mke2fs/e2fsck/debugfs/resize2fs)", "inetutils (network daemons/clients)", "iproute2 (tc/ss/bridge/15 catalog tools)", "procps-ng (vmstat/top/slabtop stubs)", "kmod", "shadow", "ncurses"]
+  }
+}

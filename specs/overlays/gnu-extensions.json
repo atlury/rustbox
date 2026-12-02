@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "overlay": "gnu-extensions",
+  "description": "Structured GNU extension overlay on top of POSIX.1-2024 XCU/XBD utilities used by Linux builds and upstream testsuites.",
+  "packages": {
+    "coreutils": {
+      "version": "9.12",
+      "cross_cutting_extensions": [
+        "--help",
+        "--version",
+        "long options (--all, --recursive, --force, --verbose, --preserve, --parents)",
+        "POSIXLY_CORRECT vs GNU option permutation",
+        "NUL-delimited modes (-z / --zero / -0)"
+      ],
+      "utility_extensions": {
+        "cp": ["-a", "--archive", "-d", "--no-dereference", "--preserve=all", "--parents", "-u", "--update"],
+        "install": ["-D", "-d", "-m", "-p", "-C", "-s"],
+        "ln": ["-f", "-s", "-n", "--no-dereference", "-r", "--relative", "-T"],
+        "mkdir": ["-p", "-m", "-v"],
+        "mv": ["-f", "-n", "-u", "-T", "--strip-trailing-slashes"],
+        "rm": ["-r", "-R", "-f", "--preserve-root", "--no-preserve-root"],
+        "readlink": ["-f", "-e", "-m", "-n", "-z"],
+        "realpath": ["-e", "-m", "-s", "--relative-to", "--relative-base"],
+        "sort": ["-V", "--version-sort", "-z", "-S", "--parallel"],
+        "stat": ["-c", "--format", "-L", "-t"],
+        "touch": ["-d", "-r", "--no-create"],
+        "mktemp": ["-d", "-t", "-u", "-p"],
+        "date": ["-d", "-u", "-I", "-R", "+%N"],
+        "tr": ["-c", "-C", "-d", "-s", "-t"],
+        "cut": ["-b", "-c", "-d", "-f", "-s", "--complement", "--output-delimiter"],
+        "split": ["-b", "-l", "-d", "-a", "--additional-suffix"],
+        "sha256sum": ["-c", "--check", "--status", "--ignore-missing"],
+        "md5sum": ["-c", "--check", "--status"]
+      }
+    },
+    "sed": {
+      "version": "4.10",
+      "extensions": [
+        "-E", "-r", "-i[SUFFIX]", "-n", "-e", "-f", "-u", "-z",
+        "GNU BRE extensions: \\|, \\+, \\?, \\`, \\', \\b, \\B, \\w, \\W, \\s, \\S",
+        "Addresses: first~step, addr1,+N, addr1,~N, 0,/RE/",
+        "Commands: Q, R, W, T, z, e, F, l width, multi-command scripts without newlines",
+        "Flags: g, I, i, M, m, p, w, e, /1..9"
+      ]
+    },
+    "grep": {
+      "version": "3.12",
+      "extensions": [
+        "-E", "-F", "-G", "-P", "-z", "-a", "--binary-files=text|without-match",
+        "-r", "-R", "-d recurse", "-o", "-H", "-h", "-n", "-q", "-v", "-w", "-x", "-A", "-B", "-C", "-m",
+        "GNU BRE/ERE word boundaries \\b, \\B, \\<, \\>, \\w, \\W",
+        "Zero-byte (NUL) line matching with -z"
+      ]
+    },
+    "gawk": {
+      "version": "5.4.0",
+      "extensions": [
+        "gensub(r, s, h [, t])",
+        "strtonum(str)",
+        "asort(s [, d [, how]]) / asorti(s [, d [, how]])",
+        "systime() / strftime([format [, timestamp [, utc-flag]]])",
+        "nextfile",
+        "ENDFILE / BEGINFILE",
+        "True multidimensional arrays a[i][j]",
+        "\\y, \\B, \\w, \\W regex escapes and hex constants 0x...",
+        "PROCINFO[], RT, ERRNO, BINMODE, FIELDWIDTHS, FPAT"
+      ]
+    },
+    "m4": {
+      "version": "1.4.21",
+      "extensions": [
+        "-P", "--prefix-builtins",
+        "-g", "--gnu", "-G", "--traditional",
+        "-d[FLAGS]", "--debug[=FLAGS]", "--debugfile[=FILE]", "-o", "--error-output",
+        "-l NUM", "-L NUM", "-Q", "--quiet",
+        "-B NUM", "-H NUM", "-S NUM", "-T NUM", "-e", "-i", "-b",
+        "Builtins: builtin, indir, patsubst, regexp, format, esyscmd, syscmd, sysval, maketemp, mkstemp, m4wrap (FIFO/LIFO stack), __file__, __line__, __program__, debugmode, debugfile, traceon, traceoff"
+      ]
+    },
+    "findutils": {
+      "version": "4.10.0",
+      "extensions": [
+        "-O0", "-O1", "-O2", "-O3", "-D debug",
+        "-maxdepth N", "-mindepth N", "-printf FORMAT", "-fprintf FILE FORMAT",
+        "-print0", "-delete", "-iname", "-ipath", "-wholename", "-regex", "-iregex",
+        "-regextype", "-samefile", "-readable", "-writable", "-executable",
+        "Comma operator (expr1 , expr2)",
+        "xargs: -0, --null, -r, --no-run-if-empty, -P max-procs, -I repl, -d delim"
+      ]
+    },
+    "diffutils": {
+      "version": "3.12",
+      "extensions": [
+        "diff: -u, -U N, -c, -r, -N, -a, -b, -B, -w, -q, -p, -L, --strip-trailing-cr, --from-file, --to-file",
+        "cmp: -s, -l, -b, -i SKIP, -n LIMIT, quoted EOF/error diagnostics (quote_shell_escape)",
+        "diff3: -e, -E, -m, -A, -L",
+        "sdiff: -s, -l, -w"
+      ]
+    },
+    "patch": {
+      "version": "2.8",
+      "extensions": [
+        "-pN", "-R", "-N", "-s", "-f", "-t", "-u", "-c", "-e", "-i FILE", "-o FILE", "-d DIR",
+        "-b", "-B PREFIX", "-z SUFFIX", "-E", "-l", "--dry-run", "--fuzz=N", "--backup-if-mismatch",
+        "Git extended diffs (rename/copy/mode/binary), fuzz N diagnostics"
+      ]
+    },
+    "tar": {
+      "version": "1.35",
+      "extensions": [
+        "-c", "-x", "-t", "-f ARCHIVE", "-C DIR", "-p", "-v", "-m", "-h", "-k", "-O",
+        "-z", "-j", "-J", "--zstd", "-a", "--auto-compress",
+        "--strip-components=N", "--transform=EXPR", "--one-top-level", "--numeric-owner", "--mtime=DATE",
+        "PAX headers (long paths, long linknames, mtime/size), GNU tar sparse & TAR_OPTIONS"
+      ]
+    },
+    "compressors": {
+      "gzip": ["-d", "-c", "-k", "-f", "-n", "-1..-9", "-t", "-l", "-r", "zcat", "gunzip", "zcmp", "zdiff", "zgrep"],
+      "xz": ["-d", "-c", "-k", "-f", "-T threads", "-0..-9", "-e", "-t", "--check=crc32|crc64|sha256", "xzcat", "unxz", "xzdec"],
+      "zstd": ["-d", "-c", "-k", "-f", "-T threads", "-1..-19", "--ultra", "--rm", "-q", "-t", "zstdcat", "unzstd"],
+      "lz4": ["-d", "-c", "-k", "-f", "-1..-12", "-B4..-B7", "-BD", "--rm", "-q", "lz4cat", "unlz4"]
+    },
+    "parser_generators": {
+      "bison": ["-d", "-y", "-o FILE", "--defines", "-p PREFIX", "-v", "-W", "-L c|c++|java", "%code", "%define api.*"],
+      "flex": ["-o FILE", "-P PREFIX", "--header-file", "-i", "-L", "-8", "-+", "--reentrant", "--bison-bridge"]
+    }
+  }
+}

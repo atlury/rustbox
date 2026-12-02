@@ -1,0 +1,4218 @@
+{
+  "chapters": [
+    {
+      "file": "V1_chap01.html",
+      "sections": [
+        {
+          "anchor": "tag_01_01",
+          "title": "1.1 Scope"
+        },
+        {
+          "anchor": "tag_01_02",
+          "title": "1.2 Word Usage"
+        },
+        {
+          "anchor": "tag_01_03",
+          "title": "1.3 Conformance"
+        },
+        {
+          "anchor": "tag_01_04",
+          "title": "1.4 Normative References"
+        },
+        {
+          "anchor": "tag_01_05",
+          "title": "1.5 Change History"
+        },
+        {
+          "anchor": "tag_01_06",
+          "title": "1.6 Terminology"
+        },
+        {
+          "anchor": "tag_01_06_01",
+          "title": "can"
+        },
+        {
+          "anchor": "tag_01_06_02",
+          "title": "implementation-defined"
+        },
+        {
+          "anchor": "tag_01_06_03",
+          "title": "legacy"
+        },
+        {
+          "anchor": "tag_01_06_04",
+          "title": "may"
+        },
+        {
+          "anchor": "tag_01_06_05",
+          "title": "shall"
+        },
+        {
+          "anchor": "tag_01_06_06",
+          "title": "should"
+        },
+        {
+          "anchor": "tag_01_06_07",
+          "title": "undefined"
+        },
+        {
+          "anchor": "tag_01_06_08",
+          "title": "unspecified"
+        },
+        {
+          "anchor": "tag_01_07",
+          "title": "1.7 Definitions and Concepts"
+        },
+        {
+          "anchor": "tag_01_08",
+          "title": "1.8 Portability"
+        },
+        {
+          "anchor": "tag_01_08_01",
+          "title": "1.8.1 Codes"
+        },
+        {
+          "anchor": "tag_01_08_02",
+          "title": "1.8.2 Margin Code Notation"
+        },
+        {
+          "anchor": "tag_01_08_02_01",
+          "title": "A Feature Dependent on One or Two Options"
+        },
+        {
+          "anchor": "tag_01_08_02_02",
+          "title": "A Feature Dependent on Either of the Options Denoted"
+        },
+        {
+          "anchor": "tag_01_08_02_03",
+          "title": "A Feature Dependent on More than Two Options"
+        },
+        {
+          "anchor": "tag_01_08_02_04",
+          "title": "Large Sections Dependent on an Option"
+        },
+        {
+          "anchor": "tag_01_08_03",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "1. Introduction"
+    },
+    {
+      "file": "V1_chap02.html",
+      "sections": [
+        {
+          "anchor": "tag_02_01",
+          "title": "2.1 Implementation Conformance"
+        },
+        {
+          "anchor": "tag_02_01_01",
+          "title": "2.1.1 Requirements"
+        },
+        {
+          "anchor": "tag_02_01_02",
+          "title": "2.1.2 Documentation"
+        },
+        {
+          "anchor": "tag_02_01_03",
+          "title": "2.1.3 POSIX Conformance"
+        },
+        {
+          "anchor": "tag_02_01_03_01",
+          "title": "2.1.3.1 POSIX System Interfaces"
+        },
+        {
+          "anchor": "tag_02_01_03_02",
+          "title": "2.1.3.2 POSIX Shell and Utilities"
+        },
+        {
+          "anchor": "tag_02_01_04",
+          "title": "2.1.4 XSI Conformance"
+        },
+        {
+          "anchor": "tag_02_01_04_01",
+          "title": "2.1.4.1 XSI System Interfaces"
+        },
+        {
+          "anchor": "tag_02_01_04_02",
+          "title": "2.1.4.2 XSI Shell and Utilities Conformance"
+        },
+        {
+          "anchor": "tag_02_01_05",
+          "title": "2.1.5 Option Groups"
+        },
+        {
+          "anchor": "tag_02_01_05_01",
+          "title": "2.1.5.1 Subprofiling Considerations"
+        },
+        {
+          "anchor": "tag_02_01_05_02",
+          "title": "2.1.5.2 XSI Option Groups"
+        },
+        {
+          "anchor": "tag_02_01_05_03",
+          "title": "Encryption"
+        },
+        {
+          "anchor": "tag_02_01_05_04",
+          "title": "Realtime"
+        },
+        {
+          "anchor": "tag_02_01_05_05",
+          "title": "Advanced Realtime"
+        },
+        {
+          "anchor": "tag_02_01_05_06",
+          "title": "Realtime Threads"
+        },
+        {
+          "anchor": "tag_02_01_05_07",
+          "title": "Advanced Realtime Threads"
+        },
+        {
+          "anchor": "tag_02_01_06",
+          "title": "2.1.6 Options"
+        },
+        {
+          "anchor": "tag_02_01_06_01",
+          "title": "2.1.6.1 System Interfaces"
+        },
+        {
+          "anchor": "tag_02_01_06_02",
+          "title": "2.1.6.2 Shell and Utilities"
+        },
+        {
+          "anchor": "tag_02_02",
+          "title": "2.2 Application Conformance"
+        },
+        {
+          "anchor": "tag_02_02_01",
+          "title": "2.2.1 Strictly Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_02_02_02",
+          "title": "2.2.2 Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_02_02_02_01",
+          "title": "2.2.2.1 ISO/IEC Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_02_02_02_02",
+          "title": "2.2.2.2 <National Body> Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_02_02_03",
+          "title": "2.2.3 Conforming POSIX Application Using Extensions"
+        },
+        {
+          "anchor": "tag_02_02_04",
+          "title": "2.2.4 Strictly Conforming XSI Application"
+        },
+        {
+          "anchor": "tag_02_02_05",
+          "title": "2.2.5 Conforming XSI Application Using Extensions"
+        },
+        {
+          "anchor": "tag_02_03",
+          "title": "2.3 Language-Dependent Services for the C Programming Language"
+        },
+        {
+          "anchor": "tag_02_04",
+          "title": "2.4 Other Language-Related Specifications"
+        },
+        {
+          "anchor": "tag_02_04_01",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "2. Conformance"
+    },
+    {
+      "file": "V1_chap03.html",
+      "sections": [
+        {
+          "anchor": "tag_03_01",
+          "title": "3.1 Abortive Release"
+        },
+        {
+          "anchor": "tag_03_02",
+          "title": "3.2 Absolute Pathname"
+        },
+        {
+          "anchor": "tag_03_03",
+          "title": "3.3 Access Mode"
+        },
+        {
+          "anchor": "tag_03_04",
+          "title": "3.4 Additional File Access Control Mechanism"
+        },
+        {
+          "anchor": "tag_03_05",
+          "title": "3.5 Address Space"
+        },
+        {
+          "anchor": "tag_03_06",
+          "title": "3.6 Advisory Information"
+        },
+        {
+          "anchor": "tag_03_07",
+          "title": "3.7 Affirmative Response"
+        },
+        {
+          "anchor": "tag_03_08",
+          "title": "3.8 Alert"
+        },
+        {
+          "anchor": "tag_03_09",
+          "title": "3.9 Alert Character (<alert>)"
+        },
+        {
+          "anchor": "tag_03_10",
+          "title": "3.10 Alias Name"
+        },
+        {
+          "anchor": "tag_03_11",
+          "title": "3.11 Alignment"
+        },
+        {
+          "anchor": "tag_03_12",
+          "title": "3.12 Alternate File Access Control Mechanism"
+        },
+        {
+          "anchor": "tag_03_13",
+          "title": "3.13 Alternate Signal Stack"
+        },
+        {
+          "anchor": "tag_03_14",
+          "title": "3.14 Ancillary Data"
+        },
+        {
+          "anchor": "tag_03_15",
+          "title": "3.15 Angle Brackets"
+        },
+        {
+          "anchor": "tag_03_16",
+          "title": "3.16 Anonymous Memory Object"
+        },
+        {
+          "anchor": "tag_03_17",
+          "title": "3.17 Apostrophe Character (<apostrophe>)"
+        },
+        {
+          "anchor": "tag_03_18",
+          "title": "3.18 Application"
+        },
+        {
+          "anchor": "tag_03_19",
+          "title": "3.19 Application Address"
+        },
+        {
+          "anchor": "tag_03_20",
+          "title": "3.20 Application Program Interface (API)"
+        },
+        {
+          "anchor": "tag_03_21",
+          "title": "3.21 Appropriate Privileges"
+        },
+        {
+          "anchor": "tag_03_22",
+          "title": "3.22 Argument"
+        },
+        {
+          "anchor": "tag_03_23",
+          "title": "3.23 Arm (a Timer)"
+        },
+        {
+          "anchor": "tag_03_24",
+          "title": "3.24 Asterisk Character (<asterisk>)"
+        },
+        {
+          "anchor": "tag_03_25",
+          "title": "3.25 Async-Cancel-Safe Function"
+        },
+        {
+          "anchor": "tag_03_26",
+          "title": "3.26 Asynchronous Events"
+        },
+        {
+          "anchor": "tag_03_27",
+          "title": "3.27 Asynchronous Input and Output"
+        },
+        {
+          "anchor": "tag_03_28",
+          "title": "3.28 Async-Signal-Safe Function"
+        },
+        {
+          "anchor": "tag_03_29",
+          "title": "3.29 Asynchronously-Generated Signal"
+        },
+        {
+          "anchor": "tag_03_30",
+          "title": "3.30 Asynchronous I/O Completion"
+        },
+        {
+          "anchor": "tag_03_31",
+          "title": "3.31 Asynchronous I/O Operation"
+        },
+        {
+          "anchor": "tag_03_32",
+          "title": "3.32 Atomic Operation"
+        },
+        {
+          "anchor": "tag_03_33",
+          "title": "3.33 Authentication"
+        },
+        {
+          "anchor": "tag_03_34",
+          "title": "3.34 Authorization"
+        },
+        {
+          "anchor": "tag_03_35",
+          "title": "3.35 Background Job"
+        },
+        {
+          "anchor": "tag_03_36",
+          "title": "3.36 Background Process"
+        },
+        {
+          "anchor": "tag_03_37",
+          "title": "3.37 Background Process Group"
+        },
+        {
+          "anchor": "tag_03_38",
+          "title": "3.38 Backquote Character"
+        },
+        {
+          "anchor": "tag_03_39",
+          "title": "3.39 Backslash Character (<backslash>)"
+        },
+        {
+          "anchor": "tag_03_40",
+          "title": "3.40 Backspace Character (<backspace>)"
+        },
+        {
+          "anchor": "tag_03_41",
+          "title": "3.41 Barrier"
+        },
+        {
+          "anchor": "tag_03_42",
+          "title": "3.42 Basename"
+        },
+        {
+          "anchor": "tag_03_43",
+          "title": "3.43 Basic Regular Expression (BRE)"
+        },
+        {
+          "anchor": "tag_03_44",
+          "title": "3.44 Bind"
+        },
+        {
+          "anchor": "tag_03_45",
+          "title": "3.45 Blank Character (<blank>)"
+        },
+        {
+          "anchor": "tag_03_46",
+          "title": "3.46 Blank Line"
+        },
+        {
+          "anchor": "tag_03_47",
+          "title": "3.47 Blocked Process (or Thread)"
+        },
+        {
+          "anchor": "tag_03_48",
+          "title": "3.48 Blocking"
+        },
+        {
+          "anchor": "tag_03_49",
+          "title": "3.49 Block-Mode Terminal"
+        },
+        {
+          "anchor": "tag_03_50",
+          "title": "3.50 Block Special File"
+        },
+        {
+          "anchor": "tag_03_51",
+          "title": "3.51 Braces"
+        },
+        {
+          "anchor": "tag_03_52",
+          "title": "3.52 Brackets"
+        },
+        {
+          "anchor": "tag_03_53",
+          "title": "3.53 Broadcast"
+        },
+        {
+          "anchor": "tag_03_54",
+          "title": "3.54 Built-In Utility (or Built-In)"
+        },
+        {
+          "anchor": "tag_03_55",
+          "title": "3.55 Byte"
+        },
+        {
+          "anchor": "tag_03_56",
+          "title": "3.56 Byte Input/Output Functions"
+        },
+        {
+          "anchor": "tag_03_57",
+          "title": "3.57 Carriage-Return Character (<carriage-return>)"
+        },
+        {
+          "anchor": "tag_03_58",
+          "title": "3.58 Character"
+        },
+        {
+          "anchor": "tag_03_59",
+          "title": "3.59 Character Array"
+        },
+        {
+          "anchor": "tag_03_60",
+          "title": "3.60 Character Class"
+        },
+        {
+          "anchor": "tag_03_61",
+          "title": "3.61 Character Set"
+        },
+        {
+          "anchor": "tag_03_62",
+          "title": "3.62 Character Special File"
+        },
+        {
+          "anchor": "tag_03_63",
+          "title": "3.63 Character String"
+        },
+        {
+          "anchor": "tag_03_64",
+          "title": "3.64 Child Process"
+        },
+        {
+          "anchor": "tag_03_65",
+          "title": "3.65 Circumflex Character (<circumflex>)"
+        },
+        {
+          "anchor": "tag_03_66",
+          "title": "3.66 Clock"
+        },
+        {
+          "anchor": "tag_03_67",
+          "title": "3.67 Clock Jump"
+        },
+        {
+          "anchor": "tag_03_68",
+          "title": "3.68 Clock Tick"
+        },
+        {
+          "anchor": "tag_03_69",
+          "title": "3.69 Code Block"
+        },
+        {
+          "anchor": "tag_03_70",
+          "title": "3.70 Coded Character Set"
+        },
+        {
+          "anchor": "tag_03_71",
+          "title": "3.71 Codeset"
+        },
+        {
+          "anchor": "tag_03_72",
+          "title": "3.72 Collating Element"
+        },
+        {
+          "anchor": "tag_03_73",
+          "title": "3.73 Collation"
+        },
+        {
+          "anchor": "tag_03_74",
+          "title": "3.74 Collation Sequence"
+        },
+        {
+          "anchor": "tag_03_75",
+          "title": "3.75 Column Position"
+        },
+        {
+          "anchor": "tag_03_76",
+          "title": "3.76 Command"
+        },
+        {
+          "anchor": "tag_03_77",
+          "title": "3.77 Command Language Interpreter"
+        },
+        {
+          "anchor": "tag_03_78",
+          "title": "3.78 Composite Graphic Symbol"
+        },
+        {
+          "anchor": "tag_03_79",
+          "title": "3.79 Condition Variable"
+        },
+        {
+          "anchor": "tag_03_80",
+          "title": "3.80 Connected Socket"
+        },
+        {
+          "anchor": "tag_03_81",
+          "title": "3.81 Connection"
+        },
+        {
+          "anchor": "tag_03_82",
+          "title": "3.82 Connection Mode"
+        },
+        {
+          "anchor": "tag_03_83",
+          "title": "3.83 Connectionless Mode"
+        },
+        {
+          "anchor": "tag_03_84",
+          "title": "3.84 Control Character"
+        },
+        {
+          "anchor": "tag_03_85",
+          "title": "3.85 Control Operator"
+        },
+        {
+          "anchor": "tag_03_86",
+          "title": "3.86 Controlling Process"
+        },
+        {
+          "anchor": "tag_03_87",
+          "title": "3.87 Controlling Terminal"
+        },
+        {
+          "anchor": "tag_03_88",
+          "title": "3.88 Conversion Descriptor"
+        },
+        {
+          "anchor": "tag_03_89",
+          "title": "3.89 Core Image"
+        },
+        {
+          "anchor": "tag_03_90",
+          "title": "3.90 CPU Time (Execution Time)"
+        },
+        {
+          "anchor": "tag_03_91",
+          "title": "3.91 CPU-Time Clock"
+        },
+        {
+          "anchor": "tag_03_92",
+          "title": "3.92 CPU-Time Timer"
+        },
+        {
+          "anchor": "tag_03_93",
+          "title": "3.93 Current Job"
+        },
+        {
+          "anchor": "tag_03_94",
+          "title": "3.94 Current Working Directory"
+        },
+        {
+          "anchor": "tag_03_95",
+          "title": "3.95 Cursor Position"
+        },
+        {
+          "anchor": "tag_03_96",
+          "title": "3.96 Datagram"
+        },
+        {
+          "anchor": "tag_03_97",
+          "title": "3.97 Data Race"
+        },
+        {
+          "anchor": "tag_03_98",
+          "title": "3.98 Data Segment"
+        },
+        {
+          "anchor": "tag_03_99",
+          "title": "3.99 Decimal-Point Character"
+        },
+        {
+          "anchor": "tag_03_100",
+          "title": "3.100 Declaration Utility"
+        },
+        {
+          "anchor": "tag_03_101",
+          "title": "3.101 Device"
+        },
+        {
+          "anchor": "tag_03_102",
+          "title": "3.102 Device ID"
+        },
+        {
+          "anchor": "tag_03_103",
+          "title": "3.103 Directory"
+        },
+        {
+          "anchor": "tag_03_104",
+          "title": "3.104 Directory Entry (or Hard Link)"
+        },
+        {
+          "anchor": "tag_03_105",
+          "title": "3.105 Directory Stream"
+        },
+        {
+          "anchor": "tag_03_106",
+          "title": "3.106 Disarm (a Timer)"
+        },
+        {
+          "anchor": "tag_03_107",
+          "title": "3.107 Display"
+        },
+        {
+          "anchor": "tag_03_108",
+          "title": "3.108 Display Line"
+        },
+        {
+          "anchor": "tag_03_109",
+          "title": "3.109 Dollar-Sign Character (<dollar-sign>)"
+        },
+        {
+          "anchor": "tag_03_110",
+          "title": "3.110 Dot"
+        },
+        {
+          "anchor": "tag_03_111",
+          "title": "3.111 Dot-Dot"
+        },
+        {
+          "anchor": "tag_03_112",
+          "title": "3.112 Dot-Po File"
+        },
+        {
+          "anchor": "tag_03_113",
+          "title": "3.113 Double-Quote Character"
+        },
+        {
+          "anchor": "tag_03_114",
+          "title": "3.114 Downshifting"
+        },
+        {
+          "anchor": "tag_03_115",
+          "title": "3.115 Driver"
+        },
+        {
+          "anchor": "tag_03_116",
+          "title": "3.116 Effective Group ID"
+        },
+        {
+          "anchor": "tag_03_117",
+          "title": "3.117 Effective User ID"
+        },
+        {
+          "anchor": "tag_03_118",
+          "title": "3.118 Eight-Bit Transparency"
+        },
+        {
+          "anchor": "tag_03_119",
+          "title": "3.119 Empty Directory"
+        },
+        {
+          "anchor": "tag_03_120",
+          "title": "3.120 Empty Line"
+        },
+        {
+          "anchor": "tag_03_121",
+          "title": "3.121 Empty String (or Null String)"
+        },
+        {
+          "anchor": "tag_03_122",
+          "title": "3.122 Empty Wide-Character String"
+        },
+        {
+          "anchor": "tag_03_123",
+          "title": "3.123 Encoding Rule"
+        },
+        {
+          "anchor": "tag_03_124",
+          "title": "3.124 Entire Regular Expression"
+        },
+        {
+          "anchor": "tag_03_125",
+          "title": "3.125 Epoch"
+        },
+        {
+          "anchor": "tag_03_126",
+          "title": "3.126 Equivalence Class"
+        },
+        {
+          "anchor": "tag_03_127",
+          "title": "3.127 Era"
+        },
+        {
+          "anchor": "tag_03_128",
+          "title": "3.128 Event Management"
+        },
+        {
+          "anchor": "tag_03_129",
+          "title": "3.129 Executable File"
+        },
+        {
+          "anchor": "tag_03_130",
+          "title": "3.130 Execute"
+        },
+        {
+          "anchor": "tag_03_131",
+          "title": "3.131 Execution Time"
+        },
+        {
+          "anchor": "tag_03_132",
+          "title": "3.132 Execution Time Monitoring"
+        },
+        {
+          "anchor": "tag_03_133",
+          "title": "3.133 Expand"
+        },
+        {
+          "anchor": "tag_03_134",
+          "title": "3.134 Extended Regular Expression (ERE)"
+        },
+        {
+          "anchor": "tag_03_135",
+          "title": "3.135 Extended Security Controls"
+        },
+        {
+          "anchor": "tag_03_136",
+          "title": "3.136 Feature Test Macro"
+        },
+        {
+          "anchor": "tag_03_137",
+          "title": "3.137 Field"
+        },
+        {
+          "anchor": "tag_03_138",
+          "title": "3.138 FIFO Special File (or FIFO)"
+        },
+        {
+          "anchor": "tag_03_139",
+          "title": "3.139 File"
+        },
+        {
+          "anchor": "tag_03_140",
+          "title": "3.140 File Description"
+        },
+        {
+          "anchor": "tag_03_141",
+          "title": "3.141 File Descriptor"
+        },
+        {
+          "anchor": "tag_03_142",
+          "title": "3.142 File Group Class"
+        },
+        {
+          "anchor": "tag_03_143",
+          "title": "3.143 File Lock"
+        },
+        {
+          "anchor": "tag_03_144",
+          "title": "3.144 File Mode"
+        },
+        {
+          "anchor": "tag_03_145",
+          "title": "3.145 File Mode Bits"
+        },
+        {
+          "anchor": "tag_03_146",
+          "title": "3.146 Filename"
+        },
+        {
+          "anchor": "tag_03_147",
+          "title": "3.147 Filename String"
+        },
+        {
+          "anchor": "tag_03_148",
+          "title": "3.148 File Offset"
+        },
+        {
+          "anchor": "tag_03_149",
+          "title": "3.149 File Other Class"
+        },
+        {
+          "anchor": "tag_03_150",
+          "title": "3.150 File Owner Class"
+        },
+        {
+          "anchor": "tag_03_151",
+          "title": "3.151 File Permission Bits"
+        },
+        {
+          "anchor": "tag_03_152",
+          "title": "3.152 File Serial Number"
+        },
+        {
+          "anchor": "tag_03_153",
+          "title": "3.153 File System"
+        },
+        {
+          "anchor": "tag_03_154",
+          "title": "3.154 File Type"
+        },
+        {
+          "anchor": "tag_03_155",
+          "title": "3.155 Filter"
+        },
+        {
+          "anchor": "tag_03_156",
+          "title": "3.156 First Open (of a File)"
+        },
+        {
+          "anchor": "tag_03_157",
+          "title": "3.157 Flow Control"
+        },
+        {
+          "anchor": "tag_03_158",
+          "title": "3.158 Foreground Job"
+        },
+        {
+          "anchor": "tag_03_159",
+          "title": "3.159 Foreground Process"
+        },
+        {
+          "anchor": "tag_03_160",
+          "title": "3.160 Foreground Process Group"
+        },
+        {
+          "anchor": "tag_03_161",
+          "title": "3.161 Foreground Process Group ID"
+        },
+        {
+          "anchor": "tag_03_162",
+          "title": "3.162 Form-Feed Character (<form-feed>)"
+        },
+        {
+          "anchor": "tag_03_163",
+          "title": "3.163 Graphic Character"
+        },
+        {
+          "anchor": "tag_03_164",
+          "title": "3.164 Group Database"
+        },
+        {
+          "anchor": "tag_03_165",
+          "title": "3.165 Group ID"
+        },
+        {
+          "anchor": "tag_03_166",
+          "title": "3.166 Group Name"
+        },
+        {
+          "anchor": "tag_03_167",
+          "title": "3.167 Hard Limit"
+        },
+        {
+          "anchor": "tag_03_168",
+          "title": "3.168 Hard Link"
+        },
+        {
+          "anchor": "tag_03_169",
+          "title": "3.169 Hole"
+        },
+        {
+          "anchor": "tag_03_170",
+          "title": "3.170 Home Directory"
+        },
+        {
+          "anchor": "tag_03_171",
+          "title": "3.171 Host Byte Order"
+        },
+        {
+          "anchor": "tag_03_172",
+          "title": "3.172 Incomplete Line"
+        },
+        {
+          "anchor": "tag_03_173",
+          "title": "3.173 Inf"
+        },
+        {
+          "anchor": "tag_03_174",
+          "title": "3.174 Interactive Device"
+        },
+        {
+          "anchor": "tag_03_175",
+          "title": "3.175 Interactive Shell"
+        },
+        {
+          "anchor": "tag_03_176",
+          "title": "3.176 Internationalization"
+        },
+        {
+          "anchor": "tag_03_177",
+          "title": "3.177 Interprocess Communication"
+        },
+        {
+          "anchor": "tag_03_178",
+          "title": "3.178 Intrinsic Utility"
+        },
+        {
+          "anchor": "tag_03_179",
+          "title": "3.179 Invoke"
+        },
+        {
+          "anchor": "tag_03_180",
+          "title": "3.180 Job"
+        },
+        {
+          "anchor": "tag_03_181",
+          "title": "3.181 Job Control"
+        },
+        {
+          "anchor": "tag_03_182",
+          "title": "3.182 Job ID"
+        },
+        {
+          "anchor": "tag_03_183",
+          "title": "3.183 Joinable Thread"
+        },
+        {
+          "anchor": "tag_03_184",
+          "title": "3.184 Last Close (of a File)"
+        },
+        {
+          "anchor": "tag_03_185",
+          "title": "3.185 Line"
+        },
+        {
+          "anchor": "tag_03_186",
+          "title": "3.186 Linger"
+        },
+        {
+          "anchor": "tag_03_187",
+          "title": "3.187 Link"
+        },
+        {
+          "anchor": "tag_03_188",
+          "title": "3.188 Link Count"
+        },
+        {
+          "anchor": "tag_03_189",
+          "title": "3.189 Live Process"
+        },
+        {
+          "anchor": "tag_03_190",
+          "title": "3.190 Live Thread"
+        },
+        {
+          "anchor": "tag_03_191",
+          "title": "3.191 Local Customs"
+        },
+        {
+          "anchor": "tag_03_192",
+          "title": "3.192 Local Interprocess Communication (Local IPC)"
+        },
+        {
+          "anchor": "tag_03_193",
+          "title": "3.193 Locale"
+        },
+        {
+          "anchor": "tag_03_194",
+          "title": "3.194 Localization"
+        },
+        {
+          "anchor": "tag_03_195",
+          "title": "3.195 Lock-Free Operation"
+        },
+        {
+          "anchor": "tag_03_196",
+          "title": "3.196 Login"
+        },
+        {
+          "anchor": "tag_03_197",
+          "title": "3.197 Login Name"
+        },
+        {
+          "anchor": "tag_03_198",
+          "title": "3.198 Map"
+        },
+        {
+          "anchor": "tag_03_199",
+          "title": "3.199 Matched"
+        },
+        {
+          "anchor": "tag_03_200",
+          "title": "3.200 Memory Mapped Files"
+        },
+        {
+          "anchor": "tag_03_201",
+          "title": "3.201 Memory Object"
+        },
+        {
+          "anchor": "tag_03_202",
+          "title": "3.202 Memory-Resident"
+        },
+        {
+          "anchor": "tag_03_203",
+          "title": "3.203 Message"
+        },
+        {
+          "anchor": "tag_03_204",
+          "title": "3.204 Message Catalog"
+        },
+        {
+          "anchor": "tag_03_205",
+          "title": "3.205 Message Catalog Descriptor"
+        },
+        {
+          "anchor": "tag_03_206",
+          "title": "3.206 Message Queue"
+        },
+        {
+          "anchor": "tag_03_207",
+          "title": "3.207 Messages Object"
+        },
+        {
+          "anchor": "tag_03_208",
+          "title": "3.208 Mode"
+        },
+        {
+          "anchor": "tag_03_209",
+          "title": "3.209 Monotonic Clock"
+        },
+        {
+          "anchor": "tag_03_210",
+          "title": "3.210 Mount Point"
+        },
+        {
+          "anchor": "tag_03_211",
+          "title": "3.211 Multi-Character Collating Element"
+        },
+        {
+          "anchor": "tag_03_212",
+          "title": "3.212 Multi-Threaded Library"
+        },
+        {
+          "anchor": "tag_03_213",
+          "title": "3.213 Multi-Threaded Process"
+        },
+        {
+          "anchor": "tag_03_214",
+          "title": "3.214 Multi-Threaded Program"
+        },
+        {
+          "anchor": "tag_03_215",
+          "title": "3.215 Mutex"
+        },
+        {
+          "anchor": "tag_03_216",
+          "title": "3.216 Name"
+        },
+        {
+          "anchor": "tag_03_217",
+          "title": "3.217 NaN (Not a Number)"
+        },
+        {
+          "anchor": "tag_03_218",
+          "title": "3.218 Native Language"
+        },
+        {
+          "anchor": "tag_03_219",
+          "title": "3.219 Negative"
+        },
+        {
+          "anchor": "tag_03_220",
+          "title": "3.220 Negative Response"
+        },
+        {
+          "anchor": "tag_03_221",
+          "title": "3.221 Network"
+        },
+        {
+          "anchor": "tag_03_222",
+          "title": "3.222 Network Address"
+        },
+        {
+          "anchor": "tag_03_223",
+          "title": "3.223 Network Byte Order"
+        },
+        {
+          "anchor": "tag_03_224",
+          "title": "3.224 Newline Character (<newline>)"
+        },
+        {
+          "anchor": "tag_03_225",
+          "title": "3.225 Nice Value"
+        },
+        {
+          "anchor": "tag_03_226",
+          "title": "3.226 Non-Blocking"
+        },
+        {
+          "anchor": "tag_03_227",
+          "title": "3.227 Non-Spacing Characters"
+        },
+        {
+          "anchor": "tag_03_228",
+          "title": "3.228 NUL"
+        },
+        {
+          "anchor": "tag_03_229",
+          "title": "3.229 Null Byte"
+        },
+        {
+          "anchor": "tag_03_230",
+          "title": "3.230 Null Pointer"
+        },
+        {
+          "anchor": "tag_03_231",
+          "title": "3.231 Null String"
+        },
+        {
+          "anchor": "tag_03_232",
+          "title": "3.232 Null Terminator"
+        },
+        {
+          "anchor": "tag_03_233",
+          "title": "3.233 Null Wide-Character Code"
+        },
+        {
+          "anchor": "tag_03_234",
+          "title": "3.234 Number-Sign Character (<number-sign>)"
+        },
+        {
+          "anchor": "tag_03_235",
+          "title": "3.235 Object File"
+        },
+        {
+          "anchor": "tag_03_236",
+          "title": "3.236 Octet"
+        },
+        {
+          "anchor": "tag_03_237",
+          "title": "3.237 OFD-Owned File Lock"
+        },
+        {
+          "anchor": "tag_03_238",
+          "title": "3.238 Offset Maximum"
+        },
+        {
+          "anchor": "tag_03_239",
+          "title": "3.239 Opaque Address"
+        },
+        {
+          "anchor": "tag_03_240",
+          "title": "3.240 Open File"
+        },
+        {
+          "anchor": "tag_03_241",
+          "title": "3.241 Open File Description"
+        },
+        {
+          "anchor": "tag_03_242",
+          "title": "3.242 Operand"
+        },
+        {
+          "anchor": "tag_03_243",
+          "title": "3.243 Operator"
+        },
+        {
+          "anchor": "tag_03_244",
+          "title": "3.244 Option"
+        },
+        {
+          "anchor": "tag_03_245",
+          "title": "3.245 Option-Argument"
+        },
+        {
+          "anchor": "tag_03_246",
+          "title": "3.246 Orientation"
+        },
+        {
+          "anchor": "tag_03_247",
+          "title": "3.247 Orphaned Process Group"
+        },
+        {
+          "anchor": "tag_03_248",
+          "title": "3.248 Page"
+        },
+        {
+          "anchor": "tag_03_249",
+          "title": "3.249 Page Size"
+        },
+        {
+          "anchor": "tag_03_250",
+          "title": "3.250 Parameter"
+        },
+        {
+          "anchor": "tag_03_251",
+          "title": "3.251 Parent Directory"
+        },
+        {
+          "anchor": "tag_03_252",
+          "title": "3.252 Parent Process"
+        },
+        {
+          "anchor": "tag_03_253",
+          "title": "3.253 Parent Process ID"
+        },
+        {
+          "anchor": "tag_03_254",
+          "title": "3.254 Pathname"
+        },
+        {
+          "anchor": "tag_03_255",
+          "title": "3.255 Pathname Component"
+        },
+        {
+          "anchor": "tag_03_256",
+          "title": "3.256 Path Prefix"
+        },
+        {
+          "anchor": "tag_03_257",
+          "title": "3.257 Pattern"
+        },
+        {
+          "anchor": "tag_03_258",
+          "title": "3.258 Period Character (<period>)"
+        },
+        {
+          "anchor": "tag_03_259",
+          "title": "3.259 Permissions"
+        },
+        {
+          "anchor": "tag_03_260",
+          "title": "3.260 Persistence"
+        },
+        {
+          "anchor": "tag_03_261",
+          "title": "3.261 Pipe"
+        },
+        {
+          "anchor": "tag_03_262",
+          "title": "3.262 Polling"
+        },
+        {
+          "anchor": "tag_03_263",
+          "title": "3.263 Portable Character Set"
+        },
+        {
+          "anchor": "tag_03_264",
+          "title": "3.264 Portable Filename"
+        },
+        {
+          "anchor": "tag_03_265",
+          "title": "3.265 Portable Filename Character Set"
+        },
+        {
+          "anchor": "tag_03_266",
+          "title": "3.266 Portable Messages Object Source File (or Dot-Po File)"
+        },
+        {
+          "anchor": "tag_03_267",
+          "title": "3.267 Positional Parameter"
+        },
+        {
+          "anchor": "tag_03_268",
+          "title": "3.268 Positive"
+        },
+        {
+          "anchor": "tag_03_269",
+          "title": "3.269 Preallocation"
+        },
+        {
+          "anchor": "tag_03_270",
+          "title": "3.270 Preempted Process (or Thread)"
+        },
+        {
+          "anchor": "tag_03_271",
+          "title": "3.271 Previous Job"
+        },
+        {
+          "anchor": "tag_03_272",
+          "title": "3.272 Printable Character"
+        },
+        {
+          "anchor": "tag_03_273",
+          "title": "3.273 Printable File"
+        },
+        {
+          "anchor": "tag_03_274",
+          "title": "3.274 Priority"
+        },
+        {
+          "anchor": "tag_03_275",
+          "title": "3.275 Priority Inversion"
+        },
+        {
+          "anchor": "tag_03_276",
+          "title": "3.276 Priority Scheduling"
+        },
+        {
+          "anchor": "tag_03_277",
+          "title": "3.277 Priority-Based Scheduling"
+        },
+        {
+          "anchor": "tag_03_278",
+          "title": "3.278 Privilege"
+        },
+        {
+          "anchor": "tag_03_279",
+          "title": "3.279 Process"
+        },
+        {
+          "anchor": "tag_03_280",
+          "title": "3.280 Process Group"
+        },
+        {
+          "anchor": "tag_03_281",
+          "title": "3.281 Process Group ID"
+        },
+        {
+          "anchor": "tag_03_282",
+          "title": "3.282 Process Group Leader"
+        },
+        {
+          "anchor": "tag_03_283",
+          "title": "3.283 Process Group Lifetime"
+        },
+        {
+          "anchor": "tag_03_284",
+          "title": "3.284 Process ID"
+        },
+        {
+          "anchor": "tag_03_285",
+          "title": "3.285 Process Lifetime"
+        },
+        {
+          "anchor": "tag_03_286",
+          "title": "3.286 Process Memory Locking"
+        },
+        {
+          "anchor": "tag_03_287",
+          "title": "3.287 Process Termination"
+        },
+        {
+          "anchor": "tag_03_288",
+          "title": "3.288 Process Virtual Time"
+        },
+        {
+          "anchor": "tag_03_289",
+          "title": "3.289 Process-Owned File Lock"
+        },
+        {
+          "anchor": "tag_03_290",
+          "title": "3.290 Process-To-Process Communication"
+        },
+        {
+          "anchor": "tag_03_291",
+          "title": "3.291 Program"
+        },
+        {
+          "anchor": "tag_03_292",
+          "title": "3.292 Protocol"
+        },
+        {
+          "anchor": "tag_03_293",
+          "title": "3.293 Pseudo-Terminal"
+        },
+        {
+          "anchor": "tag_03_294",
+          "title": "3.294 Radix Character (or Decimal-Point Character)"
+        },
+        {
+          "anchor": "tag_03_295",
+          "title": "3.295 Read-Only File System"
+        },
+        {
+          "anchor": "tag_03_296",
+          "title": "3.296 Read-Write Lock"
+        },
+        {
+          "anchor": "tag_03_297",
+          "title": "3.297 Real Group ID"
+        },
+        {
+          "anchor": "tag_03_298",
+          "title": "3.298 Real Time"
+        },
+        {
+          "anchor": "tag_03_299",
+          "title": "3.299 Realtime Signal Extension"
+        },
+        {
+          "anchor": "tag_03_300",
+          "title": "3.300 Real User ID"
+        },
+        {
+          "anchor": "tag_03_301",
+          "title": "3.301 Record"
+        },
+        {
+          "anchor": "tag_03_302",
+          "title": "3.302 Record Lock"
+        },
+        {
+          "anchor": "tag_03_303",
+          "title": "3.303 Redirection"
+        },
+        {
+          "anchor": "tag_03_304",
+          "title": "3.304 Redirection Operator"
+        },
+        {
+          "anchor": "tag_03_305",
+          "title": "3.305 Referenced Shared Memory Object"
+        },
+        {
+          "anchor": "tag_03_306",
+          "title": "3.306 Refresh"
+        },
+        {
+          "anchor": "tag_03_307",
+          "title": "3.307 Regular Built-In Utility (or Regular Built-In)"
+        },
+        {
+          "anchor": "tag_03_308",
+          "title": "3.308 Regular Expression"
+        },
+        {
+          "anchor": "tag_03_309",
+          "title": "3.309 Region"
+        },
+        {
+          "anchor": "tag_03_310",
+          "title": "3.310 Regular File"
+        },
+        {
+          "anchor": "tag_03_311",
+          "title": "3.311 Relative Pathname"
+        },
+        {
+          "anchor": "tag_03_312",
+          "title": "3.312 Relocatable File"
+        },
+        {
+          "anchor": "tag_03_313",
+          "title": "3.313 Relocation"
+        },
+        {
+          "anchor": "tag_03_314",
+          "title": "3.314 (Time) Resolution"
+        },
+        {
+          "anchor": "tag_03_315",
+          "title": "3.315 Robust Mutex"
+        },
+        {
+          "anchor": "tag_03_316",
+          "title": "3.316 Root Directory"
+        },
+        {
+          "anchor": "tag_03_317",
+          "title": "3.317 Runnable Process (or Thread)"
+        },
+        {
+          "anchor": "tag_03_318",
+          "title": "3.318 Running Process (or Thread)"
+        },
+        {
+          "anchor": "tag_03_319",
+          "title": "3.319 Saved Resource Limits"
+        },
+        {
+          "anchor": "tag_03_320",
+          "title": "3.320 Saved Set-Group-ID"
+        },
+        {
+          "anchor": "tag_03_321",
+          "title": "3.321 Saved Set-User-ID"
+        },
+        {
+          "anchor": "tag_03_322",
+          "title": "3.322 Scheduling"
+        },
+        {
+          "anchor": "tag_03_323",
+          "title": "3.323 Scheduling Allocation Domain"
+        },
+        {
+          "anchor": "tag_03_324",
+          "title": "3.324 Scheduling Contention Scope"
+        },
+        {
+          "anchor": "tag_03_325",
+          "title": "3.325 Scheduling Policy"
+        },
+        {
+          "anchor": "tag_03_326",
+          "title": "3.326 Screen"
+        },
+        {
+          "anchor": "tag_03_327",
+          "title": "3.327 Scroll"
+        },
+        {
+          "anchor": "tag_03_328",
+          "title": "3.328 Semaphore"
+        },
+        {
+          "anchor": "tag_03_329",
+          "title": "3.329 Session"
+        },
+        {
+          "anchor": "tag_03_330",
+          "title": "3.330 Session Leader"
+        },
+        {
+          "anchor": "tag_03_331",
+          "title": "3.331 Session Lifetime"
+        },
+        {
+          "anchor": "tag_03_332",
+          "title": "3.332 Shared Memory Object"
+        },
+        {
+          "anchor": "tag_03_333",
+          "title": "3.333 Shell"
+        },
+        {
+          "anchor": "tag_03_334",
+          "title": "3.334 Shell, the"
+        },
+        {
+          "anchor": "tag_03_335",
+          "title": "3.335 Shell Script"
+        },
+        {
+          "anchor": "tag_03_336",
+          "title": "3.336 Signal"
+        },
+        {
+          "anchor": "tag_03_337",
+          "title": "3.337 Signal Stack"
+        },
+        {
+          "anchor": "tag_03_338",
+          "title": "3.338 Single-Quote Character"
+        },
+        {
+          "anchor": "tag_03_339",
+          "title": "3.339 Single-Threaded Process"
+        },
+        {
+          "anchor": "tag_03_340",
+          "title": "3.340 Single-Threaded Program"
+        },
+        {
+          "anchor": "tag_03_341",
+          "title": "3.341 Slash Character (<slash>)"
+        },
+        {
+          "anchor": "tag_03_342",
+          "title": "3.342 Socket"
+        },
+        {
+          "anchor": "tag_03_343",
+          "title": "3.343 Socket Address"
+        },
+        {
+          "anchor": "tag_03_344",
+          "title": "3.344 Soft Limit"
+        },
+        {
+          "anchor": "tag_03_345",
+          "title": "3.345 Source Code"
+        },
+        {
+          "anchor": "tag_03_346",
+          "title": "3.346 Space Character (<space>)"
+        },
+        {
+          "anchor": "tag_03_347",
+          "title": "3.347 Sparse File"
+        },
+        {
+          "anchor": "tag_03_348",
+          "title": "3.348 Spawn"
+        },
+        {
+          "anchor": "tag_03_349",
+          "title": "3.349 Special Built-In Utility (or Special Built-In)"
+        },
+        {
+          "anchor": "tag_03_350",
+          "title": "3.350 Special Parameter"
+        },
+        {
+          "anchor": "tag_03_351",
+          "title": "3.351 Spin Lock"
+        },
+        {
+          "anchor": "tag_03_352",
+          "title": "3.352 Sporadic Server"
+        },
+        {
+          "anchor": "tag_03_353",
+          "title": "3.353 Standard Error"
+        },
+        {
+          "anchor": "tag_03_354",
+          "title": "3.354 Standard Input"
+        },
+        {
+          "anchor": "tag_03_355",
+          "title": "3.355 Standard Output"
+        },
+        {
+          "anchor": "tag_03_356",
+          "title": "3.356 Standard Utilities"
+        },
+        {
+          "anchor": "tag_03_357",
+          "title": "3.357 Stream"
+        },
+        {
+          "anchor": "tag_03_358",
+          "title": "3.358 String"
+        },
+        {
+          "anchor": "tag_03_359",
+          "title": "3.359 Subshell"
+        },
+        {
+          "anchor": "tag_03_360",
+          "title": "3.360 Successfully Transferred"
+        },
+        {
+          "anchor": "tag_03_361",
+          "title": "3.361 Supplementary Group ID"
+        },
+        {
+          "anchor": "tag_03_362",
+          "title": "3.362 Suspended Job"
+        },
+        {
+          "anchor": "tag_03_363",
+          "title": "3.363 Symbolic Constant"
+        },
+        {
+          "anchor": "tag_03_364",
+          "title": "3.364 Symbolic Link"
+        },
+        {
+          "anchor": "tag_03_365",
+          "title": "3.365 Synchronization Operation"
+        },
+        {
+          "anchor": "tag_03_366",
+          "title": "3.366 Synchronized Input and Output"
+        },
+        {
+          "anchor": "tag_03_367",
+          "title": "3.367 Synchronized I/O Completion"
+        },
+        {
+          "anchor": "tag_03_368",
+          "title": "3.368 Synchronized I/O Data Integrity Completion"
+        },
+        {
+          "anchor": "tag_03_369",
+          "title": "3.369 Synchronized I/O File Integrity Completion"
+        },
+        {
+          "anchor": "tag_03_370",
+          "title": "3.370 Synchronized I/O Operation"
+        },
+        {
+          "anchor": "tag_03_371",
+          "title": "3.371 Synchronous I/O Operation"
+        },
+        {
+          "anchor": "tag_03_372",
+          "title": "3.372 Synchronously-Generated Signal"
+        },
+        {
+          "anchor": "tag_03_373",
+          "title": "3.373 System"
+        },
+        {
+          "anchor": "tag_03_374",
+          "title": "3.374 System Boot"
+        },
+        {
+          "anchor": "tag_03_375",
+          "title": "3.375 System Clock"
+        },
+        {
+          "anchor": "tag_03_376",
+          "title": "3.376 System Console"
+        },
+        {
+          "anchor": "tag_03_377",
+          "title": "3.377 System Crash"
+        },
+        {
+          "anchor": "tag_03_378",
+          "title": "3.378 System Databases"
+        },
+        {
+          "anchor": "tag_03_379",
+          "title": "3.379 System Documentation"
+        },
+        {
+          "anchor": "tag_03_380",
+          "title": "3.380 System Process"
+        },
+        {
+          "anchor": "tag_03_381",
+          "title": "3.381 System Reboot"
+        },
+        {
+          "anchor": "tag_03_382",
+          "title": "3.382 System-Wide"
+        },
+        {
+          "anchor": "tag_03_383",
+          "title": "3.383 Tab Character (<tab>)"
+        },
+        {
+          "anchor": "tag_03_384",
+          "title": "3.384 Terminal (or Terminal Device)"
+        },
+        {
+          "anchor": "tag_03_385",
+          "title": "3.385 Text Column"
+        },
+        {
+          "anchor": "tag_03_386",
+          "title": "3.386 Text Domain"
+        },
+        {
+          "anchor": "tag_03_387",
+          "title": "3.387 Text File"
+        },
+        {
+          "anchor": "tag_03_388",
+          "title": "3.388 Thread"
+        },
+        {
+          "anchor": "tag_03_389",
+          "title": "3.389 Thread ID"
+        },
+        {
+          "anchor": "tag_03_390",
+          "title": "3.390 Thread Lifetime"
+        },
+        {
+          "anchor": "tag_03_391",
+          "title": "3.391 Thread List"
+        },
+        {
+          "anchor": "tag_03_392",
+          "title": "3.392 Thread Termination"
+        },
+        {
+          "anchor": "tag_03_393",
+          "title": "3.393 Thread-Safe"
+        },
+        {
+          "anchor": "tag_03_394",
+          "title": "3.394 Thread-Specific Data Key"
+        },
+        {
+          "anchor": "tag_03_395",
+          "title": "3.395 Tilde Character (<tilde>)"
+        },
+        {
+          "anchor": "tag_03_396",
+          "title": "3.396 Timeouts"
+        },
+        {
+          "anchor": "tag_03_397",
+          "title": "3.397 Timer"
+        },
+        {
+          "anchor": "tag_03_398",
+          "title": "3.398 Timer Overrun"
+        },
+        {
+          "anchor": "tag_03_399",
+          "title": "3.399 Token"
+        },
+        {
+          "anchor": "tag_03_400",
+          "title": "3.400 Typed Memory Name Space"
+        },
+        {
+          "anchor": "tag_03_401",
+          "title": "3.401 Typed Memory Object"
+        },
+        {
+          "anchor": "tag_03_402",
+          "title": "3.402 Typed Memory Pool"
+        },
+        {
+          "anchor": "tag_03_403",
+          "title": "3.403 Typed Memory Port"
+        },
+        {
+          "anchor": "tag_03_404",
+          "title": "3.404 Unbind"
+        },
+        {
+          "anchor": "tag_03_405",
+          "title": "3.405 Unit Data"
+        },
+        {
+          "anchor": "tag_03_406",
+          "title": "3.406 Upshifting"
+        },
+        {
+          "anchor": "tag_03_407",
+          "title": "3.407 User Database"
+        },
+        {
+          "anchor": "tag_03_408",
+          "title": "3.408 User ID"
+        },
+        {
+          "anchor": "tag_03_409",
+          "title": "3.409 User Name"
+        },
+        {
+          "anchor": "tag_03_410",
+          "title": "3.410 Utility"
+        },
+        {
+          "anchor": "tag_03_411",
+          "title": "3.411 Variable"
+        },
+        {
+          "anchor": "tag_03_412",
+          "title": "3.412 Vertical-Tab Character (<vertical-tab>)"
+        },
+        {
+          "anchor": "tag_03_413",
+          "title": "3.413 White Space"
+        },
+        {
+          "anchor": "tag_03_414",
+          "title": "3.414 White-Space Byte"
+        },
+        {
+          "anchor": "tag_03_415",
+          "title": "3.415 White-Space Character"
+        },
+        {
+          "anchor": "tag_03_416",
+          "title": "3.416 White-Space Wide Character"
+        },
+        {
+          "anchor": "tag_03_417",
+          "title": "3.417 Wide-Character Code (C Language)"
+        },
+        {
+          "anchor": "tag_03_418",
+          "title": "3.418 Wide-Character Input/Output Functions"
+        },
+        {
+          "anchor": "tag_03_419",
+          "title": "3.419 Wide-Character String"
+        },
+        {
+          "anchor": "tag_03_420",
+          "title": "3.420 Word"
+        },
+        {
+          "anchor": "tag_03_421",
+          "title": "3.421 Working Directory (or Current Working Directory)"
+        },
+        {
+          "anchor": "tag_03_422",
+          "title": "3.422 Worldwide Portability Interface"
+        },
+        {
+          "anchor": "tag_03_423",
+          "title": "3.423 Write"
+        },
+        {
+          "anchor": "tag_03_424",
+          "title": "3.424 XSI"
+        },
+        {
+          "anchor": "tag_03_425",
+          "title": "3.425 XSI-Conformant"
+        },
+        {
+          "anchor": "tag_03_426",
+          "title": "3.426 Zombie Process"
+        },
+        {
+          "anchor": "tag_03_427",
+          "title": "3.427 Zombie Thread"
+        },
+        {
+          "anchor": "tag_03_428",
+          "title": "3.428 \u00b10"
+        }
+      ],
+      "title": "3. Definitions"
+    },
+    {
+      "file": "V1_chap04.html",
+      "sections": [
+        {
+          "anchor": "tag_04_01",
+          "title": "4.1 Case Insensitive Comparisons"
+        },
+        {
+          "anchor": "tag_04_02",
+          "title": "4.2 Concurrent Execution"
+        },
+        {
+          "anchor": "tag_04_03",
+          "title": "4.3 Default Initialization"
+        },
+        {
+          "anchor": "tag_04_04",
+          "title": "4.4 Directory Operations"
+        },
+        {
+          "anchor": "tag_04_05",
+          "title": "4.5 Directory Protection"
+        },
+        {
+          "anchor": "tag_04_06",
+          "title": "4.6 Extended Security Controls"
+        },
+        {
+          "anchor": "tag_04_07",
+          "title": "4.7 File Access Permissions"
+        },
+        {
+          "anchor": "tag_04_08",
+          "title": "4.8 File Hierarchy"
+        },
+        {
+          "anchor": "tag_04_09",
+          "title": "4.9 Filenames"
+        },
+        {
+          "anchor": "tag_04_10",
+          "title": "4.10 Filename Portability"
+        },
+        {
+          "anchor": "tag_04_11",
+          "title": "4.11 File System Cache"
+        },
+        {
+          "anchor": "tag_04_12",
+          "title": "4.12 File Times Update"
+        },
+        {
+          "anchor": "tag_04_13",
+          "title": "4.13 Host and Network Byte Orders"
+        },
+        {
+          "anchor": "tag_04_14",
+          "title": "4.14 Measurement of Execution Time"
+        },
+        {
+          "anchor": "tag_04_15",
+          "title": "4.15 Memory Ordering and Synchronization"
+        },
+        {
+          "anchor": "tag_04_15_01",
+          "title": "4.15.1 Memory Ordering"
+        },
+        {
+          "anchor": "tag_04_15_01_01",
+          "title": "4.15.1.1 Data Races"
+        },
+        {
+          "anchor": "tag_04_15_01_02",
+          "title": "4.15.1.2 Memory Order and Consistency"
+        },
+        {
+          "anchor": "tag_04_15_02",
+          "title": "4.15.2 Memory Synchronization"
+        },
+        {
+          "anchor": "tag_04_16",
+          "title": "4.16 Pathname Resolution"
+        },
+        {
+          "anchor": "tag_04_17",
+          "title": "4.17 Process ID Reuse"
+        },
+        {
+          "anchor": "tag_04_18",
+          "title": "4.18 Scheduling Policy"
+        },
+        {
+          "anchor": "tag_04_19",
+          "title": "4.19 Seconds Since the Epoch"
+        },
+        {
+          "anchor": "tag_04_20",
+          "title": "4.20 Semaphore"
+        },
+        {
+          "anchor": "tag_04_20_00_01",
+          "title": "Semaphore Lock Operation"
+        },
+        {
+          "anchor": "tag_04_20_00_02",
+          "title": "Semaphore Unlock Operation"
+        },
+        {
+          "anchor": "tag_04_21",
+          "title": "4.21 Special Device Drivers"
+        },
+        {
+          "anchor": "tag_04_22",
+          "title": "4.22 Thread-Safety"
+        },
+        {
+          "anchor": "tag_04_23",
+          "title": "4.23 Treatment of Error Conditions for Mathematical Functions"
+        },
+        {
+          "anchor": "tag_04_23_01",
+          "title": "4.23.1 Domain Error"
+        },
+        {
+          "anchor": "tag_04_23_02",
+          "title": "4.23.2 Pole Error"
+        },
+        {
+          "anchor": "tag_04_23_03",
+          "title": "4.23.3 Range Error"
+        },
+        {
+          "anchor": "tag_04_23_03_01",
+          "title": "4.23.3.1 Result Overflows"
+        },
+        {
+          "anchor": "tag_04_23_03_02",
+          "title": "4.23.3.2 Result Underflows"
+        },
+        {
+          "anchor": "tag_04_24",
+          "title": "4.24 Treatment of NaN Arguments for the Mathematical Functions"
+        },
+        {
+          "anchor": "tag_04_25",
+          "title": "4.25 Utility"
+        },
+        {
+          "anchor": "tag_04_26",
+          "title": "4.26 Variable Assignment"
+        },
+        {
+          "anchor": "tag_04_26_01",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "4. General Concepts"
+    },
+    {
+      "file": "V1_chap05.html",
+      "sections": [
+        {
+          "anchor": "tag_05_00_00_01",
+          "title": "Examples"
+        }
+      ],
+      "title": "5. File Format Notation"
+    },
+    {
+      "file": "V1_chap06.html",
+      "sections": [
+        {
+          "anchor": "tag_06_01",
+          "title": "6.1 Portable Character Set"
+        },
+        {
+          "anchor": "tag_06_02",
+          "title": "6.2 Character Encoding"
+        },
+        {
+          "anchor": "tag_06_03",
+          "title": "6.3 C Language Wide-Character Codes"
+        },
+        {
+          "anchor": "tag_06_04",
+          "title": "6.4 Character Set Description File"
+        },
+        {
+          "anchor": "tag_06_04_00_01",
+          "title": "Example"
+        },
+        {
+          "anchor": "tag_06_04_01",
+          "title": "6.4.1 State-Dependent Character Encodings"
+        }
+      ],
+      "title": "6. Character Set"
+    },
+    {
+      "file": "V1_chap07.html",
+      "sections": [
+        {
+          "anchor": "tag_07_01",
+          "title": "7.1 General"
+        },
+        {
+          "anchor": "tag_07_02",
+          "title": "7.2 POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03",
+          "title": "7.3 Locale Definition"
+        },
+        {
+          "anchor": "tag_07_03_01",
+          "title": "7.3.1 LC_CTYPE"
+        },
+        {
+          "anchor": "tag_07_03_01_01",
+          "title": "7.3.1.1 LC_CTYPE Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03_02",
+          "title": "7.3.2 LC_COLLATE"
+        },
+        {
+          "anchor": "tag_07_03_02_01",
+          "title": "7.3.2.1 The collating-element Keyword"
+        },
+        {
+          "anchor": "tag_07_03_02_02",
+          "title": "7.3.2.2 The collating-symbol Keyword"
+        },
+        {
+          "anchor": "tag_07_03_02_03",
+          "title": "7.3.2.3 The order_start Keyword"
+        },
+        {
+          "anchor": "tag_07_03_02_04",
+          "title": "7.3.2.4 Collation Order"
+        },
+        {
+          "anchor": "tag_07_03_02_05",
+          "title": "7.3.2.5 The order_end Keyword"
+        },
+        {
+          "anchor": "tag_07_03_02_06",
+          "title": "7.3.2.6 LC_COLLATE Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03_03",
+          "title": "7.3.3 LC_MONETARY"
+        },
+        {
+          "anchor": "tag_07_03_03_01",
+          "title": "7.3.3.1 LC_MONETARY Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03_04",
+          "title": "7.3.4 LC_NUMERIC"
+        },
+        {
+          "anchor": "tag_07_03_04_01",
+          "title": "7.3.4.1 LC_NUMERIC Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03_05",
+          "title": "7.3.5 LC_TIME"
+        },
+        {
+          "anchor": "tag_07_03_05_01",
+          "title": "7.3.5.1 LC_TIME Locale Definition"
+        },
+        {
+          "anchor": "tag_07_03_05_02",
+          "title": "7.3.5.2 LC_TIME C-Language Access"
+        },
+        {
+          "anchor": "tag_07_03_05_03",
+          "title": "7.3.5.3 LC_TIME Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_03_06",
+          "title": "7.3.6 LC_MESSAGES"
+        },
+        {
+          "anchor": "tag_07_03_06_01",
+          "title": "7.3.6.1 LC_MESSAGES Category in the POSIX Locale"
+        },
+        {
+          "anchor": "tag_07_04",
+          "title": "7.4 Locale Definition Grammar"
+        },
+        {
+          "anchor": "tag_07_04_01",
+          "title": "7.4.1 Locale Lexical Conventions"
+        },
+        {
+          "anchor": "tag_07_04_02",
+          "title": "7.4.2 Locale Grammar"
+        }
+      ],
+      "title": "7. Locale"
+    },
+    {
+      "file": "V1_chap08.html",
+      "sections": [
+        {
+          "anchor": "tag_08_01",
+          "title": "8.1 Environment Variable Definition"
+        },
+        {
+          "anchor": "tag_08_02",
+          "title": "8.2 Internationalization Variables"
+        },
+        {
+          "anchor": "tag_08_03",
+          "title": "8.3 Other Environment Variables"
+        }
+      ],
+      "title": "8. Environment Variables"
+    },
+    {
+      "file": "V1_chap09.html",
+      "sections": [
+        {
+          "anchor": "tag_09_01",
+          "title": "9.1 Regular Expression Definitions"
+        },
+        {
+          "anchor": "tag_09_01_01",
+          "title": "entire regular expression"
+        },
+        {
+          "anchor": "tag_09_01_02",
+          "title": "escape sequence"
+        },
+        {
+          "anchor": "tag_09_01_03",
+          "title": "leftmost"
+        },
+        {
+          "anchor": "tag_09_01_04",
+          "title": "matched"
+        },
+        {
+          "anchor": "tag_09_01_05",
+          "title": "BRE (ERE) matching a single character"
+        },
+        {
+          "anchor": "tag_09_01_06",
+          "title": "BRE (ERE) matching multiple characters"
+        },
+        {
+          "anchor": "tag_09_01_07",
+          "title": "invalid"
+        },
+        {
+          "anchor": "tag_09_02",
+          "title": "9.2 Regular Expression General Requirements"
+        },
+        {
+          "anchor": "tag_09_03",
+          "title": "9.3 Basic Regular Expressions"
+        },
+        {
+          "anchor": "tag_09_03_01",
+          "title": "9.3.1 BREs Matching a Single Character or Collating Element"
+        },
+        {
+          "anchor": "tag_09_03_02",
+          "title": "9.3.2 BRE Ordinary Characters"
+        },
+        {
+          "anchor": "tag_09_03_03",
+          "title": "9.3.3 BRE Special Characters"
+        },
+        {
+          "anchor": "tag_09_03_04",
+          "title": "9.3.4 Periods in BREs"
+        },
+        {
+          "anchor": "tag_09_03_05",
+          "title": "9.3.5 RE Bracket Expression"
+        },
+        {
+          "anchor": "tag_09_03_06",
+          "title": "9.3.6 BREs Matching Multiple Characters"
+        },
+        {
+          "anchor": "tag_09_03_07",
+          "title": "9.3.7 BRE Precedence"
+        },
+        {
+          "anchor": "tag_09_03_08",
+          "title": "9.3.8 BRE Expression Anchoring"
+        },
+        {
+          "anchor": "tag_09_04",
+          "title": "9.4 Extended Regular Expressions"
+        },
+        {
+          "anchor": "tag_09_04_01",
+          "title": "9.4.1 EREs Matching a Single Character or Collating Element"
+        },
+        {
+          "anchor": "tag_09_04_02",
+          "title": "9.4.2 ERE Ordinary Characters"
+        },
+        {
+          "anchor": "tag_09_04_03",
+          "title": "9.4.3 ERE Special Characters"
+        },
+        {
+          "anchor": "tag_09_04_04",
+          "title": "9.4.4 Periods in EREs"
+        },
+        {
+          "anchor": "tag_09_04_05",
+          "title": "9.4.5 ERE Bracket Expression"
+        },
+        {
+          "anchor": "tag_09_04_06",
+          "title": "9.4.6 EREs Matching Multiple Characters"
+        },
+        {
+          "anchor": "tag_09_04_07",
+          "title": "9.4.7 ERE Alternation"
+        },
+        {
+          "anchor": "tag_09_04_08",
+          "title": "9.4.8 ERE Precedence"
+        },
+        {
+          "anchor": "tag_09_04_09",
+          "title": "9.4.9 ERE Expression Anchoring"
+        },
+        {
+          "anchor": "tag_09_05",
+          "title": "9.5 Regular Expression Grammar"
+        },
+        {
+          "anchor": "tag_09_05_01",
+          "title": "9.5.1 BRE/ERE Grammar Lexical Conventions"
+        },
+        {
+          "anchor": "tag_09_05_02",
+          "title": "9.5.2 RE and Bracket Expression Grammar"
+        },
+        {
+          "anchor": "tag_09_05_03",
+          "title": "9.5.3 ERE Grammar"
+        }
+      ],
+      "title": "9. Regular Expressions"
+    },
+    {
+      "file": "V1_chap10.html",
+      "sections": [
+        {
+          "anchor": "tag_10_01",
+          "title": "10.1 Directory Structure and Files"
+        },
+        {
+          "anchor": "tag_10_02",
+          "title": "10.2 Output Devices and Terminal Types"
+        }
+      ],
+      "title": "10. Directory Structure and Devices"
+    },
+    {
+      "file": "V1_chap11.html",
+      "sections": [
+        {
+          "anchor": "tag_11_01",
+          "title": "11.1 Interface Characteristics"
+        },
+        {
+          "anchor": "tag_11_01_01",
+          "title": "11.1.1 Opening a Terminal Device File"
+        },
+        {
+          "anchor": "tag_11_01_02",
+          "title": "11.1.2 Process Groups"
+        },
+        {
+          "anchor": "tag_11_01_03",
+          "title": "11.1.3 The Controlling Terminal"
+        },
+        {
+          "anchor": "tag_11_01_04",
+          "title": "11.1.4 Terminal Access Control"
+        },
+        {
+          "anchor": "tag_11_01_05",
+          "title": "11.1.5 Input Processing and Reading Data"
+        },
+        {
+          "anchor": "tag_11_01_06",
+          "title": "11.1.6 Canonical Mode Input Processing"
+        },
+        {
+          "anchor": "tag_11_01_07",
+          "title": "11.1.7 Non-Canonical Mode Input Processing"
+        },
+        {
+          "anchor": "tag_11_01_07_01",
+          "title": "Case A: MIN>0, TIME>0"
+        },
+        {
+          "anchor": "tag_11_01_07_02",
+          "title": "Case B: MIN>0, TIME=0"
+        },
+        {
+          "anchor": "tag_11_01_07_03",
+          "title": "Case C: MIN=0, TIME>0"
+        },
+        {
+          "anchor": "tag_11_01_07_04",
+          "title": "Case D: MIN=0, TIME=0"
+        },
+        {
+          "anchor": "tag_11_01_08",
+          "title": "11.1.8 Writing Data and Output Processing"
+        },
+        {
+          "anchor": "tag_11_01_09",
+          "title": "11.1.9 Special Characters"
+        },
+        {
+          "anchor": "tag_11_01_10",
+          "title": "11.1.10 Modem Disconnect"
+        },
+        {
+          "anchor": "tag_11_01_11",
+          "title": "11.1.11 Closing a Terminal Device File"
+        },
+        {
+          "anchor": "tag_11_02",
+          "title": "11.2 Parameters that Can be Set"
+        },
+        {
+          "anchor": "tag_11_02_01",
+          "title": "11.2.1 The termios Structure"
+        },
+        {
+          "anchor": "tag_11_02_02",
+          "title": "11.2.2 Input Modes"
+        },
+        {
+          "anchor": "tag_11_02_03",
+          "title": "11.2.3 Output Modes"
+        },
+        {
+          "anchor": "tag_11_02_04",
+          "title": "11.2.4 Control Modes"
+        },
+        {
+          "anchor": "tag_11_02_05",
+          "title": "11.2.5 Local Modes"
+        },
+        {
+          "anchor": "tag_11_02_06",
+          "title": "11.2.6 Special Control Characters"
+        }
+      ],
+      "title": "11. General Terminal Interface"
+    },
+    {
+      "file": "V1_chap12.html",
+      "sections": [
+        {
+          "anchor": "tag_12_01",
+          "title": "12.1 Utility Argument Syntax"
+        },
+        {
+          "anchor": "tag_12_02",
+          "title": "12.2 Utility Syntax Guidelines"
+        }
+      ],
+      "title": "12. Utility Conventions"
+    },
+    {
+      "file": "V1_chap13.html",
+      "sections": [],
+      "title": "13. Namespace and Future Directions"
+    },
+    {
+      "file": "V1_chap14.html",
+      "sections": [
+        {
+          "anchor": "tag_14_00_00_01",
+          "title": "Format of Entries"
+        }
+      ],
+      "title": "14. Headers"
+    }
+  ],
+  "header_count": 86,
+  "headers": [
+    {
+      "file": "aio.h.html",
+      "has_issue8_changes": false,
+      "header": "aio.h",
+      "os_test_api_file": "aio.api",
+      "os_test_declaration_count": 39,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "arpa_inet.h.html",
+      "has_issue8_changes": true,
+      "header": "arpa/inet.h",
+      "os_test_api_file": "arpa_inet.api",
+      "os_test_declaration_count": 20,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "assert.h.html",
+      "has_issue8_changes": false,
+      "header": "assert.h",
+      "os_test_api_file": "assert.api",
+      "os_test_declaration_count": 3,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "complex.h.html",
+      "has_issue8_changes": true,
+      "header": "complex.h",
+      "os_test_api_file": "complex.api",
+      "os_test_declaration_count": 75,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "cpio.h.html",
+      "has_issue8_changes": false,
+      "header": "cpio.h",
+      "os_test_api_file": "cpio.api",
+      "os_test_declaration_count": 22,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "ctype.h.html",
+      "has_issue8_changes": true,
+      "header": "ctype.h",
+      "os_test_api_file": "ctype.api",
+      "os_test_declaration_count": 32,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "devctl.h.html",
+      "has_issue8_changes": true,
+      "header": "devctl.h",
+      "os_test_api_file": "devctl.api",
+      "os_test_declaration_count": 4,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "dirent.h.html",
+      "has_issue8_changes": true,
+      "header": "dirent.h",
+      "os_test_api_file": "dirent.api",
+      "os_test_declaration_count": 40,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "dlfcn.h.html",
+      "has_issue8_changes": true,
+      "header": "dlfcn.h",
+      "os_test_api_file": "dlfcn.api",
+      "os_test_declaration_count": 18,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "endian.h.html",
+      "has_issue8_changes": true,
+      "header": "endian.h",
+      "os_test_api_file": "endian.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "errno.h.html",
+      "has_issue8_changes": true,
+      "header": "errno.h",
+      "os_test_api_file": "errno.api",
+      "os_test_declaration_count": 82,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "fcntl.h.html",
+      "has_issue8_changes": true,
+      "header": "fcntl.h",
+      "os_test_api_file": "fcntl.api",
+      "os_test_declaration_count": 97,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "fenv.h.html",
+      "has_issue8_changes": false,
+      "header": "fenv.h",
+      "os_test_api_file": "fenv.api",
+      "os_test_declaration_count": 26,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "float.h.html",
+      "has_issue8_changes": true,
+      "header": "float.h",
+      "os_test_api_file": "float.api",
+      "os_test_declaration_count": 41,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "fmtmsg.h.html",
+      "has_issue8_changes": false,
+      "header": "fmtmsg.h",
+      "os_test_api_file": "fmtmsg.api",
+      "os_test_declaration_count": 29,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "fnmatch.h.html",
+      "has_issue8_changes": true,
+      "header": "fnmatch.h",
+      "os_test_api_file": "fnmatch.api",
+      "os_test_declaration_count": 9,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "ftw.h.html",
+      "has_issue8_changes": true,
+      "header": "ftw.h",
+      "os_test_api_file": "ftw.api",
+      "os_test_declaration_count": 47,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "glob.h.html",
+      "has_issue8_changes": false,
+      "header": "glob.h",
+      "os_test_api_file": "glob.api",
+      "os_test_declaration_count": 20,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "grp.h.html",
+      "has_issue8_changes": false,
+      "header": "grp.h",
+      "os_test_api_file": "grp.api",
+      "os_test_declaration_count": 15,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "iconv.h.html",
+      "has_issue8_changes": false,
+      "header": "iconv.h",
+      "os_test_api_file": "iconv.api",
+      "os_test_declaration_count": 6,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "inttypes.h.html",
+      "has_issue8_changes": false,
+      "header": "inttypes.h",
+      "os_test_api_file": "inttypes.api",
+      "os_test_declaration_count": 168,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "EXAMPLES",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "iso646.h.html",
+      "has_issue8_changes": false,
+      "header": "iso646.h",
+      "os_test_api_file": "iso646.api",
+      "os_test_declaration_count": 12,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "langinfo.h.html",
+      "has_issue8_changes": true,
+      "header": "langinfo.h",
+      "os_test_api_file": "langinfo.api",
+      "os_test_declaration_count": 85,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "libgen.h.html",
+      "has_issue8_changes": false,
+      "header": "libgen.h",
+      "os_test_api_file": "libgen.api",
+      "os_test_declaration_count": 4,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "libintl.h.html",
+      "has_issue8_changes": true,
+      "header": "libintl.h",
+      "os_test_api_file": "libintl.api",
+      "os_test_declaration_count": 19,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "limits.h.html",
+      "has_issue8_changes": true,
+      "header": "limits.h",
+      "os_test_api_file": "limits.api",
+      "os_test_declaration_count": 132,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "locale.h.html",
+      "has_issue8_changes": true,
+      "header": "locale.h",
+      "os_test_api_file": "locale.api",
+      "os_test_declaration_count": 51,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "math.h.html",
+      "has_issue8_changes": true,
+      "header": "math.h",
+      "os_test_api_file": "math.api",
+      "os_test_declaration_count": 249,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "monetary.h.html",
+      "has_issue8_changes": false,
+      "header": "monetary.h",
+      "os_test_api_file": "monetary.api",
+      "os_test_declaration_count": 6,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "mqueue.h.html",
+      "has_issue8_changes": true,
+      "header": "mqueue.h",
+      "os_test_api_file": "mqueue.api",
+      "os_test_declaration_count": 33,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "ndbm.h.html",
+      "has_issue8_changes": false,
+      "header": "ndbm.h",
+      "os_test_api_file": "ndbm.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "net_if.h.html",
+      "has_issue8_changes": false,
+      "header": "net/if.h",
+      "os_test_api_file": "net_if.api",
+      "os_test_declaration_count": 11,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "netdb.h.html",
+      "has_issue8_changes": true,
+      "header": "netdb.h",
+      "os_test_api_file": "netdb.api",
+      "os_test_declaration_count": 86,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "netinet_in.h.html",
+      "has_issue8_changes": true,
+      "header": "netinet/in.h",
+      "os_test_api_file": "netinet_in.api",
+      "os_test_declaration_count": 80,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "netinet_tcp.h.html",
+      "has_issue8_changes": false,
+      "header": "netinet/tcp.h",
+      "os_test_api_file": "netinet_tcp.api",
+      "os_test_declaration_count": 3,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "nl_types.h.html",
+      "has_issue8_changes": true,
+      "header": "nl_types.h",
+      "os_test_api_file": "nl_types.api",
+      "os_test_declaration_count": 9,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "poll.h.html",
+      "has_issue8_changes": true,
+      "header": "poll.h",
+      "os_test_api_file": "poll.api",
+      "os_test_declaration_count": 26,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "pthread.h.html",
+      "has_issue8_changes": true,
+      "header": "pthread.h",
+      "os_test_api_file": "pthread.api",
+      "os_test_declaration_count": 148,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "pwd.h.html",
+      "has_issue8_changes": false,
+      "header": "pwd.h",
+      "os_test_api_file": "pwd.api",
+      "os_test_declaration_count": 18,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "regex.h.html",
+      "has_issue8_changes": true,
+      "header": "regex.h",
+      "os_test_api_file": "regex.api",
+      "os_test_declaration_count": 35,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sched.h.html",
+      "has_issue8_changes": false,
+      "header": "sched.h",
+      "os_test_api_file": "sched.api",
+      "os_test_declaration_count": 25,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "search.h.html",
+      "has_issue8_changes": true,
+      "header": "search.h",
+      "os_test_api_file": "search.api",
+      "os_test_declaration_count": 27,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "semaphore.h.html",
+      "has_issue8_changes": true,
+      "header": "semaphore.h",
+      "os_test_api_file": "semaphore.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "setjmp.h.html",
+      "has_issue8_changes": true,
+      "header": "setjmp.h",
+      "os_test_api_file": "setjmp.api",
+      "os_test_declaration_count": 7,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "signal.h.html",
+      "has_issue8_changes": true,
+      "header": "signal.h",
+      "os_test_api_file": "signal.api",
+      "os_test_declaration_count": 171,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "spawn.h.html",
+      "has_issue8_changes": true,
+      "header": "spawn.h",
+      "os_test_api_file": "spawn.api",
+      "os_test_declaration_count": 40,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdalign.h.html",
+      "has_issue8_changes": true,
+      "header": "stdalign.h",
+      "os_test_api_file": "stdalign.api",
+      "os_test_declaration_count": 5,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdarg.h.html",
+      "has_issue8_changes": false,
+      "header": "stdarg.h",
+      "os_test_api_file": "stdarg.api",
+      "os_test_declaration_count": 6,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "EXAMPLES",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdatomic.h.html",
+      "has_issue8_changes": true,
+      "header": "stdatomic.h",
+      "os_test_api_file": "stdatomic.api",
+      "os_test_declaration_count": 90,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdbool.h.html",
+      "has_issue8_changes": true,
+      "header": "stdbool.h",
+      "os_test_api_file": "stdbool.api",
+      "os_test_declaration_count": 5,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stddef.h.html",
+      "has_issue8_changes": true,
+      "header": "stddef.h",
+      "os_test_api_file": "stddef.api",
+      "os_test_declaration_count": 7,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdint.h.html",
+      "has_issue8_changes": true,
+      "header": "stdint.h",
+      "os_test_api_file": "stdint.api",
+      "os_test_declaration_count": 90,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdio.h.html",
+      "has_issue8_changes": true,
+      "header": "stdio.h",
+      "os_test_api_file": "stdio.api",
+      "os_test_declaration_count": 94,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdlib.h.html",
+      "has_issue8_changes": true,
+      "header": "stdlib.h",
+      "os_test_api_file": "stdlib.api",
+      "os_test_declaration_count": 112,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "stdnoreturn.h.html",
+      "has_issue8_changes": true,
+      "header": "stdnoreturn.h",
+      "os_test_api_file": "stdnoreturn.api",
+      "os_test_declaration_count": 2,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "string.h.html",
+      "has_issue8_changes": true,
+      "header": "string.h",
+      "os_test_api_file": "string.api",
+      "os_test_declaration_count": 45,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "strings.h.html",
+      "has_issue8_changes": true,
+      "header": "strings.h",
+      "os_test_api_file": "strings.api",
+      "os_test_declaration_count": 10,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_ipc.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/ipc.h",
+      "os_test_api_file": "sys_ipc.api",
+      "os_test_declaration_count": 25,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_mman.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/mman.h",
+      "os_test_api_file": "sys_mman.api",
+      "os_test_declaration_count": 57,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_msg.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/msg.h",
+      "os_test_api_file": "sys_msg.api",
+      "os_test_declaration_count": 26,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_resource.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/resource.h",
+      "os_test_api_file": "sys_resource.api",
+      "os_test_declaration_count": 37,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_select.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/select.h",
+      "os_test_api_file": "sys_select.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_sem.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/sem.h",
+      "os_test_api_file": "sys_sem.api",
+      "os_test_declaration_count": 29,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_shm.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/shm.h",
+      "os_test_api_file": "sys_shm.api",
+      "os_test_declaration_count": 28,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_socket.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/socket.h",
+      "os_test_api_file": "sys_socket.api",
+      "os_test_declaration_count": 113,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_stat.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/stat.h",
+      "os_test_api_file": "sys_stat.api",
+      "os_test_declaration_count": 84,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_statvfs.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/statvfs.h",
+      "os_test_api_file": "sys_statvfs.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_time.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/time.h",
+      "os_test_api_file": "sys_time.api",
+      "os_test_declaration_count": 15,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_times.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/times.h",
+      "os_test_api_file": "sys_times.api",
+      "os_test_declaration_count": 9,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_types.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/types.h",
+      "os_test_api_file": "sys_types.api",
+      "os_test_declaration_count": 36,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_uio.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/uio.h",
+      "os_test_api_file": "sys_uio.api",
+      "os_test_declaration_count": 12,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_un.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/un.h",
+      "os_test_api_file": "sys_un.api",
+      "os_test_declaration_count": 6,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_utsname.h.html",
+      "has_issue8_changes": false,
+      "header": "sys/utsname.h",
+      "os_test_api_file": "sys_utsname.api",
+      "os_test_declaration_count": 9,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "sys_wait.h.html",
+      "has_issue8_changes": true,
+      "header": "sys/wait.h",
+      "os_test_api_file": "sys_wait.api",
+      "os_test_declaration_count": 29,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "syslog.h.html",
+      "has_issue8_changes": true,
+      "header": "syslog.h",
+      "os_test_api_file": "syslog.api",
+      "os_test_declaration_count": 39,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "tar.h.html",
+      "has_issue8_changes": true,
+      "header": "tar.h",
+      "os_test_api_file": "tar.api",
+      "os_test_declaration_count": 26,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "termios.h.html",
+      "has_issue8_changes": true,
+      "header": "termios.h",
+      "os_test_api_file": "termios.api",
+      "os_test_declaration_count": 133,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "tgmath.h.html",
+      "has_issue8_changes": true,
+      "header": "tgmath.h",
+      "os_test_api_file": "tgmath.api",
+      "os_test_declaration_count": 63,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "threads.h.html",
+      "has_issue8_changes": true,
+      "header": "threads.h",
+      "os_test_api_file": "threads.api",
+      "os_test_declaration_count": 50,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "time.h.html",
+      "has_issue8_changes": true,
+      "header": "time.h",
+      "os_test_api_file": "time.api",
+      "os_test_declaration_count": 75,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "uchar.h.html",
+      "has_issue8_changes": true,
+      "header": "uchar.h",
+      "os_test_api_file": "uchar.api",
+      "os_test_declaration_count": 12,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "unistd.h.html",
+      "has_issue8_changes": true,
+      "header": "unistd.h",
+      "os_test_api_file": "unistd.api",
+      "os_test_declaration_count": 374,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "utmpx.h.html",
+      "has_issue8_changes": false,
+      "header": "utmpx.h",
+      "os_test_api_file": "utmpx.api",
+      "os_test_declaration_count": 30,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "wchar.h.html",
+      "has_issue8_changes": true,
+      "header": "wchar.h",
+      "os_test_api_file": "wchar.api",
+      "os_test_declaration_count": 97,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 5",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "wctype.h.html",
+      "has_issue8_changes": true,
+      "header": "wctype.h",
+      "os_test_api_file": "wctype.api",
+      "os_test_declaration_count": 52,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    },
+    {
+      "file": "wordexp.h.html",
+      "has_issue8_changes": true,
+      "header": "wordexp.h",
+      "os_test_api_file": "wordexp.api",
+      "os_test_declaration_count": 21,
+      "sections": [
+        "APPLICATION USAGE",
+        "CHANGE HISTORY",
+        "DESCRIPTION",
+        "FUTURE DIRECTIONS",
+        "ISSUE 6",
+        "ISSUE 7",
+        "ISSUE 8",
+        "NAME",
+        "RATIONALE",
+        "SEE ALSO",
+        "SYNOPSIS"
+      ]
+    }
+  ],
+  "key_cross_cutting_rules": {
+    "environment_variables": "V1_chap08.html",
+    "locale_posix_c": "V1_chap07.html",
+    "pathname_resolution": "V1_chap04.html#tag_04_16",
+    "regular_expressions_bre_ere": "V1_chap09.html",
+    "utility_syntax_guidelines_12_2": "V1_chap12.html#tag_12_02"
+  },
+  "schema": 1,
+  "volume": "XBD (Base Definitions, POSIX.1-2024)"
+}

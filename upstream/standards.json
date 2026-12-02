@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "standards": {
+    "posix-2024": {
+      "edition": "POSIX.1-2024 / IEEE Std 1003.1-2024 / Issue 8",
+      "url": "https://pubs.opengroup.org/onlinepubs/9799919799.2024edition/download/susv5.tar.bz2",
+      "archive": "susv5.tar.bz2",
+      "bytes": 3506412,
+      "sha256": "406e528e3cf8fa918f22aa455fdd894a627a1132a27d54f662f5ad538e6a3e90",
+      "volumes_html_counts": {
+        "basedefs": 102,
+        "functions": 1249,
+        "utilities": 177,
+        "xrat": 7
+      },
+      "notice": "Downloaded archive and HTML remain outside Git under work/standards/."
+    },
+    "os-test": {
+      "url": "https://gitlab.com/sortix/os-test.git",
+      "commit": "bf46691f94f303544395cf2443c27003658b9320",
+      "posix_parse_c_sha256": "9dba30ecf1c0ef3f07a7b783d848fff24ceddd942f07095a43255a69767e66ff",
+      "include_api_count": 86,
+      "suites": [
+        "basic",
+        "fnmatch",
+        "include",
+        "io",
+        "io.expect",
+        "limits",
+        "malloc",
+        "malloc.expect",
+        "misc",
+        "namespace",
+        "os",
+        "os-available",
+        "paths",
+        "paths.expect",
+        "posix-parse",
+        "process",
+        "process.expect",
+        "pty",
+        "pty.expect",
+        "regex",
+        "signal",
+        "signal.expect",
+        "stdio",
+        "stdio.expect",
+        "udp",
+        "udp.expect",
+        "unix",
+        "unix.expect"
+      ],
+      "notice": "Cloned outside Git under work/standards/os-test/."
+    }
+  }
+}

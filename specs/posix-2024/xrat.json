@@ -1,0 +1,2547 @@
+{
+  "chapter_count": 5,
+  "chapters": [
+    {
+      "file": "V4_port.html",
+      "section_count": 65,
+      "sections": [
+        {
+          "anchor": "tag_24_01",
+          "title": "D.1 User Requirements"
+        },
+        {
+          "anchor": "tag_24_01_01",
+          "title": "D.1.1 Configuration Interrogation"
+        },
+        {
+          "anchor": "tag_24_01_02",
+          "title": "D.1.2 Process Management"
+        },
+        {
+          "anchor": "tag_24_01_03",
+          "title": "D.1.3 Access to Data"
+        },
+        {
+          "anchor": "tag_24_01_04",
+          "title": "D.1.4 Access to the Environment"
+        },
+        {
+          "anchor": "tag_24_01_05",
+          "title": "D.1.5 Access to Determinism and Performance Enhancements"
+        },
+        {
+          "anchor": "tag_24_01_06",
+          "title": "D.1.6 Operating System-Dependent Profile"
+        },
+        {
+          "anchor": "tag_24_01_07",
+          "title": "D.1.7 I/O Interaction"
+        },
+        {
+          "anchor": "tag_24_01_08",
+          "title": "D.1.8 Internationalization Interaction"
+        },
+        {
+          "anchor": "tag_24_01_09",
+          "title": "D.1.9 C-Language Extensions"
+        },
+        {
+          "anchor": "tag_24_01_10",
+          "title": "D.1.10 Command Language"
+        },
+        {
+          "anchor": "tag_24_01_11",
+          "title": "D.1.11 Interactive Facilities"
+        },
+        {
+          "anchor": "tag_24_01_12",
+          "title": "D.1.12 Accomplish Multiple Tasks Simultaneously"
+        },
+        {
+          "anchor": "tag_24_01_13",
+          "title": "D.1.13 Complex Data Manipulation"
+        },
+        {
+          "anchor": "tag_24_01_14",
+          "title": "D.1.14 File Hierarchy Manipulation"
+        },
+        {
+          "anchor": "tag_24_01_15",
+          "title": "D.1.15 Locale Configuration"
+        },
+        {
+          "anchor": "tag_24_01_16",
+          "title": "D.1.16 Inter-User Communication"
+        },
+        {
+          "anchor": "tag_24_01_17",
+          "title": "D.1.17 System Environment"
+        },
+        {
+          "anchor": "tag_24_01_18",
+          "title": "D.1.18 Printing"
+        },
+        {
+          "anchor": "tag_24_01_19",
+          "title": "D.1.19 Software Development"
+        },
+        {
+          "anchor": "tag_24_02",
+          "title": "D.2 Portability Capabilities"
+        },
+        {
+          "anchor": "tag_24_02_01",
+          "title": "D.2.1 Configuration Interrogation"
+        },
+        {
+          "anchor": "tag_24_02_01_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_02",
+          "title": "D.2.2 Process Management"
+        },
+        {
+          "anchor": "tag_24_02_03",
+          "title": "D.2.3 Access to Data"
+        },
+        {
+          "anchor": "tag_24_02_04",
+          "title": "D.2.4 Access to the Environment"
+        },
+        {
+          "anchor": "tag_24_02_04_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_05",
+          "title": "D.2.5 Bounded (Realtime) Response"
+        },
+        {
+          "anchor": "tag_24_02_06",
+          "title": "D.2.6 Operating System-Dependent Profile"
+        },
+        {
+          "anchor": "tag_24_02_06_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_07",
+          "title": "D.2.7 I/O Interaction"
+        },
+        {
+          "anchor": "tag_24_02_07_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_08",
+          "title": "D.2.8 Internationalization Interaction"
+        },
+        {
+          "anchor": "tag_24_02_08_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_09",
+          "title": "D.2.9 C-Language Extensions"
+        },
+        {
+          "anchor": "tag_24_02_09_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_10",
+          "title": "D.2.10 Command Language"
+        },
+        {
+          "anchor": "tag_24_02_10_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_11",
+          "title": "D.2.11 Interactive Facilities"
+        },
+        {
+          "anchor": "tag_24_02_11_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_12",
+          "title": "D.2.12 Accomplish Multiple Tasks Simultaneously"
+        },
+        {
+          "anchor": "tag_24_02_12_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_13",
+          "title": "D.2.13 Complex Data Manipulation"
+        },
+        {
+          "anchor": "tag_24_02_13_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_14",
+          "title": "D.2.14 File Hierarchy Manipulation"
+        },
+        {
+          "anchor": "tag_24_02_14_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_15",
+          "title": "D.2.15 Locale Configuration"
+        },
+        {
+          "anchor": "tag_24_02_15_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_16",
+          "title": "D.2.16 Inter-User Communication"
+        },
+        {
+          "anchor": "tag_24_02_16_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_17",
+          "title": "D.2.17 System Environment"
+        },
+        {
+          "anchor": "tag_24_02_17_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_18",
+          "title": "D.2.18 Printing"
+        },
+        {
+          "anchor": "tag_24_02_18_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_19",
+          "title": "D.2.19 Software Development"
+        },
+        {
+          "anchor": "tag_24_02_19_01",
+          "title": "Unsatisfied Requirements"
+        },
+        {
+          "anchor": "tag_24_02_20",
+          "title": "D.2.20 Future Growth"
+        },
+        {
+          "anchor": "tag_24_03",
+          "title": "D.3 Profiling Considerations"
+        },
+        {
+          "anchor": "tag_24_03_01",
+          "title": "D.3.1 Configuration Options"
+        },
+        {
+          "anchor": "tag_24_03_02",
+          "title": "D.3.2 Configuration Options (Shell and Utilities)"
+        },
+        {
+          "anchor": "tag_24_03_03",
+          "title": "D.3.3 Configurable Limits"
+        },
+        {
+          "anchor": "tag_24_03_04",
+          "title": "D.3.4 Configuration Options (System Interfaces)"
+        },
+        {
+          "anchor": "tag_24_03_05",
+          "title": "D.3.5 Configurable Limits"
+        },
+        {
+          "anchor": "tag_24_03_06",
+          "title": "D.3.6 Optional Behavior"
+        },
+        {
+          "anchor": "tag_24_03_07",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "D. Portability Considerations (Informative)",
+      "volume": "GENERAL"
+    },
+    {
+      "file": "V4_subprofiles.html",
+      "section_count": 2,
+      "sections": [
+        {
+          "anchor": "tag_25_01",
+          "title": "E.1 Subprofiling Option Groups"
+        },
+        {
+          "anchor": "tag_25_01_01",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "E. Subprofiling Considerations (Informative)",
+      "volume": "GENERAL"
+    },
+    {
+      "file": "V4_xbd_chap01.html",
+      "section_count": 307,
+      "sections": [
+        {
+          "anchor": "tag_21_01",
+          "title": "A.1 Introduction"
+        },
+        {
+          "anchor": "tag_21_01_01",
+          "title": "A.1.1 Scope"
+        },
+        {
+          "anchor": "tag_21_01_01_01",
+          "title": "Scope of POSIX.1-2024"
+        },
+        {
+          "anchor": "tag_21_01_01_02",
+          "title": "POSIX.1 and the ISO C Standard"
+        },
+        {
+          "anchor": "tag_21_01_01_03",
+          "title": "FIPS Requirements"
+        },
+        {
+          "anchor": "tag_21_01_02",
+          "title": "A.1.2 Word Usage"
+        },
+        {
+          "anchor": "tag_21_01_03",
+          "title": "A.1.3 Conformance"
+        },
+        {
+          "anchor": "tag_21_01_04",
+          "title": "A.1.4 Normative References"
+        },
+        {
+          "anchor": "tag_21_01_05",
+          "title": "A.1.5 Change History"
+        },
+        {
+          "anchor": "tag_21_01_06",
+          "title": "A.1.6 Terminology"
+        },
+        {
+          "anchor": "tag_21_01_07",
+          "title": "conformance document"
+        },
+        {
+          "anchor": "tag_21_01_08",
+          "title": "implementation-defined"
+        },
+        {
+          "anchor": "tag_21_01_09",
+          "title": "may"
+        },
+        {
+          "anchor": "tag_21_01_10",
+          "title": "shall"
+        },
+        {
+          "anchor": "tag_21_01_11",
+          "title": "should"
+        },
+        {
+          "anchor": "tag_21_01_12",
+          "title": "obsolescent"
+        },
+        {
+          "anchor": "tag_21_01_13",
+          "title": "legacy"
+        },
+        {
+          "anchor": "tag_21_01_14",
+          "title": "system documentation"
+        },
+        {
+          "anchor": "tag_21_01_15",
+          "title": "undefined"
+        },
+        {
+          "anchor": "tag_21_01_16",
+          "title": "unspecified"
+        },
+        {
+          "anchor": "tag_21_01_17",
+          "title": "macro"
+        },
+        {
+          "anchor": "tag_21_01_18",
+          "title": "symbolic name"
+        },
+        {
+          "anchor": "tag_21_01_19",
+          "title": "symbolic constant"
+        },
+        {
+          "anchor": "tag_21_01_20",
+          "title": "A.1.7 Definitions and Concepts"
+        },
+        {
+          "anchor": "tag_21_01_21",
+          "title": "A.1.8 Portability"
+        },
+        {
+          "anchor": "tag_21_01_21_01",
+          "title": "A.1.8.1 Codes"
+        },
+        {
+          "anchor": "tag_21_01_21_02",
+          "title": "A.1.8.2 Margin Code Notation"
+        },
+        {
+          "anchor": "tag_21_02",
+          "title": "A.2 Conformance"
+        },
+        {
+          "anchor": "tag_21_02_01",
+          "title": "A.2.1 Implementation Conformance"
+        },
+        {
+          "anchor": "tag_21_02_01_01",
+          "title": "A.2.1.1 Requirements"
+        },
+        {
+          "anchor": "tag_21_02_01_02",
+          "title": "A.2.1.2 Documentation"
+        },
+        {
+          "anchor": "tag_21_02_01_03",
+          "title": "A.2.1.3 POSIX Conformance"
+        },
+        {
+          "anchor": "tag_21_02_01_04",
+          "title": "A.2.1.4 XSI Conformance"
+        },
+        {
+          "anchor": "tag_21_02_01_05",
+          "title": "A.2.1.5 Option Groups"
+        },
+        {
+          "anchor": "tag_21_02_01_06",
+          "title": "Subprofiling Considerations"
+        },
+        {
+          "anchor": "tag_21_02_01_07",
+          "title": "XSI Option Groups"
+        },
+        {
+          "anchor": "tag_21_02_01_08",
+          "title": "A.2.1.6 Options"
+        },
+        {
+          "anchor": "tag_21_02_02",
+          "title": "A.2.2 Application Conformance"
+        },
+        {
+          "anchor": "tag_21_02_02_01",
+          "title": "A.2.2.1 Strictly Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_21_02_02_02",
+          "title": "A.2.2.2 Conforming POSIX Application"
+        },
+        {
+          "anchor": "tag_21_02_02_03",
+          "title": "A.2.2.3 Conforming POSIX Application Using Extensions"
+        },
+        {
+          "anchor": "tag_21_02_02_04",
+          "title": "A.2.2.4 Strictly Conforming XSI Application"
+        },
+        {
+          "anchor": "tag_21_02_02_05",
+          "title": "A.2.2.5 Conforming XSI Application Using Extensions"
+        },
+        {
+          "anchor": "tag_21_02_03",
+          "title": "A.2.3 Language-Dependent Services for the C Programming Language"
+        },
+        {
+          "anchor": "tag_21_02_04",
+          "title": "A.2.4 Other Language-Related Specifications"
+        },
+        {
+          "anchor": "tag_21_03",
+          "title": "A.3 Definitions"
+        },
+        {
+          "anchor": "tag_21_03_00_01",
+          "title": "Alias Name"
+        },
+        {
+          "anchor": "tag_21_03_00_02",
+          "title": "Anonymous Memory Object"
+        },
+        {
+          "anchor": "tag_21_03_00_03",
+          "title": "Application"
+        },
+        {
+          "anchor": "tag_21_03_00_04",
+          "title": "Appropriate Privileges"
+        },
+        {
+          "anchor": "tag_21_03_00_05",
+          "title": "Async-Signal-Safe Function"
+        },
+        {
+          "anchor": "tag_21_03_00_06",
+          "title": "Background Job"
+        },
+        {
+          "anchor": "tag_21_03_00_07",
+          "title": "Base Character*"
+        },
+        {
+          "anchor": "tag_21_03_00_08",
+          "title": "Basename"
+        },
+        {
+          "anchor": "tag_21_03_00_09",
+          "title": "Built-In Utility"
+        },
+        {
+          "anchor": "tag_21_03_00_10",
+          "title": "Byte"
+        },
+        {
+          "anchor": "tag_21_03_00_11",
+          "title": "Character"
+        },
+        {
+          "anchor": "tag_21_03_00_12",
+          "title": "Child Process"
+        },
+        {
+          "anchor": "tag_21_03_00_13",
+          "title": "Clock Tick"
+        },
+        {
+          "anchor": "tag_21_03_00_14",
+          "title": "Code Block"
+        },
+        {
+          "anchor": "tag_21_03_00_15",
+          "title": "Command"
+        },
+        {
+          "anchor": "tag_21_03_00_16",
+          "title": "Column Positions"
+        },
+        {
+          "anchor": "tag_21_03_00_17",
+          "title": "Condition Variable"
+        },
+        {
+          "anchor": "tag_21_03_00_18",
+          "title": "Control Operator"
+        },
+        {
+          "anchor": "tag_21_03_00_19",
+          "title": "Controlling Terminal"
+        },
+        {
+          "anchor": "tag_21_03_00_20",
+          "title": "Core Image"
+        },
+        {
+          "anchor": "tag_21_03_00_21",
+          "title": "CPU Time (Execution Time)"
+        },
+        {
+          "anchor": "tag_21_03_00_22",
+          "title": "Decimal-Point Character"
+        },
+        {
+          "anchor": "tag_21_03_00_23",
+          "title": "Declaration Utility"
+        },
+        {
+          "anchor": "tag_21_03_00_24",
+          "title": "Device Number*"
+        },
+        {
+          "anchor": "tag_21_03_00_25",
+          "title": "Direct I/O"
+        },
+        {
+          "anchor": "tag_21_03_00_26",
+          "title": "Directory"
+        },
+        {
+          "anchor": "tag_21_03_00_27",
+          "title": "Directory Entry (or Hard Link)"
+        },
+        {
+          "anchor": "tag_21_03_00_28",
+          "title": "Display"
+        },
+        {
+          "anchor": "tag_21_03_00_29",
+          "title": "Dot"
+        },
+        {
+          "anchor": "tag_21_03_00_30",
+          "title": "Dot-Dot"
+        },
+        {
+          "anchor": "tag_21_03_00_31",
+          "title": "Dot-Po File"
+        },
+        {
+          "anchor": "tag_21_03_00_32",
+          "title": "Empty Directory"
+        },
+        {
+          "anchor": "tag_21_03_00_33",
+          "title": "Epoch"
+        },
+        {
+          "anchor": "tag_21_03_00_34",
+          "title": "FIFO Special File"
+        },
+        {
+          "anchor": "tag_21_03_00_35",
+          "title": "File"
+        },
+        {
+          "anchor": "tag_21_03_00_36",
+          "title": "File Classes"
+        },
+        {
+          "anchor": "tag_21_03_00_37",
+          "title": "File Descriptor"
+        },
+        {
+          "anchor": "tag_21_03_00_38",
+          "title": "File Lock"
+        },
+        {
+          "anchor": "tag_21_03_00_39",
+          "title": "File Mode"
+        },
+        {
+          "anchor": "tag_21_03_00_40",
+          "title": "Filename"
+        },
+        {
+          "anchor": "tag_21_03_00_41",
+          "title": "File System"
+        },
+        {
+          "anchor": "tag_21_03_00_42",
+          "title": "Foreground Job"
+        },
+        {
+          "anchor": "tag_21_03_00_43",
+          "title": "Graphic Character"
+        },
+        {
+          "anchor": "tag_21_03_00_44",
+          "title": "Group Database"
+        },
+        {
+          "anchor": "tag_21_03_00_45",
+          "title": "Group File*"
+        },
+        {
+          "anchor": "tag_21_03_00_46",
+          "title": "Group ID"
+        },
+        {
+          "anchor": "tag_21_03_00_47",
+          "title": "Group Name"
+        },
+        {
+          "anchor": "tag_21_03_00_48",
+          "title": "Hard Link"
+        },
+        {
+          "anchor": "tag_21_03_00_49",
+          "title": "Historical Implementations*"
+        },
+        {
+          "anchor": "tag_21_03_00_50",
+          "title": "Hole"
+        },
+        {
+          "anchor": "tag_21_03_00_51",
+          "title": "Hosted Implementation*"
+        },
+        {
+          "anchor": "tag_21_03_00_52",
+          "title": "Implementation*"
+        },
+        {
+          "anchor": "tag_21_03_00_53",
+          "title": "Incomplete Pathname*"
+        },
+        {
+          "anchor": "tag_21_03_00_54",
+          "title": "Interactive Device"
+        },
+        {
+          "anchor": "tag_21_03_00_55",
+          "title": "Intrinsic Utility"
+        },
+        {
+          "anchor": "tag_21_03_00_56",
+          "title": "Job"
+        },
+        {
+          "anchor": "tag_21_03_00_57",
+          "title": "Job Control"
+        },
+        {
+          "anchor": "tag_21_03_00_58",
+          "title": "Job ID"
+        },
+        {
+          "anchor": "tag_21_03_00_59",
+          "title": "Joinable Thread"
+        },
+        {
+          "anchor": "tag_21_03_00_60",
+          "title": "Kernel*"
+        },
+        {
+          "anchor": "tag_21_03_00_61",
+          "title": "Library Routine*"
+        },
+        {
+          "anchor": "tag_21_03_00_62",
+          "title": "Link"
+        },
+        {
+          "anchor": "tag_21_03_00_63",
+          "title": "Live Process"
+        },
+        {
+          "anchor": "tag_21_03_00_64",
+          "title": "Live Thread"
+        },
+        {
+          "anchor": "tag_21_03_00_65",
+          "title": "Logical Device*"
+        },
+        {
+          "anchor": "tag_21_03_00_66",
+          "title": "Map"
+        },
+        {
+          "anchor": "tag_21_03_00_67",
+          "title": "Memory-Resident"
+        },
+        {
+          "anchor": "tag_21_03_00_68",
+          "title": "Memory Object*"
+        },
+        {
+          "anchor": "tag_21_03_00_69",
+          "title": "Messages Object"
+        },
+        {
+          "anchor": "tag_21_03_00_70",
+          "title": "Mounted File System*"
+        },
+        {
+          "anchor": "tag_21_03_00_71",
+          "title": "Multi-Threaded Library"
+        },
+        {
+          "anchor": "tag_21_03_00_72",
+          "title": "Multi-Threaded Process"
+        },
+        {
+          "anchor": "tag_21_03_00_73",
+          "title": "Multi-Threaded Program"
+        },
+        {
+          "anchor": "tag_21_03_00_74",
+          "title": "Mutex"
+        },
+        {
+          "anchor": "tag_21_03_00_75",
+          "title": "Name"
+        },
+        {
+          "anchor": "tag_21_03_00_76",
+          "title": "Native Implementation*"
+        },
+        {
+          "anchor": "tag_21_03_00_77",
+          "title": "Negative"
+        },
+        {
+          "anchor": "tag_21_03_00_78",
+          "title": "Nice Value"
+        },
+        {
+          "anchor": "tag_21_03_00_79",
+          "title": "Null Pointer"
+        },
+        {
+          "anchor": "tag_21_03_00_80",
+          "title": "Null Terminator"
+        },
+        {
+          "anchor": "tag_21_03_00_81",
+          "title": "OFD-Owned File Lock"
+        },
+        {
+          "anchor": "tag_21_03_00_82",
+          "title": "Open File Description"
+        },
+        {
+          "anchor": "tag_21_03_00_83",
+          "title": "Option-Argument"
+        },
+        {
+          "anchor": "tag_21_03_00_84",
+          "title": "Orphaned Process Group"
+        },
+        {
+          "anchor": "tag_21_03_00_85",
+          "title": "Page"
+        },
+        {
+          "anchor": "tag_21_03_00_86",
+          "title": "Pathname"
+        },
+        {
+          "anchor": "tag_21_03_00_87",
+          "title": "Passwd File*"
+        },
+        {
+          "anchor": "tag_21_03_00_88",
+          "title": "Parent Directory"
+        },
+        {
+          "anchor": "tag_21_03_00_89",
+          "title": "Pattern"
+        },
+        {
+          "anchor": "tag_21_03_00_90",
+          "title": "Pipe"
+        },
+        {
+          "anchor": "tag_21_03_00_91",
+          "title": "Portable Filename"
+        },
+        {
+          "anchor": "tag_21_03_00_92",
+          "title": "Portable Filename Character Set"
+        },
+        {
+          "anchor": "tag_21_03_00_93",
+          "title": "Portable Messages Object Source File (or Dot-Po File)"
+        },
+        {
+          "anchor": "tag_21_03_00_94",
+          "title": "Positional Parameter"
+        },
+        {
+          "anchor": "tag_21_03_00_95",
+          "title": "Positive"
+        },
+        {
+          "anchor": "tag_21_03_00_96",
+          "title": "Process"
+        },
+        {
+          "anchor": "tag_21_03_00_97",
+          "title": "Process Lifetime"
+        },
+        {
+          "anchor": "tag_21_03_00_98",
+          "title": "Process Termination"
+        },
+        {
+          "anchor": "tag_21_03_00_99",
+          "title": "Process-Owned File Lock"
+        },
+        {
+          "anchor": "tag_21_03_00_100",
+          "title": "Pseudo-Terminal"
+        },
+        {
+          "anchor": "tag_21_03_00_101",
+          "title": "Radix Character (or Decimal-Point Character)"
+        },
+        {
+          "anchor": "tag_21_03_00_102",
+          "title": "Record Lock"
+        },
+        {
+          "anchor": "tag_21_03_00_103",
+          "title": "Regular Built-In Utility (or Regular Built-In)"
+        },
+        {
+          "anchor": "tag_21_03_00_104",
+          "title": "Regular File"
+        },
+        {
+          "anchor": "tag_21_03_00_105",
+          "title": "Root Directory"
+        },
+        {
+          "anchor": "tag_21_03_00_106",
+          "title": "Root File System*"
+        },
+        {
+          "anchor": "tag_21_03_00_107",
+          "title": "Root of a File System*"
+        },
+        {
+          "anchor": "tag_21_03_00_108",
+          "title": "Signal"
+        },
+        {
+          "anchor": "tag_21_03_00_109",
+          "title": "Single-Threaded Process"
+        },
+        {
+          "anchor": "tag_21_03_00_110",
+          "title": "Single-Threaded Program"
+        },
+        {
+          "anchor": "tag_21_03_00_111",
+          "title": "Source Code"
+        },
+        {
+          "anchor": "tag_21_03_00_112",
+          "title": "Sparse File"
+        },
+        {
+          "anchor": "tag_21_03_00_113",
+          "title": "Special Built-In Utility (or Special Built-In)"
+        },
+        {
+          "anchor": "tag_21_03_00_114",
+          "title": "Standard Error"
+        },
+        {
+          "anchor": "tag_21_03_00_115",
+          "title": "Standard Input"
+        },
+        {
+          "anchor": "tag_21_03_00_116",
+          "title": "Standard Output"
+        },
+        {
+          "anchor": "tag_21_03_00_117",
+          "title": "Stream"
+        },
+        {
+          "anchor": "tag_21_03_00_118",
+          "title": "Superuser*"
+        },
+        {
+          "anchor": "tag_21_03_00_119",
+          "title": "Supplementary Group ID"
+        },
+        {
+          "anchor": "tag_21_03_00_120",
+          "title": "Suspended Job"
+        },
+        {
+          "anchor": "tag_21_03_00_121",
+          "title": "Symbolic Constant"
+        },
+        {
+          "anchor": "tag_21_03_00_122",
+          "title": "Symbolic Link"
+        },
+        {
+          "anchor": "tag_21_03_00_123",
+          "title": "Synchronized I/O Data Integrity Completion"
+        },
+        {
+          "anchor": "tag_21_03_00_124",
+          "title": "Synchronously-Generated Signal"
+        },
+        {
+          "anchor": "tag_21_03_00_125",
+          "title": "System Call*"
+        },
+        {
+          "anchor": "tag_21_03_00_126",
+          "title": "System Console"
+        },
+        {
+          "anchor": "tag_21_03_00_127",
+          "title": "System Databases"
+        },
+        {
+          "anchor": "tag_21_03_00_128",
+          "title": "System Process"
+        },
+        {
+          "anchor": "tag_21_03_00_129",
+          "title": "System Reboot"
+        },
+        {
+          "anchor": "tag_21_03_00_130",
+          "title": "Synchronized I/O Data (and File) Integrity Completion"
+        },
+        {
+          "anchor": "tag_21_03_00_131",
+          "title": "Text Domain"
+        },
+        {
+          "anchor": "tag_21_03_00_132",
+          "title": "Text File"
+        },
+        {
+          "anchor": "tag_21_03_00_133",
+          "title": "Thread"
+        },
+        {
+          "anchor": "tag_21_03_00_134",
+          "title": "Thread ID"
+        },
+        {
+          "anchor": "tag_21_03_00_135",
+          "title": "Thread Lifetime"
+        },
+        {
+          "anchor": "tag_21_03_00_136",
+          "title": "Thread Termination"
+        },
+        {
+          "anchor": "tag_21_03_00_137",
+          "title": "Thread-Safe"
+        },
+        {
+          "anchor": "tag_21_03_00_138",
+          "title": "Thread-Specific Data Key"
+        },
+        {
+          "anchor": "tag_21_03_00_139",
+          "title": "User Database"
+        },
+        {
+          "anchor": "tag_21_03_00_140",
+          "title": "User ID"
+        },
+        {
+          "anchor": "tag_21_03_00_141",
+          "title": "User Name"
+        },
+        {
+          "anchor": "tag_21_03_00_142",
+          "title": "Virtual Processor*"
+        },
+        {
+          "anchor": "tag_21_03_00_143",
+          "title": "White Space"
+        },
+        {
+          "anchor": "tag_21_03_00_144",
+          "title": "XSI"
+        },
+        {
+          "anchor": "tag_21_03_00_145",
+          "title": "Zombie Process"
+        },
+        {
+          "anchor": "tag_21_03_00_146",
+          "title": "Zombie Thread"
+        },
+        {
+          "anchor": "tag_21_04",
+          "title": "A.4 General Concepts"
+        },
+        {
+          "anchor": "tag_21_04_01",
+          "title": "A.4.1 Case Insensitive Comparisons"
+        },
+        {
+          "anchor": "tag_21_04_02",
+          "title": "A.4.2 Concurrent Execution"
+        },
+        {
+          "anchor": "tag_21_04_03",
+          "title": "A.4.3 Default Initialization"
+        },
+        {
+          "anchor": "tag_21_04_04",
+          "title": "A.4.4 Directory Operations"
+        },
+        {
+          "anchor": "tag_21_04_05",
+          "title": "A.4.5 Directory Protection"
+        },
+        {
+          "anchor": "tag_21_04_06",
+          "title": "A.4.6 Extended Security Controls"
+        },
+        {
+          "anchor": "tag_21_04_07",
+          "title": "A.4.7 File Access Permissions"
+        },
+        {
+          "anchor": "tag_21_04_08",
+          "title": "A.4.8 File Hierarchy"
+        },
+        {
+          "anchor": "tag_21_04_09",
+          "title": "A.4.9 Filenames"
+        },
+        {
+          "anchor": "tag_21_04_10",
+          "title": "A.4.10 Filename Portability"
+        },
+        {
+          "anchor": "tag_21_04_11",
+          "title": "A.4.11 File System Cache"
+        },
+        {
+          "anchor": "tag_21_04_12",
+          "title": "A.4.12 File Times Update"
+        },
+        {
+          "anchor": "tag_21_04_13",
+          "title": "A.4.13 Host and Network Byte Order"
+        },
+        {
+          "anchor": "tag_21_04_14",
+          "title": "A.4.14 Measurement of Execution Time"
+        },
+        {
+          "anchor": "tag_21_04_15",
+          "title": "A.4.15 Memory Ordering and Synchronization"
+        },
+        {
+          "anchor": "tag_21_04_15_01",
+          "title": "A.4.15.1 Memory Ordering"
+        },
+        {
+          "anchor": "tag_21_04_15_02",
+          "title": "A.4.15.2 Memory Synchronization"
+        },
+        {
+          "anchor": "tag_21_04_16",
+          "title": "A.4.16 Pathname Resolution"
+        },
+        {
+          "anchor": "tag_21_04_17",
+          "title": "A.4.17 Process ID Reuse"
+        },
+        {
+          "anchor": "tag_21_04_18",
+          "title": "A.4.18 Scheduling Policy"
+        },
+        {
+          "anchor": "tag_21_04_19",
+          "title": "A.4.19 Seconds Since the Epoch"
+        },
+        {
+          "anchor": "tag_21_04_20",
+          "title": "A.4.20 Semaphore"
+        },
+        {
+          "anchor": "tag_21_04_21",
+          "title": "A.4.21 Special Device Drivers"
+        },
+        {
+          "anchor": "tag_21_04_22",
+          "title": "A.4.22 Thread-Safety"
+        },
+        {
+          "anchor": "tag_21_04_23",
+          "title": "A.4.23 Treatment of Error Conditions for Mathematical Functions"
+        },
+        {
+          "anchor": "tag_21_04_24",
+          "title": "A.4.24 Treatment of NaN Arguments for Mathematical Functions"
+        },
+        {
+          "anchor": "tag_21_04_25",
+          "title": "A.4.25 Utility"
+        },
+        {
+          "anchor": "tag_21_04_26",
+          "title": "A.4.26 Variable Assignment"
+        },
+        {
+          "anchor": "tag_21_05",
+          "title": "A.5 File Format Notation"
+        },
+        {
+          "anchor": "tag_21_06",
+          "title": "A.6 Character Set"
+        },
+        {
+          "anchor": "tag_21_06_01",
+          "title": "A.6.1 Portable Character Set"
+        },
+        {
+          "anchor": "tag_21_06_02",
+          "title": "A.6.2 Character Encoding"
+        },
+        {
+          "anchor": "tag_21_06_03",
+          "title": "A.6.3 C Language Wide-Character Codes"
+        },
+        {
+          "anchor": "tag_21_06_04",
+          "title": "A.6.4 Character Set Description File"
+        },
+        {
+          "anchor": "tag_21_06_04_01",
+          "title": "A.6.4.1 State-Dependent Character Encodings"
+        },
+        {
+          "anchor": "tag_21_07",
+          "title": "A.7 Locale"
+        },
+        {
+          "anchor": "tag_21_07_01",
+          "title": "A.7.1 General"
+        },
+        {
+          "anchor": "tag_21_07_02",
+          "title": "A.7.2 POSIX Locale"
+        },
+        {
+          "anchor": "tag_21_07_03",
+          "title": "A.7.3 Locale Definition"
+        },
+        {
+          "anchor": "tag_21_07_03_01",
+          "title": "A.7.3.1 LC_CTYPE"
+        },
+        {
+          "anchor": "tag_21_07_03_02",
+          "title": "A.7.3.2 LC_COLLATE"
+        },
+        {
+          "anchor": "tag_21_07_03_03",
+          "title": "A.7.3.3 LC_MONETARY"
+        },
+        {
+          "anchor": "tag_21_07_03_04",
+          "title": "A.7.3.4 LC_NUMERIC"
+        },
+        {
+          "anchor": "tag_21_07_03_05",
+          "title": "A.7.3.5 LC_TIME"
+        },
+        {
+          "anchor": "tag_21_07_03_06",
+          "title": "A.7.3.6 LC_MESSAGES"
+        },
+        {
+          "anchor": "tag_21_07_04",
+          "title": "A.7.4 Locale Definition Grammar"
+        },
+        {
+          "anchor": "tag_21_07_04_01",
+          "title": "A.7.4.1 Locale Lexical Conventions"
+        },
+        {
+          "anchor": "tag_21_07_04_02",
+          "title": "A.7.4.2 Locale Grammar"
+        },
+        {
+          "anchor": "tag_21_07_05",
+          "title": "A.7.5 Locale Definition Example"
+        },
+        {
+          "anchor": "tag_21_08",
+          "title": "A.8 Environment Variables"
+        },
+        {
+          "anchor": "tag_21_08_01",
+          "title": "A.8.1 Environment Variable Definition"
+        },
+        {
+          "anchor": "tag_21_08_02",
+          "title": "A.8.2 Internationalization Variables"
+        },
+        {
+          "anchor": "tag_21_08_03",
+          "title": "A.8.3 Other Environment Variables"
+        },
+        {
+          "anchor": "tag_21_08_03_01",
+          "title": "COLUMNS, LINES"
+        },
+        {
+          "anchor": "tag_21_08_03_02",
+          "title": "LOGNAME"
+        },
+        {
+          "anchor": "tag_21_08_03_03",
+          "title": "PATH"
+        },
+        {
+          "anchor": "tag_21_08_03_04",
+          "title": "SHELL"
+        },
+        {
+          "anchor": "tag_21_08_03_05",
+          "title": "TZ"
+        },
+        {
+          "anchor": "tag_21_09",
+          "title": "A.9 Regular Expressions"
+        },
+        {
+          "anchor": "tag_21_09_01",
+          "title": "A.9.1 Regular Expression Definitions"
+        },
+        {
+          "anchor": "tag_21_09_02",
+          "title": "A.9.2 Regular Expression General Requirements"
+        },
+        {
+          "anchor": "tag_21_09_03",
+          "title": "A.9.3 Basic Regular Expressions"
+        },
+        {
+          "anchor": "tag_21_09_03_01",
+          "title": "A.9.3.1 BREs Matching a Single Character or Collating Element"
+        },
+        {
+          "anchor": "tag_21_09_03_02",
+          "title": "A.9.3.2 BRE Ordinary Characters"
+        },
+        {
+          "anchor": "tag_21_09_03_03",
+          "title": "A.9.3.3 BRE Special Characters"
+        },
+        {
+          "anchor": "tag_21_09_03_04",
+          "title": "A.9.3.4 Periods in BREs"
+        },
+        {
+          "anchor": "tag_21_09_03_05",
+          "title": "A.9.3.5 RE Bracket Expression"
+        },
+        {
+          "anchor": "tag_21_09_03_06",
+          "title": "A.9.3.6 BREs Matching Multiple Characters"
+        },
+        {
+          "anchor": "tag_21_09_03_07",
+          "title": "A.9.3.7 BRE Precedence"
+        },
+        {
+          "anchor": "tag_21_09_03_08",
+          "title": "A.9.3.8 BRE Expression Anchoring"
+        },
+        {
+          "anchor": "tag_21_09_04",
+          "title": "A.9.4 Extended Regular Expressions"
+        },
+        {
+          "anchor": "tag_21_09_04_01",
+          "title": "A.9.4.1 EREs Matching a Single Character or Collating Element"
+        },
+        {
+          "anchor": "tag_21_09_04_02",
+          "title": "A.9.4.2 ERE Ordinary Characters"
+        },
+        {
+          "anchor": "tag_21_09_04_03",
+          "title": "A.9.4.3 ERE Special Characters"
+        },
+        {
+          "anchor": "tag_21_09_04_04",
+          "title": "A.9.4.4 Periods in EREs"
+        },
+        {
+          "anchor": "tag_21_09_04_05",
+          "title": "A.9.4.5 ERE Bracket Expression"
+        },
+        {
+          "anchor": "tag_21_09_04_06",
+          "title": "A.9.4.6 EREs Matching Multiple Characters"
+        },
+        {
+          "anchor": "tag_21_09_04_07",
+          "title": "A.9.4.7 ERE Alternation"
+        },
+        {
+          "anchor": "tag_21_09_04_08",
+          "title": "A.9.4.8 ERE Precedence"
+        },
+        {
+          "anchor": "tag_21_09_04_09",
+          "title": "A.9.4.9 ERE Expression Anchoring"
+        },
+        {
+          "anchor": "tag_21_09_05",
+          "title": "A.9.5 Regular Expression Grammar"
+        },
+        {
+          "anchor": "tag_21_09_05_01",
+          "title": "A.9.5.1 BRE/ERE Grammar Lexical Conventions"
+        },
+        {
+          "anchor": "tag_21_09_05_02",
+          "title": "A.9.5.2 RE and Bracket Expression Grammar"
+        },
+        {
+          "anchor": "tag_21_09_05_03",
+          "title": "A.9.5.3 ERE Grammar"
+        },
+        {
+          "anchor": "tag_21_10",
+          "title": "A.10 Directory Structure and Devices"
+        },
+        {
+          "anchor": "tag_21_10_01",
+          "title": "A.10.1 Directory Structure and Files"
+        },
+        {
+          "anchor": "tag_21_10_02",
+          "title": "A.10.2 Output Devices and Terminal Types"
+        },
+        {
+          "anchor": "tag_21_11",
+          "title": "A.11 General Terminal Interface"
+        },
+        {
+          "anchor": "tag_21_11_01",
+          "title": "A.11.1 Interface Characteristics"
+        },
+        {
+          "anchor": "tag_21_11_01_01",
+          "title": "A.11.1.1 Opening a Terminal Device File"
+        },
+        {
+          "anchor": "tag_21_11_01_02",
+          "title": "A.11.1.2 Process Groups"
+        },
+        {
+          "anchor": "tag_21_11_01_03",
+          "title": "A.11.1.3 The Controlling Terminal"
+        },
+        {
+          "anchor": "tag_21_11_01_04",
+          "title": "A.11.1.4 Terminal Access Control"
+        },
+        {
+          "anchor": "tag_21_11_01_05",
+          "title": "A.11.1.5 Input Processing and Reading Data"
+        },
+        {
+          "anchor": "tag_21_11_01_06",
+          "title": "A.11.1.6 Canonical Mode Input Processing"
+        },
+        {
+          "anchor": "tag_21_11_01_07",
+          "title": "A.11.1.7 Non-Canonical Mode Input Processing"
+        },
+        {
+          "anchor": "tag_21_11_01_08",
+          "title": "A.11.1.8 Writing Data and Output Processing"
+        },
+        {
+          "anchor": "tag_21_11_01_09",
+          "title": "A.11.1.9 Special Characters"
+        },
+        {
+          "anchor": "tag_21_11_01_10",
+          "title": "A.11.1.10 Modem Disconnect"
+        },
+        {
+          "anchor": "tag_21_11_01_11",
+          "title": "A.11.1.11 Closing a Terminal Device File"
+        },
+        {
+          "anchor": "tag_21_11_02",
+          "title": "A.11.2 Parameters that Can be Set"
+        },
+        {
+          "anchor": "tag_21_11_02_01",
+          "title": "A.11.2.1 The termios Structure"
+        },
+        {
+          "anchor": "tag_21_11_02_02",
+          "title": "A.11.2.2 Input Modes"
+        },
+        {
+          "anchor": "tag_21_11_02_03",
+          "title": "A.11.2.3 Output Modes"
+        },
+        {
+          "anchor": "tag_21_11_02_04",
+          "title": "A.11.2.4 Control Modes"
+        },
+        {
+          "anchor": "tag_21_11_02_05",
+          "title": "A.11.2.5 Local Modes"
+        },
+        {
+          "anchor": "tag_21_11_02_06",
+          "title": "A.11.2.6 Special Control Characters"
+        },
+        {
+          "anchor": "tag_21_12",
+          "title": "A.12 Utility Conventions"
+        },
+        {
+          "anchor": "tag_21_12_01",
+          "title": "A.12.1 Utility Argument Syntax"
+        },
+        {
+          "anchor": "tag_21_12_02",
+          "title": "A.12.2 Utility Syntax Guidelines"
+        },
+        {
+          "anchor": "tag_21_13",
+          "title": "A.13 Namespace and Future Directions"
+        },
+        {
+          "anchor": "tag_21_14",
+          "title": "A.14 Headers"
+        },
+        {
+          "anchor": "tag_21_14_01",
+          "title": "A.14.1 Format of Entries"
+        },
+        {
+          "anchor": "tag_21_14_02",
+          "title": "A.14.2 Removed Headers in Issue 8"
+        }
+      ],
+      "title": "A. Rationale for Base Definitions",
+      "volume": "XBD"
+    },
+    {
+      "file": "V4_xcu_chap01.html",
+      "section_count": 110,
+      "sections": [
+        {
+          "anchor": "tag_23_01",
+          "title": "C.1 Introduction"
+        },
+        {
+          "anchor": "tag_23_01_01",
+          "title": "C.1.1 Change History"
+        },
+        {
+          "anchor": "tag_23_01_01_01",
+          "title": "Changes from Issue 7 to Issue 8 (POSIX.1-2024)"
+        },
+        {
+          "anchor": "tag_23_01_01_02",
+          "title": "New Features in Issue 8"
+        },
+        {
+          "anchor": "tag_23_01_01_03",
+          "title": "Removed Utilities in Issue 8"
+        },
+        {
+          "anchor": "tag_23_01_02",
+          "title": "C.1.2 Relationship to Other Documents"
+        },
+        {
+          "anchor": "tag_23_01_02_01",
+          "title": "C.1.2.1 System Interfaces"
+        },
+        {
+          "anchor": "tag_23_01_02_02",
+          "title": "File Read, Write, and Creation"
+        },
+        {
+          "anchor": "tag_23_01_02_03",
+          "title": "File Removal"
+        },
+        {
+          "anchor": "tag_23_01_02_04",
+          "title": "C.1.2.2 Concepts Derived from the ISO C Standard"
+        },
+        {
+          "anchor": "tag_23_01_03",
+          "title": "C.1.3 Utility Limits"
+        },
+        {
+          "anchor": "tag_23_01_04",
+          "title": "C.1.4 Grammar Conventions"
+        },
+        {
+          "anchor": "tag_23_01_05",
+          "title": "C.1.5 Utility Description Defaults"
+        },
+        {
+          "anchor": "tag_23_01_05_01",
+          "title": "NAME"
+        },
+        {
+          "anchor": "tag_23_01_05_02",
+          "title": "SYNOPSIS"
+        },
+        {
+          "anchor": "tag_23_01_05_03",
+          "title": "DESCRIPTION"
+        },
+        {
+          "anchor": "tag_23_01_05_04",
+          "title": "OPTIONS"
+        },
+        {
+          "anchor": "tag_23_01_05_05",
+          "title": "OPERANDS"
+        },
+        {
+          "anchor": "tag_23_01_05_06",
+          "title": "STDIN"
+        },
+        {
+          "anchor": "tag_23_01_05_07",
+          "title": "INPUT FILES"
+        },
+        {
+          "anchor": "tag_23_01_05_08",
+          "title": "ENVIRONMENT VARIABLES"
+        },
+        {
+          "anchor": "tag_23_01_05_09",
+          "title": "ASYNCHRONOUS EVENTS"
+        },
+        {
+          "anchor": "tag_23_01_05_10",
+          "title": "STDOUT"
+        },
+        {
+          "anchor": "tag_23_01_05_11",
+          "title": "STDERR"
+        },
+        {
+          "anchor": "tag_23_01_05_12",
+          "title": "OUTPUT FILES"
+        },
+        {
+          "anchor": "tag_23_01_05_13",
+          "title": "EXTENDED DESCRIPTION"
+        },
+        {
+          "anchor": "tag_23_01_05_14",
+          "title": "EXIT STATUS"
+        },
+        {
+          "anchor": "tag_23_01_05_15",
+          "title": "CONSEQUENCES OF ERRORS"
+        },
+        {
+          "anchor": "tag_23_01_05_16",
+          "title": "APPLICATION USAGE"
+        },
+        {
+          "anchor": "tag_23_01_05_17",
+          "title": "EXAMPLES"
+        },
+        {
+          "anchor": "tag_23_01_05_18",
+          "title": "RATIONALE"
+        },
+        {
+          "anchor": "tag_23_01_05_19",
+          "title": "FUTURE DIRECTIONS"
+        },
+        {
+          "anchor": "tag_23_01_05_20",
+          "title": "SEE ALSO"
+        },
+        {
+          "anchor": "tag_23_01_05_21",
+          "title": "CHANGE HISTORY"
+        },
+        {
+          "anchor": "tag_23_01_06",
+          "title": "C.1.6 Considerations for Utilities in Support of Files of Arbitrary Size"
+        },
+        {
+          "anchor": "tag_23_01_07",
+          "title": "C.1.7 Built-In Utilities"
+        },
+        {
+          "anchor": "tag_23_01_08",
+          "title": "C.1.8 Intrinsic Utilities"
+        },
+        {
+          "anchor": "tag_23_02",
+          "title": "C.2 Shell Command Language"
+        },
+        {
+          "anchor": "tag_23_02_01",
+          "title": "C.2.1 Shell Introduction"
+        },
+        {
+          "anchor": "tag_23_02_02",
+          "title": "C.2.2 Quoting"
+        },
+        {
+          "anchor": "tag_23_02_02_01",
+          "title": "C.2.2.1 Escape Character (Backslash)"
+        },
+        {
+          "anchor": "tag_23_02_02_02",
+          "title": "C.2.2.2 Single-Quotes"
+        },
+        {
+          "anchor": "tag_23_02_02_03",
+          "title": "C.2.2.3 Double-Quotes"
+        },
+        {
+          "anchor": "tag_23_02_02_04",
+          "title": "C.2.2.4 Dollar-Single-Quotes"
+        },
+        {
+          "anchor": "tag_23_02_03",
+          "title": "C.2.3 Token Recognition"
+        },
+        {
+          "anchor": "tag_23_02_03_01",
+          "title": "C.2.3.1 Alias Substitution"
+        },
+        {
+          "anchor": "tag_23_02_04",
+          "title": "C.2.4 Reserved Words"
+        },
+        {
+          "anchor": "tag_23_02_05",
+          "title": "C.2.5 Parameters and Variables"
+        },
+        {
+          "anchor": "tag_23_02_05_01",
+          "title": "C.2.5.1 Positional Parameters"
+        },
+        {
+          "anchor": "tag_23_02_05_02",
+          "title": "C.2.5.2 Special Parameters"
+        },
+        {
+          "anchor": "tag_23_02_05_03",
+          "title": "C.2.5.3 Shell Variables"
+        },
+        {
+          "anchor": "tag_23_02_06",
+          "title": "C.2.6 Word Expansions"
+        },
+        {
+          "anchor": "tag_23_02_06_01",
+          "title": "C.2.6.1 Tilde Expansion"
+        },
+        {
+          "anchor": "tag_23_02_06_02",
+          "title": "C.2.6.2 Parameter Expansion"
+        },
+        {
+          "anchor": "tag_23_02_06_03",
+          "title": "C.2.6.3 Command Substitution"
+        },
+        {
+          "anchor": "tag_23_02_06_04",
+          "title": "C.2.6.4 Arithmetic Expansion"
+        },
+        {
+          "anchor": "tag_23_02_06_05",
+          "title": "C.2.6.5 Field Splitting"
+        },
+        {
+          "anchor": "tag_23_02_06_06",
+          "title": "C.2.6.6 Pathname Expansion"
+        },
+        {
+          "anchor": "tag_23_02_06_07",
+          "title": "C.2.6.7 Quote Removal"
+        },
+        {
+          "anchor": "tag_23_02_07",
+          "title": "C.2.7 Redirection"
+        },
+        {
+          "anchor": "tag_23_02_07_01",
+          "title": "C.2.7.1 Redirecting Input"
+        },
+        {
+          "anchor": "tag_23_02_07_02",
+          "title": "C.2.7.2 Redirecting Output"
+        },
+        {
+          "anchor": "tag_23_02_07_03",
+          "title": "C.2.7.3 Appending Redirected Output"
+        },
+        {
+          "anchor": "tag_23_02_07_04",
+          "title": "C.2.7.4 Here-Document"
+        },
+        {
+          "anchor": "tag_23_02_07_05",
+          "title": "C.2.7.5 Duplicating an Input File Descriptor"
+        },
+        {
+          "anchor": "tag_23_02_07_06",
+          "title": "C.2.7.6 Duplicating an Output File Descriptor"
+        },
+        {
+          "anchor": "tag_23_02_07_07",
+          "title": "C.2.7.7 Open File Descriptors for Reading and Writing"
+        },
+        {
+          "anchor": "tag_23_02_08",
+          "title": "C.2.8 Exit Status and Errors"
+        },
+        {
+          "anchor": "tag_23_02_08_01",
+          "title": "C.2.8.1 Consequences of Shell Errors"
+        },
+        {
+          "anchor": "tag_23_02_08_02",
+          "title": "C.2.8.2 Exit Status for Commands"
+        },
+        {
+          "anchor": "tag_23_02_09",
+          "title": "C.2.9 Shell Commands"
+        },
+        {
+          "anchor": "tag_23_02_09_01",
+          "title": "C.2.9.1 Simple Commands"
+        },
+        {
+          "anchor": "tag_23_02_09_02",
+          "title": "Order of Processing"
+        },
+        {
+          "anchor": "tag_23_02_09_03",
+          "title": "Variable Assignments"
+        },
+        {
+          "anchor": "tag_23_02_09_04",
+          "title": "Commands with no Command Name"
+        },
+        {
+          "anchor": "tag_23_02_09_05",
+          "title": "Command Search and Execution"
+        },
+        {
+          "anchor": "tag_23_02_09_06",
+          "title": "Standard File Descriptors"
+        },
+        {
+          "anchor": "tag_23_02_09_07",
+          "title": "Non-built-in Utility Execution"
+        },
+        {
+          "anchor": "tag_23_02_09_08",
+          "title": "Examples"
+        },
+        {
+          "anchor": "tag_23_02_09_09",
+          "title": "C.2.9.2 Pipelines"
+        },
+        {
+          "anchor": "tag_23_02_09_10",
+          "title": "Exit Status"
+        },
+        {
+          "anchor": "tag_23_02_09_11",
+          "title": "C.2.9.3 Lists"
+        },
+        {
+          "anchor": "tag_23_02_09_12",
+          "title": "Asynchronous AND-OR Lists"
+        },
+        {
+          "anchor": "tag_23_02_09_13",
+          "title": "Sequential AND-OR Lists"
+        },
+        {
+          "anchor": "tag_23_02_09_14",
+          "title": "AND Lists"
+        },
+        {
+          "anchor": "tag_23_02_09_15",
+          "title": "OR Lists"
+        },
+        {
+          "anchor": "tag_23_02_09_16",
+          "title": "C.2.9.4 Compound Commands"
+        },
+        {
+          "anchor": "tag_23_02_09_17",
+          "title": "Grouping Commands"
+        },
+        {
+          "anchor": "tag_23_02_09_18",
+          "title": "For Loop"
+        },
+        {
+          "anchor": "tag_23_02_09_19",
+          "title": "Case Conditional Construct"
+        },
+        {
+          "anchor": "tag_23_02_09_20",
+          "title": "If Conditional Construct"
+        },
+        {
+          "anchor": "tag_23_02_09_21",
+          "title": "While Loop"
+        },
+        {
+          "anchor": "tag_23_02_09_22",
+          "title": "Until Loop"
+        },
+        {
+          "anchor": "tag_23_02_09_23",
+          "title": "C.2.9.5 Function Definition Command"
+        },
+        {
+          "anchor": "tag_23_02_10",
+          "title": "C.2.10 Shell Grammar"
+        },
+        {
+          "anchor": "tag_23_02_10_01",
+          "title": "C.2.10.1 Shell Grammar Lexical Conventions"
+        },
+        {
+          "anchor": "tag_23_02_10_02",
+          "title": "C.2.10.2 Shell Grammar Rules"
+        },
+        {
+          "anchor": "tag_23_02_11",
+          "title": "C.2.11 Job Control"
+        },
+        {
+          "anchor": "tag_23_02_12",
+          "title": "C.2.12 Signals and Error Handling"
+        },
+        {
+          "anchor": "tag_23_02_13",
+          "title": "C.2.13 Shell Execution Environment"
+        },
+        {
+          "anchor": "tag_23_02_14",
+          "title": "C.2.14 Pattern Matching Notation"
+        },
+        {
+          "anchor": "tag_23_02_14_01",
+          "title": "C.2.14.1 Patterns Matching a Single Character"
+        },
+        {
+          "anchor": "tag_23_02_14_02",
+          "title": "C.2.14.2 Patterns Matching Multiple Characters"
+        },
+        {
+          "anchor": "tag_23_02_14_03",
+          "title": "Examples"
+        },
+        {
+          "anchor": "tag_23_02_14_04",
+          "title": "C.2.14.3 Patterns Used for Filename Expansion"
+        },
+        {
+          "anchor": "tag_23_02_15",
+          "title": "C.2.15 Special Built-In Utilities"
+        },
+        {
+          "anchor": "tag_23_03",
+          "title": "C.3 Utilities"
+        },
+        {
+          "anchor": "tag_23_03_01",
+          "title": "C.3.1 Utilities Removed in this Version"
+        },
+        {
+          "anchor": "tag_23_03_02",
+          "title": "C.3.2 Utilities Removed in the Previous Version"
+        },
+        {
+          "anchor": "tag_23_03_03",
+          "title": "C.3.3 Exclusion of Utilities"
+        }
+      ],
+      "title": "C. Rationale for Shell and Utilities",
+      "volume": "XCU"
+    },
+    {
+      "file": "V4_xsh_chap01.html",
+      "section_count": 141,
+      "sections": [
+        {
+          "anchor": "tag_22_01",
+          "title": "B.1 Introduction"
+        },
+        {
+          "anchor": "tag_22_01_01",
+          "title": "B.1.1 Change History"
+        },
+        {
+          "anchor": "tag_22_01_01_01",
+          "title": "Changes from Issue 7 to Issue 8 (POSIX.1-2024)"
+        },
+        {
+          "anchor": "tag_22_01_01_02",
+          "title": "New Features in Issue 8"
+        },
+        {
+          "anchor": "tag_22_01_01_03",
+          "title": "Obsolescent Functions in Issue 8"
+        },
+        {
+          "anchor": "tag_22_01_01_04",
+          "title": "Removed Functions in Issue 8"
+        },
+        {
+          "anchor": "tag_22_01_02",
+          "title": "B.1.2 Relationship to Other Formal Standards"
+        },
+        {
+          "anchor": "tag_22_01_03",
+          "title": "B.1.3 Format of Entries"
+        },
+        {
+          "anchor": "tag_22_02",
+          "title": "B.2 General Information"
+        },
+        {
+          "anchor": "tag_22_02_01",
+          "title": "B.2.1 Use and Implementation of Interfaces"
+        },
+        {
+          "anchor": "tag_22_02_01_01",
+          "title": "B.2.1.1 Use and Implementation of Functions"
+        },
+        {
+          "anchor": "tag_22_02_01_02",
+          "title": "B.2.1.2 Use and Implementation of Macros"
+        },
+        {
+          "anchor": "tag_22_02_02",
+          "title": "B.2.2 The Compilation Environment"
+        },
+        {
+          "anchor": "tag_22_02_02_01",
+          "title": "B.2.2.1 POSIX.1 Symbols"
+        },
+        {
+          "anchor": "tag_22_02_02_02",
+          "title": "The _POSIX_C_SOURCE Feature Test Macro"
+        },
+        {
+          "anchor": "tag_22_02_02_03",
+          "title": "The _XOPEN_SOURCE Feature Test Macro"
+        },
+        {
+          "anchor": "tag_22_02_02_04",
+          "title": "The __STDC_WANT_LIB_EXT1__ Feature Test Macro"
+        },
+        {
+          "anchor": "tag_22_02_02_05",
+          "title": "B.2.2.2 The Name Space"
+        },
+        {
+          "anchor": "tag_22_02_03",
+          "title": "B.2.3 Error Numbers"
+        },
+        {
+          "anchor": "tag_22_02_03_01",
+          "title": "Alternative Solutions for Per-Thread errno"
+        },
+        {
+          "anchor": "tag_22_02_03_02",
+          "title": "Disallowing Return of the [EINTR] Error Code"
+        },
+        {
+          "anchor": "tag_22_02_03_03",
+          "title": "B.2.3.1 Additional Error Numbers"
+        },
+        {
+          "anchor": "tag_22_02_04",
+          "title": "B.2.4 Signal Concepts"
+        },
+        {
+          "anchor": "tag_22_02_04_01",
+          "title": "Signal Names"
+        },
+        {
+          "anchor": "tag_22_02_04_02",
+          "title": "B.2.4.1 Signal Generation and Delivery"
+        },
+        {
+          "anchor": "tag_22_02_04_03",
+          "title": "B.2.4.2 Realtime Signal Generation and Delivery"
+        },
+        {
+          "anchor": "tag_22_02_04_04",
+          "title": "B.2.4.3 Signal Actions"
+        },
+        {
+          "anchor": "tag_22_02_04_05",
+          "title": "B.2.4.4 Signal Effects on Other Functions"
+        },
+        {
+          "anchor": "tag_22_02_05",
+          "title": "B.2.5 Standard I/O Streams"
+        },
+        {
+          "anchor": "tag_22_02_05_01",
+          "title": "B.2.5.1 Interaction of File Descriptors and Standard I/O Streams"
+        },
+        {
+          "anchor": "tag_22_02_05_02",
+          "title": "B.2.5.2 Stream Orientation and Encoding Rules"
+        },
+        {
+          "anchor": "tag_22_02_06",
+          "title": "B.2.6 File Descriptor Allocation"
+        },
+        {
+          "anchor": "tag_22_02_07",
+          "title": "B.2.7 XSI Interprocess Communication"
+        },
+        {
+          "anchor": "tag_22_02_07_01",
+          "title": "B.2.7.1 IPC General Description"
+        },
+        {
+          "anchor": "tag_22_02_08",
+          "title": "B.2.8 Realtime"
+        },
+        {
+          "anchor": "tag_22_02_08_01",
+          "title": "Advisory Information"
+        },
+        {
+          "anchor": "tag_22_02_08_02",
+          "title": "Message Passing"
+        },
+        {
+          "anchor": "tag_22_02_08_03",
+          "title": "Semaphores"
+        },
+        {
+          "anchor": "tag_22_02_08_04",
+          "title": "B.2.8.1 Realtime Signals"
+        },
+        {
+          "anchor": "tag_22_02_08_05",
+          "title": "Realtime Signals Extension"
+        },
+        {
+          "anchor": "tag_22_02_08_06",
+          "title": "B.2.8.2 Asynchronous I/O"
+        },
+        {
+          "anchor": "tag_22_02_08_07",
+          "title": "Overview"
+        },
+        {
+          "anchor": "tag_22_02_08_08",
+          "title": "Models"
+        },
+        {
+          "anchor": "tag_22_02_08_09",
+          "title": "Requirements"
+        },
+        {
+          "anchor": "tag_22_02_08_10",
+          "title": "Standardization Issues"
+        },
+        {
+          "anchor": "tag_22_02_08_11",
+          "title": "B.2.8.3 Memory Management"
+        },
+        {
+          "anchor": "tag_22_02_08_12",
+          "title": "Memory Locking Functions"
+        },
+        {
+          "anchor": "tag_22_02_08_13",
+          "title": "Mapped Files Functions"
+        },
+        {
+          "anchor": "tag_22_02_08_14",
+          "title": "Shared Memory Functions"
+        },
+        {
+          "anchor": "tag_22_02_08_15",
+          "title": "Typed Memory Functions"
+        },
+        {
+          "anchor": "tag_22_02_08_16",
+          "title": "B.2.8.4 Process Scheduling"
+        },
+        {
+          "anchor": "tag_22_02_08_17",
+          "title": "Sporadic Server Scheduling Policy"
+        },
+        {
+          "anchor": "tag_22_02_08_18",
+          "title": "B.2.8.5 Clocks and Timers"
+        },
+        {
+          "anchor": "tag_22_02_08_19",
+          "title": "Rationale for the Monotonic Clock"
+        },
+        {
+          "anchor": "tag_22_02_08_20",
+          "title": "Execution Time Monitoring"
+        },
+        {
+          "anchor": "tag_22_02_08_21",
+          "title": "Rationale Relating to Timeouts"
+        },
+        {
+          "anchor": "tag_22_02_09",
+          "title": "B.2.9 Threads"
+        },
+        {
+          "anchor": "tag_22_02_09_01",
+          "title": "Thread Creation Attributes"
+        },
+        {
+          "anchor": "tag_22_02_09_02",
+          "title": "Thread Implementation Models"
+        },
+        {
+          "anchor": "tag_22_02_09_03",
+          "title": "Thread-Specific Data"
+        },
+        {
+          "anchor": "tag_22_02_09_04",
+          "title": "Barriers"
+        },
+        {
+          "anchor": "tag_22_02_09_05",
+          "title": "Spin Locks"
+        },
+        {
+          "anchor": "tag_22_02_09_06",
+          "title": "Robust Mutexes"
+        },
+        {
+          "anchor": "tag_22_02_09_07",
+          "title": "Supported Threads Functions"
+        },
+        {
+          "anchor": "tag_22_02_09_08",
+          "title": "Threads Extensions"
+        },
+        {
+          "anchor": "tag_22_02_09_09",
+          "title": "B.2.9.1 Thread-Safety"
+        },
+        {
+          "anchor": "tag_22_02_09_10",
+          "title": "B.2.9.2 Thread IDs"
+        },
+        {
+          "anchor": "tag_22_02_09_11",
+          "title": "B.2.9.3 Thread Mutexes"
+        },
+        {
+          "anchor": "tag_22_02_09_12",
+          "title": "B.2.9.4 Thread Scheduling"
+        },
+        {
+          "anchor": "tag_22_02_09_13",
+          "title": "Scheduling Contention Scope"
+        },
+        {
+          "anchor": "tag_22_02_09_14",
+          "title": "Scheduling Allocation Domain"
+        },
+        {
+          "anchor": "tag_22_02_09_15",
+          "title": "Scheduling Documentation"
+        },
+        {
+          "anchor": "tag_22_02_09_16",
+          "title": "Scheduling Contention Scope Attribute"
+        },
+        {
+          "anchor": "tag_22_02_09_17",
+          "title": "Mixed Scopes"
+        },
+        {
+          "anchor": "tag_22_02_09_18",
+          "title": "Dynamic Thread Scheduling Parameters Access"
+        },
+        {
+          "anchor": "tag_22_02_09_19",
+          "title": "Mutex Initialization Scheduling Attributes"
+        },
+        {
+          "anchor": "tag_22_02_09_20",
+          "title": "Change the Priority Ceiling of a Mutex"
+        },
+        {
+          "anchor": "tag_22_02_09_21",
+          "title": "B.2.9.5 Thread Cancellation"
+        },
+        {
+          "anchor": "tag_22_02_09_22",
+          "title": "Specifying the Operation to Cancel"
+        },
+        {
+          "anchor": "tag_22_02_09_23",
+          "title": "A Special Signal Versus a Special Interface"
+        },
+        {
+          "anchor": "tag_22_02_09_24",
+          "title": "Races Between Cancellation and Resuming Execution"
+        },
+        {
+          "anchor": "tag_22_02_09_25",
+          "title": "Interaction of Cancellation with Asynchronous Signals"
+        },
+        {
+          "anchor": "tag_22_02_09_26",
+          "title": "Thread Cancellation Overview"
+        },
+        {
+          "anchor": "tag_22_02_09_27",
+          "title": "B.2.9.6 Thread Read-Write Locks"
+        },
+        {
+          "anchor": "tag_22_02_09_28",
+          "title": "Background"
+        },
+        {
+          "anchor": "tag_22_02_09_29",
+          "title": "Queuing of Waiting Threads"
+        },
+        {
+          "anchor": "tag_22_02_09_30",
+          "title": "Comparison to fcntl() Locks"
+        },
+        {
+          "anchor": "tag_22_02_09_31",
+          "title": "History of Resolution Issues"
+        },
+        {
+          "anchor": "tag_22_02_09_32",
+          "title": "B.2.9.7 Thread Interactions with File Operations"
+        },
+        {
+          "anchor": "tag_22_02_09_33",
+          "title": "B.2.9.8 Use of Application-Managed Thread Stacks"
+        },
+        {
+          "anchor": "tag_22_02_09_34",
+          "title": "B.2.9.9 Synchronization Object Copies and Alternative Mappings"
+        },
+        {
+          "anchor": "tag_22_02_10",
+          "title": "B.2.10 Sockets"
+        },
+        {
+          "anchor": "tag_22_02_10_01",
+          "title": "B.2.10.1 Address Families"
+        },
+        {
+          "anchor": "tag_22_02_10_02",
+          "title": "B.2.10.2 Addressing"
+        },
+        {
+          "anchor": "tag_22_02_10_03",
+          "title": "B.2.10.3 Protocols"
+        },
+        {
+          "anchor": "tag_22_02_10_04",
+          "title": "B.2.10.4 Routing"
+        },
+        {
+          "anchor": "tag_22_02_10_05",
+          "title": "B.2.10.5 Interfaces"
+        },
+        {
+          "anchor": "tag_22_02_10_06",
+          "title": "B.2.10.6 Socket Types"
+        },
+        {
+          "anchor": "tag_22_02_10_07",
+          "title": "B.2.10.7 Socket I/O Mode"
+        },
+        {
+          "anchor": "tag_22_02_10_08",
+          "title": "B.2.10.8 Socket Owner"
+        },
+        {
+          "anchor": "tag_22_02_10_09",
+          "title": "B.2.10.9 Socket Queue Limits"
+        },
+        {
+          "anchor": "tag_22_02_10_10",
+          "title": "B.2.10.10 Pending Error"
+        },
+        {
+          "anchor": "tag_22_02_10_11",
+          "title": "B.2.10.11 Socket Receive Queue"
+        },
+        {
+          "anchor": "tag_22_02_10_12",
+          "title": "B.2.10.12 Socket Out-of-Band Data State"
+        },
+        {
+          "anchor": "tag_22_02_10_13",
+          "title": "B.2.10.13 Connection Indication Queue"
+        },
+        {
+          "anchor": "tag_22_02_10_14",
+          "title": "B.2.10.14 Signals"
+        },
+        {
+          "anchor": "tag_22_02_10_15",
+          "title": "B.2.10.15 Asynchronous Errors"
+        },
+        {
+          "anchor": "tag_22_02_10_16",
+          "title": "B.2.10.16 Use of Options"
+        },
+        {
+          "anchor": "tag_22_02_10_17",
+          "title": "B.2.10.17 Use of Sockets for Local UNIX Connections"
+        },
+        {
+          "anchor": "tag_22_02_10_18",
+          "title": "B.2.10.18 Use of Sockets over Internet Protocols"
+        },
+        {
+          "anchor": "tag_22_02_10_19",
+          "title": "B.2.10.19 Use of Sockets over Internet Protocols Based on IPv4"
+        },
+        {
+          "anchor": "tag_22_02_10_20",
+          "title": "B.2.10.20 Use of Sockets over Internet Protocols Based on IPv6"
+        },
+        {
+          "anchor": "tag_22_02_11",
+          "title": "B.2.11 Data Types"
+        },
+        {
+          "anchor": "tag_22_02_11_01",
+          "title": "B.2.11.1 Defined Types"
+        },
+        {
+          "anchor": "tag_22_02_11_02",
+          "title": "B.2.11.2 The char Type"
+        },
+        {
+          "anchor": "tag_22_02_12",
+          "title": "B.2.12 Status Information"
+        },
+        {
+          "anchor": "tag_22_03",
+          "title": "B.3 System Interfaces"
+        },
+        {
+          "anchor": "tag_22_03_01",
+          "title": "B.3.1 System Interfaces Removed in this Version"
+        },
+        {
+          "anchor": "tag_22_03_01_01",
+          "title": "B.3.1.1 STREAMS Option"
+        },
+        {
+          "anchor": "tag_22_03_01_02",
+          "title": "B.3.1.2 Tracing Option"
+        },
+        {
+          "anchor": "tag_22_03_01_03",
+          "title": "B.3.1.3 _longjmp() and _setjmp()"
+        },
+        {
+          "anchor": "tag_22_03_01_04",
+          "title": "B.3.1.4 _tolower() and _toupper()"
+        },
+        {
+          "anchor": "tag_22_03_01_05",
+          "title": "B.3.1.5 ftw()"
+        },
+        {
+          "anchor": "tag_22_03_01_06",
+          "title": "B.3.1.6 getitimer() and setitimer()"
+        },
+        {
+          "anchor": "tag_22_03_01_07",
+          "title": "B.3.1.7 gets()"
+        },
+        {
+          "anchor": "tag_22_03_01_08",
+          "title": "B.3.1.8 gettimeofday()"
+        },
+        {
+          "anchor": "tag_22_03_01_09",
+          "title": "B.3.1.9 isascii() and toascii()"
+        },
+        {
+          "anchor": "tag_22_03_01_10",
+          "title": "B.3.1.10 pthread_getconcurrency() and pthread_setconcurrency()"
+        },
+        {
+          "anchor": "tag_22_03_01_11",
+          "title": "B.3.1.11 rand_r()"
+        },
+        {
+          "anchor": "tag_22_03_01_12",
+          "title": "B.3.1.12 setpgrp()"
+        },
+        {
+          "anchor": "tag_22_03_01_13",
+          "title": "B.3.1.13 sighold(), sigpause(), and sigrelse()"
+        },
+        {
+          "anchor": "tag_22_03_01_14",
+          "title": "B.3.1.14 sigignore(), siginterrupt(), and sigset()"
+        },
+        {
+          "anchor": "tag_22_03_01_15",
+          "title": "B.3.1.15 tempnam()"
+        },
+        {
+          "anchor": "tag_22_03_01_16",
+          "title": "B.3.1.16 ulimit()"
+        },
+        {
+          "anchor": "tag_22_03_01_17",
+          "title": "B.3.1.17 utime()"
+        },
+        {
+          "anchor": "tag_22_03_02",
+          "title": "B.3.2 System Interfaces Removed in the Previous Version"
+        },
+        {
+          "anchor": "tag_22_03_03",
+          "title": "B.3.3 Examples for Spawn"
+        },
+        {
+          "anchor": "tag_22_03_03_01",
+          "title": "Example Library Implementation of Spawn"
+        },
+        {
+          "anchor": "tag_22_03_03_02",
+          "title": "I/O Redirection with Spawn"
+        },
+        {
+          "anchor": "tag_22_03_03_03",
+          "title": "Spawning a Process Under a New User ID"
+        },
+        {
+          "anchor": "tag_22_03_04",
+          "title": "Footnotes"
+        }
+      ],
+      "title": "B. Rationale for System Interfaces",
+      "volume": "XSH"
+    }
+  ],
+  "schema": 1,
+  "volume": "XRAT (Rationale, POSIX.1-2024)"
+}
