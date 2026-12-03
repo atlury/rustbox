@@ -542,7 +542,7 @@ pub(crate) fn run_checksum_applet(
     }
 
     let _ = (alg_explicit, ignore_missing, quiet, status_only, strict, warn);
-    let eff_bits = len_bits.unwrap_or(match alg {
+    let eff_bits = len_bits.unwrap_or_else(|| match alg {
         DigestAlg::Bsd | DigestAlg::Sysv => 16,
         DigestAlg::Crc | DigestAlg::Crc32b => 32,
         DigestAlg::Md5 => 128,

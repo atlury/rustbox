@@ -157,6 +157,7 @@ const SEEK_CUR: usize = 1;
 const SEEK_END: usize = 2;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
+const F_DUPFD_CLOEXEC: usize = 1030;
 const TCGETS: usize = 0x5401;
 const TCSETS: usize = 0x5402;
 const TCSETSW: usize = 0x5403;
@@ -519,6 +520,21 @@ pub fn reset_sigpipe() {
     set_signal_disposition(SIGPIPE, 0);
 }
 
+static STDERR_WRITE_ERROR: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+fn move_fd_above_stdio(fd: i32) -> i32 {
+    if (0..=2).contains(&fd) {
+        if let Ok(new_fd) = cvt(unsafe {
+            syscall3(SYS_FCNTL, fd as usize, F_DUPFD_CLOEXEC, 3)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as usize) };
+            return new_fd as i32;
+        }
+    }
+    fd
+}
+
 pub struct LinuxX86_64Sys;
 
 fn execve_with_env_pairs(
@@ -633,6 +649,7 @@ struct KernelWinsize {
 
 impl LinuxX86_64Sys {
     pub fn new() -> Self {
+        STDERR_WRITE_ERROR.store(false, core::sync::atomic::Ordering::Relaxed);
         Self
     }
 }
@@ -935,7 +952,15 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
-        write_all_fd(2, data)
+        let res = write_all_fd(2, data);
+        if res.is_err() {
+            STDERR_WRITE_ERROR.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
+        res
+    }
+
+    fn take_stderr_error(&mut self) -> bool {
+        STDERR_WRITE_ERROR.swap(false, core::sync::atomic::Ordering::Relaxed)
     }
 
     fn flush_stdout(&mut self) -> Result<(), i32> {
@@ -1513,7 +1538,7 @@ impl Sys for LinuxX86_64Sys {
                 0,
             )
         })?;
-        Ok(fd as i32)
+        Ok(move_fd_above_stdio(fd as i32))
     }
 
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
@@ -1532,7 +1557,7 @@ impl Sys for LinuxX86_64Sys {
                 0o666,
             )
         })?;
-        Ok(fd as i32)
+        Ok(move_fd_above_stdio(fd as i32))
     }
 
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
@@ -1658,51 +1683,61 @@ impl Sys for LinuxX86_64Sys {
         set_signal_disposition(SIGTTOU, 1);
 
         let mut pipe_fds = [-1i32; 2];
-        if let Err(e) = cvt(unsafe {
+        let has_pipe = cvt(unsafe {
             syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC)
-        }) {
-            return TimeoutOutcome::ForkFailed(e);
-        }
+        })
+        .is_ok();
 
         let timeout_pid = unsafe { syscall0(SYS_GETPID) } as i32;
         let child_pid_res = cvt(unsafe { syscall0(SYS_FORK) });
         let child_pid = match child_pid_res {
             Ok(p) => p as i32,
             Err(e) => {
-                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
-                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                if has_pipe {
+                    let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                    let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                }
                 return TimeoutOutcome::ForkFailed(e);
             }
         };
 
         if child_pid == 0 {
-            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            if has_pipe {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            }
             let _ = unsafe { syscall2(SYS_PRCTL, PR_SET_PDEATHSIG, term_signal as isize as usize) };
             if (unsafe { syscall0(SYS_GETPPID) } as i32) != timeout_pid {
-                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                if has_pipe {
+                    let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                }
                 unsafe { syscall1(SYS_EXIT_GROUP, 125) };
             }
             set_signal_disposition(SIGTTIN, 0);
             set_signal_disposition(SIGTTOU, 0);
             let errno = self.execvp(command, argv);
-            let _ = write_all_fd(pipe_fds[1], &errno.to_le_bytes());
-            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            if has_pipe {
+                let _ = write_all_fd(pipe_fds[1], &errno.to_le_bytes());
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            }
             let code = if errno == ENOENT { 127usize } else { 126usize };
             unsafe { syscall1(SYS_EXIT_GROUP, code) };
             unreachable!();
         }
 
-        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+        set_signal_disposition(SIGPIPE, 1);
         let mut exec_err_buf = [0u8; 4];
         let mut exec_err_read = 0usize;
-        while exec_err_read < 4 {
-            match read_from_fd(pipe_fds[0], &mut exec_err_buf[exec_err_read..]) {
-                Ok(0) => break,
-                Ok(n) => exec_err_read += n,
-                Err(_) => break,
+        if has_pipe {
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            while exec_err_read < 4 {
+                match read_from_fd(pipe_fds[0], &mut exec_err_buf[exec_err_read..]) {
+                    Ok(0) => break,
+                    Ok(n) => exec_err_read += n,
+                    Err(_) => break,
+                }
             }
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
         }
-        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
 
         let wait_child = |pid: i32| -> Result<i32, i32> {
             let mut wstatus: i32 = 0;
@@ -2071,7 +2106,7 @@ impl Sys for LinuxX86_64Sys {
                 0,
             )
         })?;
-        Ok(fd as i32)
+        Ok(move_fd_above_stdio(fd as i32))
     }
 
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
@@ -2167,7 +2202,7 @@ impl Sys for LinuxX86_64Sys {
                 )
             });
         }
-        Ok(fd_res? as i32)
+        Ok(move_fd_above_stdio(fd_res? as i32))
     }
 
     fn run_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], input: &[u8]) -> Result<i32, i32> {
@@ -2352,7 +2387,7 @@ impl Sys for LinuxX86_64Sys {
                 (mode & 0o7777) as usize,
             )
         })?;
-        Ok(fd as i32)
+        Ok(move_fd_above_stdio(fd as i32))
     }
 
     fn execvp_env_full(

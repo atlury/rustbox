@@ -73,6 +73,25 @@ fn classify_multibyte(bytes: &[u8], locale: LocaleKind) -> (usize, bool) {
                 (1, false)
             }
         }
+        LocaleKind::Gb18030 => {
+            if bytes[0] < 0x80 {
+                (1, is_printable_ascii(bytes[0]))
+            } else if bytes.len() >= 4
+                && (0x81..=0xfe).contains(&bytes[0])
+                && (0x30..=0x39).contains(&bytes[1])
+                && (0x81..=0xfe).contains(&bytes[2])
+                && (0x30..=0x39).contains(&bytes[3])
+            {
+                (4, true)
+            } else if bytes.len() >= 2
+                && (0x81..=0xfe).contains(&bytes[0])
+                && ((0x40..=0x7e).contains(&bytes[1]) || (0x80..=0xfe).contains(&bytes[1]))
+            {
+                (2, true)
+            } else {
+                (1, false)
+            }
+        }
     }
 }
 

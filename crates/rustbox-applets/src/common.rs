@@ -28,20 +28,31 @@ pub fn is_posixly_correct(sys: &dyn Sys) -> bool {
 }
 
 pub fn resolve_quoting_style(
-    sys: &dyn Sys,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
     use_nuls: bool,
     force_quote_check: bool,
 ) -> Option<QuotingStyle> {
+    let env_qs = match sys.env_var(b"QUOTING_STYLE") {
+        Some(val) => match parse_quoting_style(&val) {
+            Some(qs) => Some(qs),
+            None => {
+                let mut msg = Vec::from(&b"ignoring invalid value of environment variable QUOTING_STYLE: "[..]);
+                msg.extend_from_slice(&quote_locale(&val, locale));
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                None
+            }
+        },
+        None => None,
+    };
     if use_nuls {
         return None;
     }
     if !force_quote_check && !sys.is_tty(1) {
         return None;
     }
-    let style = match sys.env_var(b"QUOTING_STYLE") {
-        Some(val) => parse_quoting_style(&val).unwrap_or(QuotingStyle::ShellEscape),
-        None => QuotingStyle::ShellEscape,
-    };
+    let style = env_qs.unwrap_or(QuotingStyle::ShellEscape);
     if style == QuotingStyle::Literal {
         None
     } else {
@@ -182,6 +193,36 @@ pub fn read_input_or_stdin(path: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>, i3
         read_all_stdin(sys)
     } else {
         sys.read_file(path)
+    }
+}
+
+/// Streaming byte source for a path or standard input (`"-"`).
+pub struct InputReader {
+    fd: Option<i32>,
+}
+
+impl InputReader {
+    pub fn open(path: &[u8], sys: &mut dyn Sys) -> Result<Self, i32> {
+        if path == b"-" {
+            Ok(Self { fd: None })
+        } else {
+            Ok(Self {
+                fd: Some(sys.open_file_read(path)?),
+            })
+        }
+    }
+
+    pub fn read_chunk(&mut self, buf: &mut [u8], sys: &mut dyn Sys) -> Result<usize, i32> {
+        match self.fd {
+            None => sys.read_stdin(buf),
+            Some(fd) => sys.read_fd(fd, buf),
+        }
+    }
+
+    pub fn close(self, sys: &mut dyn Sys) {
+        if let Some(fd) = self.fd {
+            let _ = sys.close_fd(fd);
+        }
     }
 }
 

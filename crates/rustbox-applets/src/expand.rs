@@ -13,7 +13,7 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 12] = [
@@ -193,8 +193,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut tab_index: usize = 0;
 
     for file in files {
-        let data = match read_input_or_stdin(file, sys) {
-            Ok(d) => d,
+        let mut reader = match InputReader::open(file, sys) {
+            Ok(r) => r,
             Err(errno) => {
                 emit_stderr(
                     sys,
@@ -204,50 +204,85 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         };
-        let mut pos = 0usize;
-        while pos < data.len() {
-            let g = scan_mcel(&data[pos..], locale);
-            let ch_bytes = &data[pos..pos + g.len];
-            pos += g.len;
-
-            if convert {
-                convert = (convert_entire_line || g.is_sep) && convert;
-                if g.ch == Some('\t') {
-                    let Some((next_tab_column, _)) = tabs.next_tab_column(column, &mut tab_index)
-                    else {
-                        emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                        return 1;
-                    };
-                    let spaces = next_tab_column - column;
-                    column = next_tab_column;
-                    out.resize(out.len() + spaces as usize, b' ');
-                    continue;
-                } else if g.ch == Some('\x08') {
-                    column = column.saturating_sub(1);
-                    tab_index = tab_index.saturating_sub(1);
-                } else {
-                    let w = if g.ch == Some('\0') {
-                        0
-                    } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                        eucjp_err_byte_width(ch_bytes[0])
-                    } else {
-                        u64::try_from(g.width).unwrap_or(1)
-                    };
-                    let Some(next_col) = column.checked_add(w) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                        return 1;
-                    };
-                    column = next_col;
+        let mut buf = [0u8; 8196];
+        let mut carry = 0usize;
+        let mut eof = false;
+        while !eof || carry > 0 {
+            if !eof && carry <= 4 {
+                match reader.read_chunk(&mut buf[carry..], sys) {
+                    Ok(0) => eof = true,
+                    Ok(n) => carry += n,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), &quote_shell_escape(file, locale)),
+                        );
+                        ok = false;
+                        break;
+                    }
                 }
             }
+            let limit = if eof { carry } else { carry.saturating_sub(3) };
+            let mut pos = 0usize;
+            while pos < limit {
+                let g = scan_mcel(&buf[pos..carry], locale);
+                let ch_bytes = &buf[pos..pos + g.len];
+                pos += g.len;
 
-            out.extend_from_slice(ch_bytes);
-            if g.ch == Some('\n') {
-                convert = true;
-                column = 0;
-                tab_index = 0;
+                if convert {
+                    convert = (convert_entire_line || g.is_sep) && convert;
+                    if g.ch == Some('\t') {
+                        let Some((next_tab_column, _)) = tabs.next_tab_column(column, &mut tab_index)
+                        else {
+                            reader.close(sys);
+                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
+                            return 1;
+                        };
+                        let spaces = next_tab_column - column;
+                        column = next_tab_column;
+                        out.resize(out.len() + spaces as usize, b' ');
+                        continue;
+                    } else if g.ch == Some('\x08') {
+                        column = column.saturating_sub(1);
+                        tab_index = tab_index.saturating_sub(1);
+                    } else {
+                        let w = if g.ch == Some('\0') {
+                            0
+                        } else if g.ch.is_none() && locale == LocaleKind::EucJp {
+                            eucjp_err_byte_width(ch_bytes[0])
+                        } else {
+                            u64::try_from(g.width).unwrap_or(1)
+                        };
+                        let Some(next_col) = column.checked_add(w) else {
+                            reader.close(sys);
+                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
+                            return 1;
+                        };
+                        column = next_col;
+                    }
+                }
+
+                out.extend_from_slice(ch_bytes);
+                if g.ch == Some('\n') {
+                    convert = true;
+                    column = 0;
+                    tab_index = 0;
+                }
+            }
+            let rem = carry - pos;
+            if rem > 0 {
+                buf.copy_within(pos..carry, 0);
+            }
+            carry = rem;
+            if out.len() >= 8192 {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    reader.close(sys);
+                    return code;
+                }
+                out.clear();
             }
         }
+        reader.close(sys);
     }
 
     if !out.is_empty() {

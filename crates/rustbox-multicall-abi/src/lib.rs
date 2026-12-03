@@ -39,7 +39,8 @@ where
 unsafe fn run_c_applet(applet: &[u8], argc: c_int, argv: *const *const c_char) -> c_int {
     unsafe {
         run_c_with(argc, argv, |program_name, raw_args, sys| {
-            rustbox_applets::dispatch(applet, program_name, raw_args, sys).unwrap_or(1)
+            let code = rustbox_applets::dispatch(applet, program_name, raw_args, sys).unwrap_or(1);
+            rustbox_sys::promote_exit_on_stderr_error(applet, code, sys)
         })
     }
 }

@@ -16,11 +16,15 @@ use crate::{
 
 pub struct UnixStdSys {
     spawned: Vec<std::process::Child>,
+    stderr_error: bool,
 }
 
 impl UnixStdSys {
     pub fn new() -> Self {
-        Self { spawned: Vec::new() }
+        Self {
+            spawned: Vec::new(),
+            stderr_error: false,
+        }
     }
 }
 
@@ -38,9 +42,17 @@ impl Sys for UnixStdSys {
     }
 
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
-        std::io::stderr()
+        let res = std::io::stderr()
             .write_all(data)
-            .map_err(|e| e.raw_os_error().unwrap_or(5))
+            .map_err(|e| e.raw_os_error().unwrap_or(5));
+        if res.is_err() {
+            self.stderr_error = true;
+        }
+        res
+    }
+
+    fn take_stderr_error(&mut self) -> bool {
+        core::mem::take(&mut self.stderr_error)
     }
 
     fn flush_stdout(&mut self) -> Result<(), i32> {

@@ -137,7 +137,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         verbose = true;
     }
 
-    let qstyle = resolve_quoting_style(sys, use_nuls, false);
+    let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, false);
     let term = if use_nuls { b'\0' } else { b'\n' };
     let mut status = 0;
 

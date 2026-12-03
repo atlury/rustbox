@@ -637,6 +637,10 @@ pub fn invocation_name(path: &OsStr) -> &[u8] {
 }
 
 pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -> i32 {
+    let invoked = raw_args
+        .first()
+        .map(|a| invocation_name_bytes(a))
+        .unwrap_or_default();
     match parse_invocation(raw_args) {
         Invocation::List => {
             for applet in APPLETS {
@@ -652,6 +656,31 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
             0
         }
         Invocation::Usage => {
+            if invoked == b"coreutils" {
+                let first = raw_args.get(1).map(Vec::as_slice).unwrap_or(b"");
+                if first == b"--help" {
+                    let msg = b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nExecute the PROGRAM_NAME built-in program with the given PARAMETERS.\n\n      --help        display this help and exit\n      --version     output version information and exit\n";
+                    if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
+                        return 1;
+                    }
+                    return 0;
+                }
+                if first == b"--version" {
+                    let msg = b"coreutils (GNU coreutils) 9.12\n";
+                    if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
+                        return 1;
+                    }
+                    return 0;
+                }
+                if first.starts_with(b"-") && first != b"--" && !first.is_empty() {
+                    let _ = sys.write_stderr(b"coreutils: unrecognized option '");
+                    let _ = sys.write_stderr(first);
+                    let _ = sys.write_stderr(b"'\nTry 'coreutils --help' for more information.\n");
+                    return 1;
+                }
+                let _ = sys.write_stderr(b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nTry 'coreutils --help' for more information.\n");
+                return 1;
+            }
             let _ = sys.write_stderr(
                 b"usage: rustbox APPLET [ARGUMENT]...\n       APPLET [ARGUMENT]...  (through a rustbox symlink)\n",
             );
@@ -664,12 +693,23 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
         } => {
             let tail: Vec<&[u8]> = raw_args[args_start..].iter().map(Vec::as_slice).collect();
             match rustbox_applets::dispatch(applet, program_name, &tail, sys) {
-                Some(code) => code,
+                Some(code) => rustbox_sys::promote_exit_on_stderr_error(applet, code, sys),
                 None => {
-                    let _ = sys.write_stderr(b"rustbox: unknown applet '");
-                    let _ = sys.write_stderr(applet);
-                    let _ = sys.write_stderr(b"'\n");
-                    127
+                    let explicit_prog = raw_args.get(1).is_some_and(|a| {
+                        a.starts_with(b"--coreutils-prog=")
+                            || a.starts_with(b"--coreutils-prog-shebang=")
+                    });
+                    if invoked == b"rustbox" && !explicit_prog {
+                        let _ = sys.write_stderr(b"rustbox: unknown applet '");
+                        let _ = sys.write_stderr(applet);
+                        let _ = sys.write_stderr(b"'\n");
+                        127
+                    } else {
+                        let _ = sys.write_stderr(b"coreutils: unknown program '");
+                        let _ = sys.write_stderr(applet);
+                        let _ = sys.write_stderr(b"'\n");
+                        1
+                    }
                 }
             }
         }
@@ -715,7 +755,17 @@ pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
         .and_then(|first| first.strip_prefix(b"--coreutils-prog="))
     {
         return Invocation::Run {
-            applet: prog,
+            applet: invocation_name_bytes(prog),
+            program_name: prog,
+            args_start: 2,
+        };
+    }
+    if let Some(prog) = raw_args
+        .get(1)
+        .and_then(|first| first.strip_prefix(b"--coreutils-prog-shebang="))
+    {
+        return Invocation::Run {
+            applet: invocation_name_bytes(prog),
             program_name: prog,
             args_start: 2,
         };
@@ -730,6 +780,19 @@ pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
         }
         return Invocation::Run {
             applet: first,
+            program_name: first,
+            args_start: 2,
+        };
+    }
+    if invoked == b"coreutils" {
+        let Some(first) = raw_args.get(1) else {
+            return Invocation::Usage;
+        };
+        if first.starts_with(b"-") {
+            return Invocation::Usage;
+        }
+        return Invocation::Run {
+            applet: invocation_name_bytes(first),
             program_name: first,
             args_start: 2,
         };

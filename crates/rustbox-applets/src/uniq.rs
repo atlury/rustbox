@@ -180,6 +180,9 @@ fn find_field<'a>(
     };
     let mut idx = 0usize;
     for _ in 0..skip_fields {
+        if idx >= body.len() {
+            break;
+        }
         while idx < body.len() {
             let (is_b, len) = is_blank_or_nl(body, idx, locale);
             if !is_b {

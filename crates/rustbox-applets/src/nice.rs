@@ -76,14 +76,11 @@ fn parse_signed_i64(bytes: &[u8]) -> Option<i64> {
         if !b.is_ascii_digit() {
             return None;
         }
-        acc = acc * 10 + (b - b'0') as i128;
-        let signed = if neg { -acc } else { acc };
-        if signed < i64::MIN as i128 || signed > i64::MAX as i128 {
-            return None;
-        }
+        acc = acc.saturating_mul(10).saturating_add((b - b'0') as i128);
         i += 1;
     }
-    Some(if neg { -(acc as i64) } else { acc as i64 })
+    let signed = if neg { -acc } else { acc };
+    Some(signed.clamp(i64::MIN as i128, i64::MAX as i128) as i64)
 }
 
 fn is_legacy_nice_arg(arg: &[u8]) -> bool {

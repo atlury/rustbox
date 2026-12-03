@@ -688,20 +688,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut input_data = Vec::new();
     let mut ok = true;
-    if files.is_empty() {
+    let read_od_stdin = |program_name: &[u8], sys: &mut dyn Sys, dst: &mut Vec<u8>, ok: &mut bool| {
         let mut chunk = [0u8; 8192];
-        while let Ok(n) = sys.read_stdin(&mut chunk) {
-            if n == 0 { break; }
-            input_data.extend_from_slice(&chunk[..n]);
+        loop {
+            match sys.read_stdin(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => dst.extend_from_slice(&chunk[..n]),
+                Err(errno) => {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
+                    *ok = false;
+                    break;
+                }
+            }
         }
+    };
+    if files.is_empty() {
+        read_od_stdin(program_name, sys, &mut input_data, &mut ok);
     } else {
         for &f in &files {
             if f == b"-" {
-                let mut chunk = [0u8; 8192];
-                while let Ok(n) = sys.read_stdin(&mut chunk) {
-                    if n == 0 { break; }
-                    input_data.extend_from_slice(&chunk[..n]);
-                }
+                read_od_stdin(program_name, sys, &mut input_data, &mut ok);
             } else {
                 match sys.read_file(f) {
                     Ok(d) => input_data.extend_from_slice(&d),

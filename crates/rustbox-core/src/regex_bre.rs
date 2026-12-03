@@ -920,6 +920,19 @@ impl CompiledRegex {
         Some((st.pos, g1))
     }
 
+    /// Match anchored at index 0 with caller-selected `newline_anchor` (matching GNU `re_match` at offset 0).
+    pub fn match_prefix(&self, hay: &[u8], newline_anchor: bool) -> Option<usize> {
+        let st = match_branches(
+            &self.branches,
+            hay,
+            0,
+            newline_anchor,
+            self.num_groups,
+            self.ignore_case,
+        )?;
+        Some(st.pos)
+    }
+
     /// Exact equivalent of GNU `re_search(pat, buf, limit, limit - 1, 1 - limit, &regs)` for `tac -r`.
     pub fn search_backward(&self, hay: &[u8], limit: usize) -> Option<(usize, usize)> {
         if limit == 0 || limit > hay.len() {

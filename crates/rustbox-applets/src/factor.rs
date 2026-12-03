@@ -139,18 +139,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         let mut i = 0usize;
         while i < input.len() {
-            while i < input.len() && matches!(input[i], b' ' | b'\t' | b'\n') {
+            while i < input.len() && matches!(input[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
                 i += 1;
             }
             if i >= input.len() {
                 break;
             }
             let start = i;
-            while i < input.len() && !matches!(input[i], b' ' | b'\t' | b'\n') {
+            while i < input.len() && !matches!(input[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
                 i += 1;
             }
-            if !process_token(&input[start..i], exponents, program_name, locale, sys, &mut out) {
+            let raw_tok = &input[start..i];
+            let c_tok = raw_tok.split(|&b| b == 0).next().unwrap_or(raw_tok);
+            if !process_token(c_tok, exponents, program_name, locale, sys, &mut out) {
                 ok = false;
+            }
+            if out.len() >= 8192 {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    return code;
+                }
+                out.clear();
             }
         }
     } else {

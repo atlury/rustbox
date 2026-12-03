@@ -10,7 +10,7 @@ use rustbox_core::quote::quote_shell_escape_colon;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 use crate::expand::{emit_tab_error, eucjp_err_byte_width};
 
@@ -121,7 +121,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &tmp
                     };
                     if let Err(err) = tabs.parse_tab_stops(raw) {
-                        emit_tab_error(program_name, err, locale, sys);
+                        if x != b't' as i32
+                            && matches!(err, rustbox_core::expand_tabs::TabParseError::TooLarge(_))
+                        {
+                            emit_stderr(sys, &format_error(program_name, None, b"tab stop is too large"));
+                        } else {
+                            emit_tab_error(program_name, err, locale, sys);
+                        }
                         return 1;
                     }
                 }
@@ -148,15 +154,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ok = true;
 
     let mut convert = true;
-    let mut prev_blank = false;
+    let mut prev_blank = true;
     let mut one_blank_before_tab_stop = false;
     let mut column: u64 = 0;
     let mut tab_index: usize = 0;
     let mut pending_blank: Vec<u8> = Vec::new();
 
     for file in files {
-        let data = match read_input_or_stdin(file, sys) {
-            Ok(d) => d,
+        let mut reader = match InputReader::open(file, sys) {
+            Ok(r) => r,
             Err(errno) => {
                 emit_stderr(
                     sys,
@@ -167,100 +173,135 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
 
-        let mut pos = 0usize;
-        while pos < data.len() {
-            let g = scan_mcel(&data[pos..], locale);
-            let ch_bytes = &data[pos..pos + g.len];
-            pos += g.len;
-            let mut emit_current = true;
-
-            if convert {
-                let blank = g.is_sep;
-                if blank {
-                    let Some((next_tab_column, last_tab)) = tabs.next_tab_column(column, &mut tab_index) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                        return 1;
-                    };
-                    if last_tab {
-                        convert = false;
+        let mut buf = [0u8; 8196];
+        let mut carry = 0usize;
+        let mut eof = false;
+        while !eof || carry > 0 {
+            if !eof && carry <= 4 {
+                match reader.read_chunk(&mut buf[carry..], sys) {
+                    Ok(0) => eof = true,
+                    Ok(n) => carry += n,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), &quote_shell_escape_colon(file, locale)),
+                        );
+                        ok = false;
+                        break;
                     }
-                    if convert {
-                        if g.ch == Some('\t') {
-                            column = next_tab_column;
-                            if !pending_blank.is_empty() {
-                                pending_blank[0] = b'\t';
-                            }
-                        } else {
-                            let w = if g.ch == Some('\0') {
-                                0
-                            } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                                eucjp_err_byte_width(ch_bytes[0])
-                            } else {
-                                u64::try_from(g.width).unwrap_or(1)
-                            };
-                            column = column.saturating_add(w);
-                            if !(prev_blank && column >= next_tab_column) {
-                                if column == next_tab_column {
-                                    one_blank_before_tab_stop = true;
+                }
+            }
+            let limit = if eof { carry } else { carry.saturating_sub(3) };
+            let mut pos = 0usize;
+            while pos < limit {
+                let g = scan_mcel(&buf[pos..carry], locale);
+                let ch_bytes = &buf[pos..pos + g.len];
+                pos += g.len;
+                let mut emit_current = true;
+
+                if convert {
+                    let blank = g.is_sep;
+                    if blank {
+                        let Some((next_tab_column, last_tab)) = tabs.next_tab_column(column, &mut tab_index) else {
+                            reader.close(sys);
+                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
+                            return 1;
+                        };
+                        if last_tab {
+                            convert = false;
+                        }
+                        if convert {
+                            if g.ch == Some('\t') {
+                                column = next_tab_column;
+                                if !pending_blank.is_empty() {
+                                    pending_blank[0] = b'\t';
                                 }
-                                pending_blank.extend_from_slice(ch_bytes);
-                                prev_blank = true;
-                                continue;
+                            } else {
+                                let w = if g.ch == Some('\0') {
+                                    0
+                                } else if g.ch.is_none() && locale == LocaleKind::EucJp {
+                                    eucjp_err_byte_width(ch_bytes[0])
+                                } else {
+                                    u64::try_from(g.width).unwrap_or(1)
+                                };
+                                column = column.saturating_add(w);
+                                if !(prev_blank && column >= next_tab_column) {
+                                    if column == next_tab_column {
+                                        one_blank_before_tab_stop = true;
+                                    }
+                                    pending_blank.extend_from_slice(ch_bytes);
+                                    prev_blank = true;
+                                    continue;
+                                }
+                                emit_current = false;
+                                out.push(b'\t');
+                                pending_blank.clear();
+                                pending_blank.push(b'\t');
                             }
-                            emit_current = false;
-                            out.push(b'\t');
-                            pending_blank.clear();
-                            pending_blank.push(b'\t');
+                            if one_blank_before_tab_stop {
+                                pending_blank.truncate(1);
+                            } else {
+                                pending_blank.clear();
+                            }
                         }
-                        if one_blank_before_tab_stop {
-                            pending_blank.truncate(1);
-                        } else {
-                            pending_blank.clear();
-                        }
-                    }
-                } else if g.ch == Some('\x08') {
-                    column = column.saturating_sub(1);
-                    tab_index = tab_index.saturating_sub(1);
-                } else {
-                    let w = if g.ch == Some('\0') {
-                        0
-                    } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                        eucjp_err_byte_width(ch_bytes[0])
+                    } else if g.ch == Some('\x08') {
+                        column = column.saturating_sub(1);
+                        tab_index = tab_index.saturating_sub(1);
                     } else {
-                        u64::try_from(g.width).unwrap_or(1)
-                    };
-                    let Some(next_col) = column.checked_add(w) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                        return 1;
-                    };
-                    column = next_col;
-                }
-
-                if !pending_blank.is_empty() {
-                    if pending_blank.len() > 1 && one_blank_before_tab_stop {
-                        pending_blank[0] = b'\t';
+                        let w = if g.ch == Some('\0') {
+                            0
+                        } else if g.ch.is_none() && locale == LocaleKind::EucJp {
+                            eucjp_err_byte_width(ch_bytes[0])
+                        } else {
+                            u64::try_from(g.width).unwrap_or(1)
+                        };
+                        let Some(next_col) = column.checked_add(w) else {
+                            reader.close(sys);
+                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
+                            return 1;
+                        };
+                        column = next_col;
                     }
-                    out.extend_from_slice(&pending_blank);
-                    pending_blank.clear();
-                    one_blank_before_tab_stop = false;
+
+                    if !pending_blank.is_empty() {
+                        if pending_blank.len() > 1 && one_blank_before_tab_stop {
+                            pending_blank[0] = b'\t';
+                        }
+                        out.extend_from_slice(&pending_blank);
+                        pending_blank.clear();
+                        one_blank_before_tab_stop = false;
+                    }
+
+                    prev_blank = blank;
+                    convert = (convert_entire_line || blank) && convert;
                 }
 
-                prev_blank = blank;
-                convert = (convert_entire_line || blank) && convert;
+                if emit_current {
+                    out.extend_from_slice(ch_bytes);
+                }
+                if g.ch == Some('\n') {
+                    convert = true;
+                    prev_blank = true;
+                    one_blank_before_tab_stop = false;
+                    column = 0;
+                    tab_index = 0;
+                    pending_blank.clear();
+                }
             }
-
-            if emit_current {
-                out.extend_from_slice(ch_bytes);
+            let rem = carry - pos;
+            if rem > 0 {
+                buf.copy_within(pos..carry, 0);
             }
-            if g.ch == Some('\n') {
-                convert = true;
-                prev_blank = false;
-                one_blank_before_tab_stop = false;
-                column = 0;
-                tab_index = 0;
-                pending_blank.clear();
+            carry = rem;
+            if out.len() >= 8192 {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    reader.close(sys);
+                    return code;
+                }
+                out.clear();
             }
         }
+        reader.close(sys);
     }
 
     if !pending_blank.is_empty() {

@@ -478,7 +478,7 @@ fn locale_month_abbr(month: u32, locale: LocaleKind, tr_locale: bool) -> &'stati
             ];
             JA_MON[idx]
         }
-        LocaleKind::Posix | LocaleKind::Utf8 => MONTH_ABBR[idx],
+        LocaleKind::Posix | LocaleKind::Utf8 | LocaleKind::Gb18030 => MONTH_ABBR[idx],
     }
 }
 
@@ -1199,9 +1199,10 @@ pub(crate) fn run_with_personality(
         }
     };
 
+    let stdout_tty = matches!(pers, LsPersonality::Ls) && sys.is_tty(1);
     let mut format = match pers {
         LsPersonality::Ls => {
-            if sys.is_tty(1) {
+            if stdout_tty {
                 LsFormat::ManyPerLine
             } else {
                 LsFormat::SingleColumn
@@ -1214,7 +1215,7 @@ pub(crate) fn run_with_personality(
         LsPersonality::Ls => {
             if let Some(qs) = sys.env_var(b"QUOTING_STYLE") {
                 parse_quoting_style(&qs).map(QuoteMode::Style).unwrap_or(QuoteMode::Literal)
-            } else if sys.is_tty(1) {
+            } else if stdout_tty {
                 QuoteMode::Style(QuotingStyle::ShellEscape)
             } else {
                 QuoteMode::Literal

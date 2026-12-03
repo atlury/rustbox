@@ -177,7 +177,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let qstyle = resolve_quoting_style(sys, use_nuls, false);
+    let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, false);
 
     let same_ptr_base_and_to = relative_base.is_some() && relative_to.is_none();
     if same_ptr_base_and_to {

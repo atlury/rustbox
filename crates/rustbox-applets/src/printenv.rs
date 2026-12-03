@@ -85,7 +85,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut out = Vec::new();
 
     if parsed.operands.is_empty() {
-        let qstyle = resolve_quoting_style(sys, use_nuls, true);
+        let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, true);
         let vars = sys.env_vars();
         for (name, val) in &vars {
             out.extend_from_slice(name);
@@ -103,7 +103,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
     }
 
-    let qstyle = resolve_quoting_style(sys, use_nuls, false);
+    let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, false);
     let vars = sys.env_vars();
     let mut matches = 0usize;
     for &op in &parsed.operands {

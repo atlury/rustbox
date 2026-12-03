@@ -11,7 +11,8 @@ use rustbox_sys::Sys;
 
 use crate::base64::parse_wrap_cols;
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    write_stdout_checked,
 };
 
 const BASE64_VAL: i32 = 256;
@@ -175,18 +176,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let infile = parsed.operands.first().copied().unwrap_or(b"-");
-    let input = match read_input_or_stdin(infile, sys) {
-        Ok(data) => data,
-        Err(errno) => {
-            emit_stderr(
-                sys,
-                &format_error(program_name, Some(errno), &quote_shell_escape_colon(infile, locale)),
-            );
-            return 1;
-        }
-    };
-
     if do_decode {
+        let input = match read_input_or_stdin(infile, sys) {
+            Ok(data) => data,
+            Err(errno) => {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(infile, locale)),
+                );
+                return 1;
+            }
+        };
         let (decoded, ok) = decode(mode, &input, ignore_garbage);
         if !decoded.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &decoded, 1) {
@@ -198,24 +198,101 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         }
         0
+    } else if mode == BasencMode::Base58 {
+        let input = match read_input_or_stdin(infile, sys) {
+            Ok(data) => data,
+            Err(errno) => {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(infile, locale)),
+                );
+                return 1;
+            }
+        };
+        let encoded = encode_raw(mode, &input).unwrap_or_else(|p| p);
+        let out = wrap_encoded(&encoded, wrap_col);
+        if !out.is_empty() {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                return code;
+            }
+        }
+        0
     } else {
-        match encode_raw(mode, &input) {
+        let mut reader = match InputReader::open(infile, sys) {
+            Ok(r) => r,
+            Err(errno) => {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(infile, locale)),
+                );
+                return 1;
+            }
+        };
+        const ENC_BLOCK: usize = 30720;
+        let mut pending = Vec::with_capacity(ENC_BLOCK);
+        let mut read_buf = [0u8; 8192];
+        let mut out_buf = Vec::with_capacity(65536);
+        let mut col_pos = 0usize;
+        let push_wrapped = |dst: &mut Vec<u8>, src: &[u8], col: &mut usize| {
+            if wrap_col == 0 {
+                dst.extend_from_slice(src);
+                return;
+            }
+            for &b in src {
+                dst.push(b);
+                *col += 1;
+                if *col == wrap_col {
+                    dst.push(b'\n');
+                    *col = 0;
+                }
+            }
+        };
+
+        loop {
+            match reader.read_chunk(&mut read_buf, sys) {
+                Ok(0) => break,
+                Ok(n) => {
+                    pending.extend_from_slice(&read_buf[..n]);
+                    while pending.len() >= ENC_BLOCK {
+                        let tail = pending.split_off(ENC_BLOCK);
+                        let enc = encode_raw(mode, &pending).unwrap_or_else(|p| p);
+                        pending = tail;
+                        push_wrapped(&mut out_buf, &enc, &mut col_pos);
+                        if !out_buf.is_empty() {
+                            if let Err(code) = write_stdout_checked(sys, program_name, &out_buf, 1) {
+                                reader.close(sys);
+                                return code;
+                            }
+                            out_buf.clear();
+                        }
+                    }
+                }
+                Err(errno) => {
+                    reader.close(sys);
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_shell_escape_colon(infile, locale)),
+                    );
+                    return 1;
+                }
+            }
+        }
+        reader.close(sys);
+
+        match encode_raw(mode, &pending) {
             Ok(encoded) => {
-                let out = wrap_encoded(&encoded, wrap_col);
-                if !out.is_empty() {
-                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                push_wrapped(&mut out_buf, &encoded, &mut col_pos);
+                if wrap_col > 0 && col_pos > 0 {
+                    out_buf.push(b'\n');
+                }
+                if !out_buf.is_empty() {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out_buf, 1) {
                         return code;
                     }
                 }
                 0
             }
-            Err(partial) => {
-                let out = wrap_encoded(&partial, wrap_col);
-                if !out.is_empty() {
-                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                        return code;
-                    }
-                }
+            Err(_) => {
                 emit_stderr(
                     sys,
                     &format_error(

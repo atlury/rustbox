@@ -16,6 +16,10 @@ const S_IFMT: u32 = 0o170000;
 const S_IFDIR: u32 = 0o040000;
 const ENOTDIR: i32 = 20;
 const EEXIST: i32 = 17;
+const EBUSY: i32 = 16;
+const EACCES: i32 = 13;
+const EPERM: i32 = 1;
+const EROFS: i32 = 30;
 const ENOTEMPTY: i32 = 39;
 
 const SPECS: [OptSpec<'static>; 4] = [
@@ -69,8 +73,17 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn ignorable_failure(ignore_non_empty: bool, errno: i32) -> bool {
-    ignore_non_empty && (errno == ENOTEMPTY || errno == EEXIST)
+fn ignorable_failure(ignore_non_empty: bool, errno: i32, dir: &[u8], sys: &dyn Sys) -> bool {
+    if !ignore_non_empty {
+        return false;
+    }
+    if errno == ENOTEMPTY || errno == EEXIST {
+        return true;
+    }
+    if matches!(errno, EPERM | EACCES | EBUSY | EROFS) {
+        return matches!(sys.read_dir(dir), Ok(entries) if !entries.is_empty());
+    }
+    false
 }
 
 fn emit_verbose(program_name: &[u8], dir: &[u8], locale: LocaleKind, sys: &mut dyn Sys) -> Result<(), i32> {
@@ -111,7 +124,7 @@ fn remove_parents(
             emit_verbose(program_name, &buf, locale, sys)?;
         }
         if let Err(errno) = sys.rmdir(&buf) {
-            if ignorable_failure(ignore_non_empty, errno) {
+            if ignorable_failure(ignore_non_empty, errno, &buf, sys) {
                 return Ok(true);
             }
             let prefix = if errno != ENOTDIR {
@@ -185,7 +198,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         }
         if let Err(errno) = sys.rmdir(dir) {
-            if ignorable_failure(ignore_non_empty, errno) {
+            if ignorable_failure(ignore_non_empty, errno, dir, sys) {
                 continue;
             }
             let mut custom_error = false;

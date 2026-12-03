@@ -311,11 +311,68 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg } => match val {
                 PAGES_VAL => {
                     let s = arg.unwrap_or_default();
+                    let mut parse_pages_num = |part: &[u8]| -> Result<usize, ()> {
+                        if part.is_empty() || !part[0].is_ascii_digit() {
+                            let mut msg = Vec::from(&b"invalid --pages argument "[..]);
+                            msg.extend_from_slice(&quote_locale(s, locale));
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            return Err(());
+                        }
+                        let mut end = 0usize;
+                        let mut v = 0usize;
+                        let mut overflow = false;
+                        while end < part.len() && part[end].is_ascii_digit() {
+                            match v.checked_mul(10).and_then(|x| x.checked_add(usize::from(part[end] - b'0'))) {
+                                Some(next) => v = next,
+                                None => overflow = true,
+                            }
+                            end += 1;
+                        }
+                        if end < part.len() {
+                            if overflow || part[end..].iter().any(|&b| b == b':') {
+                                let mut msg = Vec::from(&b"invalid suffix in --pages argument "[..]);
+                                msg.extend_from_slice(&quote_locale(s, locale));
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                            } else if part.len() > 20 || overflow {
+                                let mut msg = Vec::from(&b"invalid suffix in --pages argument "[..]);
+                                msg.extend_from_slice(&quote_locale(s, locale));
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                            } else {
+                                let mut msg = Vec::from(&b"invalid page range "[..]);
+                                msg.extend_from_slice(&quote_locale(s, locale));
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                            }
+                            return Err(());
+                        }
+                        if overflow {
+                            let mut msg = Vec::from(&b"--pages argument "[..]);
+                            msg.extend_from_slice(&quote_locale(s, locale));
+                            msg.extend_from_slice(b" too large");
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            return Err(());
+                        }
+                        Ok(v)
+                    };
                     if let Some(colon) = s.iter().position(|&b| b == b':') {
-                        first_page = parse_pos_usize(&s[..colon]).unwrap_or(1).max(1);
-                        last_page = parse_pos_usize(&s[colon + 1..]).unwrap_or(usize::MAX);
+                        let Ok(f) = parse_pages_num(&s[..colon]) else { return 1; };
+                        let Ok(l) = parse_pages_num(&s[colon + 1..]) else { return 1; };
+                        if f == 0 || l < f {
+                            let mut msg = Vec::from(&b"invalid page range "[..]);
+                            msg.extend_from_slice(&quote_locale(s, locale));
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            return 1;
+                        }
+                        first_page = f;
+                        last_page = l;
                     } else {
-                        first_page = parse_pos_usize(s).unwrap_or(1).max(1);
+                        let Ok(f) = parse_pages_num(s) else { return 1; };
+                        if f == 0 {
+                            let mut msg = Vec::from(&b"invalid page range "[..]);
+                            msg.extend_from_slice(&quote_locale(s, locale));
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            return 1;
+                        }
+                        first_page = f;
                     }
                 }
                 COLUMNS_VAL => {

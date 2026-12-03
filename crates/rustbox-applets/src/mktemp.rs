@@ -108,7 +108,32 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 fn fill_random_xs(slice: &mut [u8], sys: &mut dyn Sys) -> Result<(), i32> {
     let mut rnd = alloc::vec![0u8; slice.len()];
-    sys.getrandom(&mut rnd)?;
+    if sys.getrandom(&mut rnd).is_err() {
+        let mut urandom_ok = false;
+        if let Ok(fd) = sys.open_file_read(b"/dev/urandom") {
+            let mut got = 0usize;
+            while got < rnd.len() {
+                match sys.read_fd(fd, &mut rnd[got..]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got += n,
+                }
+            }
+            let _ = sys.close_fd(fd);
+            urandom_ok = got == rnd.len();
+        }
+        if !urandom_ok {
+            let mut z: u64 = (sys.clock_realtime_sec().unwrap_or(1) as u64)
+                ^ ((rnd.as_ptr() as usize) as u64)
+                ^ 0x9E37_79B9_7F4A_7C15;
+            for dst in rnd.iter_mut() {
+                z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut x = z;
+                x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                *dst = ((x ^ (x >> 31)) & 0xff) as u8;
+            }
+        }
+    }
     for (dst, &r) in slice.iter_mut().zip(rnd.iter()) {
         *dst = BASE62[(r as usize) % 62];
     }

@@ -315,11 +315,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let both_stdin = f1 == b"-" && f2 == b"-";
     let lines1 = split_lines_delim(&data1, delim);
-    let lines2 = split_lines_delim(&data2, delim);
+    let lines2 = if both_stdin {
+        Vec::new()
+    } else {
+        split_lines_delim(&data2, delim)
+    };
 
+    let mut shared_idx = 0usize;
     let mut i1 = 0usize;
-    let mut i2 = 0usize;
+    let mut i2 = if both_stdin {
+        shared_idx = 2.min(lines1.len());
+        1usize
+    } else {
+        0usize
+    };
+    let get1 = |idx: usize| -> Option<&[u8]> { lines1.get(idx).copied() };
+    let get2 = |idx: usize| -> Option<&[u8]> {
+        if both_stdin {
+            lines1.get(idx).copied()
+        } else {
+            lines2.get(idx).copied()
+        }
+    };
     let mut prev1: Option<&[u8]> = None;
     let mut prev2: Option<&[u8]> = None;
     let mut seen_unpairable = false;
@@ -327,13 +346,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut total = [0u64; 3];
     let mut out = Vec::new();
 
-    while i1 < lines1.len() || i2 < lines2.len() {
-        let ord = if i1 >= lines1.len() {
-            core::cmp::Ordering::Greater
-        } else if i2 >= lines2.len() {
-            core::cmp::Ordering::Less
-        } else {
-            lines1[i1].cmp(lines2[i2])
+    while get1(i1).is_some() || get2(i2).is_some() {
+        let ord = match (get1(i1), get2(i2)) {
+            (None, Some(_)) => core::cmp::Ordering::Greater,
+            (Some(_), None) => core::cmp::Ordering::Less,
+            (Some(a), Some(b)) => a.cmp(b),
+            (None, None) => break,
         };
 
         match ord {
@@ -346,7 +364,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if only_2 {
                         out.extend_from_slice(sep);
                     }
-                    out.extend_from_slice(lines2[i2]);
+                    out.extend_from_slice(get2(i2).unwrap_or(b""));
                     out.push(delim);
                 }
             }
@@ -354,7 +372,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 seen_unpairable = true;
                 total[0] += 1;
                 if only_1 {
-                    out.extend_from_slice(lines1[i1]);
+                    out.extend_from_slice(get1(i1).unwrap_or(b""));
                     out.push(delim);
                 }
             }
@@ -365,7 +383,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if only_1 {
                         out.extend_from_slice(sep);
                     }
-                    out.extend_from_slice(lines2[i2]);
+                    out.extend_from_slice(get2(i2).unwrap_or(b""));
                     out.push(delim);
                 }
             }
@@ -375,81 +393,93 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let step2 = ord != core::cmp::Ordering::Less;
 
         if step1 {
-            let cur = lines1[i1];
-            i1 += 1;
-            if let Some(&next) = lines1.get(i1) {
-                if !check_line_order(
-                    cur,
-                    next,
-                    1,
-                    check_order,
-                    seen_unpairable,
-                    &mut issued,
-                    program_name,
-                    sys,
-                ) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
-                    }
-                    return 1;
+            if let Some(cur) = get1(i1) {
+                if both_stdin {
+                    i1 = shared_idx;
+                    shared_idx += 1;
+                } else {
+                    i1 += 1;
                 }
-            } else if let Some(p) = prev1 {
-                if !check_line_order(
-                    p,
-                    cur,
-                    1,
-                    check_order,
-                    seen_unpairable,
-                    &mut issued,
-                    program_name,
-                    sys,
-                ) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
+                if let Some(next) = get1(i1) {
+                    if !check_line_order(
+                        cur,
+                        next,
+                        1,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return 1;
                     }
-                    return 1;
+                } else if let Some(p) = prev1 {
+                    if !check_line_order(
+                        p,
+                        cur,
+                        1,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return 1;
+                    }
                 }
+                prev1 = Some(cur);
             }
-            prev1 = Some(cur);
         }
 
         if step2 {
-            let cur = lines2[i2];
-            i2 += 1;
-            if let Some(&next) = lines2.get(i2) {
-                if !check_line_order(
-                    cur,
-                    next,
-                    2,
-                    check_order,
-                    seen_unpairable,
-                    &mut issued,
-                    program_name,
-                    sys,
-                ) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
-                    }
-                    return 1;
+            if let Some(cur) = get2(i2) {
+                if both_stdin {
+                    i2 = shared_idx;
+                    shared_idx += 1;
+                } else {
+                    i2 += 1;
                 }
-            } else if let Some(p) = prev2 {
-                if !check_line_order(
-                    p,
-                    cur,
-                    2,
-                    check_order,
-                    seen_unpairable,
-                    &mut issued,
-                    program_name,
-                    sys,
-                ) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
+                if let Some(next) = get2(i2) {
+                    if !check_line_order(
+                        cur,
+                        next,
+                        2,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return 1;
                     }
-                    return 1;
+                } else if let Some(p) = prev2 {
+                    if !check_line_order(
+                        p,
+                        cur,
+                        2,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return 1;
+                    }
                 }
+                prev2 = Some(cur);
             }
-            prev2 = Some(cur);
         }
     }
 

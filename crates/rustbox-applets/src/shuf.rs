@@ -694,6 +694,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let (a, b) = line_slices[j];
                     out.extend_from_slice(&owned_input[a..b]);
                 }
+                if outfile.is_none() && out.len() >= 4096 {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        return code;
+                    }
+                    out.clear();
+                }
             }
         }
     } else {

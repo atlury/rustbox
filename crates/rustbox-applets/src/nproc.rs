@@ -54,15 +54,24 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 }
 
 fn parse_u64_strict(bytes: &[u8]) -> Option<u64> {
-    if bytes.is_empty() {
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'+' {
+        i += 1;
+    }
+    if i >= bytes.len() || !bytes[i].is_ascii_digit() {
         return None;
     }
     let mut val: u64 = 0;
-    for &b in bytes {
+    while i < bytes.len() {
+        let b = bytes[i];
         if !b.is_ascii_digit() {
             return None;
         }
-        val = val.checked_mul(10)?.checked_add((b - b'0') as u64)?;
+        val = val.saturating_mul(10).saturating_add((b - b'0') as u64);
+        i += 1;
     }
     Some(val)
 }

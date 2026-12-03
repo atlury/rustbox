@@ -189,7 +189,7 @@ fn char_constant_value(arg: &[u8], locale: LocaleKind) -> Option<(u32, &[u8])> {
                 Some((u32::from(rest[0]), &rest[1..]))
             }
         }
-        LocaleKind::Posix | LocaleKind::Iso88591 => Some((u32::from(rest[0]), &rest[1..])),
+        LocaleKind::Posix | LocaleKind::Iso88591 | LocaleKind::Gb18030 => Some((u32::from(rest[0]), &rest[1..])),
     }
 }
 

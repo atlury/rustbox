@@ -221,6 +221,9 @@ pub struct IfaceInfo {
 pub trait Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32>;
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32>;
+    fn take_stderr_error(&mut self) -> bool {
+        false
+    }
     fn flush_stdout(&mut self) -> Result<(), i32>;
     fn is_tty(&self, fd: i32) -> bool;
     fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32>;
@@ -830,6 +833,18 @@ pub type OsSys = linux_x86_64::LinuxX86_64Sys;
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub type OsSys = unix_std::UnixStdSys;
+
+pub fn promote_exit_on_stderr_error(applet: &[u8], code: i32, sys: &mut dyn Sys) -> i32 {
+    if sys.take_stderr_error() && code == 0 {
+        match applet {
+            b"sort" | b"tty" | b"expr" | b"printenv" => 2,
+            b"nice" | b"nohup" | b"env" | b"stdbuf" | b"timeout" | b"chroot" => 125,
+            _ => 1,
+        }
+    } else {
+        code
+    }
+}
 
 /// Restore default SIGPIPE disposition before executing any applet.
 pub fn reset_sigpipe() {

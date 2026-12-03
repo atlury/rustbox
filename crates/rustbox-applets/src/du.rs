@@ -12,12 +12,13 @@ use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
-use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
+use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_core::size::parse_unsigned_with_suffix;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, resolve_quoting_style,
+    write_stdout_checked,
 };
 
 const SI_VAL: i32 = 256;
@@ -203,6 +204,7 @@ struct DuCfg {
     time_type: TimeType,
     time_fmt: Option<Vec<u8>>,
     eol: u8,
+    qstyle: Option<QuotingStyle>,
 }
 
 fn max_time(a: Option<(i64, i64)>, b: Option<(i64, i64)>) -> Option<(i64, i64)> {
@@ -274,6 +276,7 @@ fn append_du_entry(
     tmax: Option<(i64, i64)>,
     label: &[u8],
     cfg: &DuCfg,
+    locale: LocaleKind,
 ) {
     out.extend_from_slice(&format_size(size_val, cfg));
     if let Some(ref tfmt) = cfg.time_fmt {
@@ -287,7 +290,11 @@ fn append_du_entry(
         ));
     }
     out.push(b'\t');
-    out.extend_from_slice(label);
+    if let Some(qs) = cfg.qstyle {
+        out.extend_from_slice(&quote_with_style(label, qs, locale));
+    } else {
+        out.extend_from_slice(label);
+    }
     out.push(cfg.eol);
 }
 
@@ -405,7 +412,7 @@ fn walk_du(
         Some(Threshold::Max(max)) => total <= max,
     };
     if show && passes_threshold {
-        append_du_entry(out, total, print_tmax, path, cfg);
+        append_du_entry(out, total, print_tmax, path, cfg, locale);
     }
 
     (
@@ -457,6 +464,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         time_type: TimeType::Mtime,
         time_fmt: None,
         eol: b'\n',
+        qstyle: None,
     };
     let mut show_total = false;
     let mut files_from: Option<&[u8]> = None;
@@ -683,6 +691,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    cfg.qstyle = resolve_quoting_style(program_name, locale, sys, cfg.eol == 0, false);
+
     let mut targets: Vec<Vec<u8>> = Vec::new();
     let mut ok = true;
 
@@ -755,7 +765,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if show_total {
-        append_du_entry(&mut out, grand_total, grand_tmax, b"total", &cfg);
+        append_du_entry(&mut out, grand_total, grand_tmax, b"total", &cfg, locale);
     }
 
     if !out.is_empty() {

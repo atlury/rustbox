@@ -342,7 +342,7 @@ pub fn count_wc_slice(
             }
             chars = bytes;
         }
-        LocaleKind::Utf8 | LocaleKind::EucJp => {
+        LocaleKind::Utf8 | LocaleKind::EucJp | LocaleKind::Gb18030 => {
             let mut i = 0usize;
             while i < data.len() {
                 let decoded = if locale == LocaleKind::Utf8 {
@@ -350,8 +350,33 @@ pub fn count_wc_slice(
                         let w = if need_linelength { unicode_char_width(cp) } else { 0 };
                         (cp, len, w)
                     })
-                } else {
+                } else if locale == LocaleKind::EucJp {
                     decode_eucjp_at(data, i)
+                } else {
+                    let b0 = data[i];
+                    if b0 < 0x80 {
+                        Some((u32::from(b0), 1, 1))
+                    } else if i + 4 <= data.len()
+                        && (0x81..=0xfe).contains(&b0)
+                        && (0x30..=0x39).contains(&data[i + 1])
+                        && (0x81..=0xfe).contains(&data[i + 2])
+                        && (0x30..=0x39).contains(&data[i + 3])
+                    {
+                        Some((0x1_0000, 4, 2))
+                    } else if i + 2 <= data.len()
+                        && (0x81..=0xfe).contains(&b0)
+                        && ((0x40..=0x7e).contains(&data[i + 1])
+                            || (0x80..=0xfe).contains(&data[i + 1]))
+                    {
+                        let cp = if b0 == 0xa1 && data[i + 1] == 0xa1 {
+                            0x3000
+                        } else {
+                            0x4e00
+                        };
+                        Some((cp, 2, 2))
+                    } else {
+                        None
+                    }
                 };
                 let Some((cp, len, width)) = decoded else {
                     if !in_word {

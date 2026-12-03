@@ -91,7 +91,14 @@ impl DfCol {
         }
     }
 
-    fn header(self, block_size: u64, human_1024: bool, human_1000: bool, posix: bool) -> Vec<u8> {
+    fn header(
+        self,
+        block_size: u64,
+        human_1024: bool,
+        human_1000: bool,
+        posix: bool,
+        has_output: bool,
+    ) -> Vec<u8> {
         match self {
             Self::Source => b"Filesystem".to_vec(),
             Self::Fstype => b"Type".to_vec(),
@@ -102,14 +109,41 @@ impl DfCol {
             Self::Size => {
                 if human_1024 || human_1000 {
                     b"Size".to_vec()
-                } else if block_size == 1024 && !posix {
-                    b"1K-blocks".to_vec()
+                } else if block_size == 1024 && posix {
+                    b"1024-blocks".to_vec()
                 } else {
-                    format!("{block_size}-blocks").into_bytes()
+                    const IEC: [&str; 6] = ["1K", "1M", "1G", "1T", "1P", "1E"];
+                    const SI: [&str; 6] = ["1kB", "1MB", "1GB", "1TB", "1PB", "1EB"];
+                    let mut out_hdr = None;
+                    let mut p = 1024u64;
+                    for tag in IEC {
+                        if block_size == p {
+                            out_hdr = Some(format!("{tag}-blocks").into_bytes());
+                            break;
+                        }
+                        p = p.saturating_mul(1024);
+                    }
+                    if out_hdr.is_none() {
+                        let mut p10 = 1000u64;
+                        for tag in SI {
+                            if block_size == p10 {
+                                out_hdr = Some(format!("{tag}-blocks").into_bytes());
+                                break;
+                            }
+                            p10 = p10.saturating_mul(1000);
+                        }
+                    }
+                    out_hdr.unwrap_or_else(|| format!("{block_size}-blocks").into_bytes())
                 }
             }
             Self::Used => b"Used".to_vec(),
-            Self::Avail => b"Available".to_vec(),
+            Self::Avail => {
+                if has_output || human_1024 || human_1000 {
+                    b"Avail".to_vec()
+                } else {
+                    b"Available".to_vec()
+                }
+            }
             Self::Pcent => {
                 if posix {
                     b"Capacity".to_vec()
@@ -450,8 +484,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 OUTPUT_VAL => {
+                    let existing = output_cols.take().unwrap_or_default();
+                    let mut v = existing;
                     let cols = if let Some(list) = arg {
-                        let mut v = Vec::new();
                         for part in list.split(|&b| b == b',') {
                             let Some(col) = DfCol::from_name(part) else {
                                 let mut msg = Vec::from(&b"option --output: field "[..]);
@@ -475,7 +510,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                         v
                     } else {
-                        alloc::vec![
+                        for col in [
                             DfCol::Source,
                             DfCol::Fstype,
                             DfCol::Itotal,
@@ -488,7 +523,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             DfCol::Pcent,
                             DfCol::File,
                             DfCol::Target,
-                        ]
+                        ] {
+                            if !v.contains(&col) {
+                                v.push(col);
+                            }
+                        }
+                        v
                     };
                     output_cols = Some(cols);
                 }
@@ -509,6 +549,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         emit_stderr(sys, &msg);
         return 1;
     }
+    if print_type && output_cols.is_some() {
+        let mut msg = format_error(program_name, None, b"options -T and --output are mutually exclusive");
+        append_try_help(&mut msg, program_name);
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+    let has_output = output_cols.is_some();
     if do_sync {
         sys.sync_all();
     }
@@ -715,7 +762,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let header: Vec<Vec<u8>> = cols
         .iter()
-        .map(|&c| c.header(block_size, human_1024, human_1000, posix_mode))
+        .map(|&c| c.header(block_size, human_1024, human_1000, posix_mode, has_output))
         .collect();
     let mut widths: Vec<usize> = header
         .iter()

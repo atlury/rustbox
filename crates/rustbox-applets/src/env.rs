@@ -531,7 +531,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &err);
             return ENV_CANCELED;
         }
-        let style = resolve_quoting_style(sys, nul_term, true);
+        let style = resolve_quoting_style(program_name, locale, sys, nul_term, true);
         let mut out = Vec::new();
         let term = if nul_term { 0u8 } else { b'\n' };
         for (k, v) in &env {
