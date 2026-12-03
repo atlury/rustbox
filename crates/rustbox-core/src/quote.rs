@@ -316,7 +316,6 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
                             break;
                         }
                         if pending_shell_escape_end {
-                            out.extend_from_slice(b"''");
                             pending_shell_escape_end = false;
                         }
                         out.extend_from_slice(b"'\\''");
@@ -520,6 +519,10 @@ mod tests {
         assert_eq!(
             quote_locale(b"\xff", LocaleKind::Iso88591),
             b"'\xff'"
+        );
+        assert_eq!(
+            quote_shell_escape(b"\x01'\x01", LocaleKind::Posix),
+            b"''$'\\001'\\'''$'\\001'"
         );
     }
 }

@@ -16,6 +16,68 @@ use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
 };
 
+const SEQ_FAST_STEP_LIMIT: u64 = 200;
+
+struct StdoutChunkWriter<'a, 'b> {
+    sys: &'b mut dyn Sys,
+    program_name: &'a [u8],
+    buf: Vec<u8>,
+}
+
+impl<'a, 'b> StdoutChunkWriter<'a, 'b> {
+    fn new(sys: &'b mut dyn Sys, program_name: &'a [u8]) -> Self {
+        Self {
+            sys,
+            program_name,
+            buf: Vec::with_capacity(8192),
+        }
+    }
+
+    fn write_bytes(&mut self, data: &[u8]) -> Result<(), i32> {
+        let mut off = 0usize;
+        while off < data.len() {
+            let space = 8192usize.saturating_sub(self.buf.len());
+            if space == 0 {
+                self.flush_buf()?;
+                continue;
+            }
+            let take = (data.len() - off).min(space);
+            self.buf.extend_from_slice(&data[off..off + take]);
+            off += take;
+            if self.buf.len() >= 8192 {
+                self.flush_buf()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn flush_buf(&mut self) -> Result<(), i32> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let res = self.sys.write_stdout(&self.buf);
+        self.buf.clear();
+        if let Err(errno) = res {
+            let msg = format_error(self.program_name, Some(errno), b"write error");
+            let _ = self.sys.write_stderr(&msg);
+            return Err(1);
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> i32 {
+        if let Err(c) = self.flush_buf() {
+            return c;
+        }
+        if let Err(errno) = self.sys.flush_stdout() {
+            let msg = format_error(self.program_name, Some(errno), b"write error");
+            let _ = self.sys.write_stderr(&msg);
+            return 1;
+        }
+        0
+    }
+}
+
 const SPECS: [OptSpec<'static>; 3] = [
     OptSpec { long: "format", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
     OptSpec { long: "separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
@@ -107,7 +169,7 @@ fn scan_arg(
     let dec_pos = arg.iter().position(|&b| b == b'.');
     let is_hex = arg.iter().any(|&b| b == b'x' || b == b'X');
     let mut width = 0usize;
-    let mut precision = if dec_pos.is_none() && !arg.contains(&b'p') {
+    let mut precision = if dec_pos.is_none() && !arg.contains(&b'p') && !arg.contains(&b'P') {
         Some(0i32)
     } else {
         None
@@ -127,7 +189,7 @@ fn scan_arg(
             }
         }
         if let Some(ep) = arg.iter().position(|&b| b == b'e' || b == b'E') {
-            let mut e_val = 0i64;
+            let mut e_val: i128 = 0;
             let mut ei = ep + 1;
             let eneg = if ei < arg.len() && (arg[ei] == b'-' || arg[ei] == b'+') {
                 let n = arg[ei] == b'-';
@@ -137,18 +199,27 @@ fn scan_arg(
                 false
             };
             while ei < arg.len() && arg[ei].is_ascii_digit() {
-                e_val = e_val.saturating_mul(10).saturating_add(i64::from(arg[ei] - b'0'));
+                e_val = e_val.saturating_mul(10).saturating_add(i128::from(arg[ei] - b'0'));
+                if e_val > i64::MAX as i128 + 1 {
+                    e_val = i64::MAX as i128 + 1;
+                }
                 ei += 1;
             }
             let exponent = if eneg { -e_val } else { e_val };
-            let cur_p = i64::from(precision.unwrap_or(0));
-            let new_p = if exponent < 0 {
-                cur_p - exponent
-            } else {
-                cur_p - cur_p.min(exponent)
-            };
-            precision = Some(new_p as i32);
-            width -= arg.len() - ep;
+            if let Some(cp) = precision {
+                let cur_p = i128::from(cp);
+                let new_p = if exponent < 0 {
+                    cur_p + (-exponent)
+                } else {
+                    cur_p - cur_p.min(exponent)
+                };
+                precision = if new_p >= i128::from(i32::MAX) {
+                    None
+                } else {
+                    Some(new_p as i32)
+                };
+            }
+            width = width.saturating_sub(arg.len() - ep);
             if exponent < 0 {
                 if let Some(dp) = dec_pos {
                     if ep == dp + 1 {
@@ -157,13 +228,15 @@ fn scan_arg(
                 } else {
                     width += 1;
                 }
-                width += (-exponent) as usize;
+                let add = usize::try_from((-exponent).max(0)).unwrap_or(usize::MAX);
+                width = width.saturating_add(add);
             } else {
                 if dec_pos.is_some() && precision == Some(0) && fraction_len > 0 {
                     width = width.saturating_sub(1);
                 }
-                let rem = exponent - (fraction_len as i64).min(exponent);
-                width += rem as usize;
+                let rem = (exponent - i128::from((fraction_len as i64).min(exponent as i64))).max(0);
+                let add = usize::try_from(rem).unwrap_or(usize::MAX);
+                width = width.saturating_add(add);
             }
         }
     }
@@ -340,6 +413,61 @@ fn incr_decimal(buf: &mut Vec<u8>) {
     buf.insert(0, b'1');
 }
 
+fn is_pos_inf_arg(s: &[u8]) -> bool {
+    let s = s.strip_prefix(b"+").unwrap_or(s);
+    s.eq_ignore_ascii_case(b"inf") || s.eq_ignore_ascii_case(b"infinity")
+}
+
+fn parse_fast_step(s: &[u8]) -> Option<u64> {
+    if !is_plain_uint(s) {
+        return None;
+    }
+    let trimmed = trim_leading_zeros_bytes(s);
+    if trimmed == b"0" || trimmed.len() > 3 {
+        return None;
+    }
+    let mut v = 0u64;
+    for &b in trimmed {
+        v = v * 10 + u64::from(b - b'0');
+    }
+    (v >= 1 && v <= SEQ_FAST_STEP_LIMIT).then_some(v)
+}
+
+fn run_seq_fast(
+    first_dec: &[u8],
+    last_dec: Option<&[u8]>,
+    step_val: u64,
+    separator: &[u8],
+    program_name: &[u8],
+    sys: &mut dyn Sys,
+) -> i32 {
+    let mut cur = trim_leading_zeros_bytes(first_dec).to_vec();
+    let target = last_dec.map(trim_leading_zeros_bytes);
+    let cmp_dec = |a: &[u8], b: &[u8]| a.len().cmp(&b.len()).then_with(|| a.cmp(b));
+    let mut writer = StdoutChunkWriter::new(sys, program_name);
+    let mut first_printed = false;
+    while target.is_none_or(|t| cmp_dec(&cur, t) != core::cmp::Ordering::Greater) {
+        if first_printed {
+            if let Err(c) = writer.write_bytes(separator) {
+                return c;
+            }
+        }
+        if let Err(c) = writer.write_bytes(&cur) {
+            return c;
+        }
+        first_printed = true;
+        for _ in 0..step_val {
+            incr_decimal(&mut cur);
+        }
+    }
+    if first_printed {
+        if let Err(c) = writer.write_bytes(b"\n") {
+            return c;
+        }
+    }
+    writer.finish()
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let dec_pt = locale_decimal_point(sys);
@@ -443,6 +571,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
+    let format_ok_for_fast = format_opt.is_none() && !equal_width && separator.len() == 1;
+    if format_ok_for_fast {
+        let s1_raw = if operands.len() == 1 { b"1".as_slice() } else { operands[0] };
+        let step_ok = match operands.len() {
+            1 | 2 => Some(1u64),
+            3 => parse_fast_step(operands[1]),
+            _ => None,
+        };
+        let s2_raw = operands[operands.len() - 1];
+        if let Some(step_val) = step_ok {
+            if is_plain_uint(s1_raw) && is_plain_uint(s2_raw) {
+                return run_seq_fast(s1_raw, Some(s2_raw), step_val, separator, program_name, sys);
+            }
+        }
+    }
+
     let mut first = Operand {
         value: ExtFloat80::from_u64(1),
         width: 1,
@@ -490,31 +634,96 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    // Fast path for non-negative plain integers with step 1 and no custom format
-    if format_opt.is_none()
-        && operands.len() <= 2
-        && !equal_width
-        && is_plain_uint(operands[0])
-        && (operands.len() == 1 || is_plain_uint(operands[1]))
+    // Second fast-path chance for e.g. `1e1`, hex ints, or `inf` end value (`seq.c:673`).
+    if format_ok_for_fast
+        && first.precision == Some(0)
+        && step.precision == Some(0)
+        && last.precision == Some(0)
+        && first.value.is_finite()
+        && !first.value.is_neg()
+        && !last.value.is_neg()
+        && !step.value.is_neg()
+        && !step.value.is_zero()
     {
-        let mut cur = trim_leading_zeros_bytes(if operands.len() == 1 { b"1" } else { operands[0] }).to_vec();
-        let target = trim_leading_zeros_bytes(operands[operands.len() - 1]);
-        let cmp_dec = |a: &[u8], b: &[u8]| a.len().cmp(&b.len()).then_with(|| a.cmp(b));
-        let mut out = Vec::new();
-        while cmp_dec(&cur, target) != core::cmp::Ordering::Greater {
-            if !out.is_empty() {
-                out.extend_from_slice(separator);
+        let int_spec = FloatFormatSpec {
+            conv: FloatConv::F,
+            upper: false,
+            left_justify: false,
+            plus: false,
+            space: false,
+            alt_form: false,
+            zero_pad: false,
+            width: None,
+            prec: Some(0),
+            dec_pt: b'.',
+        };
+        let step_txt = format_extfloat(step.value, &int_spec);
+        if let Some(step_val) = parse_fast_step(&step_txt) {
+            let user_start = if operands.len() == 1 { b"1".as_slice() } else { operands[0] };
+            let s1_buf;
+            let s1: &[u8] = if is_plain_uint(user_start) {
+                user_start
+            } else {
+                s1_buf = format_extfloat(first.value, &int_spec);
+                &s1_buf
+            };
+            let s2_buf;
+            let s2_opt: Option<&[u8]> = if !last.value.is_finite() && is_pos_inf_arg(operands[operands.len() - 1]) || !last.value.is_finite() {
+                None
+            } else {
+                s2_buf = format_extfloat(last.value, &int_spec);
+                Some(s2_buf.as_slice())
+            };
+            if !s1.starts_with(b"-") && s2_opt.is_none_or(|s| !s.starts_with(b"-")) {
+                return run_seq_fast(s1, s2_opt, step_val, separator, program_name, sys);
             }
-            out.extend_from_slice(&cur);
-            incr_decimal(&mut cur);
         }
-        if !out.is_empty() {
-            out.push(b'\n');
-            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                return code;
+    }
+
+    let mut default_eq_spec = None;
+    if format_opt.is_none()
+        && let (Some(fp), Some(sp), Some(lp)) = (first.precision, step.precision, last.precision)
+    {
+        let prec = fp.max(sp);
+        let eq_width_ok = if equal_width {
+            let mut fw = (first.width as isize + (prec - fp) as isize).max(0) as usize;
+            let mut lw = (last.width as isize + (prec - lp) as isize).max(0) as usize;
+            if lp != 0 && prec == 0 {
+                lw = lw.saturating_sub(1);
             }
+            if lp == 0 && prec != 0 {
+                lw += 1;
+            }
+            if fp == 0 && prec != 0 {
+                fw += 1;
+            }
+            let w = fw.max(lw);
+            if w <= i32::MAX as usize {
+                Some(Some(w))
+            } else {
+                None
+            }
+        } else {
+            Some(None)
+        };
+        if let Some(width) = eq_width_ok {
+            default_eq_spec = Some(SeqFormat {
+                prefix: Vec::new(),
+                suffix: Vec::new(),
+                spec: FloatFormatSpec {
+                    conv: FloatConv::F,
+                    upper: false,
+                    left_justify: false,
+                    plus: false,
+                    space: false,
+                    alt_form: false,
+                    zero_pad: equal_width,
+                    width,
+                    prec: Some(prec.max(0) as usize),
+                    dec_pt,
+                },
+            });
         }
-        return 0;
     }
 
     let seq_fmt = if let Some(raw_f) = format_opt {
@@ -522,34 +731,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Some(sf) => sf,
             None => return 1,
         }
-    } else if let (Some(fp), Some(sp), Some(lp)) = (first.precision, step.precision, last.precision) {
-        let prec = fp.max(sp);
-        let width = if equal_width {
-            let mut fw = first.width.saturating_add((prec - fp) as usize);
-            let mut lw = last.width.saturating_add((prec - lp) as usize);
-            if lp != 0 && prec == 0 { lw = lw.saturating_sub(1); }
-            if lp == 0 && prec != 0 { lw += 1; }
-            if fp == 0 && prec != 0 { fw += 1; }
-            Some(fw.max(lw))
-        } else {
-            None
-        };
-        SeqFormat {
-            prefix: Vec::new(),
-            suffix: Vec::new(),
-            spec: FloatFormatSpec {
-                conv: FloatConv::F,
-                upper: false,
-                left_justify: false,
-                plus: false,
-                space: false,
-                alt_form: false,
-                zero_pad: equal_width,
-                width,
-                prec: Some(prec.max(0) as usize),
-                dec_pt,
-            },
-        }
+    } else if let Some(sf) = default_eq_spec {
+        sf
     } else {
         SeqFormat {
             prefix: Vec::new(),
@@ -585,7 +768,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .map(|_| txt)
     };
 
-    let mut out = Vec::new();
+    let mut writer = StdoutChunkWriter::new(sys, program_name);
     let step_neg = step.value.is_neg();
     let out_of_range = |x: ExtFloat80| {
         if step_neg { x.lt_ieee(last.value) } else { last.value.lt_ieee(x) }
@@ -596,7 +779,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut i = 1u64;
         loop {
             let x0 = x;
-            out.extend_from_slice(&format_num(x));
+            let num_bytes = format_num(x);
+            if let Err(c) = writer.write_bytes(&num_bytes) {
+                return c;
+            }
             if out_of_range(x) {
                 break;
             }
@@ -615,15 +801,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     break;
                 }
             }
-            out.extend_from_slice(separator);
+            if let Err(c) = writer.write_bytes(separator) {
+                return c;
+            }
         }
-        out.push(b'\n');
+        if let Err(c) = writer.write_bytes(b"\n") {
+            return c;
+        }
     }
 
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
-        }
-    }
-    0
+    writer.finish()
 }
