@@ -13,7 +13,7 @@ use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const DEBUG_VAL: i32 = 256;
@@ -464,7 +464,87 @@ fn day_of_year(y: i64, m: u8, d: u8) -> u16 {
     doy
 }
 
-fn pad_num(out: &mut Vec<u8>, val: i64, default_width: usize, flag: u8, width: Option<usize>) {
+enum DateSink<'a> {
+    Vec(&'a mut Vec<u8>),
+    Stdout {
+        sys: &'a mut dyn Sys,
+        program_name: &'a [u8],
+        buf: Vec<u8>,
+    },
+}
+
+impl<'a> DateSink<'a> {
+    fn flush_stdout(&mut self) -> Result<(), i32> {
+        if let Self::Stdout { sys, program_name, buf } = self {
+            if !buf.is_empty() {
+                write_stdout_checked(*sys, program_name, buf, 1)?;
+                buf.clear();
+            }
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, b: u8) -> Result<(), i32> {
+        match self {
+            Self::Vec(v) => {
+                v.push(b);
+                Ok(())
+            }
+            Self::Stdout { buf, .. } => {
+                buf.push(b);
+                if buf.len() >= 4096 {
+                    self.flush_stdout()?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn extend(&mut self, data: &[u8]) -> Result<(), i32> {
+        match self {
+            Self::Vec(v) => {
+                v.extend_from_slice(data);
+                Ok(())
+            }
+            Self::Stdout { buf, .. } => {
+                buf.extend_from_slice(data);
+                if buf.len() >= 4096 {
+                    self.flush_stdout()?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn repeat(&mut self, byte: u8, mut count: usize) -> Result<(), i32> {
+        match self {
+            Self::Vec(v) => {
+                v.resize(v.len().saturating_add(count), byte);
+                Ok(())
+            }
+            Self::Stdout { .. } => {
+                self.flush_stdout()?;
+                let chunk = [byte; 4096];
+                while count > 0 {
+                    let take = count.min(chunk.len());
+                    if let Self::Stdout { sys, program_name, .. } = self {
+                        write_stdout_checked(*sys, program_name, &chunk[..take], 1)?;
+                    }
+                    count -= take;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn pad_num(
+    sink: &mut DateSink<'_>,
+    val: i64,
+    default_width: usize,
+    flag: u8,
+    width: Option<usize>,
+) -> Result<(), i32> {
     let neg = val < 0;
     let abs_s = format!("{}", val.unsigned_abs());
     let w = width.unwrap_or(default_width);
@@ -477,34 +557,46 @@ fn pad_num(out: &mut Vec<u8>, val: i64, default_width: usize, flag: u8, width: O
     let sign_len = usize::from(neg || force_plus);
     let total = abs_s.len() + sign_len;
     if pad_ch == Some(b' ') && total < w {
-        out.resize(out.len() + (w - total), b' ');
+        sink.repeat(b' ', w - total)?;
     }
     if neg {
-        out.push(b'-');
+        sink.push(b'-')?;
     } else if force_plus {
-        out.push(b'+');
+        sink.push(b'+')?;
     }
     if pad_ch == Some(b'0') && total < w {
-        out.resize(out.len() + (w - total), b'0');
+        sink.repeat(b'0', w - total)?;
     }
-    out.extend_from_slice(abs_s.as_bytes());
+    sink.extend(abs_s.as_bytes())
 }
 
-fn pad_ascii_text(out: &mut Vec<u8>, text: &[u8], width: Option<usize>, flag: u8) {
+fn pad_ascii_text(
+    sink: &mut DateSink<'_>,
+    text: &[u8],
+    width: Option<usize>,
+    flag: u8,
+) -> Result<(), i32> {
     let w = width.unwrap_or(0);
     if text.len() < w {
-        out.resize(out.len() + (w - text.len()), b' ');
+        sink.repeat(b' ', w - text.len())?;
     }
     if flag == b'^' {
         for &b in text {
-            out.push(b.to_ascii_uppercase());
+            sink.push(b.to_ascii_uppercase())?;
         }
+        Ok(())
     } else {
-        out.extend_from_slice(text);
+        sink.extend(text)
     }
 }
 
-fn format_zone_offset(offset_sec: i32, colons: u8, flag: u8, width: Option<usize>) -> Vec<u8> {
+fn format_zone_offset(
+    sink: &mut DateSink<'_>,
+    offset_sec: i32,
+    colons: u8,
+    flag: u8,
+    width: Option<usize>,
+) -> Result<(), i32> {
     let sign = if offset_sec < 0 { b'-' } else { b'+' };
     let abs = offset_sec.unsigned_abs();
     let hh = abs / 3600;
@@ -522,68 +614,66 @@ fn format_zone_offset(offset_sec: i32, colons: u8, flag: u8, width: Option<usize
         };
     }
 
-    let mut body = Vec::new();
     let min_width: usize = match eff_colons {
         0 => 5,
         1 => 6,
         2 => 9,
         _ => 3,
     };
-    let hh_str = if flag == b'_' {
-        format!("{hh}")
-    } else {
-        let base_hh_digits = width.map_or(2, |w| w.saturating_sub(min_width.saturating_sub(2)).max(2));
-        format!("{hh:0>w$}", w = base_hh_digits)
-    };
-
-    body.push(sign);
-    body.extend_from_slice(hh_str.as_bytes());
-    match eff_colons {
-        0 => {
-            if flag != b'_' || mm != 0 {
-                body.extend_from_slice(format!("{mm:02}").as_bytes());
+    let hh_s = format!("{hh}");
+    if flag == b'_' {
+        let mut body = Vec::with_capacity(16);
+        body.push(sign);
+        body.extend_from_slice(hh_s.as_bytes());
+        match eff_colons {
+            0 => {
+                if mm != 0 {
+                    body.extend_from_slice(format!("{mm:02}").as_bytes());
+                }
             }
+            1 => body.extend_from_slice(format!(":{mm:02}").as_bytes()),
+            2 => body.extend_from_slice(format!(":{mm:02}:{ss:02}").as_bytes()),
+            _ => {}
         }
-        1 => {
-            body.extend_from_slice(format!(":{mm:02}").as_bytes());
+        let target_w = width.unwrap_or(min_width);
+        if body.len() < target_w {
+            sink.repeat(b' ', target_w - body.len())?;
         }
-        2 => {
-            body.extend_from_slice(format!(":{mm:02}:{ss:02}").as_bytes());
-        }
-        _ => {}
+        return sink.extend(&body);
     }
 
-    let target_w = width.unwrap_or(if flag == b'_' { min_width } else { body.len() });
-    if body.len() < target_w {
-        let pad_ch = if flag == b'_' { b' ' } else { b' ' };
-        let mut padded = vec_repeat(pad_ch, target_w - body.len());
-        padded.extend_from_slice(&body);
-        padded
-    } else {
-        body
+    let base_hh_digits = width.map_or(2, |w| w.saturating_sub(min_width.saturating_sub(2)).max(2));
+    sink.push(sign)?;
+    if hh_s.len() < base_hh_digits {
+        sink.repeat(b'0', base_hh_digits - hh_s.len())?;
+    }
+    sink.extend(hh_s.as_bytes())?;
+    match eff_colons {
+        0 => sink.extend(format!("{mm:02}").as_bytes()),
+        1 => sink.extend(format!(":{mm:02}").as_bytes()),
+        2 => sink.extend(format!(":{mm:02}:{ss:02}").as_bytes()),
+        _ => Ok(()),
     }
 }
 
-fn vec_repeat(b: u8, n: usize) -> Vec<u8> {
-    let mut v = Vec::with_capacity(n);
-    v.resize(n, b);
-    v
-}
-
-pub(crate) fn format_date(sec: i64, ns: i64, fmt: &[u8], tz_abbr: &[u8]) -> Vec<u8> {
-    format_date_full(sec, ns, fmt, 0, tz_abbr, DateLocaleCal::Gregorian, None)
-}
-
-pub(crate) fn format_timestamp_with_tz(sec: i64, ns: i64, fmt: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
-    let env_tz = if let Some(spec) = sys.env_var(b"TZ") {
+pub(crate) fn load_current_tz(sys: &mut dyn Sys) -> TzRule {
+    if let Some(spec) = sys.env_var(b"TZ") {
         load_tz_rule(&spec, &mut |p| sys.read_file(p).ok())
     } else if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
         TzRule::from_env_or_zoneinfo(b"localtime", Some(&bytes))
     } else {
         TzRule::utc()
-    };
-    let (off, _, abbr) = env_tz.resolve_utc(sec);
+    }
+}
+
+pub(crate) fn format_date_with_tz_rule(sec: i64, ns: i64, fmt: &[u8], tz_rule: &TzRule) -> Vec<u8> {
+    let (off, _, abbr) = tz_rule.resolve_utc(sec);
     format_date_full(sec, ns, fmt, off, &abbr, DateLocaleCal::Gregorian, None)
+}
+
+pub(crate) fn format_timestamp_with_tz(sec: i64, ns: i64, fmt: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
+    let env_tz = load_current_tz(sys);
+    format_date_with_tz_rule(sec, ns, fmt, &env_tz)
 }
 
 fn format_date_full(
@@ -595,6 +685,23 @@ fn format_date_full(
     cal: DateLocaleCal,
     loc_data: Option<&LocaleTimeData>,
 ) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut sink = DateSink::Vec(&mut out);
+    let _ = format_date_to_sink(&mut sink, sec, ns, fmt, offset_sec, tz_abbr, cal, loc_data);
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_date_to_sink(
+    out: &mut DateSink<'_>,
+    sec: i64,
+    ns: i64,
+    fmt: &[u8],
+    offset_sec: i32,
+    tz_abbr: &[u8],
+    cal: DateLocaleCal,
+    loc_data: Option<&LocaleTimeData>,
+) -> Result<(), i32> {
     let local_sec = sec + i64::from(offset_sec);
     let (year, month, day, hour, min, second) = unix_to_ymd_hms_utc(local_sec);
     let wday = ((local_sec.div_euclid(86400) + 4).rem_euclid(7)) as usize; // 0 = Sun
@@ -603,11 +710,10 @@ fn format_date_full(
     let (iso_year, iso_wk) = iso_week_and_year(year, yday, iso_u as i64);
     let disp_year = localized_year(year, month, day, cal);
 
-    let mut out = Vec::new();
     let mut i = 0usize;
     while i < fmt.len() {
         if fmt[i] != b'%' || i + 1 >= fmt.len() {
-            out.push(fmt[i]);
+            out.push(fmt[i])?;
             i += 1;
             continue;
         }
@@ -638,43 +744,43 @@ fn format_date_full(
             i += 1;
         }
         if i >= fmt.len() {
-            out.extend_from_slice(&fmt[pct_start..]);
+            out.extend(&fmt[pct_start..])?;
             break;
         }
         let spec = fmt[i];
         i += 1;
         if colons > 0 && (spec != b'z' || colons > 3) {
-            out.extend_from_slice(&fmt[pct_start..i]);
+            out.extend(&fmt[pct_start..i])?;
             continue;
         }
         match spec {
-            b'%' => out.push(b'%'),
-            b'n' => out.push(b'\n'),
-            b't' => out.push(b'\t'),
-            b'Y' => pad_num(&mut out, disp_year, 4, flag, width),
+            b'%' => out.push(b'%')?,
+            b'n' => out.push(b'\n')?,
+            b't' => out.push(b'\t')?,
+            b'Y' => pad_num(out, disp_year, 4, flag, width)?,
             b'y' => {
                 if alt_mod == b'E' && cal == DateLocaleCal::Thai {
-                    pad_num(&mut out, disp_year, 4, flag, width);
+                    pad_num(out, disp_year, 4, flag, width)?;
                 } else {
-                    pad_num(&mut out, disp_year.rem_euclid(100), 2, flag, width);
+                    pad_num(out, disp_year.rem_euclid(100), 2, flag, width)?;
                 }
             }
-            b'C' => pad_num(&mut out, year.div_euclid(100), 2, flag, width),
-            b'm' => pad_num(&mut out, i64::from(month), 2, flag, width),
-            b'd' => pad_num(&mut out, i64::from(day), 2, flag, width),
-            b'e' => pad_num(&mut out, i64::from(day), 2, if flag == 0 { b'_' } else { flag }, width),
-            b'H' => pad_num(&mut out, i64::from(hour), 2, flag, width),
-            b'k' => pad_num(&mut out, i64::from(hour), 2, if flag == 0 { b'_' } else { flag }, width),
+            b'C' => pad_num(out, year.div_euclid(100), 2, flag, width)?,
+            b'm' => pad_num(out, i64::from(month), 2, flag, width)?,
+            b'd' => pad_num(out, i64::from(day), 2, flag, width)?,
+            b'e' => pad_num(out, i64::from(day), 2, if flag == 0 { b'_' } else { flag }, width)?,
+            b'H' => pad_num(out, i64::from(hour), 2, flag, width)?,
+            b'k' => pad_num(out, i64::from(hour), 2, if flag == 0 { b'_' } else { flag }, width)?,
             b'I' => {
                 let h12 = if hour % 12 == 0 { 12 } else { hour % 12 };
-                pad_num(&mut out, i64::from(h12), 2, flag, width);
+                pad_num(out, i64::from(h12), 2, flag, width)?;
             }
             b'l' => {
                 let h12 = if hour % 12 == 0 { 12 } else { hour % 12 };
-                pad_num(&mut out, i64::from(h12), 2, if flag == 0 { b'_' } else { flag }, width);
+                pad_num(out, i64::from(h12), 2, if flag == 0 { b'_' } else { flag }, width)?;
             }
-            b'M' => pad_num(&mut out, i64::from(min), 2, flag, width),
-            b'S' => pad_num(&mut out, i64::from(second), 2, flag, width),
+            b'M' => pad_num(out, i64::from(min), 2, flag, width)?,
+            b'S' => pad_num(out, i64::from(second), 2, flag, width)?,
             b'N' => {
                 let s = format!("{ns:09}");
                 let bytes = s.as_bytes();
@@ -683,38 +789,38 @@ fn format_date_full(
                     while len > 1 && bytes[len - 1] == b'0' {
                         len -= 1;
                     }
-                    out.extend_from_slice(&bytes[..len]);
+                    out.extend(&bytes[..len])?;
                 } else {
                     let len = width.unwrap_or(9).min(9);
-                    out.extend_from_slice(&bytes[..len]);
+                    out.extend(&bytes[..len])?;
                 }
             }
-            b's' => pad_num(&mut out, sec, 1, if flag == 0 { b'-' } else { flag }, width),
-            b'j' => pad_num(&mut out, i64::from(yday), 3, flag, width),
-            b'q' => pad_num(&mut out, i64::from((month - 1) / 3 + 1), 1, b'-', width),
-            b'u' => pad_num(&mut out, iso_u as i64, 1, b'-', width),
-            b'w' => pad_num(&mut out, wday as i64, 1, b'-', width),
+            b's' => pad_num(out, sec, 1, if flag == 0 { b'-' } else { flag }, width)?,
+            b'j' => pad_num(out, i64::from(yday), 3, flag, width)?,
+            b'q' => pad_num(out, i64::from((month - 1) / 3 + 1), 1, b'-', width)?,
+            b'u' => pad_num(out, iso_u as i64, 1, b'-', width)?,
+            b'w' => pad_num(out, wday as i64, 1, b'-', width)?,
             b'U' => {
                 let wk = (i64::from(yday) + 6 - wday as i64) / 7;
-                pad_num(&mut out, wk, 2, flag, width);
+                pad_num(out, wk, 2, flag, width)?;
             }
             b'W' => {
                 let wk = (i64::from(yday) + 6 - (iso_u as i64 - 1)) / 7;
-                pad_num(&mut out, wk, 2, flag, width);
+                pad_num(out, wk, 2, flag, width)?;
             }
-            b'V' => pad_num(&mut out, iso_wk, 2, flag, width),
-            b'G' => pad_num(&mut out, iso_year, 4, flag, width),
-            b'g' => pad_num(&mut out, iso_year.rem_euclid(100), 2, flag, width),
-            b'a' => pad_ascii_text(&mut out, WEEKDAY_ABBR[wday].as_bytes(), width, flag),
-            b'A' => pad_ascii_text(&mut out, WEEKDAY_FULL[wday].as_bytes(), width, flag),
-            b'b' | b'h' => pad_ascii_text(&mut out, MONTH_ABBR[usize::from(month - 1)], width, flag),
+            b'V' => pad_num(out, iso_wk, 2, flag, width)?,
+            b'G' => pad_num(out, iso_year, 4, flag, width)?,
+            b'g' => pad_num(out, iso_year.rem_euclid(100), 2, flag, width)?,
+            b'a' => pad_ascii_text(out, WEEKDAY_ABBR[wday].as_bytes(), width, flag)?,
+            b'A' => pad_ascii_text(out, WEEKDAY_FULL[wday].as_bytes(), width, flag)?,
+            b'b' | b'h' => pad_ascii_text(out, MONTH_ABBR[usize::from(month - 1)], width, flag)?,
             b'B' => {
                 let name = if cal == DateLocaleCal::Thai {
                     THAI_MONTH_FULL[usize::from(month - 1)].as_bytes()
                 } else {
                     MONTH_FULL[usize::from(month - 1)].as_bytes()
                 };
-                pad_ascii_text(&mut out, name, width, flag);
+                pad_ascii_text(out, name, width, flag)?;
             }
             b'p' => {
                 let s = loc_data
@@ -723,40 +829,40 @@ fn format_date_full(
                         if v.is_empty() { None } else { Some(v.as_slice()) }
                     })
                     .unwrap_or(if hour < 12 { b"AM" } else { b"PM" });
-                pad_ascii_text(&mut out, s, width, flag);
+                pad_ascii_text(out, s, width, flag)?;
             }
-            b'P' => pad_ascii_text(&mut out, if hour < 12 { b"am" } else { b"pm" }, width, flag),
-            b'z' => out.extend_from_slice(&format_zone_offset(offset_sec, colons, flag, width)),
-            b'Z' => pad_ascii_text(&mut out, tz_abbr, width, flag),
+            b'P' => pad_ascii_text(out, if hour < 12 { b"am" } else { b"pm" }, width, flag)?,
+            b'z' => format_zone_offset(out, offset_sec, colons, flag, width)?,
+            b'Z' => pad_ascii_text(out, tz_abbr, width, flag)?,
             b'F' => {
                 let exp = format_date_full(sec, ns, b"%Y-%m-%d", offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'T' => {
                 let exp = format_date_full(sec, ns, b"%H:%M:%S", offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'X' => {
                 let sub = loc_data
                     .and_then(|l| if l.t_fmt.is_empty() { None } else { Some(l.t_fmt.as_slice()) })
                     .unwrap_or(b"%H:%M:%S");
                 let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'R' => {
                 let exp = format_date_full(sec, ns, b"%H:%M", offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'D' => {
                 let exp = format_date_full(sec, ns, b"%m/%d/%y", offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'x' => {
                 let sub = loc_data
                     .and_then(|l| if l.d_fmt.is_empty() { None } else { Some(l.d_fmt.as_slice()) })
                     .unwrap_or(b"%m/%d/%y");
                 let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'r' => {
                 let sub = loc_data
@@ -769,7 +875,7 @@ fn format_date_full(
                     })
                     .unwrap_or(b"%I:%M:%S %p");
                 let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             b'c' => {
                 let sub = if let Some(l) = loc_data.filter(|l| !l.d_t_fmt.is_empty()) {
@@ -780,14 +886,14 @@ fn format_date_full(
                     b"%a %b %e %H:%M:%S %Y".as_slice()
                 };
                 let exp = format_date_full(sec, ns, sub, offset_sec, tz_abbr, cal, loc_data);
-                pad_ascii_text(&mut out, &exp, width, flag);
+                pad_ascii_text(out, &exp, width, flag)?;
             }
             _ => {
-                out.extend_from_slice(&fmt[pct_start..i]);
+                out.extend(&fmt[pct_start..i])?;
             }
         }
     }
-    out
+    Ok(())
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -982,12 +1088,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let _ = set_str;
     let env_tz = if utc {
         TzRule::from_env_or_zoneinfo(b"UTC0", None)
-    } else if let Some(spec) = sys.env_var(b"TZ") {
-        load_tz_rule(&spec, &mut |p| sys.read_file(p).ok())
-    } else if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
-        TzRule::from_env_or_zoneinfo(b"localtime", Some(&bytes))
     } else {
-        TzRule::utc()
+        load_current_tz(sys)
     };
     if debug_mode && date_count > 1 {
         emit_stderr(
@@ -999,8 +1101,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let now = sys.clock_realtime_timespec().unwrap_or((0, 0));
 
     if let Some(bf) = batch_file {
-        let data = match read_input_or_stdin(bf, sys) {
-            Ok(d) => d,
+        let mut reader = match InputReader::open(bf, sys) {
+            Ok(r) => r,
             Err(errno) => {
                 emit_stderr(
                     sys,
@@ -1009,16 +1111,60 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         };
-        let mut out = Vec::new();
+        let mut line_buf = Vec::new();
+        let mut chunk = [0u8; 4096];
         let mut ok = true;
-        for line in data.split(|&b| b == b'\n') {
-            if line.is_empty() && data.ends_with(b"\n") {
-                continue;
+        loop {
+            while let Some(nl) = line_buf.iter().position(|&b| b == b'\n') {
+                let line = line_buf[..nl].to_vec();
+                line_buf.drain(..=nl);
+                let pres = parse_gnu_datetime(&line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
+                if let Ok(p) = pres {
+                    let (off, _, abbr) = env_tz.resolve_utc(p.sec);
+                    let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
+                    let res = format_date_to_sink(
+                        &mut sink,
+                        p.sec,
+                        p.nsec,
+                        format_bytes,
+                        off,
+                        &abbr,
+                        cal,
+                        loc_time.as_ref(),
+                    )
+                    .and_then(|()| sink.push(b'\n'))
+                    .and_then(|()| sink.flush_stdout());
+                    if let Err(code) = res {
+                        reader.close(sys);
+                        return code;
+                    }
+                } else {
+                    let mut msg = Vec::from(&b"invalid date "[..]);
+                    msg.extend_from_slice(&quote_locale(&line, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
+                }
             }
-            let pres = parse_gnu_datetime(line, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
+            match reader.read_chunk(&mut chunk, sys) {
+                Ok(0) => break,
+                Ok(n) => line_buf.extend_from_slice(&chunk[..n]),
+                Err(errno) => {
+                    reader.close(sys);
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_shell_escape_colon(bf, locale)),
+                    );
+                    return 1;
+                }
+            }
+        }
+        if !line_buf.is_empty() {
+            let pres = parse_gnu_datetime(&line_buf, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
             if let Ok(p) = pres {
                 let (off, _, abbr) = env_tz.resolve_utc(p.sec);
-                out.extend_from_slice(&format_date_full(
+                let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
+                let res = format_date_to_sink(
+                    &mut sink,
                     p.sec,
                     p.nsec,
                     format_bytes,
@@ -1026,20 +1172,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     &abbr,
                     cal,
                     loc_time.as_ref(),
-                ));
-                out.push(b'\n');
+                )
+                .and_then(|()| sink.push(b'\n'))
+                .and_then(|()| sink.flush_stdout());
+                if let Err(code) = res {
+                    reader.close(sys);
+                    return code;
+                }
             } else {
                 let mut msg = Vec::from(&b"invalid date "[..]);
-                msg.extend_from_slice(&quote_locale(line, locale));
+                msg.extend_from_slice(&quote_locale(&line_buf, locale));
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 ok = false;
             }
         }
-        if !out.is_empty() {
-            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                return code;
-            }
-        }
+        reader.close(sys);
         return i32::from(!ok);
     }
 
@@ -1095,17 +1242,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         emit_stderr(sys, &format_error(program_name, None, &msg));
     }
 
-    let mut out = format_date_full(
-        sec,
-        ns,
-        format_bytes,
-        off,
-        &abbr,
-        cal,
-        loc_time.as_ref(),
-    );
-    out.push(b'\n');
-    match write_stdout_checked(sys, program_name, &out, 1) {
+    let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
+    let res = format_date_to_sink(&mut sink, sec, ns, format_bytes, off, &abbr, cal, loc_time.as_ref())
+        .and_then(|()| sink.push(b'\n'))
+        .and_then(|()| sink.flush_stdout());
+    match res {
         Ok(()) => 0,
         Err(code) => code,
     }

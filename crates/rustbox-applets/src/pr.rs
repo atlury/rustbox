@@ -321,6 +321,7 @@ fn getoptarg(
 enum ParseUmaxResult {
     Ok { val: u64, rest_idx: usize },
     InvalidSuffix { val: u64, rest_idx: usize },
+    InvalidSuffixWithOverflow,
     Invalid,
     Overflow,
 }
@@ -346,6 +347,9 @@ fn parse_u64_prefix(s: &[u8]) -> ParseUmaxResult {
         i += 1;
     }
     if overflow {
+        if i < s.len() {
+            return ParseUmaxResult::InvalidSuffixWithOverflow;
+        }
         return ParseUmaxResult::Overflow;
     }
     if i < s.len() {
@@ -353,6 +357,52 @@ fn parse_u64_prefix(s: &[u8]) -> ParseUmaxResult {
     } else {
         ParseUmaxResult::Ok { val: v, rest_idx: i }
     }
+}
+
+#[derive(Clone, Copy)]
+enum XstrtolKind {
+    Invalid,
+    InvalidSuffix,
+    Overflow,
+}
+
+fn xstrtol_fatal_pages(
+    kind: XstrtolKind,
+    is_long_pages: bool,
+    pages: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> i32 {
+    let opt = if is_long_pages {
+        &b"--pages"[..]
+    } else {
+        &b"+PAGE"[..]
+    };
+    let qpages = quote_locale(pages, locale);
+    let mut msg = Vec::new();
+    match kind {
+        XstrtolKind::Invalid => {
+            msg.extend_from_slice(b"invalid ");
+            msg.extend_from_slice(opt);
+            msg.extend_from_slice(b" argument ");
+            msg.extend_from_slice(&qpages);
+        }
+        XstrtolKind::InvalidSuffix => {
+            msg.extend_from_slice(b"invalid suffix in ");
+            msg.extend_from_slice(opt);
+            msg.extend_from_slice(b" argument ");
+            msg.extend_from_slice(&qpages);
+        }
+        XstrtolKind::Overflow => {
+            msg.extend_from_slice(opt);
+            msg.extend_from_slice(b" argument ");
+            msg.extend_from_slice(&qpages);
+            msg.extend_from_slice(b" too large");
+        }
+    }
+    emit_stderr(sys, &format_error(program_name, None, &msg));
+    1
 }
 
 fn first_last_page(
@@ -364,25 +414,39 @@ fn first_last_page(
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> Result<bool, i32> {
-    let fatal_pages = |is_overflow: bool, sys: &mut dyn Sys| -> i32 {
-        let mut msg = if is_long_pages {
-            Vec::from(&b"invalid --pages argument "[..])
-        } else {
-            Vec::from(&b"invalid +PAGE argument "[..])
-        };
-        msg.extend_from_slice(&quote_locale(pages, locale));
-        let errno_opt = if is_overflow { Some(75) } else { None };
-        emit_stderr(sys, &format_error(program_name, errno_opt, &msg));
-        1
-    };
-
     let (first, rest) = match parse_u64_prefix(pages) {
         ParseUmaxResult::Ok { val, rest_idx } => (val, &pages[rest_idx..]),
         ParseUmaxResult::InvalidSuffix { val, rest_idx } => (val, &pages[rest_idx..]),
-        ParseUmaxResult::Overflow => return Err(fatal_pages(true, sys)),
+        ParseUmaxResult::InvalidSuffixWithOverflow => {
+            return Err(xstrtol_fatal_pages(
+                XstrtolKind::InvalidSuffix,
+                is_long_pages,
+                pages,
+                program_name,
+                locale,
+                sys,
+            ));
+        }
+        ParseUmaxResult::Overflow => {
+            return Err(xstrtol_fatal_pages(
+                XstrtolKind::Overflow,
+                is_long_pages,
+                pages,
+                program_name,
+                locale,
+                sys,
+            ));
+        }
         ParseUmaxResult::Invalid => {
             if is_long_pages {
-                return Err(fatal_pages(false, sys));
+                return Err(xstrtol_fatal_pages(
+                    XstrtolKind::Invalid,
+                    is_long_pages,
+                    pages,
+                    program_name,
+                    locale,
+                    sys,
+                ));
             }
             return Ok(false);
         }
@@ -399,12 +463,35 @@ fn first_last_page(
                 last = val;
                 &after_colon[rest_idx..]
             }
-            ParseUmaxResult::Overflow => return Err(fatal_pages(true, sys)),
-            ParseUmaxResult::InvalidSuffix { .. } | ParseUmaxResult::Invalid => {
-                if is_long_pages {
-                    return Err(fatal_pages(false, sys));
-                }
-                return Ok(false);
+            ParseUmaxResult::InvalidSuffix { .. } | ParseUmaxResult::InvalidSuffixWithOverflow => {
+                return Err(xstrtol_fatal_pages(
+                    XstrtolKind::InvalidSuffix,
+                    is_long_pages,
+                    pages,
+                    program_name,
+                    locale,
+                    sys,
+                ));
+            }
+            ParseUmaxResult::Overflow => {
+                return Err(xstrtol_fatal_pages(
+                    XstrtolKind::Overflow,
+                    is_long_pages,
+                    pages,
+                    program_name,
+                    locale,
+                    sys,
+                ));
+            }
+            ParseUmaxResult::Invalid => {
+                return Err(xstrtol_fatal_pages(
+                    XstrtolKind::Invalid,
+                    is_long_pages,
+                    pages,
+                    program_name,
+                    locale,
+                    sys,
+                ));
             }
         }
     } else {
@@ -506,16 +593,24 @@ impl FileStream {
 
 struct StdoutBuf {
     buf: Vec<u8>,
+    line_buffered: bool,
 }
 
 impl StdoutBuf {
-    fn new() -> Self {
-        Self { buf: Vec::with_capacity(8192) }
+    fn new(sys: &dyn Sys) -> Self {
+        let line_buffered = matches!(
+            sys.env_var(b"_STDBUF_O").as_deref(),
+            Some(b"L") | Some(b"0")
+        );
+        Self {
+            buf: Vec::with_capacity(8192),
+            line_buffered,
+        }
     }
 
     fn push(&mut self, b: u8, sys: &mut dyn Sys, program_name: &[u8]) -> Result<(), i32> {
         self.buf.push(b);
-        if self.buf.len() >= 8192 {
+        if self.buf.len() >= 8192 || (self.line_buffered && b == b'\n') {
             self.flush(sys, program_name)?;
         }
         Ok(())
@@ -529,6 +624,9 @@ impl StdoutBuf {
             }
         }
         self.buf.extend_from_slice(data);
+        if self.line_buffered && data.contains(&b'\n') {
+            self.flush(sys, program_name)?;
+        }
         Ok(())
     }
 
@@ -2155,7 +2253,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     });
 
     let cached_now = sys.clock_realtime_timespec().unwrap_or((0, 0));
-    let mut out = StdoutBuf::new();
+    let mut out = StdoutBuf::new(sys);
     let mut any_failed_opens = false;
 
     let make_cfg = || PrConfig {

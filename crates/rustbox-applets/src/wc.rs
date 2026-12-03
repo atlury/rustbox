@@ -14,7 +14,8 @@ use rustbox_core::wc_core::{WcCounts, count_wc_slice};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    write_stdout_checked,
 };
 
 fn count_wc_fd(
@@ -306,6 +307,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut owned_names: Vec<Vec<u8>> = Vec::new();
     let mut files0_preloaded = false;
     let mut files0_n_args = 0usize;
+    let mut files0_streamed = false;
     if let Some(f0) = files0_from {
         if let Some(&extra) = parsed.operands.first() {
             let mut msg = Vec::from(&b"extra operand "[..]);
@@ -321,46 +323,50 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             f0_st,
             Ok(st) if (st.mode & 0o170000) == 0o100000 && st.size >= 0 && (st.size as u64) <= 10 * 1024 * 1024
         );
-        let list_data = match read_input_or_stdin(f0, sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(f0, locale));
-                msg.extend_from_slice(b" for reading");
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                return 1;
+        if files0_preloaded {
+            let list_data = match read_input_or_stdin(f0, sys) {
+                Ok(d) => d,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot open "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(f0, locale));
+                    msg.extend_from_slice(b" for reading");
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return 1;
+                }
+            };
+            let mut parts: Vec<&[u8]> = if list_data.is_empty() {
+                Vec::new()
+            } else {
+                let mut v: Vec<&[u8]> = list_data.split(|&b| b == 0).collect();
+                if list_data.ends_with(b"\0") {
+                    v.pop();
+                }
+                v
+            };
+            for (idx, part) in parts.drain(..).enumerate() {
+                files0_n_args += 1;
+                if f0 == b"-" && part == b"-" {
+                    let mut msg = Vec::from(
+                        &b"when reading file names from standard input, no file name of "[..],
+                    );
+                    msg.extend_from_slice(&quote_shell_escape_always(part, locale));
+                    msg.extend_from_slice(b" allowed");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
+                    continue;
+                }
+                if part.is_empty() {
+                    let rec = idx + 1;
+                    let mut prefix = quote_shell_escape(f0, locale);
+                    prefix.extend_from_slice(format!(":{rec}: invalid zero-length file name").as_bytes());
+                    emit_stderr(sys, &format_error(program_name, None, &prefix));
+                    ok = false;
+                    continue;
+                }
+                owned_names.push(part.to_vec());
             }
-        };
-        let mut parts: Vec<&[u8]> = if list_data.is_empty() {
-            Vec::new()
         } else {
-            let mut v: Vec<&[u8]> = list_data.split(|&b| b == 0).collect();
-            if list_data.ends_with(b"\0") {
-                v.pop();
-            }
-            v
-        };
-        for (idx, part) in parts.drain(..).enumerate() {
-            files0_n_args += 1;
-            if f0 == b"-" && part == b"-" {
-                let mut msg = Vec::from(
-                    &b"when reading file names from standard input, no file name of "[..],
-                );
-                msg.extend_from_slice(&quote_shell_escape_always(part, locale));
-                msg.extend_from_slice(b" allowed");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                ok = false;
-                continue;
-            }
-            if part.is_empty() {
-                let rec = idx + 1;
-                let mut prefix = quote_shell_escape(f0, locale);
-                prefix.extend_from_slice(format!(":{rec}: invalid zero-length file name").as_bytes());
-                emit_stderr(sys, &format_error(program_name, None, &prefix));
-                ok = false;
-                continue;
-            }
-            owned_names.push(part.to_vec());
+            files0_streamed = true;
         }
     } else {
         for &op in &parsed.operands {
@@ -388,9 +394,131 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let mut total = WcCounts::default();
+    let mut out = Vec::new();
+    let only_bytes = print_bytes && !print_chars && !print_lines && !print_linelen && !print_words;
+
+    if files0_streamed {
+        let f0 = files0_from.unwrap();
+        let mut reader = match InputReader::open(f0, sys) {
+            Ok(r) => r,
+            Err(errno) => {
+                let mut msg = Vec::from(&b"cannot open "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(f0, locale));
+                msg.extend_from_slice(b" for reading");
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return 1;
+            }
+        };
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let count_one = |part: &[u8],
+                             rec: usize,
+                             ok: &mut bool,
+                             total: &mut WcCounts,
+                             out: &mut Vec<u8>,
+                             sys: &mut dyn Sys| {
+            if f0 == b"-" && part == b"-" {
+                let mut msg = Vec::from(
+                    &b"when reading file names from standard input, no file name of "[..],
+                );
+                msg.extend_from_slice(&quote_shell_escape_always(part, locale));
+                msg.extend_from_slice(b" allowed");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                *ok = false;
+                return;
+            }
+            if part.is_empty() {
+                let mut prefix = quote_shell_escape(f0, locale);
+                prefix.extend_from_slice(format!(":{rec}: invalid zero-length file name").as_bytes());
+                emit_stderr(sys, &format_error(program_name, None, &prefix));
+                *ok = false;
+                return;
+            }
+            let data_res = if part == b"-" {
+                count_wc_fd(0, true, only_bytes, locale, posix, print_linelen, sys)
+            } else {
+                match sys.open_file_read(part) {
+                    Ok(fd) => {
+                        let res = count_wc_fd(fd, false, only_bytes, locale, posix, print_linelen, sys);
+                        let _ = sys.close_fd(fd);
+                        res
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+            match data_res {
+                Ok(c) => {
+                    total.lines = total.lines.saturating_add(c.lines);
+                    total.words = total.words.saturating_add(c.words);
+                    total.chars = total.chars.saturating_add(c.chars);
+                    total.bytes = total.bytes.saturating_add(c.bytes);
+                    if c.max_line_length > total.max_line_length {
+                        total.max_line_length = c.max_line_length;
+                    }
+                    if total_mode != TotalMode::Only {
+                        append_counts_line(
+                            out,
+                            c,
+                            1,
+                            print_lines,
+                            print_words,
+                            print_chars,
+                            print_bytes,
+                            print_linelen,
+                            Some(part),
+                            locale,
+                        );
+                    }
+                }
+                Err(errno) => {
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_shell_escape(part, locale)),
+                    );
+                    *ok = false;
+                }
+            }
+        };
+        loop {
+            while let Some(nul) = buf.iter().position(|&b| b == 0) {
+                let part = buf[..nul].to_vec();
+                buf.drain(..=nul);
+                files0_n_args += 1;
+                count_one(&part, files0_n_args, &mut ok, &mut total, &mut out, sys);
+                if out.len() >= 4096 {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        reader.close(sys);
+                        return code;
+                    }
+                    out.clear();
+                }
+            }
+            match reader.read_chunk(&mut chunk, sys) {
+                Ok(0) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(errno) => {
+                    reader.close(sys);
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_shell_escape(f0, locale)),
+                    );
+                    return 1;
+                }
+            }
+        }
+        if !buf.is_empty() {
+            files0_n_args += 1;
+            count_one(&buf, files0_n_args, &mut ok, &mut total, &mut out, sys);
+        }
+        reader.close(sys);
+    }
+
     let n_args = if files0_from.is_some() { files0_n_args } else { owned_names.len() };
     let is_unnamed_stdin = files0_from.is_none() && owned_names.is_empty();
-    let targets: Vec<Option<Vec<u8>>> = if is_unnamed_stdin {
+    let targets: Vec<Option<Vec<u8>>> = if files0_streamed {
+        Vec::new()
+    } else if is_unnamed_stdin {
         alloc::vec![None]
     } else {
         owned_names.into_iter().map(Some).collect()
@@ -423,11 +551,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     } else {
         1
     };
-
-    let mut total = WcCounts::default();
-    let mut out = Vec::new();
-
-    let only_bytes = print_bytes && !print_chars && !print_lines && !print_linelen && !print_words;
 
     for t in &targets {
         if let Some(p) = t {
@@ -483,6 +606,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 );
                 ok = false;
             }
+        }
+        if out.len() >= 4096 {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                return code;
+            }
+            out.clear();
         }
     }
 

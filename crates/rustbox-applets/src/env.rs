@@ -969,9 +969,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     let env_refs: Vec<&[u8]> = env_entries.iter().map(Vec::as_slice).collect();
-    if sys.take_stderr_error() {
-        return ENV_CANCELED;
-    }
+    let _ = sys.take_stderr_error();
     let errno = sys.execvp_raw_env(cmd, &exec_argv, &env_refs);
     emit_stderr(
         sys,

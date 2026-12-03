@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::extfloat80::{ExtFloat80, parse_f80};
+
 pub fn suffix_multiplier(suffix: Option<u8>) -> Option<u64> {
     match suffix {
         None | Some(b's') => Some(1),
@@ -10,179 +12,97 @@ pub fn suffix_multiplier(suffix: Option<u8>) -> Option<u64> {
     }
 }
 
-fn eq_ascii_ignore_case(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
+fn try_parse_sleep_with_sep(arg: &[u8], dec_pt: u8) -> Option<(u64, u32)> {
+    let trimmed_end = arg.trim_ascii_end();
+    if trimmed_end.len() != arg.len() || trimmed_end.is_empty() {
+        return None;
     }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i].to_ascii_lowercase() != b[i].to_ascii_lowercase() {
-            return false;
+    let pf = parse_f80(arg, dec_pt)?;
+    let rem = &arg[pf.consumed..];
+    let suffix = match rem.len() {
+        0 => None,
+        1 => {
+            if suffix_multiplier(Some(rem[0])).is_some() {
+                Some(rem[0])
+            } else {
+                return None;
+            }
         }
-        i += 1;
+        _ => return None,
+    };
+    let mult = suffix_multiplier(suffix)?;
+    match pf.value {
+        ExtFloat80::Nan { .. } => None,
+        ExtFloat80::Zero { neg: true } => Some((0, 0)),
+        ExtFloat80::Zero { neg: false } => Some((0, 0)),
+        ExtFloat80::Inf { neg: true } => None,
+        ExtFloat80::Inf { neg: false } => Some((u64::MAX, 999_999_999)),
+        ExtFloat80::Finite { neg: true, .. } => None,
+        ExtFloat80::Finite { neg: false, exp2, sig } => {
+            if exp2 >= 64 {
+                return Some((u64::MAX, 999_999_999));
+            }
+            let prod = u128::from(sig) * u128::from(mult);
+            if exp2 >= 0 {
+                let rshift = (63 - exp2) as u32;
+                let secs = prod >> rshift;
+                if secs >= u128::from(u64::MAX) {
+                    return Some((u64::MAX, 999_999_999));
+                }
+                let mask = if rshift == 0 { 0 } else { (1u128 << rshift) - 1 };
+                let rem_scaled = prod & mask;
+                let mut rem_ns = if rshift == 0 {
+                    0u32
+                } else {
+                    let num = rem_scaled * 1_000_000_000u128 + (1u128 << (rshift - 1));
+                    (num >> rshift) as u32
+                };
+                let mut total_secs = secs as u64;
+                if rem_ns >= 1_000_000_000 {
+                    rem_ns -= 1_000_000_000;
+                    if let Some(s) = total_secs.checked_add(1) {
+                        total_secs = s;
+                    } else {
+                        return Some((u64::MAX, 999_999_999));
+                    }
+                }
+                Some((total_secs, rem_ns))
+            } else {
+                let rshift = 63u32.saturating_add((-exp2) as u32);
+                if rshift >= 128 {
+                    return Some((0, 1));
+                }
+                let scaled_ns = prod * 1_000_000_000u128;
+                let whole_ns = scaled_ns >> rshift;
+                let frac = scaled_ns & ((1u128 << rshift) - 1);
+                let mut total_ns = if whole_ns == 0 && frac > 0 {
+                    1u128
+                } else if frac >= (1u128 << (rshift - 1)) {
+                    whole_ns + 1
+                } else {
+                    whole_ns
+                };
+                let secs = total_ns / 1_000_000_000;
+                total_ns %= 1_000_000_000;
+                if secs >= u128::from(u64::MAX) {
+                    Some((u64::MAX, 999_999_999))
+                } else {
+                    Some((secs as u64, total_ns as u32))
+                }
+            }
+        }
     }
-    true
 }
 
 /// Parse a non-negative `sleep` interval with optional `[smhd]` suffix into `(secs, nsecs)`.
-/// Mirrors `cl_strtod` + `dtimespec_bound` + `apply_suffix` for decimal, exponent, and `inf`.
+/// Mirrors GNU `cl_strtod` (trying locale radix first, falling back to `'.'`) + `apply_suffix`.
+pub fn parse_sleep_duration_locale(arg: &[u8], dec_pt: u8) -> Option<(u64, u32)> {
+    try_parse_sleep_with_sep(arg, dec_pt)
+        .or_else(|| if dec_pt != b'.' { try_parse_sleep_with_sep(arg, b'.') } else { None })
+}
+
 pub fn parse_sleep_duration(arg: &[u8]) -> Option<(u64, u32)> {
-    let mut start = 0;
-    while start < arg.len() && arg[start].is_ascii_whitespace() {
-        start += 1;
-    }
-    if start >= arg.len() {
-        return None;
-    }
-    let mut rest = &arg[start..];
-
-    // Check optional single suffix at the very end if the last byte is alphabetic.
-    let mut suffix: Option<u8> = None;
-    if let Some(&last) = rest.last() {
-        if last.is_ascii_alphabetic() {
-            // Careful: "inf" or "infinity" must not have its 'f'/'y' stripped as a suffix
-            // unless it's e.g. "infs"/"infd"/"infm"/"infh" or "infinitys".
-            let without_last = &rest[..rest.len() - 1];
-            let is_inf_word = eq_ascii_ignore_case(rest, b"inf")
-                || eq_ascii_ignore_case(rest, b"infinity")
-                || (rest.len() > 1
-                    && (rest[0] == b'+')
-                    && (eq_ascii_ignore_case(&rest[1..], b"inf")
-                        || eq_ascii_ignore_case(&rest[1..], b"infinity")));
-            if !is_inf_word {
-                if suffix_multiplier(Some(last)).is_some() && !without_last.is_empty() {
-                    suffix = Some(last);
-                    rest = without_last;
-                } else {
-                    return None;
-                }
-            }
-        }
-    }
-
-    let mult = suffix_multiplier(suffix)?;
-    if rest.is_empty() {
-        return None;
-    }
-    let mut is_neg = false;
-    if rest[0] == b'+' {
-        rest = &rest[1..];
-        if rest.is_empty() {
-            return None;
-        }
-    } else if rest[0] == b'-' {
-        is_neg = true;
-        rest = &rest[1..];
-        if rest.is_empty() {
-            return None;
-        }
-    }
-
-    if eq_ascii_ignore_case(rest, b"inf") || eq_ascii_ignore_case(rest, b"infinity") {
-        return if is_neg { None } else { Some((u64::MAX, 999_999_999)) };
-    }
-
-    // Parse [digits][.digits][e[+-]digits]
-    let mut i = 0;
-    let mut int_digits = 0usize;
-    let mut frac_digits = 0usize;
-    let mut mant_digits: [u8; 32] = [0; 32];
-    let mut mant_len = 0usize;
-    let mut decimal_shift: i32 = 0;
-
-    while i < rest.len() && rest[i].is_ascii_digit() {
-        let d = rest[i] - b'0';
-        int_digits += 1;
-        if mant_len > 0 || d != 0 {
-            if mant_len < mant_digits.len() {
-                mant_digits[mant_len] = d;
-                mant_len += 1;
-            }
-            decimal_shift = decimal_shift.saturating_add(1);
-        }
-        i += 1;
-    }
-    if i < rest.len() && rest[i] == b'.' {
-        i += 1;
-        while i < rest.len() && rest[i].is_ascii_digit() {
-            let d = rest[i] - b'0';
-            frac_digits += 1;
-            if mant_len > 0 || d != 0 {
-                if mant_len < mant_digits.len() {
-                    mant_digits[mant_len] = d;
-                    mant_len += 1;
-                }
-            } else {
-                decimal_shift = decimal_shift.saturating_sub(1);
-            }
-            i += 1;
-        }
-    }
-    if int_digits == 0 && frac_digits == 0 {
-        return None;
-    }
-
-    let mut exp: i32 = 0;
-    if i < rest.len() && (rest[i] == b'e' || rest[i] == b'E') {
-        i += 1;
-        let mut exp_neg = false;
-        if i < rest.len() && (rest[i] == b'+' || rest[i] == b'-') {
-            exp_neg = rest[i] == b'-';
-            i += 1;
-        }
-        let mut exp_digits = 0usize;
-        while i < rest.len() && rest[i].is_ascii_digit() {
-            exp = exp.saturating_mul(10).saturating_add((rest[i] - b'0') as i32);
-            exp_digits += 1;
-            i += 1;
-        }
-        if exp_digits == 0 {
-            return None;
-        }
-        if exp_neg {
-            exp = -exp;
-        }
-    }
-
-    if i != rest.len() {
-        return None;
-    }
-
-    if mant_len == 0 {
-        return Some((0, 0));
-    }
-    if is_neg {
-        return None;
-    }
-
-    // Value = 0.(mant_digits[0..mant_len]) * 10^(decimal_shift + exp) seconds.
-    // Convert to nanoseconds = Value * mult * 10^9, rounding strictly positive sub-ns to 1 ns.
-    let total_exp = decimal_shift.saturating_add(exp).saturating_add(9);
-    if total_exp <= 0 {
-        return Some((0, 1));
-    }
-    let scale_pow = total_exp as usize;
-    if scale_pow > 30 {
-        return Some((u64::MAX, 999_999_999));
-    }
-
-    let mut ns: u128 = 0;
-    let mut k = 0;
-    while k < scale_pow {
-        let digit = if k < mant_len { mant_digits[k] as u128 } else { 0 };
-        ns = ns.saturating_mul(10).saturating_add(digit);
-        k += 1;
-    }
-    // Round up or down? Wait: xnanosleep rounds sub-ns up/nearest or truncates.
-    // For standard ms/us/s intervals it's exact.
-    ns = ns.saturating_mul(mult as u128);
-    let secs_128 = ns / 1_000_000_000;
-    let rem_ns = (ns % 1_000_000_000) as u32;
-    if secs_128 >= u64::MAX as u128 {
-        Some((u64::MAX, 999_999_999))
-    } else {
-        Some((secs_128 as u64, rem_ns))
-    }
+    parse_sleep_duration_locale(arg, b'.')
 }
 
 pub fn add_sleep_durations(a: (u64, u32), b: (u64, u32)) -> (u64, u32) {

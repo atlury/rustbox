@@ -10,9 +10,7 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
-use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
-};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const AUTHORS: &[Author] = &[
     Author {
@@ -130,35 +128,47 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ok = true;
 
     if parsed.operands.is_empty() {
-        let input = match read_all_stdin(sys) {
-            Ok(data) => data,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), b"error reading input"));
-                return 1;
+        let mut chunk = [0u8; 4096];
+        let mut tok_buf: Vec<u8> = Vec::new();
+        loop {
+            let n = match sys.read_stdin(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(errno) => {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), b"error reading input"));
+                    return 1;
+                }
+            };
+            for &b in &chunk[..n] {
+                if matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+                    if !tok_buf.is_empty() {
+                        let c_tok = tok_buf.split(|&x| x == 0).next().unwrap_or(&tok_buf);
+                        if !process_token(c_tok, exponents, program_name, locale, sys, &mut out) {
+                            ok = false;
+                        }
+                        tok_buf.clear();
+                        if out.len() >= 4096 {
+                            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                                return code;
+                            }
+                            out.clear();
+                        }
+                    }
+                } else {
+                    tok_buf.push(b);
+                }
             }
-        };
-        let mut i = 0usize;
-        while i < input.len() {
-            while i < input.len() && matches!(input[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-                i += 1;
-            }
-            if i >= input.len() {
-                break;
-            }
-            let start = i;
-            while i < input.len() && !matches!(input[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-                i += 1;
-            }
-            let raw_tok = &input[start..i];
-            let c_tok = raw_tok.split(|&b| b == 0).next().unwrap_or(raw_tok);
-            if !process_token(c_tok, exponents, program_name, locale, sys, &mut out) {
-                ok = false;
-            }
-            if out.len() >= 8192 {
+            if !out.is_empty() {
                 if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                     return code;
                 }
                 out.clear();
+            }
+        }
+        if !tok_buf.is_empty() {
+            let c_tok = tok_buf.split(|&x| x == 0).next().unwrap_or(&tok_buf);
+            if !process_token(c_tok, exponents, program_name, locale, sys, &mut out) {
+                ok = false;
             }
         }
     } else {

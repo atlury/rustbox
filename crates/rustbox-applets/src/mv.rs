@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{
@@ -15,9 +16,10 @@ use crate::common::{
     read_yesno, write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, UPDATE_ENTRIES, UpdateMode, check_missing_operands, check_same_file, copy_reg_bytes,
-    is_newer_or_same_mtime, join_path, make_backup, remove_tree, resolve_backup_suffix,
-    resolve_backup_type, strip_trailing_slashes_slice, target_path_for,
+    BackupType, UPDATE_ENTRIES, UpdateMode, check_missing_operands, check_not_just_created,
+    check_same_file, copy_reg_bytes, copy_xattrs, is_newer_or_same_mtime, join_path, make_backup,
+    record_just_created, remove_tree, resolve_backup_suffix, resolve_backup_type,
+    strip_trailing_slashes_slice, target_path_for,
 };
 
 const BACKUP_VAL: i32 = 256;
@@ -108,7 +110,7 @@ fn copy_move_fallback(src: &[u8], dst: &[u8], st: &FileStat, program_name: &[u8]
     let ftype = st.mode & 0o170000;
     match ftype {
         0o040000 => {
-            sys.mkdir(dst, st.mode & 0o777)?;
+            sys.mkdir(dst, (st.mode & 0o777) | 0o700)?;
             for (name, _) in sys.read_dir(src)? {
                 if name == b"." || name == b".." {
                     continue;
@@ -119,6 +121,8 @@ fn copy_move_fallback(src: &[u8], dst: &[u8], st: &FileStat, program_name: &[u8]
                     copy_move_fallback(&cs, &cd, &cst, program_name, locale, sys)?;
                 }
             }
+            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
+            let _ = sys.chown_path(dst, Some(st.uid), Some(st.gid), false);
             let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), false);
             let _ = sys.chmod_path(dst, st.mode & 0o7777);
             Ok(())
@@ -126,13 +130,16 @@ fn copy_move_fallback(src: &[u8], dst: &[u8], st: &FileStat, program_name: &[u8]
         0o120000 => {
             let tgt = sys.readlink(src)?;
             sys.symlink(&tgt, dst)?;
+            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
             let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), true);
             Ok(())
         }
         0o100000 => {
-            if copy_reg_bytes(src, dst, st.mode & 0o777, false, false, program_name, locale, sys).is_err() {
+            if copy_reg_bytes(src, dst, (st.mode & 0o777) | 0o200, false, false, program_name, locale, sys).is_err() {
                 return Err(5);
             }
+            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
+            let _ = sys.chown_path(dst, Some(st.uid), Some(st.gid), true);
             let _ = sys.chmod_path(dst, st.mode & 0o7777);
             let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), false);
             Ok(())
@@ -283,6 +290,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         &parsed.operands[..parsed.operands.len() - 1]
     };
 
+    let mut created_set = BTreeSet::new();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
@@ -340,6 +348,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 UpdateMode::Older if is_newer_or_same_mtime(&src_st, dst_st) => continue,
                 _ => {}
+            }
+            if !check_not_just_created(
+                dst_st,
+                dst_clean,
+                src,
+                &created_set,
+                backup_type,
+                program_name,
+                locale,
+                sys,
+            ) {
+                ok = false;
+                continue;
             }
             if interactive {
                 let mut q = Vec::new();
@@ -399,6 +420,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         }
+        record_just_created(&mut created_set, dst_clean, sys);
 
         if verbose {
             verbose_out.extend_from_slice(b"renamed ");

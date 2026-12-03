@@ -11,7 +11,9 @@ use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, incomplete_mb_tail, is_posixly_correct, write_stdout_checked,
+};
 
 const COMPLEMENT_VAL: i32 = 256;
 
@@ -431,8 +433,11 @@ fn stream_cut_bytes(
                 item += 1;
                 i += 1;
             } else {
-                // Ensure a potentially multi-byte sequence has up to 4 bytes unless EOF or delimiter ahead.
-                if !eof && data.len() - i < 4 && !data[i..].contains(&line_delim) {
+                // Carry only an incomplete multi-byte prefix across reads so short pipe lines stream immediately.
+                if !eof
+                    && !data[i..].contains(&line_delim)
+                    && incomplete_mb_tail(&data[i..], locale) > 0
+                {
                     carry.extend_from_slice(&data[i..]);
                     break;
                 }
@@ -482,6 +487,9 @@ fn stream_cut_bytes(
             }
         }
 
+        if !out.is_empty() {
+            flush_out_buf(sys, program_name, out)?;
+        }
         if eof {
             if in_line_nonempty {
                 out.push(line_delim);
@@ -617,7 +625,7 @@ fn stream_cut_fields_line_delim(
                 break;
             }
         }
-        if out.len() >= 8192 {
+        if !out.is_empty() {
             flush_out_buf(sys, program_name, out)?;
         }
     }
@@ -796,6 +804,9 @@ fn stream_cut_fields(
             if pos > 0 {
                 line_buf.drain(..pos);
             }
+            if !out.is_empty() {
+                flush_out_buf(sys, program_name, out)?;
+            }
             if eof {
                 if !line_buf.is_empty() {
                     emit_cut_fields_line(
@@ -878,6 +889,9 @@ fn stream_cut_fields(
             if out.len() >= 8192 {
                 flush_out_buf(sys, program_name, out)?;
             }
+        }
+        if !out.is_empty() {
+            flush_out_buf(sys, program_name, out)?;
         }
         if eof {
             if line_nonempty && (saw_delim_in_line || !only_delimited) {

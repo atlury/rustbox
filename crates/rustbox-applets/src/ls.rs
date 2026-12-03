@@ -14,6 +14,7 @@ use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::passwd::{lookup_group_by_gid, lookup_passwd_by_uid};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style, quote_with_style};
 use rustbox_core::size::parse_unsigned_with_suffix;
+use rustbox_core::tz_datetime::TzRule;
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::{FileStat, Sys};
 
@@ -489,15 +490,24 @@ fn format_ls_time(
     style: &TimeStyle,
     locale: LocaleKind,
     tr_locale: bool,
+    tz_rule: &TzRule,
 ) -> Vec<u8> {
-    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(sec);
+    let (off, _, _) = tz_rule.resolve_utc(sec);
+    let local_sec = sec + i64::from(off);
+    let (year, month, day, hour, min, sec_s) = unix_to_ymd_hms_utc(local_sec);
     let ns = u32::try_from(nsec).unwrap_or(0).min(999_999_999);
     let recent = sec <= now_sec && now_sec.saturating_sub(sec) <= 15_778_476;
     match style {
-        TimeStyle::FullIso => format!(
-            "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} +0000"
-        )
-        .into_bytes(),
+        TimeStyle::FullIso => {
+            let sign = if off < 0 { '-' } else { '+' };
+            let abs = off.unsigned_abs();
+            let zh = abs / 3600;
+            let zm = (abs % 3600) / 60;
+            format!(
+                "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}:{sec_s:02}.{ns:09} {sign}{zh:02}{zm:02}"
+            )
+            .into_bytes()
+        }
         TimeStyle::LongIso => format!(
             "{year:04}-{month:02}-{day:02} {hour:02}:{min:02}"
         )
@@ -525,35 +535,7 @@ fn format_ls_time(
             } else {
                 spec.as_slice()
             };
-            let mut out = Vec::new();
-            let mut i = 0usize;
-            while i < pat.len() {
-                if pat[i] == b'%' && i + 1 < pat.len() {
-                    i += 1;
-                    match pat[i] {
-                        b'%' => out.push(b'%'),
-                        b'Y' => out.extend_from_slice(format!("{year:04}").as_bytes()),
-                        b'm' => out.extend_from_slice(format!("{month:02}").as_bytes()),
-                        b'd' => out.extend_from_slice(format!("{day:02}").as_bytes()),
-                        b'e' => out.extend_from_slice(format!("{day:2}").as_bytes()),
-                        b'H' => out.extend_from_slice(format!("{hour:02}").as_bytes()),
-                        b'M' => out.extend_from_slice(format!("{min:02}").as_bytes()),
-                        b'S' => out.extend_from_slice(format!("{sec_s:02}").as_bytes()),
-                        b'N' => out.extend_from_slice(format!("{ns:09}").as_bytes()),
-                        b's' => out.extend_from_slice(format!("{sec}").as_bytes()),
-                        b'z' => out.extend_from_slice(b"+0000"),
-                        b'b' | b'h' => out.extend_from_slice(locale_month_abbr(u32::from(month), locale, tr_locale)),
-                        other => {
-                            out.push(b'%');
-                            out.push(other);
-                        }
-                    }
-                } else {
-                    out.push(pat[i]);
-                }
-                i += 1;
-            }
-            out
+            crate::date::format_date_with_tz_rule(sec, i64::from(ns), pat, tz_rule)
         }
     }
 }
@@ -711,6 +693,7 @@ struct LsConfig<'a> {
     tabsize: usize,
     eol: u8,
     now_sec: i64,
+    tz_rule: TzRule,
     passwd_db: Vec<u8>,
     group_db: Vec<u8>,
 }
@@ -892,6 +875,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &LsConfig<'_>, sh
                 &cfg.time_style,
                 cfg.locale,
                 cfg.tr_locale,
+                &cfg.tz_rule,
             ));
             out.push(b' ');
             out.extend_from_slice(&format_ls_name(&e.name, cfg.quoting, cfg.locale));
@@ -1237,7 +1221,7 @@ pub(crate) fn run_with_personality(
     let mut sort_kind = SortKind::Name;
     let mut time_kind = TimeKind::Mtime;
     let mut time_style = match sys.env_var(b"TIME_STYLE") {
-        Some(ts) => parse_time_style(&ts).unwrap_or(TimeStyle::Locale),
+        Some(ts) => parse_time_style(&ts, locale).unwrap_or(TimeStyle::Locale),
         None => TimeStyle::Locale,
     };
     let mut reverse = false;
@@ -1454,7 +1438,7 @@ pub(crate) fn run_with_personality(
                 }
                 TIME_STYLE_VAL => {
                     let raw = arg.unwrap_or_default();
-                    if let Some(ts) = parse_time_style(raw) {
+                    if let Some(ts) = parse_time_style(raw, locale) {
                         time_style = ts;
                     } else {
                         let mut full = format_error(
@@ -1531,6 +1515,11 @@ pub(crate) fn run_with_personality(
         tabsize,
         eol,
         now_sec: sys.clock_realtime_sec().unwrap_or(0),
+        tz_rule: if format == LsFormat::Long {
+            crate::date::load_current_tz(sys)
+        } else {
+            TzRule::utc()
+        },
         passwd_db: sys.read_file(b"/etc/passwd").unwrap_or_default(),
         group_db: sys.read_file(b"/etc/group").unwrap_or_default(),
     };
@@ -1637,17 +1626,28 @@ fn parse_usize_ascii(raw: &[u8]) -> Option<usize> {
     Some(v)
 }
 
-fn parse_time_style(raw: &[u8]) -> Option<TimeStyle> {
-    let stripped = raw.strip_prefix(b"posix-").unwrap_or(raw);
-    if let Some(fmt) = stripped.strip_prefix(b"+") {
-        return Some(TimeStyle::Custom(fmt.to_vec()));
+fn parse_time_style(raw: &[u8], locale: LocaleKind) -> Option<TimeStyle> {
+    let mut s = raw;
+    let mut had_posix = false;
+    while let Some(rest) = s.strip_prefix(b"posix-") {
+        had_posix = true;
+        s = rest;
     }
-    match stripped {
-        b"full-iso" => Some(TimeStyle::FullIso),
-        b"long-iso" => Some(TimeStyle::LongIso),
-        b"iso" => Some(TimeStyle::Iso),
-        b"locale" => Some(TimeStyle::Locale),
-        _ => None,
+    let parsed = if let Some(fmt) = s.strip_prefix(b"+") {
+        Some(TimeStyle::Custom(fmt.to_vec()))
+    } else {
+        match s {
+            b"full-iso" => Some(TimeStyle::FullIso),
+            b"long-iso" => Some(TimeStyle::LongIso),
+            b"iso" => Some(TimeStyle::Iso),
+            b"locale" => Some(TimeStyle::Locale),
+            _ => None,
+        }
+    }?;
+    if had_posix && matches!(locale, LocaleKind::Posix) {
+        Some(TimeStyle::Locale)
+    } else {
+        Some(parsed)
     }
 }
 

@@ -11,7 +11,7 @@ use rustbox_core::quote::quote_shell_escape;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const CHECK_ORDER_VAL: i32 = 128;
@@ -124,19 +124,26 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn split_lines_delim(data: &[u8], delim: u8) -> Vec<&[u8]> {
-    let mut lines = Vec::new();
-    let mut start = 0usize;
-    while start < data.len() {
-        if let Some(pos) = data[start..].iter().position(|&b| b == delim) {
-            lines.push(&data[start..start + pos]);
-            start += pos + 1;
-        } else {
-            lines.push(&data[start..]);
-            break;
+fn read_comm_line(
+    stream: &mut LineStream,
+    delim: u8,
+    path: &[u8],
+    locale: rustbox_core::locale::LocaleKind,
+    program_name: &[u8],
+    sys: &mut dyn Sys,
+) -> Result<Option<Vec<u8>>, ()> {
+    let mut rec = Vec::new();
+    match stream.next_record(delim, &mut rec, sys) {
+        Ok(Some(_)) => Ok(Some(rec)),
+        Ok(None) => Ok(None),
+        Err(errno) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), &quote_shell_escape(path, locale)),
+            );
+            Err(())
         }
     }
-    lines
 }
 
 fn check_line_order(
@@ -263,49 +270,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let f1 = parsed.operands[0];
     let f2 = parsed.operands[1];
 
-    let data1 = if f1 == b"-" {
-        match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape(f1, locale)),
-                );
-                return 1;
-            }
-        }
-    } else {
-        match sys.read_file(f1) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape(f1, locale)),
-                );
-                return 1;
-            }
+    let both_stdin = f1 == b"-" && f2 == b"-";
+    let mut s1 = match LineStream::open(f1, sys) {
+        Ok(s) => s,
+        Err(errno) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), &quote_shell_escape(f1, locale)),
+            );
+            return 1;
         }
     };
-
-    let data2 = if f2 == b"-" {
-        if f1 == b"-" {
-            Vec::new()
-        } else {
-            match read_all_stdin(sys) {
-                Ok(d) => d,
-                Err(errno) => {
-                    emit_stderr(
-                        sys,
-                        &format_error(program_name, Some(errno), &quote_shell_escape(f2, locale)),
-                    );
-                    return 1;
-                }
-            }
-        }
+    let mut s2 = if both_stdin {
+        None
     } else {
-        match sys.read_file(f2) {
-            Ok(d) => d,
+        match LineStream::open(f2, sys) {
+            Ok(s) => Some(s),
             Err(errno) => {
+                s1.close(sys);
                 emit_stderr(
                     sys,
                     &format_error(program_name, Some(errno), &quote_shell_escape(f2, locale)),
@@ -315,39 +297,41 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let both_stdin = f1 == b"-" && f2 == b"-";
-    let lines1 = split_lines_delim(&data1, delim);
-    let lines2 = if both_stdin {
-        Vec::new()
-    } else {
-        split_lines_delim(&data2, delim)
-    };
-
-    let mut shared_idx = 0usize;
-    let mut i1 = 0usize;
-    let mut i2 = if both_stdin {
-        shared_idx = 2.min(lines1.len());
-        1usize
-    } else {
-        0usize
-    };
-    let get1 = |idx: usize| -> Option<&[u8]> { lines1.get(idx).copied() };
-    let get2 = |idx: usize| -> Option<&[u8]> {
-        if both_stdin {
-            lines1.get(idx).copied()
-        } else {
-            lines2.get(idx).copied()
+    let close_all = |s1: LineStream, s2: Option<LineStream>, sys: &mut dyn Sys| {
+        s1.close(sys);
+        if let Some(st2) = s2 {
+            st2.close(sys);
         }
     };
-    let mut prev1: Option<&[u8]> = None;
-    let mut prev2: Option<&[u8]> = None;
+
+    let mut cur1 = match read_comm_line(&mut s1, delim, f1, locale, program_name, sys) {
+        Ok(v) => v,
+        Err(()) => {
+            close_all(s1, s2, sys);
+            return 1;
+        }
+    };
+    let mut cur2 = match if let Some(ref mut st2) = s2 {
+        read_comm_line(st2, delim, f2, locale, program_name, sys)
+    } else {
+        read_comm_line(&mut s1, delim, f2, locale, program_name, sys)
+    } {
+        Ok(v) => v,
+        Err(()) => {
+            close_all(s1, s2, sys);
+            return 1;
+        }
+    };
+
+    let mut prev1: Option<Vec<u8>> = None;
+    let mut prev2: Option<Vec<u8>> = None;
     let mut seen_unpairable = false;
     let mut issued = [false; 2];
     let mut total = [0u64; 3];
     let mut out = Vec::new();
 
-    while get1(i1).is_some() || get2(i2).is_some() {
-        let ord = match (get1(i1), get2(i2)) {
+    while cur1.is_some() || cur2.is_some() {
+        let ord = match (cur1.as_deref(), cur2.as_deref()) {
             (None, Some(_)) => core::cmp::Ordering::Greater,
             (Some(_), None) => core::cmp::Ordering::Less,
             (Some(a), Some(b)) => a.cmp(b),
@@ -364,7 +348,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if only_2 {
                         out.extend_from_slice(sep);
                     }
-                    out.extend_from_slice(get2(i2).unwrap_or(b""));
+                    out.extend_from_slice(cur2.as_deref().unwrap_or(b""));
                     out.push(delim);
                 }
             }
@@ -372,7 +356,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 seen_unpairable = true;
                 total[0] += 1;
                 if only_1 {
-                    out.extend_from_slice(get1(i1).unwrap_or(b""));
+                    out.extend_from_slice(cur1.as_deref().unwrap_or(b""));
                     out.push(delim);
                 }
             }
@@ -383,43 +367,36 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if only_1 {
                         out.extend_from_slice(sep);
                     }
-                    out.extend_from_slice(get2(i2).unwrap_or(b""));
+                    out.extend_from_slice(cur2.as_deref().unwrap_or(b""));
                     out.push(delim);
                 }
             }
+        }
+
+        if out.len() >= 4096 {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                close_all(s1, s2, sys);
+                return code;
+            }
+            out.clear();
         }
 
         let step1 = ord != core::cmp::Ordering::Greater;
         let step2 = ord != core::cmp::Ordering::Less;
 
         if step1 {
-            if let Some(cur) = get1(i1) {
-                if both_stdin {
-                    i1 = shared_idx;
-                    shared_idx += 1;
-                } else {
-                    i1 += 1;
-                }
-                if let Some(next) = get1(i1) {
-                    if !check_line_order(
-                        cur,
-                        next,
-                        1,
-                        check_order,
-                        seen_unpairable,
-                        &mut issued,
-                        program_name,
-                        sys,
-                    ) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                        }
+            if let Some(cur) = cur1.take() {
+                let next = match read_comm_line(&mut s1, delim, f1, locale, program_name, sys) {
+                    Ok(v) => v,
+                    Err(()) => {
+                        close_all(s1, s2, sys);
                         return 1;
                     }
-                } else if let Some(p) = prev1 {
+                };
+                if let Some(ref n) = next {
                     if !check_line_order(
-                        p,
-                        cur,
+                        &cur,
+                        n,
                         1,
                         check_order,
                         seen_unpairable,
@@ -430,41 +407,49 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if !out.is_empty() {
                             let _ = write_stdout_checked(sys, program_name, &out, 1);
                         }
+                        close_all(s1, s2, sys);
+                        return 1;
+                    }
+                } else if let Some(ref p) = prev1 {
+                    if !check_line_order(
+                        p,
+                        &cur,
+                        1,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        close_all(s1, s2, sys);
                         return 1;
                     }
                 }
                 prev1 = Some(cur);
+                cur1 = next;
             }
         }
 
         if step2 {
-            if let Some(cur) = get2(i2) {
-                if both_stdin {
-                    i2 = shared_idx;
-                    shared_idx += 1;
+            if let Some(cur) = cur2.take() {
+                let next = match if let Some(ref mut st2) = s2 {
+                    read_comm_line(st2, delim, f2, locale, program_name, sys)
                 } else {
-                    i2 += 1;
-                }
-                if let Some(next) = get2(i2) {
-                    if !check_line_order(
-                        cur,
-                        next,
-                        2,
-                        check_order,
-                        seen_unpairable,
-                        &mut issued,
-                        program_name,
-                        sys,
-                    ) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                        }
+                    read_comm_line(&mut s1, delim, f2, locale, program_name, sys)
+                } {
+                    Ok(v) => v,
+                    Err(()) => {
+                        close_all(s1, s2, sys);
                         return 1;
                     }
-                } else if let Some(p) = prev2 {
+                };
+                if let Some(ref n) = next {
                     if !check_line_order(
-                        p,
-                        cur,
+                        &cur,
+                        n,
                         2,
                         check_order,
                         seen_unpairable,
@@ -475,13 +460,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if !out.is_empty() {
                             let _ = write_stdout_checked(sys, program_name, &out, 1);
                         }
+                        close_all(s1, s2, sys);
+                        return 1;
+                    }
+                } else if let Some(ref p) = prev2 {
+                    if !check_line_order(
+                        p,
+                        &cur,
+                        2,
+                        check_order,
+                        seen_unpairable,
+                        &mut issued,
+                        program_name,
+                        sys,
+                    ) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        close_all(s1, s2, sys);
                         return 1;
                     }
                 }
                 prev2 = Some(cur);
+                cur2 = next;
             }
         }
     }
+    close_all(s1, s2, sys);
 
     if total_option {
         out.extend_from_slice(format!("{}", total[0]).as_bytes());

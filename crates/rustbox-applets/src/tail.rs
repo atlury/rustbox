@@ -11,7 +11,8 @@ use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 14] = [
@@ -394,6 +395,98 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut tracked: Vec<(&[u8], usize, u64, u64, u64)> = Vec::new();
 
     for &file in &files {
+        if follow == FollowMode::None
+            && !reverse
+            && matches!(mode, TailMode::FromByte(_) | TailMode::FromLine(_))
+        {
+            let mut reader = match InputReader::open(file, sys) {
+                Ok(r) => r,
+                Err(errno) => {
+                    let label = if file == b"-" { b"standard input".as_slice() } else { file };
+                    let mut msg = Vec::from(&b"cannot open "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(label, locale));
+                    msg.extend_from_slice(b" for reading");
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                    continue;
+                }
+            };
+            if show_headers {
+                if !out.is_empty() {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        reader.close(sys);
+                        return code;
+                    }
+                    out.clear();
+                }
+                let mut hdr = Vec::new();
+                if printed_any {
+                    hdr.push(b'\n');
+                }
+                let disp = if file == b"-" { b"standard input".as_slice() } else { file };
+                hdr.extend_from_slice(b"==> ");
+                hdr.extend_from_slice(disp);
+                hdr.extend_from_slice(b" <==\n");
+                if let Err(code) = write_stdout_checked(sys, program_name, &hdr, 1) {
+                    reader.close(sys);
+                    return code;
+                }
+            }
+            printed_any = true;
+            let is_bytes = matches!(mode, TailMode::FromByte(_));
+            let mut skip_rem = match mode {
+                TailMode::FromByte(k) | TailMode::FromLine(k) => k.saturating_sub(1),
+                _ => 0,
+            };
+            let mut chunk = [0u8; 8192];
+            loop {
+                match reader.read_chunk(&mut chunk, sys) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let slice = &chunk[..n];
+                        let emit_from = if skip_rem == 0 {
+                            0
+                        } else if is_bytes {
+                            if skip_rem >= slice.len() as u64 {
+                                skip_rem -= slice.len() as u64;
+                                slice.len()
+                            } else {
+                                let start = skip_rem as usize;
+                                skip_rem = 0;
+                                start
+                            }
+                        } else {
+                            let mut idx = 0usize;
+                            while idx < slice.len() && skip_rem > 0 {
+                                if slice[idx] == delim {
+                                    skip_rem -= 1;
+                                }
+                                idx += 1;
+                            }
+                            idx
+                        };
+                        if emit_from < slice.len() {
+                            if let Err(code) =
+                                write_stdout_checked(sys, program_name, &slice[emit_from..], 1)
+                            {
+                                reader.close(sys);
+                                return code;
+                            }
+                        }
+                    }
+                    Err(errno) => {
+                        let label = if file == b"-" { b"standard input".as_slice() } else { file };
+                        let mut msg = Vec::from(&b"error reading "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(label, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            reader.close(sys);
+            continue;
+        }
         let data = match read_input_or_stdin(file, sys) {
             Ok(d) => d,
             Err(errno) => {

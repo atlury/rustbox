@@ -18,7 +18,8 @@ use rustbox_core::sum::{bsd_sum, sysv_sum};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    write_stdout_checked,
 };
 
 const TAG_VAL: i32 = 256;
@@ -1016,8 +1017,8 @@ pub(crate) fn run_checksum_applet(
         for &f in &files {
             let is_stdin_checkfile = f == b"-";
             let label = if is_stdin_checkfile { b"standard input".as_slice() } else { f };
-            let data = match read_input_or_stdin(f, sys) {
-                Ok(d) => d,
+            let mut stream = match LineStream::open(f, sys) {
+                Ok(s) => s,
                 Err(errno) => {
                     emit_stderr(
                         sys,
@@ -1040,18 +1041,27 @@ pub(crate) fn run_checksum_applet(
             let mut properly_formatted = false;
             let mut matched_checksums = false;
             let mut line_no: u64 = 0;
+            let mut raw_line = Vec::new();
+            let mut read_failed = false;
 
-            let mut lines_iter: Vec<&[u8]> = data.split(|&b| b == b'\n').collect();
-            if data.ends_with(b"\n") {
-                lines_iter.pop();
-            }
-
-            for raw_line in lines_iter {
+            loop {
+                match stream.next_record(b'\n', &mut raw_line, sys) {
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), &quote_shell_escape_colon(f, locale)),
+                        );
+                        read_failed = true;
+                        break;
+                    }
+                }
                 line_no += 1;
                 if raw_line.first() == Some(&b'#') {
                     continue;
                 }
-                let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+                let line = raw_line.strip_suffix(b"\r").unwrap_or(&raw_line);
                 if line.is_empty() {
                     continue;
                 }
@@ -1094,6 +1104,7 @@ pub(crate) fn run_checksum_applet(
                             let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
                             msg.extend_from_slice(if matched { b": OK\n" } else { b": FAILED\n" });
                             if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                stream.close(sys);
                                 return code;
                             }
                         }
@@ -1115,11 +1126,17 @@ pub(crate) fn run_checksum_applet(
                             let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
                             msg.extend_from_slice(b": FAILED open or read\n");
                             if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                stream.close(sys);
                                 return code;
                             }
                         }
                     }
                 }
+            }
+            stream.close(sys);
+            if read_failed {
+                ok = false;
+                continue;
             }
 
             if !properly_formatted {

@@ -10,7 +10,8 @@ use rustbox_core::quote::quote_shell_escape_colon;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, incomplete_mb_tail, is_posixly_correct,
+    write_stdout_checked,
 };
 use crate::expand::{emit_tab_error, eucjp_err_byte_width};
 
@@ -177,7 +178,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut carry = 0usize;
         let mut eof = false;
         while !eof || carry > 0 {
-            if !eof && carry <= 4 {
+            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
+            if !eof && carry == tail_hold {
                 match reader.read_chunk(&mut buf[carry..], sys) {
                     Ok(0) => eof = true,
                     Ok(n) => carry += n,
@@ -191,9 +193,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
             }
-            let limit = if eof { carry } else { carry.saturating_sub(3) };
+            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
+            let limit = carry - tail_hold;
             let mut pos = 0usize;
             while pos < limit {
+                if out.len() >= 8192 {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        reader.close(sys);
+                        return code;
+                    }
+                    out.clear();
+                }
                 let g = scan_mcel(&buf[pos..carry], locale);
                 let ch_bytes = &buf[pos..pos + g.len];
                 pos += g.len;
@@ -293,7 +303,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 buf.copy_within(pos..carry, 0);
             }
             carry = rem;
-            if out.len() >= 8192 {
+            if !out.is_empty() {
                 if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                     reader.close(sys);
                     return code;

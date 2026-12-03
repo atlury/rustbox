@@ -10,11 +10,12 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_core::signal::{SIGTERM, sig2str};
-use rustbox_core::sleep::parse_sleep_duration;
+use rustbox_core::sleep::parse_sleep_duration_locale;
 use rustbox_sys::{Sys, TimeoutOutcome};
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, parse_sig_or_err, write_stdout_checked,
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, parse_sig_or_err,
+    write_stdout_checked,
 };
 
 const EXIT_TIMEDOUT: i32 = 124;
@@ -90,10 +91,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 fn parse_duration_arg(
     program_name: &[u8],
     raw: &[u8],
+    dec_pt: u8,
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> Option<Option<(u64, u32)>> {
-    match parse_sleep_duration(raw) {
+    match parse_sleep_duration_locale(raw, dec_pt) {
         Some((0, 0)) => Some(None),
         Some((s, ns)) => Some(Some((s, ns))),
         None => {
@@ -142,6 +144,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let dec_pt = locale_decimal_point(sys);
     let mut foreground = false;
     let mut kill_after: Option<(u64, u32)> = None;
     let mut preserve_status = false;
@@ -167,7 +170,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg } => match *val as u8 {
                 b'f' => foreground = true,
                 b'k' => {
-                    let Some(ka) = parse_duration_arg(program_name, arg.unwrap_or(b""), locale, sys)
+                    let Some(ka) = parse_duration_arg(program_name, arg.unwrap_or(b""), dec_pt, locale, sys)
                     else {
                         return EXIT_CANCELED;
                     };
@@ -195,7 +198,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return EXIT_CANCELED;
     }
 
-    let Some(timeout_dur) = parse_duration_arg(program_name, parsed.operands[0], locale, sys) else {
+    let Some(timeout_dur) = parse_duration_arg(program_name, parsed.operands[0], dec_pt, locale, sys) else {
         return EXIT_CANCELED;
     };
 

@@ -7,10 +7,12 @@ use rustbox_core::diag::{
 };
 use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_core::quote::quote_locale;
-use rustbox_core::sleep::{add_sleep_durations, parse_sleep_duration};
+use rustbox_core::sleep::{add_sleep_durations, parse_sleep_duration_locale};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
+};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -69,10 +71,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
+    let dec_pt = locale_decimal_point(sys);
     let mut total = (0u64, 0u32);
     let mut ok = true;
     for &op in &parsed.operands {
-        if let Some(d) = parse_sleep_duration(op) {
+        if let Some(d) = parse_sleep_duration_locale(op, dec_pt) {
             total = add_sleep_durations(total, d);
         } else {
             let mut msg = Vec::from(&b"invalid time interval "[..]);

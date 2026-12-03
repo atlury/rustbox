@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{append_try_help, format_error};
 use rustbox_core::getopt::{OptArgKind, OptSpec};
 use rustbox_core::locale::{LocaleKind, detect_locale};
+use rustbox_core::mcel::scan_mcel;
 use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style};
 use rustbox_core::quote::quote_locale;
@@ -223,6 +224,137 @@ impl InputReader {
         if let Some(fd) = self.fd {
             let _ = sys.close_fd(fd);
         }
+    }
+}
+
+/// Return how many trailing bytes in `buf` form an incomplete multibyte character.
+pub fn incomplete_mb_tail(buf: &[u8], locale: LocaleKind) -> usize {
+    if buf.is_empty() || matches!(locale, LocaleKind::Posix | LocaleKind::Iso88591) {
+        return 0;
+    }
+    match locale {
+        LocaleKind::Utf8 => {
+            if buf[buf.len() - 1] < 0x80 {
+                return 0;
+            }
+            let max_k = buf.len().min(3);
+            for k in 1..=max_k {
+                let b = buf[buf.len() - k];
+                if (b & 0xC0) != 0x80 {
+                    if !buf[buf.len() - k + 1..].iter().all(|&c| (c & 0xC0) == 0x80) {
+                        return 0;
+                    }
+                    let needed = match b {
+                        0xC2..=0xDF => 2,
+                        0xE0..=0xEF => 3,
+                        0xF0..=0xF4 => 4,
+                        _ => return 0,
+                    };
+                    return if k < needed { k } else { 0 };
+                }
+            }
+            0
+        }
+        LocaleKind::EucJp | LocaleKind::Gb18030 => {
+            let mut p = buf.len().saturating_sub(16);
+            let mut last_start = p;
+            let mut last_g = None;
+            while p < buf.len() {
+                last_start = p;
+                let g = scan_mcel(&buf[p..], locale);
+                let step = g.len.max(1);
+                p += step;
+                last_g = Some(g);
+            }
+            let Some(g) = last_g else {
+                return 0;
+            };
+            let tail_len = buf.len() - last_start;
+            if g.ch.is_none()
+                && tail_len < 4
+                && ((locale == LocaleKind::EucJp
+                    && matches!(buf[last_start], 0x8E | 0x8F | 0xA1..=0xFE))
+                    || (locale == LocaleKind::Gb18030 && matches!(buf[last_start], 0x81..=0xFE)))
+            {
+                tail_len
+            } else {
+                0
+            }
+        }
+        LocaleKind::Posix | LocaleKind::Iso88591 => 0,
+    }
+}
+
+/// Chunked record reader yielding delimiter-separated records without eager whole-file reads.
+pub struct LineStream {
+    reader: InputReader,
+    buf: Vec<u8>,
+    pos: usize,
+    eof: bool,
+}
+
+impl LineStream {
+    pub fn open(path: &[u8], sys: &mut dyn Sys) -> Result<Self, i32> {
+        Ok(Self {
+            reader: InputReader::open(path, sys)?,
+            buf: Vec::new(),
+            pos: 0,
+            eof: false,
+        })
+    }
+
+    pub fn has_buffered_record(&self, delim: u8) -> bool {
+        self.buf[self.pos..].contains(&delim) || (self.eof && self.pos < self.buf.len())
+    }
+
+    /// Reads the next record separated by `delim` into `out_rec`.
+    /// Returns `Ok(Some(true))` if terminated by `delim`, `Ok(Some(false))` at EOF without
+    /// trailing `delim`, or `Ok(None)` at EOF.
+    pub fn next_record(
+        &mut self,
+        delim: u8,
+        out_rec: &mut Vec<u8>,
+        sys: &mut dyn Sys,
+    ) -> Result<Option<bool>, i32> {
+        out_rec.clear();
+        loop {
+            if let Some(rel) = self.buf[self.pos..].iter().position(|&b| b == delim) {
+                out_rec.extend_from_slice(&self.buf[self.pos..self.pos + rel]);
+                self.pos += rel + 1;
+                if self.pos == self.buf.len() {
+                    self.buf.clear();
+                    self.pos = 0;
+                } else if self.pos >= 8192 {
+                    self.buf.drain(..self.pos);
+                    self.pos = 0;
+                }
+                return Ok(Some(true));
+            }
+            if self.eof {
+                if self.pos < self.buf.len() {
+                    out_rec.extend_from_slice(&self.buf[self.pos..]);
+                    self.buf.clear();
+                    self.pos = 0;
+                    return Ok(Some(false));
+                }
+                return Ok(None);
+            }
+            if self.pos > 0 {
+                self.buf.drain(..self.pos);
+                self.pos = 0;
+            }
+            let mut chunk = [0u8; 8192];
+            let n = self.reader.read_chunk(&mut chunk, sys)?;
+            if n == 0 {
+                self.eof = true;
+            } else {
+                self.buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+    }
+
+    pub fn close(self, sys: &mut dyn Sys) {
+        self.reader.close(sys);
     }
 }
 

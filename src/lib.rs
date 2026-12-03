@@ -636,6 +636,24 @@ pub fn invocation_name(path: &OsStr) -> &[u8] {
         .unwrap_or_default()
 }
 
+fn write_stdout_or_diag(
+    program_name: &[u8],
+    data: &[u8],
+    sys: &mut dyn rustbox_sys::Sys,
+) -> Result<(), i32> {
+    if let Err(errno) = sys.write_stdout(data) {
+        let msg = rustbox_core::diag::format_error(program_name, Some(errno), b"write error");
+        let _ = sys.write_stderr(&msg);
+        return Err(1);
+    }
+    if let Err(errno) = sys.flush_stdout() {
+        let msg = rustbox_core::diag::format_error(program_name, Some(errno), b"write error");
+        let _ = sys.write_stderr(&msg);
+        return Err(1);
+    }
+    Ok(())
+}
+
 pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -> i32 {
     let invoked = raw_args
         .first()
@@ -643,14 +661,13 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
         .unwrap_or_default();
     match parse_invocation(raw_args) {
         Invocation::List => {
+            let prog = raw_args.first().map(Vec::as_slice).unwrap_or(b"rustbox");
+            let mut list_buf = Vec::new();
             for applet in APPLETS {
-                if sys.write_stdout(applet.name.as_bytes()).is_err()
-                    || sys.write_stdout(b"\n").is_err()
-                {
-                    return 1;
-                }
+                list_buf.extend_from_slice(applet.name.as_bytes());
+                list_buf.push(b'\n');
             }
-            if sys.flush_stdout().is_err() {
+            if write_stdout_or_diag(prog, &list_buf, sys).is_err() {
                 return 1;
             }
             0
@@ -690,7 +707,7 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
                     match ev {
                         rustbox_core::getopt::OptEvent::Help => {
                             let msg = b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nExecute the PROGRAM_NAME built-in program with the given PARAMETERS.\n\n      --help        display this help and exit\n      --version     output version information and exit\n";
-                            if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
+                            if write_stdout_or_diag(prog, msg, sys).is_err() {
                                 return 1;
                             }
                             return 0;
@@ -700,7 +717,7 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
                                 "coreutils",
                                 &["Alex Deymo"],
                             );
-                            if sys.write_stdout(&msg).is_err() || sys.flush_stdout().is_err() {
+                            if write_stdout_or_diag(prog, &msg, sys).is_err() {
                                 return 1;
                             }
                             return 0;

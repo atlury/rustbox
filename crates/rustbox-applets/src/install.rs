@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
@@ -16,8 +17,9 @@ use crate::common::{
     BACKUP_SUFFIX_NOTE, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, check_missing_operands, copy_reg_bytes, make_backup, resolve_backup_suffix,
-    resolve_backup_type, strip_trailing_slashes_slice, target_path_for,
+    BackupType, check_missing_operands, check_not_just_created, copy_reg_bytes, make_backup,
+    record_just_created, resolve_backup_suffix, resolve_backup_type, strip_trailing_slashes_slice,
+    target_path_for,
 };
 
 const BACKUP_VAL: i32 = 256;
@@ -494,6 +496,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         &parsed.operands[..parsed.operands.len() - 1]
     };
 
+    let mut created_set = BTreeSet::new();
     for &src in srcs {
         let src_st = match sys.stat(src, true) {
             Ok(st) => st,
@@ -565,6 +568,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ok = false;
                 continue;
             }
+            if !check_not_just_created(
+                dst_st,
+                &dst_path,
+                src,
+                &created_set,
+                backup_type,
+                program_name,
+                locale,
+                sys,
+            ) {
+                ok = false;
+                continue;
+            }
         }
         if compare_files {
             if let Some(ref dst_st) = dst_lstat {
@@ -626,6 +642,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             ok = false;
             continue;
         }
+        record_just_created(&mut created_set, &dst_path, sys);
         if verbose {
             if removed_existing {
                 verbose_out.extend_from_slice(b"removed ");

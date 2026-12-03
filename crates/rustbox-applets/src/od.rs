@@ -871,178 +871,249 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         decode_type_string(b"oS", &mut specs, program_name, locale, sys);
     }
 
-    let mut input_data = Vec::new();
-    let mut ok = true;
-    let mut any_input_ok = false;
-    let mut skip_rem = skip_bytes;
-    let mut read_rem = read_limit;
+    struct OdStream<'a> {
+        files: Vec<&'a [u8]>,
+        next_idx: usize,
+        cur: Option<(i32, bool, &'a [u8])>,
+        skip_rem: u64,
+        read_rem: Option<u64>,
+        ok: bool,
+        any_input_ok: bool,
+        hit_limit: bool,
+        program_name: &'a [u8],
+        locale: LocaleKind,
+    }
 
-    let read_from_od_fd = |fd: i32,
-                           is_stdin: bool,
-                           name: &[u8],
-                           sys: &mut dyn Sys,
-                           dst: &mut Vec<u8>,
-                           skip_rem: &mut u64,
-                           read_rem: &mut Option<u64>,
-                           ok: &mut bool,
-                           any_ok: &mut bool| {
-        if *skip_rem > 0 {
-            if let (Ok(st), Ok(cur)) = (sys.fstat_fd(fd), sys.lseek_cur(fd)) {
-                let blksize = if st.blksize > 0 { st.blksize.max(512) } else { 512 };
-                if (st.mode & 0o170000) == 0o100000 && blksize < st.size && cur >= 0 {
-                    let avail = (st.size - cur).max(0) as u64;
-                    let adv = avail.min(*skip_rem);
-                    if adv > 0 && sys.lseek_set(fd, cur + adv as i64).is_ok() {
-                        *skip_rem -= adv;
-                        *any_ok = true;
+    impl<'a> OdStream<'a> {
+        fn open_next(&mut self, sys: &mut dyn Sys) -> bool {
+            while self.next_idx < self.files.len() {
+                let f = self.files[self.next_idx];
+                self.next_idx += 1;
+                let (fd, is_stdin, name) = if f == b"-" {
+                    (0, true, b"standard input".as_slice())
+                } else {
+                    match sys.open_file_read(f) {
+                        Ok(fd) => (fd, false, f),
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    self.program_name,
+                                    Some(errno),
+                                    &quote_shell_escape(f, self.locale),
+                                ),
+                            );
+                            self.ok = false;
+                            continue;
+                        }
+                    }
+                };
+                if self.skip_rem > 0 {
+                    if let (Ok(st), Ok(cur)) = (sys.fstat_fd(fd), sys.lseek_cur(fd)) {
+                        let blksize = if st.blksize > 0 { st.blksize.max(512) } else { 512 };
+                        if (st.mode & 0o170000) == 0o100000 && blksize < st.size && cur >= 0 {
+                            let avail = (st.size - cur).max(0) as u64;
+                            let adv = avail.min(self.skip_rem);
+                            if adv > 0 && sys.lseek_set(fd, cur + adv as i64).is_ok() {
+                                self.skip_rem -= adv;
+                                self.any_input_ok = true;
+                            }
+                        }
+                    }
+                    let mut discard = [0u8; 8192];
+                    let mut file_done = false;
+                    while self.skip_rem > 0 {
+                        let want = usize::try_from(self.skip_rem)
+                            .unwrap_or(discard.len())
+                            .min(discard.len());
+                        let r = if is_stdin {
+                            sys.read_stdin(&mut discard[..want])
+                        } else {
+                            sys.read_fd(fd, &mut discard[..want])
+                        };
+                        match r {
+                            Ok(0) => {
+                                self.any_input_ok = true;
+                                file_done = true;
+                                break;
+                            }
+                            Ok(n) => {
+                                self.any_input_ok = true;
+                                self.skip_rem -= n as u64;
+                            }
+                            Err(errno) => {
+                                emit_stderr(
+                                    sys,
+                                    &format_error(
+                                        self.program_name,
+                                        Some(errno),
+                                        &quote_shell_escape(name, self.locale),
+                                    ),
+                                );
+                                self.ok = false;
+                                file_done = true;
+                                break;
+                            }
+                        }
+                    }
+                    if file_done {
+                        if !is_stdin {
+                            let _ = sys.close_fd(fd);
+                        }
+                        continue;
                     }
                 }
+                self.any_input_ok = true;
+                self.cur = Some((fd, is_stdin, name));
+                return true;
             }
+            false
         }
-        let mut chunk = [0u8; 8192];
-        while *skip_rem > 0 {
-            let want = usize::try_from(*skip_rem).unwrap_or(chunk.len()).min(chunk.len());
-            let r = if is_stdin {
-                sys.read_stdin(&mut chunk[..want])
-            } else {
-                sys.read_fd(fd, &mut chunk[..want])
-            };
-            match r {
-                Ok(0) => {
-                    *any_ok = true;
-                    return;
-                }
-                Ok(n) => {
-                    *any_ok = true;
-                    *skip_rem -= n as u64;
-                }
-                Err(errno) => {
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(name, locale)));
-                    *ok = false;
-                    return;
-                }
-            }
-        }
-        loop {
-            if matches!(*read_rem, Some(0)) {
-                *any_ok = true;
-                break;
-            }
-            let want = read_rem
-                .map_or(chunk.len(), |r| usize::try_from(r).unwrap_or(chunk.len()).min(chunk.len()));
-            let r = if is_stdin {
-                sys.read_stdin(&mut chunk[..want])
-            } else {
-                sys.read_fd(fd, &mut chunk[..want])
-            };
-            match r {
-                Ok(0) => {
-                    *any_ok = true;
-                    break;
-                }
-                Ok(n) => {
-                    *any_ok = true;
-                    dst.extend_from_slice(&chunk[..n]);
-                    if let Some(ref mut rem) = *read_rem {
-                        *rem -= n as u64;
-                    }
-                }
-                Err(errno) => {
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(name, locale)));
-                    *ok = false;
-                    break;
-                }
-            }
-        }
-    };
 
-    if files.is_empty() {
-        read_from_od_fd(
-            0,
-            true,
-            b"standard input",
-            sys,
-            &mut input_data,
-            &mut skip_rem,
-            &mut read_rem,
-            &mut ok,
-            &mut any_input_ok,
-        );
-    } else {
-        for &f in &files {
-            if f == b"-" {
-                read_from_od_fd(
-                    0,
-                    true,
-                    b"standard input",
-                    sys,
-                    &mut input_data,
-                    &mut skip_rem,
-                    &mut read_rem,
-                    &mut ok,
-                    &mut any_input_ok,
-                );
-            } else {
-                match sys.open_file_read(f) {
-                    Ok(fd) => {
-                        read_from_od_fd(
-                            fd,
-                            false,
-                            f,
-                            sys,
-                            &mut input_data,
-                            &mut skip_rem,
-                            &mut read_rem,
-                            &mut ok,
-                            &mut any_input_ok,
-                        );
-                        let _ = sys.close_fd(fd);
+        fn read_bytes(&mut self, dst: &mut [u8], sys: &mut dyn Sys) -> usize {
+            let mut got = 0usize;
+            while got < dst.len() {
+                if matches!(self.read_rem, Some(0)) {
+                    self.hit_limit = true;
+                    break;
+                }
+                if self.cur.is_none() && !self.open_next(sys) {
+                    break;
+                }
+                let (fd, is_stdin, name) = self.cur.unwrap();
+                let rem_limit = self
+                    .read_rem
+                    .map_or(dst.len() - got, |r| usize::try_from(r).unwrap_or(dst.len() - got).min(dst.len() - got));
+                let r = if is_stdin {
+                    sys.read_stdin(&mut dst[got..got + rem_limit])
+                } else {
+                    sys.read_fd(fd, &mut dst[got..got + rem_limit])
+                };
+                match r {
+                    Ok(0) => {
+                        self.any_input_ok = true;
+                        if !is_stdin {
+                            let _ = sys.close_fd(fd);
+                        }
+                        self.cur = None;
+                    }
+                    Ok(n) => {
+                        self.any_input_ok = true;
+                        got += n;
+                        if let Some(ref mut rem) = self.read_rem {
+                            *rem -= n as u64;
+                            if *rem == 0 {
+                                self.hit_limit = true;
+                                break;
+                            }
+                        }
                     }
                     Err(errno) => {
                         emit_stderr(
                             sys,
-                            &format_error(program_name, Some(errno), &quote_shell_escape(f, locale)),
+                            &format_error(
+                                self.program_name,
+                                Some(errno),
+                                &quote_shell_escape(name, self.locale),
+                            ),
                         );
-                        ok = false;
+                        self.ok = false;
+                        if !is_stdin {
+                            let _ = sys.close_fd(fd);
+                        }
+                        self.cur = None;
                     }
+                }
+            }
+            got
+        }
+
+        fn close(&mut self, sys: &mut dyn Sys) {
+            if let Some((fd, is_stdin, _)) = self.cur.take() {
+                if !is_stdin {
+                    let _ = sys.close_fd(fd);
                 }
             }
         }
     }
 
-    if !any_input_ok && input_data.is_empty() {
-        return 1;
-    }
-
-    let slice = &input_data[..];
-    let hit_limit = read_limit.is_some_and(|lim| input_data.len() as u64 >= lim);
+    let in_files: Vec<&[u8]> = if files.is_empty() {
+        vec![b"-".as_slice()]
+    } else {
+        files
+    };
+    let mut od_in = OdStream {
+        files: in_files,
+        next_idx: 0,
+        cur: None,
+        skip_rem: skip_bytes,
+        read_rem: read_limit,
+        ok: true,
+        any_input_ok: false,
+        hit_limit: false,
+        program_name,
+        locale,
+    };
 
     let mut out = Vec::new();
     let addr_base = pseudo_offset.unwrap_or(skip_bytes);
 
     if let Some(min_len) = strings_min {
-        let mut i = 0usize;
-        while i < slice.len() {
-            let s_start = i;
-            while i < slice.len() && is_od_print(slice[i], locale) {
-                i += 1;
-            }
-            let terminated_by_nul = i < slice.len() && slice[i] == 0;
-            let terminated_by_limit = hit_limit && i == slice.len();
-            if (terminated_by_nul || terminated_by_limit) && (i - s_start) >= min_len {
-                if addr_radix != AddressRadix::None {
-                    format_addr(&mut out, addr_radix, addr_base + s_start as u64);
-                    out.push(b' ');
+        let mut chunk = [0u8; 4096];
+        let mut offset = 0u64;
+        let mut str_start = 0u64;
+        let mut cur_str: Vec<u8> = Vec::new();
+        loop {
+            let n = od_in.read_bytes(&mut chunk, sys);
+            if n == 0 {
+                if !od_in.any_input_ok && offset == 0 {
+                    od_in.close(sys);
+                    return 1;
                 }
-                out.extend_from_slice(&slice[s_start..i]);
-                out.push(b'\n');
+                break;
             }
-            i += 1;
+            for &b in &chunk[..n] {
+                if is_od_print(b, locale) {
+                    if cur_str.is_empty() {
+                        str_start = offset;
+                    }
+                    cur_str.push(b);
+                } else {
+                    if b == 0 && cur_str.len() >= min_len {
+                        if addr_radix != AddressRadix::None {
+                            format_addr(&mut out, addr_radix, addr_base + str_start);
+                            out.push(b' ');
+                        }
+                        out.extend_from_slice(&cur_str);
+                        out.push(b'\n');
+                        if out.len() >= 4096 {
+                            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                                od_in.close(sys);
+                                return code;
+                            }
+                            out.clear();
+                        }
+                    }
+                    cur_str.clear();
+                }
+                offset += 1;
+            }
         }
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
+        if od_in.hit_limit && cur_str.len() >= min_len {
+            if addr_radix != AddressRadix::None {
+                format_addr(&mut out, addr_radix, addr_base + str_start);
+                out.push(b' ');
+            }
+            out.extend_from_slice(&cur_str);
+            out.push(b'\n');
         }
-        return i32::from(!ok);
+        od_in.close(sys);
+        if !out.is_empty() {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                return code;
+            }
+        }
+        return i32::from(!od_in.ok);
     }
 
     let mut max_dw = 1usize;
@@ -1078,25 +1149,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         AddressRadix::None => 0,
     };
 
-    let mut offset = 0usize;
-    let mut prev_block: Option<&[u8]> = None;
+    let mut offset = 0u64;
+    let mut block_buf = vec![0u8; bytes_per_block];
+    let mut prev_block: Option<Vec<u8>> = None;
     let mut prev_star = false;
-    while offset < slice.len() {
-        let end = (offset + bytes_per_block).min(slice.len());
-        let block = &slice[offset..end];
-        if !dup && block.len() == bytes_per_block && prev_block == Some(block) {
+    loop {
+        let n = od_in.read_bytes(&mut block_buf, sys);
+        if n == 0 {
+            if !od_in.any_input_ok && offset == 0 {
+                od_in.close(sys);
+                return 1;
+            }
+            break;
+        }
+        let block = &block_buf[..n];
+        if !dup && block.len() == bytes_per_block && prev_block.as_deref() == Some(block) {
             if !prev_star {
                 out.extend_from_slice(b"*\n");
                 prev_star = true;
             }
-            offset = end;
+            offset += n as u64;
             continue;
         }
         prev_star = false;
-        prev_block = if block.len() == bytes_per_block { Some(block) } else { None };
+        prev_block = if block.len() == bytes_per_block {
+            Some(block.to_vec())
+        } else {
+            None
+        };
         for (idx, sp) in specs.iter().enumerate() {
             if idx == 0 {
-                format_addr(&mut out, addr_radix, addr_base + offset as u64);
+                format_addr(&mut out, addr_radix, addr_base + offset);
             } else {
                 out.resize(out.len() + addr_pad_len, b' ');
             }
@@ -1123,19 +1206,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             out.push(b'\n');
         }
-        offset = end;
+        offset += n as u64;
+        if out.len() >= 4096 {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                od_in.close(sys);
+                return code;
+            }
+            out.clear();
+        }
     }
+    od_in.close(sys);
 
-    if addr_radix != AddressRadix::None && (!slice.is_empty() || traditional || skip_bytes > 0) {
-        format_addr(&mut out, addr_radix, addr_base + slice.len() as u64);
+    if addr_radix != AddressRadix::None && (offset > 0 || traditional || skip_bytes > 0) {
+        format_addr(&mut out, addr_radix, addr_base + offset);
         out.push(b'\n');
-    } else if addr_radix != AddressRadix::None && slice.is_empty() {
+    } else if addr_radix != AddressRadix::None && offset == 0 {
         format_addr(&mut out, addr_radix, addr_base);
         out.push(b'\n');
     }
 
-    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-        return code;
+    if !out.is_empty() {
+        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+            return code;
+        }
     }
-    i32::from(!ok)
+    i32::from(!od_in.ok)
 }

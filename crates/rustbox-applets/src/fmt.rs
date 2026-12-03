@@ -13,7 +13,7 @@ use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const WIDTH_DEFAULT: i32 = 75;
@@ -125,6 +125,7 @@ fn is_punct_c_locale(b: u8, locale: LocaleKind) -> bool {
 }
 
 struct FmtState<'a> {
+    program_name: &'a [u8],
     crown: bool,
     tagged: bool,
     split: bool,
@@ -150,23 +151,66 @@ struct FmtState<'a> {
     next_prefix_indent: i32,
     last_line_length: i32,
     out: Vec<u8>,
+    write_err: Option<i32>,
 }
 
-struct Reader<'a> {
-    data: &'a [u8],
+struct Reader {
+    input: InputReader,
+    buf: [u8; 4096],
     pos: usize,
+    len: usize,
+    eof: bool,
+    err: Option<i32>,
 }
 
-impl<'a> Reader<'a> {
-    fn getc(&mut self) -> Option<u8> {
-        let b = self.data.get(self.pos).copied()?;
-        self.pos += 1;
-        Some(b)
+impl Reader {
+    fn open(path: &[u8], sys: &mut dyn Sys) -> Result<Self, i32> {
+        Ok(Self {
+            input: InputReader::open(path, sys)?,
+            buf: [0u8; 4096],
+            pos: 0,
+            len: 0,
+            eof: false,
+            err: None,
+        })
+    }
+
+    fn getc(&mut self, sys: &mut dyn Sys) -> Option<u8> {
+        if self.pos < self.len {
+            let b = self.buf[self.pos];
+            self.pos += 1;
+            return Some(b);
+        }
+        if self.eof || self.err.is_some() {
+            return None;
+        }
+        match self.input.read_chunk(&mut self.buf, sys) {
+            Ok(0) => {
+                self.eof = true;
+                None
+            }
+            Ok(n) => {
+                self.len = n;
+                self.pos = 1;
+                Some(self.buf[0])
+            }
+            Err(errno) => {
+                self.err = Some(errno);
+                self.eof = true;
+                None
+            }
+        }
+    }
+
+    fn close(self, sys: &mut dyn Sys) {
+        self.input.close(sys);
     }
 }
 
 impl<'a> FmtState<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
+        program_name: &'a [u8],
         crown: bool,
         tagged: bool,
         split: bool,
@@ -188,6 +232,7 @@ impl<'a> FmtState<'a> {
         }
         let prefix = &after_lead[..end];
         Self {
+            program_name,
             crown,
             tagged,
             split,
@@ -211,21 +256,46 @@ impl<'a> FmtState<'a> {
             next_prefix_indent: 0,
             last_line_length: 0,
             out: Vec::new(),
+            write_err: None,
         }
     }
 
-    fn fmt_bytes(&mut self, data: &[u8]) {
+    fn flush_out_if_needed(&mut self, sys: &mut dyn Sys) {
+        if self.write_err.is_none() && self.out.len() >= 4096 {
+            if let Err(code) = write_stdout_checked(sys, self.program_name, &self.out, 1) {
+                self.write_err = Some(code);
+            }
+            self.out.clear();
+        }
+    }
+
+    fn flush_out_all(&mut self, sys: &mut dyn Sys) {
+        if self.write_err.is_none() && !self.out.is_empty() {
+            if let Err(code) = write_stdout_checked(sys, self.program_name, &self.out, 1) {
+                self.write_err = Some(code);
+            }
+            self.out.clear();
+        }
+    }
+
+    fn fmt_stream(&mut self, r: &mut Reader, sys: &mut dyn Sys) {
         self.tabs = false;
         self.other_indent = 0;
-        let mut r = Reader { data, pos: 0 };
-        self.next_char = self.get_prefix(&mut r);
-        while self.get_paragraph(&mut r) {
+        self.next_char = self.get_prefix(r, sys);
+        while self.get_paragraph(r, sys) {
+            if self.write_err.is_some() {
+                return;
+            }
             self.fmt_paragraph();
-            self.put_paragraph(self.words.len());
+            self.put_paragraph(self.words.len(), sys);
+            if self.write_err.is_some() {
+                return;
+            }
+            self.flush_out_if_needed(sys);
         }
     }
 
-    fn get_space(&mut self, r: &mut Reader<'_>, mut c: Option<u8>) -> Option<u8> {
+    fn get_space(&mut self, r: &mut Reader, mut c: Option<u8>, sys: &mut dyn Sys) -> Option<u8> {
         loop {
             match c {
                 Some(b' ') => self.in_column += 1,
@@ -235,14 +305,14 @@ impl<'a> FmtState<'a> {
                 }
                 _ => return c,
             }
-            c = r.getc();
+            c = r.getc(sys);
         }
     }
 
-    fn get_prefix(&mut self, r: &mut Reader<'_>) -> Option<u8> {
+    fn get_prefix(&mut self, r: &mut Reader, sys: &mut dyn Sys) -> Option<u8> {
         self.in_column = 0;
-        let first = r.getc();
-        let mut c = self.get_space(r, first);
+        let first = r.getc(sys);
+        let mut c = self.get_space(r, first, sys);
         if self.prefix_length == 0 {
             self.next_prefix_indent = if self.prefix_lead_space < self.in_column {
                 self.prefix_lead_space
@@ -256,9 +326,9 @@ impl<'a> FmtState<'a> {
                     return c;
                 }
                 self.in_column += 1;
-                c = r.getc();
+                c = r.getc(sys);
             }
-            c = self.get_space(r, c);
+            c = self.get_space(r, c, sys);
         }
         c
     }
@@ -280,7 +350,7 @@ impl<'a> FmtState<'a> {
         }
     }
 
-    fn copy_rest(&mut self, r: &mut Reader<'_>, mut c: Option<u8>) -> Option<u8> {
+    fn copy_rest(&mut self, r: &mut Reader, mut c: Option<u8>, sys: &mut dyn Sys) -> Option<u8> {
         self.out_column = 0;
         if self.in_column > self.next_prefix_indent || (c != Some(b'\n') && c.is_some()) {
             self.put_space(self.next_prefix_indent);
@@ -303,7 +373,11 @@ impl<'a> FmtState<'a> {
                 break;
             }
             self.out.push(b);
-            c = r.getc();
+            self.flush_out_if_needed(sys);
+            if self.write_err.is_some() {
+                return None;
+            }
+            c = r.getc(sys);
         }
         c
     }
@@ -448,22 +522,31 @@ impl<'a> FmtState<'a> {
         self.out.push(b'\n');
     }
 
-    fn put_paragraph(&mut self, finish: usize) {
+    fn put_paragraph(&mut self, finish: usize, sys: &mut dyn Sys) {
         if self.words.is_empty() || finish == 0 {
             return;
         }
         self.put_line(0, self.first_indent);
+        self.flush_out_if_needed(sys);
+        if self.write_err.is_some() {
+            return;
+        }
         let mut w = self.words[0].next_break;
         while w < finish {
             self.put_line(w, self.other_indent);
+            self.flush_out_if_needed(sys);
+            if self.write_err.is_some() {
+                return;
+            }
             w = self.words[w].next_break;
         }
     }
 
-    fn flush_paragraph(&mut self, cur_word_start: usize) -> usize {
+    fn flush_paragraph(&mut self, cur_word_start: usize, sys: &mut dyn Sys) -> usize {
         if self.words.is_empty() {
             self.out.extend_from_slice(&self.parabuf);
             self.parabuf.clear();
+            self.flush_out_if_needed(sys);
             return 0;
         }
         self.fmt_paragraph();
@@ -484,7 +567,7 @@ impl<'a> FmtState<'a> {
             }
             w = nb;
         }
-        self.put_paragraph(split_point);
+        self.put_paragraph(split_point, sys);
 
         let shift = if split_point < n {
             self.words[split_point].start
@@ -511,16 +594,19 @@ impl<'a> FmtState<'a> {
         cur_word_start - shift
     }
 
-    fn get_line(&mut self, r: &mut Reader<'_>, mut c: Option<u8>) -> Option<u8> {
+    fn get_line(&mut self, r: &mut Reader, mut c: Option<u8>, sys: &mut dyn Sys) -> Option<u8> {
         loop {
             let mut word_start = self.parabuf.len();
             while let Some(b) = c {
                 if self.parabuf.len() == MAXCHARS {
                     self.set_other_indent(true);
-                    word_start = self.flush_paragraph(word_start);
+                    word_start = self.flush_paragraph(word_start, sys);
+                    if self.write_err.is_some() {
+                        return None;
+                    }
                 }
                 self.parabuf.push(b);
-                c = r.getc();
+                c = r.getc(sys);
                 if c.is_none_or(is_c_space) {
                     break;
                 }
@@ -536,7 +622,7 @@ impl<'a> FmtState<'a> {
             self.check_punctuation(&mut w);
 
             let start_col = self.in_column;
-            c = self.get_space(r, c);
+            c = self.get_space(r, c, sys);
             w.space = self.in_column - start_col;
             w.final_sent = c.is_none() || (w.period && (c == Some(b'\n') || w.space > 1));
             if c == Some(b'\n') || c.is_none() || self.uniform {
@@ -546,16 +632,19 @@ impl<'a> FmtState<'a> {
             if self.words.len() >= MAXWORDS - 2 {
                 self.set_other_indent(true);
                 let tail_start = self.parabuf.len();
-                let _ = self.flush_paragraph(tail_start);
+                let _ = self.flush_paragraph(tail_start, sys);
+                if self.write_err.is_some() {
+                    return None;
+                }
             }
             if c == Some(b'\n') || c.is_none() {
                 break;
             }
         }
-        self.get_prefix(r)
+        self.get_prefix(r, sys)
     }
 
-    fn get_paragraph(&mut self, r: &mut Reader<'_>) -> bool {
+    fn get_paragraph(&mut self, r: &mut Reader, sys: &mut dyn Sys) -> bool {
         self.last_line_length = 0;
         let mut c = self.next_char;
         while c == Some(b'\n')
@@ -563,13 +652,22 @@ impl<'a> FmtState<'a> {
             || self.next_prefix_indent < self.prefix_lead_space
             || self.in_column < self.next_prefix_indent + self.prefix_full_length
         {
-            c = self.copy_rest(r, c);
+            c = self.copy_rest(r, c, sys);
+            if self.write_err.is_some() {
+                self.next_char = None;
+                return false;
+            }
             if c.is_none() {
                 self.next_char = None;
                 return false;
             }
             self.out.push(b'\n');
-            c = self.get_prefix(r);
+            self.flush_out_if_needed(sys);
+            if self.write_err.is_some() {
+                self.next_char = None;
+                return false;
+            }
+            c = self.get_prefix(r, sys);
         }
 
         self.prefix_indent = self.next_prefix_indent;
@@ -577,7 +675,11 @@ impl<'a> FmtState<'a> {
         self.parabuf.clear();
         self.words.clear();
 
-        c = self.get_line(r, c);
+        c = self.get_line(r, c, sys);
+        if self.write_err.is_some() {
+            self.next_char = None;
+            return false;
+        }
         self.set_other_indent(self.same_para(c));
 
         if self.split {
@@ -585,7 +687,11 @@ impl<'a> FmtState<'a> {
         } else if self.crown {
             if self.same_para(c) {
                 loop {
-                    c = self.get_line(r, c);
+                    c = self.get_line(r, c, sys);
+                    if self.write_err.is_some() {
+                        self.next_char = None;
+                        return false;
+                    }
                     if !self.same_para(c) || self.in_column != self.other_indent {
                         break;
                     }
@@ -594,7 +700,11 @@ impl<'a> FmtState<'a> {
         } else if self.tagged {
             if self.same_para(c) && self.in_column != self.first_indent {
                 loop {
-                    c = self.get_line(r, c);
+                    c = self.get_line(r, c, sys);
+                    if self.write_err.is_some() {
+                        self.next_char = None;
+                        return false;
+                    }
                     if !self.same_para(c) || self.in_column != self.other_indent {
                         break;
                     }
@@ -602,7 +712,11 @@ impl<'a> FmtState<'a> {
             }
         } else {
             while self.same_para(c) && self.in_column == self.other_indent {
-                c = self.get_line(r, c);
+                c = self.get_line(r, c, sys);
+                if self.write_err.is_some() {
+                    self.next_char = None;
+                    return false;
+                }
             }
         }
 
@@ -745,6 +859,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut state = FmtState::new(
+        program_name,
         crown,
         tagged,
         split,
@@ -757,14 +872,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ok = true;
 
     for &file in &files {
-        match read_input_or_stdin(file, sys) {
-            Ok(data) => {
+        match Reader::open(file, sys) {
+            Ok(mut reader) => {
                 state.out.clear();
-                state.fmt_bytes(&data);
-                if !state.out.is_empty() {
-                    if let Err(code) = write_stdout_checked(sys, program_name, &state.out, 1) {
-                        return code;
-                    }
+                state.fmt_stream(&mut reader, sys);
+                let read_err = reader.err;
+                reader.close(sys);
+                if let Some(code) = state.write_err {
+                    return code;
+                }
+                if let Some(errno) = read_err {
+                    let mut msg = Vec::from(&b"error reading "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(file, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                }
+                state.flush_out_all(sys);
+                if let Some(code) = state.write_err {
+                    return code;
                 }
             }
             Err(errno) => {

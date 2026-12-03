@@ -462,6 +462,7 @@ fn parse_umax(
 
 fn parse_ldbl(
     arg: &[u8],
+    dec_pt: u8,
     posix: bool,
     program_name: &[u8],
     locale: LocaleKind,
@@ -472,7 +473,17 @@ fn parse_ldbl(
         emit_cfcc_warning(rem, posix, program_name, sys);
         return ExtFloat80::from_u64(u64::from(cp));
     }
-    match parse_f80(arg, b'.') {
+    let parsed = match parse_f80(arg, dec_pt) {
+        Some(p) if p.consumed == arg.len() => Some(p),
+        first => {
+            if dec_pt != b'.' {
+                parse_f80(arg, b'.').or(first)
+            } else {
+                first
+            }
+        }
+    };
+    match parsed {
         Some(p) => {
             if p.consumed < arg.len() {
                 emit_numeric_err(arg, b"value not completely converted", program_name, locale, sys);
@@ -964,7 +975,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
                     let v = match arg_opt {
-                        Some(a) => parse_ldbl(a, posix, program_name, locale, out.sys, &mut exit_code),
+                        Some(a) => parse_ldbl(a, dec_pt, posix, program_name, locale, out.sys, &mut exit_code),
                         None => ExtFloat80::Zero { neg: false },
                     };
                     let fc = match conv {

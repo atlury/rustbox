@@ -14,11 +14,12 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_core::size::parse_unsigned_with_suffix;
+use rustbox_core::tz_datetime::TzRule;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, resolve_quoting_style,
-    write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    resolve_quoting_style, write_stdout_checked,
 };
 
 const SI_VAL: i32 = 256;
@@ -203,6 +204,7 @@ struct DuCfg {
     threshold: Option<Threshold>,
     time_type: TimeType,
     time_fmt: Option<Vec<u8>>,
+    tz_rule: TzRule,
     eol: u8,
     qstyle: Option<QuotingStyle>,
 }
@@ -270,6 +272,7 @@ fn format_size(bytes_or_count: u128, cfg: &DuCfg) -> Vec<u8> {
     format!("{}", bytes_or_count.div_ceil(u)).into_bytes()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_du_entry(
     out: &mut Vec<u8>,
     size_val: u128,
@@ -277,16 +280,19 @@ fn append_du_entry(
     label: &[u8],
     cfg: &DuCfg,
     locale: LocaleKind,
+    write_err: &mut Option<i32>,
+    program_name: &[u8],
+    sys: &mut dyn Sys,
 ) {
     out.extend_from_slice(&format_size(size_val, cfg));
     if let Some(ref tfmt) = cfg.time_fmt {
         out.push(b'\t');
         let (sec, nsec) = tmax.unwrap_or((0, 0));
-        out.extend_from_slice(&crate::date::format_date(
+        out.extend_from_slice(&crate::date::format_date_with_tz_rule(
             sec,
             nsec.clamp(0, 999_999_999),
             tfmt,
-            b"UTC",
+            &cfg.tz_rule,
         ));
     }
     out.push(b'\t');
@@ -296,6 +302,12 @@ fn append_du_entry(
         out.extend_from_slice(label);
     }
     out.push(cfg.eol);
+    if out.len() >= 4096 {
+        if let Err(code) = write_stdout_checked(sys, program_name, out, 1) {
+            *write_err = Some(code);
+        }
+        out.clear();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -306,10 +318,14 @@ fn walk_du(
     cfg: &DuCfg,
     seen: &mut BTreeSet<(u64, u64)>,
     out: &mut Vec<u8>,
+    write_err: &mut Option<i32>,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> (u128, Option<(i64, i64)>, bool, bool) {
+    if write_err.is_some() {
+        return (0, None, false, false);
+    }
     if is_excluded(path, &cfg.excludes) {
         return (0, None, false, true);
     }
@@ -373,6 +389,7 @@ fn walk_du(
                         cfg,
                         seen,
                         out,
+                        write_err,
                         program_name,
                         locale,
                         sys,
@@ -384,6 +401,9 @@ fn walk_du(
                     }
                     if !cok {
                         ok = false;
+                    }
+                    if write_err.is_some() {
+                        break;
                     }
                 }
             }
@@ -411,8 +431,18 @@ fn walk_du(
         Some(Threshold::Min(min)) => total >= min,
         Some(Threshold::Max(max)) => total <= max,
     };
-    if show && passes_threshold {
-        append_du_entry(out, total, print_tmax, path, cfg, locale);
+    if show && passes_threshold && write_err.is_none() {
+        append_du_entry(
+            out,
+            total,
+            print_tmax,
+            path,
+            cfg,
+            locale,
+            write_err,
+            program_name,
+            sys,
+        );
     }
 
     (
@@ -463,6 +493,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         threshold: None,
         time_type: TimeType::Mtime,
         time_fmt: None,
+        tz_rule: TzRule::utc(),
         eol: b'\n',
         qstyle: None,
     };
@@ -650,6 +681,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if show_time {
+        cfg.tz_rule = crate::date::load_current_tz(sys);
         let env_style;
         let from_env = time_style_arg.is_none();
         let raw_style: &[u8] = if let Some(s) = time_style_arg {
@@ -693,7 +725,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     cfg.qstyle = resolve_quoting_style(program_name, locale, sys, cfg.eol == 0, false);
 
-    let mut targets: Vec<Vec<u8>> = Vec::new();
+    let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut out = Vec::new();
+    let mut write_err: Option<i32> = None;
+    let mut grand_total = 0u128;
+    let mut grand_tmax: Option<(i64, i64)> = None;
     let mut ok = true;
 
     if let Some(ff) = files_from {
@@ -704,8 +740,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &note);
             return 1;
         }
-        let data = match read_input_or_stdin(ff, sys) {
-            Ok(d) => d,
+        let mut reader = match InputReader::open(ff, sys) {
+            Ok(r) => r,
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(ff, locale));
@@ -715,57 +751,158 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
         cfg.hash_all = true;
-        if !data.is_empty() {
-            let slice = data.strip_suffix(b"\0").unwrap_or(&data);
-            for (idx, item) in slice.split(|&b| b == 0).enumerate() {
-                if ff == b"-" && item == b"-" {
-                    let mut msg = Vec::from(&b"when reading file names from standard input, no file name of "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(item, locale));
-                    msg.extend_from_slice(b" allowed");
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    ok = false;
-                    continue;
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut idx = 0usize;
+        let process_item = |item: &[u8],
+                                item_idx: usize,
+                                ok: &mut bool,
+                                grand_total: &mut u128,
+                                grand_tmax: &mut Option<(i64, i64)>,
+                                write_err: &mut Option<i32>,
+                                out: &mut Vec<u8>,
+                                seen: &mut BTreeSet<(u64, u64)>,
+                                sys: &mut dyn Sys| {
+            if ff == b"-" && item == b"-" {
+                let mut msg = Vec::from(&b"when reading file names from standard input, no file name of "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(item, locale));
+                msg.extend_from_slice(b" allowed");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                *ok = false;
+                return;
+            }
+            if item.is_empty() {
+                let mut msg = quote_shell_escape(ff, locale);
+                msg.extend_from_slice(
+                    format!(":{}: invalid zero-length file name", item_idx + 1).as_bytes(),
+                );
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                *ok = false;
+                return;
+            }
+            let (sz, tmax, _, t_ok) = walk_du(
+                item,
+                0,
+                None,
+                &cfg,
+                seen,
+                out,
+                write_err,
+                program_name,
+                locale,
+                sys,
+            );
+            *grand_total += sz;
+            *grand_tmax = max_time(*grand_tmax, tmax);
+            if !t_ok {
+                *ok = false;
+            }
+        };
+        loop {
+            while let Some(nul) = buf.iter().position(|&b| b == 0) {
+                let item = buf[..nul].to_vec();
+                buf.drain(..=nul);
+                process_item(
+                    &item,
+                    idx,
+                    &mut ok,
+                    &mut grand_total,
+                    &mut grand_tmax,
+                    &mut write_err,
+                    &mut out,
+                    &mut seen,
+                    sys,
+                );
+                idx += 1;
+                if let Some(code) = write_err {
+                    reader.close(sys);
+                    return code;
                 }
-                if item.is_empty() {
-                    let mut msg = quote_shell_escape(ff, locale);
-                    msg.extend_from_slice(format!(":{}: invalid zero-length file name", idx + 1).as_bytes());
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    ok = false;
-                    continue;
+            }
+            match reader.read_chunk(&mut chunk, sys) {
+                Ok(0) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(errno) => {
+                    reader.close(sys);
+                    let mut msg = Vec::from(&b"cannot open "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(ff, locale));
+                    msg.extend_from_slice(b" for reading");
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return 1;
                 }
-                targets.push(item.to_vec());
             }
         }
-    } else if parsed.operands.is_empty() {
-        targets.push(b".".to_vec());
+        if !buf.is_empty() {
+            process_item(
+                &buf,
+                idx,
+                &mut ok,
+                &mut grand_total,
+                &mut grand_tmax,
+                &mut write_err,
+                &mut out,
+                &mut seen,
+                sys,
+            );
+        }
+        reader.close(sys);
+        if let Some(code) = write_err {
+            return code;
+        }
     } else {
-        cfg.hash_all = parsed.operands.len() > 1 || cfg.deref_all;
-        for &op in &parsed.operands {
-            if op.is_empty() {
-                emit_stderr(sys, &format_error(program_name, None, b"invalid zero-length file name"));
-                ok = false;
-                continue;
+        let mut targets: Vec<Vec<u8>> = Vec::new();
+        if parsed.operands.is_empty() {
+            targets.push(b".".to_vec());
+        } else {
+            cfg.hash_all = parsed.operands.len() > 1 || cfg.deref_all;
+            for &op in &parsed.operands {
+                if op.is_empty() {
+                    emit_stderr(sys, &format_error(program_name, None, b"invalid zero-length file name"));
+                    ok = false;
+                    continue;
+                }
+                targets.push(op.to_vec());
             }
-            targets.push(op.to_vec());
         }
-    }
-
-    let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut grand_total = 0u128;
-    let mut grand_tmax: Option<(i64, i64)> = None;
-
-    for target in &targets {
-        let (sz, tmax, _, t_ok) = walk_du(target, 0, None, &cfg, &mut seen, &mut out, program_name, locale, sys);
-        grand_total += sz;
-        grand_tmax = max_time(grand_tmax, tmax);
-        if !t_ok {
-            ok = false;
+        for target in &targets {
+            let (sz, tmax, _, t_ok) = walk_du(
+                target,
+                0,
+                None,
+                &cfg,
+                &mut seen,
+                &mut out,
+                &mut write_err,
+                program_name,
+                locale,
+                sys,
+            );
+            grand_total += sz;
+            grand_tmax = max_time(grand_tmax, tmax);
+            if !t_ok {
+                ok = false;
+            }
+            if let Some(code) = write_err {
+                return code;
+            }
         }
     }
 
     if show_total {
-        append_du_entry(&mut out, grand_total, grand_tmax, b"total", &cfg, locale);
+        append_du_entry(
+            &mut out,
+            grand_total,
+            grand_tmax,
+            b"total",
+            &cfg,
+            locale,
+            &mut write_err,
+            program_name,
+            sys,
+        );
+        if let Some(code) = write_err {
+            return code;
+        }
     }
 
     if !out.is_empty() {

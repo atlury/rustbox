@@ -11,7 +11,8 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, incomplete_mb_tail, is_posixly_correct,
+    write_stdout_checked,
 };
 
 const TAB_WIDTH: usize = 8;
@@ -210,7 +211,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut out = Vec::with_capacity(65536);
 
         while !eof || carry > 0 {
-            if !eof && carry <= 4 {
+            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
+            if !eof && carry == tail_hold {
                 match reader.read_chunk(&mut buf[carry..], sys) {
                     Ok(0) => eof = true,
                     Ok(n) => carry += n,
@@ -224,7 +226,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
             }
-            let limit = if eof { carry } else { carry.saturating_sub(3) };
+            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
+            let limit = carry - tail_hold;
             let mut pos = 0usize;
             while pos < limit {
                 if !break_spaces && buf[pos] == b'\n' {
@@ -236,7 +239,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     col = 0;
                     last_width = 0;
                     pos = end;
-                    if out.len() >= 65536 {
+                    if out.len() >= 8192 {
                         if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                             reader.close(sys);
                             return code;
@@ -257,7 +260,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         col += count;
                         last_width = 1;
                         pos = end;
-                        if out.len() >= 65536 {
+                        if out.len() >= 8192 {
                             if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                                 reader.close(sys);
                                 return code;
@@ -334,7 +337,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     break;
                 }
-                if out.len() >= 65536 {
+                if out.len() >= 8192 {
                     if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                         reader.close(sys);
                         return code;
@@ -347,7 +350,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 buf.copy_within(pos..carry, 0);
             }
             carry = rem;
-            if out.len() >= 65536 {
+            if !out.is_empty() {
                 if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                     reader.close(sys);
                     return code;

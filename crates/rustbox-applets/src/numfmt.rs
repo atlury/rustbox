@@ -18,7 +18,7 @@ use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const DEBUG_VAL: i32 = 256;
@@ -797,58 +797,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut out = Vec::new();
     let mut all_valid = true;
 
-    let stdin_data = if parsed.operands.is_empty() {
-        match read_all_stdin(sys) {
-            Ok(d) => Some(d),
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
-                return 1;
-            }
-        }
-    } else {
-        if debug && header_lines > 0 {
-            emit_stderr(
-                sys,
-                &format_error(program_name, None, b"--header ignored with command-line input"),
-            );
-        }
-        None
+    let diagnose_or_err = |all_valid: &mut bool, sys: &mut dyn Sys, e: NumParseError, raw: &[u8]| {
+        *all_valid = false;
+        diagnose_err(sys, e, raw);
     };
 
-    let mut hdr_rem = header_lines;
-    let mut stdin_records: Vec<(&[u8], bool)> = Vec::new();
-    if let Some(data) = stdin_data.as_deref() {
-        let mut pos = 0usize;
-        while pos < data.len() {
-            let (raw_rec, has_eol, next_pos) = match data[pos..].iter().position(|&b| b == eol) {
-                Some(rel) => (&data[pos..pos + rel], true, pos + rel + 1),
-                None => (&data[pos..], false, data.len()),
-            };
-            pos = next_pos;
-            if hdr_rem > 0 {
-                hdr_rem -= 1;
-                if eol != 0 {
-                    if let Some(nul) = raw_rec.iter().position(|&b| b == 0) {
-                        out.extend_from_slice(&raw_rec[..nul]);
-                    } else {
-                        out.extend_from_slice(raw_rec);
-                        if has_eol {
-                            out.push(eol);
-                        }
-                    }
-                } else {
-                    out.extend_from_slice(raw_rec);
-                    if has_eol {
-                        out.push(eol);
-                    }
-                }
-                continue;
-            }
-            stdin_records.push((raw_rec, has_eol));
-        }
-    }
-
-    let mut process_line = |line: &[u8], has_eol: bool| -> Result<(), i32> {
+    let process_line = |line: &[u8],
+                        has_eol: bool,
+                        out: &mut Vec<u8>,
+                        all_valid: &mut bool,
+                        sys: &mut dyn Sys|
+     -> Result<(), i32> {
         let mut cur = if eol != 0 {
             line.split(|&b| b == 0).next().unwrap_or(b"")
         } else {
@@ -902,12 +861,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 match format_one_number(num_tok, &field_cfg) {
                     Ok(fmt) => out.extend_from_slice(&fmt),
                     Err(e) => {
-                        all_valid = false;
-                        diagnose_err(sys, e, num_tok);
+                        diagnose_or_err(all_valid, sys, e, num_tok);
                         match cfg.invalid {
                             InvalidMode::Abort => {
                                 if !out.is_empty() {
-                                    let _ = write_stdout_checked(sys, program_name, &out, 1);
+                                    let _ = write_stdout_checked(sys, program_name, out, 1);
                                 }
                                 return Err(2);
                             }
@@ -937,16 +895,66 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if !parsed.operands.is_empty() {
         for &op in &parsed.operands {
             let clean = op.split(|&b| b == 0).next().unwrap_or(b"");
-            if let Err(code) = process_line(clean, true) {
+            if let Err(code) = process_line(clean, true, &mut out, &mut all_valid, sys) {
                 return code;
+            }
+            if out.len() >= 4096 {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    return code;
+                }
+                out.clear();
             }
         }
     } else {
-        for (raw_rec, has_eol) in stdin_records {
-            if let Err(code) = process_line(raw_rec, has_eol) {
+        let mut stream = match LineStream::open(b"-", sys) {
+            Ok(s) => s,
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
+                return 1;
+            }
+        };
+        let mut hdr_rem = header_lines;
+        let mut rec_buf = Vec::new();
+        loop {
+            let has_eol = match stream.next_record(eol, &mut rec_buf, sys) {
+                Ok(Some(he)) => he,
+                Ok(None) => break,
+                Err(errno) => {
+                    stream.close(sys);
+                    emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
+                    return 1;
+                }
+            };
+            if hdr_rem > 0 {
+                hdr_rem -= 1;
+                if eol != 0 {
+                    if let Some(nul) = rec_buf.iter().position(|&b| b == 0) {
+                        out.extend_from_slice(&rec_buf[..nul]);
+                    } else {
+                        out.extend_from_slice(&rec_buf);
+                        if has_eol {
+                            out.push(eol);
+                        }
+                    }
+                } else {
+                    out.extend_from_slice(&rec_buf);
+                    if has_eol {
+                        out.push(eol);
+                    }
+                }
+            } else if let Err(code) = process_line(&rec_buf, has_eol, &mut out, &mut all_valid, sys) {
+                stream.close(sys);
                 return code;
             }
+            if !out.is_empty() && (out.len() >= 4096 || !stream.has_buffered_record(eol)) {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    stream.close(sys);
+                    return code;
+                }
+                out.clear();
+            }
         }
+        stream.close(sys);
     }
 
     if !out.is_empty() {

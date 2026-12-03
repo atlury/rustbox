@@ -233,6 +233,15 @@ fn paste_parallel(
                             break;
                         }
                         out_line.push(chr);
+                        if out_line.len() >= 4096 {
+                            if write_stdout_checked(sys, program_name, &out_line, 1).is_err() {
+                                for r in readers.into_iter().flatten() {
+                                    let _ = r.close(sys);
+                                }
+                                return (false, true);
+                            }
+                            out_line.clear();
+                        }
                         match reader.next_byte(sys) {
                             Some(next_c) => chr = next_c,
                             None => break,
@@ -349,6 +358,13 @@ fn paste_serial(
                     delim_idx = (delim_idx + 1) % delims.len();
                 } else {
                     out.push(charold);
+                }
+                if out.len() >= 4096 {
+                    if write_stdout_checked(sys, program_name, &out, 1).is_err() {
+                        let _ = reader.close(sys);
+                        return (false, true);
+                    }
+                    out.clear();
                 }
                 charold = charnew;
             }

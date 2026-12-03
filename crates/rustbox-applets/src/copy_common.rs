@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
@@ -143,21 +144,39 @@ fn parse_tilde_version(name: &[u8], prefix: &[u8]) -> Option<u64> {
     Some(v)
 }
 
+fn find_max_backup_version(dir: &[u8], fname: &[u8], sys: &dyn Sys) -> Option<u64> {
+    let mut max_ver: Option<u64> = None;
+    if let Ok(entries) = sys.read_dir(dir) {
+        for (ename, _) in entries {
+            if let Some(v) = parse_tilde_version(&ename, fname) {
+                max_ver = Some(max_ver.map_or(v, |m| m.max(v)));
+            }
+        }
+    }
+    max_ver
+}
+
+pub fn will_make_numbered_backup(dst: &[u8], btype: BackupType, sys: &dyn Sys) -> bool {
+    match btype {
+        BackupType::Numbered => true,
+        BackupType::Existing => {
+            let (dir, fname) = split_dir_file(dst);
+            find_max_backup_version(dir, fname, sys).is_some()
+        }
+        _ => false,
+    }
+}
+
 pub fn find_backup_path(dst: &[u8], btype: BackupType, suffix: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
     if btype == BackupType::None {
         return None;
     }
     let (dir, fname) = split_dir_file(dst);
-    let mut max_ver: Option<u64> = None;
-    if btype == BackupType::Existing || btype == BackupType::Numbered {
-        if let Ok(entries) = sys.read_dir(dir) {
-            for (ename, _) in entries {
-                if let Some(v) = parse_tilde_version(&ename, fname) {
-                    max_ver = Some(max_ver.map_or(v, |m| m.max(v)));
-                }
-            }
-        }
-    }
+    let max_ver = if btype == BackupType::Existing || btype == BackupType::Numbered {
+        find_max_backup_version(dir, fname, sys)
+    } else {
+        None
+    };
     if btype == BackupType::Numbered || (btype == BackupType::Existing && max_ver.is_some()) {
         let next = max_ver.unwrap_or(0).saturating_add(1);
         let mut out = Vec::from(dst);
@@ -443,4 +462,91 @@ pub fn target_path_for(
         base_name(strip_trailing_slashes_slice(src))
     };
     join_path(dst_arg, rel)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn check_not_just_created(
+    dst_st: &FileStat,
+    dst: &[u8],
+    src: &[u8],
+    created: &BTreeSet<(u64, u64)>,
+    btype: BackupType,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> bool {
+    if (dst_st.mode & 0o170000) != 0o040000
+        && created.contains(&(dst_st.dev, dst_st.ino))
+        && !will_make_numbered_backup(dst, btype, sys)
+    {
+        let mut msg = Vec::from(&b"will not overwrite just-created "[..]);
+        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+        msg.extend_from_slice(b" with ");
+        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        return false;
+    }
+    true
+}
+
+pub fn record_just_created(created: &mut BTreeSet<(u64, u64)>, dst: &[u8], sys: &dyn Sys) {
+    if let Ok(st) = sys.stat(dst, false) {
+        if (st.mode & 0o170000) != 0o040000 {
+            created.insert((st.dev, st.ino));
+        }
+    }
+}
+
+pub fn copy_xattrs(
+    src: &[u8],
+    dst: &[u8],
+    follow: bool,
+    required: bool,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<(), ()> {
+    let names = match sys.xattr_list(src, follow) {
+        Ok(n) => n,
+        Err(errno) if matches!(errno, 38 | 61 | 95) => return Ok(()),
+        Err(errno) => {
+            if !required {
+                return Ok(());
+            }
+            let mut msg = Vec::from(&b"getting extended attributes for "[..]);
+            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            return Err(());
+        }
+    };
+    let mut ok = true;
+    for name in names {
+        if name.is_empty() {
+            continue;
+        }
+        let val = match sys.xattr_get(src, &name, follow) {
+            Ok(v) => v,
+            Err(61 | 95 | 38) => continue,
+            Err(errno) => {
+                if required {
+                    let mut msg = Vec::from(&b"getting extended attribute "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(&name, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                }
+                continue;
+            }
+        };
+        if let Err(errno) = sys.xattr_set(dst, &name, &val, 0, follow) {
+            let ignorable_optional = !required
+                && (matches!(errno, 38 | 61 | 95) || (errno == 1 && !name.starts_with(b"user.")));
+            if !ignorable_optional {
+                let mut msg = Vec::from(&b"setting attributes for "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                ok = false;
+            }
+        }
+    }
+    if ok { Ok(()) } else { Err(()) }
 }

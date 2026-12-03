@@ -15,7 +15,7 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const CHECK_ORDER_VAL: i32 = 256;
@@ -51,9 +51,9 @@ struct OutSpec {
     field: usize,
 }
 
-struct ParsedLine<'a> {
-    raw_without_eol: &'a [u8],
-    fields: Vec<&'a [u8]>,
+struct OwnedLine {
+    raw_without_eol: Vec<u8>,
+    fields: Vec<(usize, usize)>,
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -228,81 +228,94 @@ enum TabSpec {
     Bytes([u8; 4], usize),
 }
 
-fn split_records<'a>(data: &'a [u8], eol: u8, tab: TabSpec, locale: LocaleKind) -> Vec<ParsedLine<'a>> {
-    let mut lines = Vec::new();
-    let mut start = 0usize;
-    while start < data.len() {
-        let end = data[start..]
-            .iter()
-            .position(|&b| b == eol)
-            .map(|rel| start + rel)
-            .unwrap_or(data.len());
-        let line_bytes = &data[start..end];
-        let mut fields = Vec::new();
-        if !line_bytes.is_empty() {
-            match tab {
-                TabSpec::Blanks => {
-                    let mut i = 0usize;
+fn parse_owned_line(raw: Vec<u8>, tab: TabSpec, locale: LocaleKind) -> OwnedLine {
+    let mut fields = Vec::new();
+    let line_bytes = raw.as_slice();
+    if !line_bytes.is_empty() {
+        match tab {
+            TabSpec::Blanks => {
+                let mut i = 0usize;
+                while i < line_bytes.len() {
                     while i < line_bytes.len() {
-                        while i < line_bytes.len() {
-                            let g = scan_mcel(&line_bytes[i..], locale);
-                            if g.ch == Some('\n') || g.is_sep {
-                                i += g.len;
-                            } else {
-                                break;
-                            }
-                        }
-                        if i >= line_bytes.len() {
+                        let g = scan_mcel(&line_bytes[i..], locale);
+                        if g.ch == Some('\n') || g.is_sep {
+                            i += g.len;
+                        } else {
                             break;
                         }
-                        let fstart = i;
-                        while i < line_bytes.len() {
-                            let g = scan_mcel(&line_bytes[i..], locale);
-                            if g.ch == Some('\n') || g.is_sep {
-                                break;
-                            }
-                            i += g.len;
-                        }
-                        fields.push(&line_bytes[fstart..i]);
                     }
-                }
-                TabSpec::WholeLine => {
-                    fields.push(line_bytes);
-                }
-                TabSpec::Nul => {
-                    for part in line_bytes.split(|&b| b == 0) {
-                        fields.push(part);
+                    if i >= line_bytes.len() {
+                        break;
                     }
-                }
-                TabSpec::Bytes(buf, tlen) => {
-                    let sep = &buf[..tlen];
-                    let mut i = 0usize;
-                    let mut fstart = 0usize;
-                    while i + tlen <= line_bytes.len() {
+                    let fstart = i;
+                    while i < line_bytes.len() {
                         let g = scan_mcel(&line_bytes[i..], locale);
-                        if g.len == tlen && &line_bytes[i..i + tlen] == sep {
-                            fields.push(&line_bytes[fstart..i]);
-                            i += g.len;
-                            fstart = i;
-                        } else {
-                            i += g.len;
+                        if g.ch == Some('\n') || g.is_sep {
+                            break;
                         }
+                        i += g.len;
                     }
-                    fields.push(&line_bytes[fstart..]);
+                    fields.push((fstart, i));
                 }
             }
-        }
-        lines.push(ParsedLine {
-            raw_without_eol: line_bytes,
-            fields,
-        });
-        if end < data.len() {
-            start = end + 1;
-        } else {
-            break;
+            TabSpec::WholeLine => {
+                fields.push((0, line_bytes.len()));
+            }
+            TabSpec::Nul => {
+                let mut fstart = 0usize;
+                for (idx, &b) in line_bytes.iter().enumerate() {
+                    if b == 0 {
+                        fields.push((fstart, idx));
+                        fstart = idx + 1;
+                    }
+                }
+                fields.push((fstart, line_bytes.len()));
+            }
+            TabSpec::Bytes(buf, tlen) => {
+                let sep = &buf[..tlen];
+                let mut i = 0usize;
+                let mut fstart = 0usize;
+                while i + tlen <= line_bytes.len() {
+                    let g = scan_mcel(&line_bytes[i..], locale);
+                    if g.len == tlen && &line_bytes[i..i + tlen] == sep {
+                        fields.push((fstart, i));
+                        i += g.len;
+                        fstart = i;
+                    } else {
+                        i += g.len;
+                    }
+                }
+                fields.push((fstart, line_bytes.len()));
+            }
         }
     }
-    lines
+    OwnedLine {
+        raw_without_eol: raw,
+        fields,
+    }
+}
+
+fn next_owned_line(
+    stream: &mut LineStream,
+    eol: u8,
+    tab: TabSpec,
+    locale: LocaleKind,
+    filename: &[u8],
+    program_name: &[u8],
+    sys: &mut dyn Sys,
+) -> Result<Option<OwnedLine>, i32> {
+    let mut raw = Vec::new();
+    match stream.next_record(eol, &mut raw, sys) {
+        Ok(Some(_)) => Ok(Some(parse_owned_line(raw, tab, locale))),
+        Ok(None) => Ok(None),
+        Err(errno) => {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), &quote_shell_escape(filename, locale)),
+            );
+            Err(1)
+        }
+    }
 }
 
 fn cmp_fields(a: &[u8], b: &[u8], ignore_case: bool) -> Ordering {
@@ -332,8 +345,10 @@ fn cmp_fields(a: &[u8], b: &[u8], ignore_case: bool) -> Ordering {
     }
 }
 
-fn line_key<'a>(line: &'a ParsedLine<'a>, jf: usize) -> &'a [u8] {
-    line.fields.get(jf).copied().unwrap_or(&[])
+fn line_key<'a>(line: &'a OwnedLine, jf: usize) -> &'a [u8] {
+    line.fields
+        .get(jf)
+        .map_or(&[], |&(a, b)| &line.raw_without_eol[a..b])
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -536,62 +551,59 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let data1 = if file1 == b"-" {
-        match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file1, locale)));
-                return 1;
-            }
-        }
-    } else {
-        match sys.read_file(file1) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file1, locale)));
-                return 1;
-            }
+    let mut s1 = match LineStream::open(file1, sys) {
+        Ok(s) => s,
+        Err(errno) => {
+            emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file1, locale)));
+            return 1;
         }
     };
-
-    let data2 = if file2 == b"-" {
-        match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file2, locale)));
-                return 1;
-            }
-        }
-    } else {
-        match sys.read_file(file2) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file2, locale)));
-                return 1;
-            }
+    let mut s2 = match LineStream::open(file2, sys) {
+        Ok(s) => s,
+        Err(errno) => {
+            s1.close(sys);
+            emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(file2, locale)));
+            return 1;
         }
     };
 
     let jf1 = join_field_1.unwrap_or(0);
     let jf2 = join_field_2.unwrap_or(0);
-    let lines1 = split_records(&data1, eol, tab, locale);
-    let lines2 = split_records(&data2, eol, tab, locale);
+    let mut cur1 = match next_owned_line(&mut s1, eol, tab, locale, file1, program_name, sys) {
+        Ok(v) => v,
+        Err(c) => {
+            s1.close(sys);
+            s2.close(sys);
+            return c;
+        }
+    };
+    let mut cur2 = match next_owned_line(&mut s2, eol, tab, locale, file2, program_name, sys) {
+        Ok(v) => v,
+        Err(c) => {
+            s1.close(sys);
+            s2.close(sys);
+            return c;
+        }
+    };
+    let mut lno1 = usize::from(cur1.is_some());
+    let mut lno2 = usize::from(cur2.is_some());
 
     let autocount1 = if autoformat {
-        lines1.first().map(|l| l.fields.len()).unwrap_or(0)
+        cur1.as_ref().map(|l| l.fields.len()).unwrap_or(0)
     } else {
         0
     };
     let autocount2 = if autoformat {
-        lines2.first().map(|l| l.fields.len()).unwrap_or(0)
+        cur2.as_ref().map(|l| l.fields.len()).unwrap_or(0)
     } else {
         0
     };
 
     let mut out = Vec::new();
-    let emit_field = |out: &mut Vec<u8>, line: Option<&ParsedLine<'_>>, fidx: usize| {
+    let emit_field = |out: &mut Vec<u8>, line: Option<&OwnedLine>, fidx: usize| {
         if let Some(l) = line {
-            if let Some(val) = l.fields.get(fidx) {
+            if let Some(&(a, b)) = l.fields.get(fidx) {
+                let val = &l.raw_without_eol[a..b];
                 if !val.is_empty() {
                     out.extend_from_slice(val);
                     return;
@@ -603,7 +615,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let emit_join = |out: &mut Vec<u8>, l1: Option<&ParsedLine<'_>>, l2: Option<&ParsedLine<'_>>| {
+    let emit_join = |out: &mut Vec<u8>, l1: Option<&OwnedLine>, l2: Option<&OwnedLine>| {
         if !outlist.is_empty() {
             for (idx, spec) in outlist.iter().enumerate() {
                 if idx > 0 {
@@ -623,7 +635,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Some(r1) => emit_field(out, Some(r1), jf1),
                 None => emit_field(out, l2, jf2),
             }
-            let prfields = |out: &mut Vec<u8>, line: Option<&ParsedLine<'_>>, jf: usize, ac: usize| {
+            let prfields = |out: &mut Vec<u8>, line: Option<&OwnedLine>, jf: usize, ac: usize| {
                 let nfields = if autoformat {
                     ac
                 } else {
@@ -644,14 +656,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out.push(eol);
     };
 
-    let mut i1 = 0usize;
-    let mut i2 = 0usize;
     let mut seen_unpairable = false;
     let mut warned = [false, false];
 
     let check_sorted = |what: usize,
-                        prev: &ParsedLine<'_>,
-                        cur: &ParsedLine<'_>,
+                        prev: &OwnedLine,
+                        cur: &OwnedLine,
                         lno: usize,
                         seen_u: bool,
                         warned: &mut [bool; 2],
@@ -666,10 +676,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let jf = if what == 0 { jf1 } else { jf2 };
         if cmp_fields(line_key(prev, jf), line_key(cur, jf), ignore_case) == Ordering::Greater {
             let fname = if what == 0 { file1 } else { file2 };
-            let line_body = cur.raw_without_eol;
             let mut msg = fname.to_vec();
             msg.extend_from_slice(format!(":{lno}: is not sorted: ").as_bytes());
-            msg.extend_from_slice(line_body);
+            msg.extend_from_slice(&cur.raw_without_eol);
             emit_stderr(sys, &format_error(program_name, None, &msg));
             warned[what] = true;
             if check_order == CheckOrder::Enabled {
@@ -679,139 +688,207 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Ok(())
     };
 
-    if join_header && (!lines1.is_empty() || !lines2.is_empty()) {
-        emit_join(&mut out, lines1.first(), lines2.first());
-        if !lines1.is_empty() {
-            i1 = 1;
+    if join_header && (cur1.is_some() || cur2.is_some()) {
+        emit_join(&mut out, cur1.as_ref(), cur2.as_ref());
+        if cur1.is_some() {
+            cur1 = match next_owned_line(&mut s1, eol, tab, locale, file1, program_name, sys) {
+                Ok(v) => v,
+                Err(c) => {
+                    s1.close(sys);
+                    s2.close(sys);
+                    return c;
+                }
+            };
+            if cur1.is_some() {
+                lno1 += 1;
+            }
         }
-        if !lines2.is_empty() {
-            i2 = 1;
+        if cur2.is_some() {
+            cur2 = match next_owned_line(&mut s2, eol, tab, locale, file2, program_name, sys) {
+                Ok(v) => v,
+                Err(c) => {
+                    s1.close(sys);
+                    s2.close(sys);
+                    return c;
+                }
+            };
+            if cur2.is_some() {
+                lno2 += 1;
+            }
         }
     }
 
-    let start1 = i1;
-    let start2 = i2;
-    while i1 < lines1.len() && i2 < lines2.len() {
-        let k1 = line_key(&lines1[i1], jf1);
-        let k2 = line_key(&lines2[i2], jf2);
-        match cmp_fields(k1, k2, ignore_case) {
+    let advance_one = |what: usize,
+                       stream: &mut LineStream,
+                       cur_slot: &mut Option<OwnedLine>,
+                       lno: &mut usize,
+                       seen_u: bool,
+                       warned: &mut [bool; 2],
+                       out: &mut Vec<u8>,
+                       sys: &mut dyn Sys|
+     -> Result<Option<OwnedLine>, i32> {
+        let prev = cur_slot.take();
+        let fname = if what == 0 { file1 } else { file2 };
+        let next = next_owned_line(stream, eol, tab, locale, fname, program_name, sys)?;
+        if let (Some(p), Some(n)) = (prev.as_ref(), next.as_ref()) {
+            *lno += 1;
+            if let Err(c) = check_sorted(what, p, n, *lno, seen_u, warned, sys) {
+                if !out.is_empty() {
+                    let _ = write_stdout_checked(sys, program_name, out, 1);
+                }
+                return Err(c);
+            }
+        }
+        *cur_slot = next;
+        Ok(prev)
+    };
+
+    while cur1.is_some() && cur2.is_some() {
+        let ord = {
+            let k1 = line_key(cur1.as_ref().unwrap(), jf1);
+            let k2 = line_key(cur2.as_ref().unwrap(), jf2);
+            cmp_fields(k1, k2, ignore_case)
+        };
+        match ord {
             Ordering::Less => {
                 if print_unpair_1 {
-                    emit_join(&mut out, Some(&lines1[i1]), None);
+                    emit_join(&mut out, cur1.as_ref(), None);
                 }
-                i1 += 1;
-                if i1 < lines1.len() && i1 > start1 {
-                    if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                        }
-                        return c;
-                    }
+                if let Err(c) = advance_one(0, &mut s1, &mut cur1, &mut lno1, seen_unpairable, &mut warned, &mut out, sys) {
+                    s1.close(sys);
+                    s2.close(sys);
+                    return c;
                 }
                 seen_unpairable = true;
             }
             Ordering::Greater => {
                 if print_unpair_2 {
-                    emit_join(&mut out, None, Some(&lines2[i2]));
+                    emit_join(&mut out, None, cur2.as_ref());
                 }
-                i2 += 1;
-                if i2 < lines2.len() && i2 > start2 {
-                    if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                        }
-                        return c;
-                    }
+                if let Err(c) = advance_one(1, &mut s2, &mut cur2, &mut lno2, seen_unpairable, &mut warned, &mut out, sys) {
+                    s1.close(sys);
+                    s2.close(sys);
+                    return c;
                 }
                 seen_unpairable = true;
             }
             Ordering::Equal => {
-                let mut e1 = i1 + 1;
-                while e1 < lines1.len() {
-                    if e1 > start1 {
-                        if let Err(c) = check_sorted(0, &lines1[e1 - 1], &lines1[e1], e1 + 1, seen_unpairable, &mut warned, sys) {
-                            if !out.is_empty() {
-                                let _ = write_stdout_checked(sys, program_name, &out, 1);
-                            }
+                let mut group2: Vec<OwnedLine> = Vec::new();
+                let key_ref = line_key(cur1.as_ref().unwrap(), jf1).to_vec();
+                loop {
+                    let prev2 = match advance_one(1, &mut s2, &mut cur2, &mut lno2, seen_unpairable, &mut warned, &mut out, sys) {
+                        Ok(Some(p)) => p,
+                        Ok(None) => break,
+                        Err(c) => {
+                            s1.close(sys);
+                            s2.close(sys);
                             return c;
                         }
+                    };
+                    if print_pairables {
+                        group2.push(prev2);
                     }
-                    if cmp_fields(line_key(&lines1[e1], jf1), k2, ignore_case) != Ordering::Equal {
+                    let same_k2 = cur2
+                        .as_ref()
+                        .is_some_and(|n| cmp_fields(&key_ref, line_key(n, jf2), ignore_case) == Ordering::Equal);
+                    if !same_k2 {
                         break;
                     }
-                    e1 += 1;
                 }
-                let mut e2 = i2 + 1;
-                while e2 < lines2.len() {
-                    if e2 > start2 {
-                        if let Err(c) = check_sorted(1, &lines2[e2 - 1], &lines2[e2], e2 + 1, seen_unpairable, &mut warned, sys) {
-                            if !out.is_empty() {
-                                let _ = write_stdout_checked(sys, program_name, &out, 1);
+                loop {
+                    if print_pairables {
+                        let c1_ref = cur1.as_ref().unwrap();
+                        for b in &group2 {
+                            emit_join(&mut out, Some(c1_ref), Some(b));
+                            if out.len() >= 4096 {
+                                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                                    s1.close(sys);
+                                    s2.close(sys);
+                                    return code;
+                                }
+                                out.clear();
                             }
-                            return c;
                         }
                     }
-                    if cmp_fields(k1, line_key(&lines2[e2], jf2), ignore_case) != Ordering::Equal {
+                    if let Err(c) = advance_one(0, &mut s1, &mut cur1, &mut lno1, seen_unpairable, &mut warned, &mut out, sys) {
+                        s1.close(sys);
+                        s2.close(sys);
+                        return c;
+                    }
+                    let same_k1 = cur1
+                        .as_ref()
+                        .is_some_and(|n| cmp_fields(line_key(n, jf1), &key_ref, ignore_case) == Ordering::Equal);
+                    if !same_k1 {
                         break;
                     }
-                    e2 += 1;
                 }
-                if print_pairables {
-                    for a in i1..e1 {
-                        for b in i2..e2 {
-                            emit_join(&mut out, Some(&lines1[a]), Some(&lines2[b]));
-                        }
-                    }
-                }
-                i1 = e1;
-                i2 = e2;
             }
+        }
+        if out.len() >= 4096 {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                s1.close(sys);
+                s2.close(sys);
+                return code;
+            }
+            out.clear();
         }
     }
 
     let checktail = check_order != CheckOrder::Disabled && !(warned[0] && warned[1]);
-    if (print_unpair_1 || checktail) && i1 < lines1.len() {
-        while i1 < lines1.len() {
-            if i1 > start1 {
-                if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
-                    }
-                    return c;
-                }
-            }
+    if (print_unpair_1 || checktail) && cur1.is_some() {
+        while let Some(c1) = cur1.as_ref() {
             if print_unpair_1 {
-                emit_join(&mut out, Some(&lines1[i1]), None);
+                emit_join(&mut out, Some(c1), None);
+                if out.len() >= 4096 {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        s1.close(sys);
+                        s2.close(sys);
+                        return code;
+                    }
+                    out.clear();
+                }
             }
             if warned[0] && !print_unpair_1 {
                 break;
             }
-            i1 += 1;
+            if let Err(c) = advance_one(0, &mut s1, &mut cur1, &mut lno1, seen_unpairable, &mut warned, &mut out, sys) {
+                s1.close(sys);
+                s2.close(sys);
+                return c;
+            }
         }
     }
 
-    if (print_unpair_2 || checktail) && i2 < lines2.len() {
-        while i2 < lines2.len() {
-            if i2 > start2 {
-                if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
-                    if !out.is_empty() {
-                        let _ = write_stdout_checked(sys, program_name, &out, 1);
-                    }
-                    return c;
-                }
-            }
+    if (print_unpair_2 || checktail) && cur2.is_some() {
+        while let Some(c2) = cur2.as_ref() {
             if print_unpair_2 {
-                emit_join(&mut out, None, Some(&lines2[i2]));
+                emit_join(&mut out, None, Some(c2));
+                if out.len() >= 4096 {
+                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                        s1.close(sys);
+                        s2.close(sys);
+                        return code;
+                    }
+                    out.clear();
+                }
             }
             if warned[1] && !print_unpair_2 {
                 break;
             }
-            i2 += 1;
+            if let Err(c) = advance_one(1, &mut s2, &mut cur2, &mut lno2, seen_unpairable, &mut warned, &mut out, sys) {
+                s1.close(sys);
+                s2.close(sys);
+                return c;
+            }
         }
     }
 
-    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-        return code;
+    s1.close(sys);
+    s2.close(sys);
+    if !out.is_empty() {
+        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+            return code;
+        }
     }
 
     if warned[0] || warned[1] {

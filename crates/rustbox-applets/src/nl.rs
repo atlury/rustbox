@@ -15,7 +15,7 @@ use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 11] = [
@@ -414,8 +414,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut out = Vec::new();
 
     for &file in &files {
-        let data = match read_input_or_stdin(file, sys) {
-            Ok(d) => d,
+        let mut stream = match LineStream::open(file, sys) {
+            Ok(s) => s,
             Err(errno) => {
                 let q = quote_shell_escape(file, locale);
                 emit_stderr(sys, &format_error(program_name, Some(errno), &q));
@@ -425,8 +425,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
 
         out.clear();
-        for full_line in data.split_inclusive(|&b| b == b'\n') {
-            let line_body = full_line.strip_suffix(b"\n").unwrap_or(full_line);
+        let mut line_body = Vec::new();
+        loop {
+            let has_nl = match stream.next_record(b'\n', &mut line_body, sys) {
+                Ok(Some(nl)) => nl,
+                Ok(None) => break,
+                Err(errno) => {
+                    let q = quote_shell_escape(file, locale);
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &q));
+                    ok = false;
+                    break;
+                }
+            };
             let sec = if line_body.len() >= sdel_len
                 && line_body.starts_with(&section_del)
             {
@@ -458,11 +468,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Section::Body | Section::Text => &body_style,
                         Section::Footer => &footer_style,
                     };
+                    let non_empty = !line_body.is_empty();
                     let mut should_number = false;
                     match style {
                         NumberStyle::All => {
                             if blank_join > 1 {
-                                if full_line.len() > 1 || {
+                                if non_empty || {
                                     blank_lines += 1;
                                     blank_lines == blank_join
                                 } {
@@ -474,16 +485,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             }
                         }
                         NumberStyle::NonEmpty => {
-                            should_number = full_line.len() > 1;
+                            should_number = non_empty;
                         }
                         NumberStyle::None => {}
                         NumberStyle::Regex(re) => {
-                            should_number = re.has_match(line_body);
+                            should_number = re.has_match(&line_body);
                         }
                     }
 
                     if should_number {
                         if line_no_overflow {
+                            stream.close(sys);
                             emit_stderr(
                                 sys,
                                 &format_error(program_name, None, b"line number overflow"),
@@ -504,15 +516,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else {
                         out.extend_from_slice(&no_line_prefix);
                     }
-                    out.extend_from_slice(full_line);
+                    out.extend_from_slice(&line_body);
+                    if has_nl {
+                        out.push(b'\n');
+                    }
                 }
             }
+
+            if !out.is_empty() && (out.len() >= 4096 || !stream.has_buffered_record(b'\n')) {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    stream.close(sys);
+                    return code;
+                }
+                out.clear();
+            }
         }
+        stream.close(sys);
 
         if !out.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                 return code;
             }
+            out.clear();
         }
     }
 

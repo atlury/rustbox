@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     append_usage_builtin_warning, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::quote::quote_with_style;
+use rustbox_core::quote::{QuotingStyle, quote_with_style};
 use rustbox_sys::Sys;
 
 use crate::common::{
@@ -91,7 +91,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if let Some(qs) = qstyle {
                 out.extend_from_slice(&quote_with_style(name, qs, locale));
                 out.push(b'=');
-                out.extend_from_slice(&quote_with_style(val, qs, locale));
+                if !val.is_empty()
+                    || matches!(
+                        qs,
+                        QuotingStyle::C | QuotingStyle::ShellAlways | QuotingStyle::ShellEscapeAlways
+                    )
+                {
+                    out.extend_from_slice(&quote_with_style(val, qs, locale));
+                }
             } else {
                 out.extend_from_slice(name);
                 out.push(b'=');

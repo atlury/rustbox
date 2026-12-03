@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{
@@ -17,9 +17,10 @@ use crate::common::{
     read_yesno, write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, UPDATE_ENTRIES, UpdateMode, check_missing_operands, check_same_file, copy_reg_bytes,
-    create_dir_parents, is_newer_or_same_mtime, join_path, make_backup, resolve_backup_suffix,
-    resolve_backup_type, strip_trailing_slashes_slice, target_path_for,
+    BackupType, UPDATE_ENTRIES, UpdateMode, check_missing_operands, check_not_just_created,
+    check_same_file, copy_reg_bytes, copy_xattrs, create_dir_parents, is_newer_or_same_mtime,
+    join_path, make_backup, record_just_created, resolve_backup_suffix, resolve_backup_type,
+    strip_trailing_slashes_slice, target_path_for,
 };
 
 const AUTHORS: [Author; 3] = [
@@ -262,6 +263,8 @@ struct CpOpts {
     preserve_ownership: bool,
     preserve_timestamps: bool,
     preserve_links: bool,
+    preserve_xattr: bool,
+    require_preserve_xattr: bool,
     hard_link: bool,
     symbolic_link: bool,
     force: bool,
@@ -286,18 +289,27 @@ fn set_preserve_attr(opts: &mut CpOpts, attr: &[u8], val: bool) -> Result<(), ()
         b"ownership" => opts.preserve_ownership = val,
         b"timestamps" => opts.preserve_timestamps = val,
         b"links" => opts.preserve_links = val,
-        b"context" | b"xattr" => {}
+        b"context" => {}
+        b"xattr" => {
+            opts.preserve_xattr = val;
+            opts.require_preserve_xattr = val;
+        }
         b"all" => {
             opts.preserve_mode = val;
             opts.preserve_ownership = val;
             opts.preserve_timestamps = val;
             opts.preserve_links = val;
+            opts.preserve_xattr = val;
+            if !val {
+                opts.require_preserve_xattr = false;
+            }
         }
         _ => return Err(()),
     }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn copy_one(
     src: &[u8],
     dst: &[u8],
@@ -308,6 +320,7 @@ fn copy_one(
     locale: LocaleKind,
     sys: &mut dyn Sys,
     seen_links: &mut BTreeMap<(u64, u64), Vec<u8>>,
+    created_set: &mut BTreeSet<(u64, u64)>,
     verbose_out: &mut Vec<u8>,
 ) -> bool {
     let follow = match opts.deref {
@@ -362,6 +375,18 @@ fn copy_one(
                 UpdateMode::Older if is_newer_or_same_mtime(&src_st, dst_st) => return true,
                 _ => {}
             }
+            if !check_not_just_created(
+                dst_st,
+                dst,
+                src,
+                created_set,
+                opts.backup_type,
+                program_name,
+                locale,
+                sys,
+            ) {
+                return false;
+            }
             if opts.interactive {
                 let mut q = Vec::new();
                 q.extend_from_slice(rustbox_core::diag::short_program_name(program_name));
@@ -392,6 +417,7 @@ fn copy_one(
         let key = (src_st.dev, src_st.ino);
         if let Some(prev_dst) = seen_links.get(&key) {
             if sys.link(prev_dst, dst).is_ok() {
+                record_just_created(created_set, dst, sys);
                 if opts.verbose {
                     verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
                     verbose_out.extend_from_slice(b" -> ");
@@ -449,10 +475,25 @@ fn copy_one(
                     locale,
                     sys,
                     seen_links,
+                    created_set,
                     verbose_out,
                 ) {
                     ok = false;
                 }
+            }
+            if opts.preserve_xattr
+                && copy_xattrs(
+                    src,
+                    dst,
+                    follow,
+                    opts.require_preserve_xattr,
+                    program_name,
+                    locale,
+                    sys,
+                )
+                .is_err()
+            {
+                ok = false;
             }
             if opts.preserve_timestamps {
                 let _ = sys.utimensat_path(
@@ -485,6 +526,21 @@ fn copy_one(
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return false;
             }
+            let mut ok = true;
+            if opts.preserve_xattr
+                && copy_xattrs(
+                    src,
+                    dst,
+                    false,
+                    opts.require_preserve_xattr,
+                    program_name,
+                    locale,
+                    sys,
+                )
+                .is_err()
+            {
+                ok = false;
+            }
             if opts.preserve_timestamps {
                 let _ = sys.utimensat_path(
                     None,
@@ -493,10 +549,11 @@ fn copy_one(
                     true,
                 );
             }
+            record_just_created(created_set, dst, sys);
             if opts.verbose {
                 emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
             }
-            true
+            ok
         }
         0o010000 => {
             let mode = if opts.preserve_mode { src_st.mode & 0o7777 } else { src_st.mode & 0o777 & !opts.umask };
@@ -506,6 +563,21 @@ fn copy_one(
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return false;
             }
+            let mut ok = true;
+            if opts.preserve_xattr
+                && copy_xattrs(
+                    src,
+                    dst,
+                    follow,
+                    opts.require_preserve_xattr,
+                    program_name,
+                    locale,
+                    sys,
+                )
+                .is_err()
+            {
+                ok = false;
+            }
             if opts.preserve_timestamps {
                 let _ = sys.utimensat_path(
                     None,
@@ -514,12 +586,14 @@ fn copy_one(
                     true,
                 );
             }
+            record_just_created(created_set, dst, sys);
             if opts.verbose {
                 emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
             }
-            true
+            ok
         }
         0o100000 => {
+            let mut ok = true;
             if opts.hard_link {
                 if let Err(errno) = sys.linkat_follow(src, dst, follow) {
                     let mut msg = Vec::from(&b"cannot create link "[..]);
@@ -544,12 +618,14 @@ fn copy_one(
                 } else {
                     src_st.mode & 0o777
                 };
+                let temp_writable = opts.preserve_xattr && (dst_mode & 0o200) == 0;
+                let create_mode = if temp_writable { dst_mode | 0o200 } else { dst_mode };
                 if opts.attributes_only {
-                    let opened = match sys.open_create_mode(dst, dst_mode, false, false) {
+                    let opened = match sys.open_create_mode(dst, create_mode, false, false) {
                         Ok(fd) => Ok(fd),
                         Err(errno) if opts.force && errno != 2 => {
                             let _ = sys.unlink(dst);
-                            sys.open_create_mode(dst, dst_mode, false, false)
+                            sys.open_create_mode(dst, create_mode, false, false)
                         }
                         Err(errno) => Err(errno),
                     };
@@ -567,7 +643,7 @@ fn copy_one(
                 } else if copy_reg_bytes(
                     src,
                     dst,
-                    dst_mode,
+                    create_mode,
                     opts.sparse == SparseMode::Always,
                     opts.force,
                     program_name,
@@ -578,11 +654,27 @@ fn copy_one(
                 {
                     return false;
                 }
-                if opts.preserve_mode {
-                    let _ = sys.chmod_path(dst, src_st.mode & 0o7777);
+                if opts.preserve_xattr
+                    && copy_xattrs(
+                        src,
+                        dst,
+                        follow,
+                        opts.require_preserve_xattr,
+                        program_name,
+                        locale,
+                        sys,
+                    )
+                    .is_err()
+                {
+                    ok = false;
                 }
                 if opts.preserve_ownership {
                     let _ = sys.chown_path(dst, Some(src_st.uid), Some(src_st.gid), true);
+                }
+                if opts.preserve_mode {
+                    let _ = sys.chmod_path(dst, src_st.mode & 0o7777);
+                } else if temp_writable {
+                    let _ = sys.chmod_path(dst, dst_mode & !opts.umask);
                 }
                 if opts.preserve_timestamps {
                     let _ = sys.utimensat_path(
@@ -593,10 +685,11 @@ fn copy_one(
                     );
                 }
             }
+            record_just_created(created_set, dst, sys);
             if opts.verbose {
                 emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
             }
-            true
+            ok
         }
         _ => {
             let mode = if opts.preserve_mode { src_st.mode & 0o7777 } else { src_st.mode & 0o777 & !opts.umask };
@@ -606,6 +699,7 @@ fn copy_one(
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return false;
             }
+            record_just_created(created_set, dst, sys);
             if opts.verbose {
                 emit_verbose_line(verbose_out, src, dst, backup_note.as_deref(), locale);
             }
@@ -664,6 +758,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         preserve_ownership: false,
         preserve_timestamps: false,
         preserve_links: false,
+        preserve_xattr: false,
+        require_preserve_xattr: false,
         hard_link: false,
         symbolic_link: false,
         force: false,
@@ -705,6 +801,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     opts.preserve_mode = true;
                     opts.preserve_ownership = true;
                     opts.preserve_timestamps = true;
+                    opts.preserve_xattr = true;
                     opts.recursive = true;
                 }
                 ATTRIBUTES_ONLY_VAL => opts.attributes_only = true,
@@ -873,6 +970,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut seen_links = BTreeMap::new();
+    let mut created_set = BTreeSet::new();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
@@ -906,6 +1004,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             locale,
             sys,
             &mut seen_links,
+            &mut created_set,
             &mut verbose_out,
         ) {
             ok = false;
