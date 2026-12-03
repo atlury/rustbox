@@ -182,8 +182,54 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let pipe_check = output_error != OutputError::Sigpipe;
+    let is_pollable_fd = |fd: i32, sys: &dyn Sys| -> bool {
+        if let Ok(st) = sys.fstat_fd(fd) {
+            let kind = st.mode & 0o170000;
+            kind == 0o010000 || kind == 0o140000 // FIFO/pipe or socket
+        } else {
+            false
+        }
+    };
+    let mut out_pollable: Vec<bool> = Vec::with_capacity(fds.len());
+    for &opt_fd in &fds {
+        out_pollable.push(pipe_check && opt_fd.is_some_and(|fd| is_pollable_fd(fd, sys)));
+    }
+
     let mut buf = [0u8; 8192];
     while active_outputs > 0 {
+        if pipe_check {
+            if let Some(first_out) = fds.iter().position(|f| f.is_some()) {
+                if out_pollable[first_out] {
+                    let out_fd = fds[first_out].unwrap();
+                    let mut pfds = [(0i32, 1i16, 0i16), (out_fd, 0i16, 0i16)];
+                    if sys.net_poll_fds(&mut pfds, -1).is_ok() && (pfds[1].2 & (8 | 16)) != 0 {
+                        let report = matches!(output_error, OutputError::Exit | OutputError::Warn);
+                        if report {
+                            let name = if first_out == 0 {
+                                Vec::from(&b"standard output"[..])
+                            } else {
+                                quote_shell_escape(parsed.operands[first_out - 1], locale)
+                            };
+                            emit_stderr(sys, &format_error(program_name, Some(EPIPE), &name));
+                            ok = false;
+                        }
+                        if first_out > 0 {
+                            let _ = sys.close_fd(out_fd);
+                        }
+                        fds[first_out] = None;
+                        active_outputs -= 1;
+                        if exit_on_error && report {
+                            for fd_close in fds.iter().skip(1).flatten() {
+                                let _ = sys.close_fd(*fd_close);
+                            }
+                            return 1;
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
         let n = match sys.read_stdin(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,

@@ -423,6 +423,31 @@ fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
             Ok(0) => return Err(5),
             Ok(n) => off += n,
             Err(e) if e == EINTR => continue,
+            Err(11) => {
+                // Retry after POLLOUT when writing to a non-blocking fd returns EAGAIN.
+                let mut pfd = RawPollFd {
+                    fd,
+                    events: 4, // POLLOUT
+                    revents: 0,
+                };
+                loop {
+                    match cvt(unsafe {
+                        syscall5(
+                            SYS_PPOLL,
+                            (&mut pfd as *mut RawPollFd) as usize,
+                            1,
+                            0,
+                            0,
+                            8,
+                        )
+                    }) {
+                        Ok(_) => break,
+                        Err(pe) if pe == EINTR => continue,
+                        Err(pe) => return Err(pe),
+                    }
+                }
+                continue;
+            }
             Err(e) => return Err(e),
         }
     }

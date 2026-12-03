@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
@@ -7,13 +8,12 @@ use rustbox_core::diag::{
     format_error, format_missing_operand, format_missing_operand_after, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
-use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
-};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SUPPRESS_MATCHED_VAL: i32 = 256;
 
@@ -277,19 +277,200 @@ fn parse_u64_strict(bytes: &[u8]) -> Option<u64> {
     s.parse::<u64>().ok()
 }
 
-fn split_lines_keep_newline(data: &[u8]) -> Vec<&[u8]> {
-    let mut lines = Vec::new();
-    let mut start = 0usize;
-    for (idx, &b) in data.iter().enumerate() {
-        if b == b'\n' {
-            lines.push(&data[start..idx + 1]);
-            start = idx + 1;
+struct StreamLineReader {
+    fd: i32,
+    is_stdin: bool,
+    buf: [u8; 32768],
+    pos: usize,
+    len: usize,
+    eof: bool,
+    next_line_no: u64,
+    pushback: VecDeque<(u64, Vec<u8>)>,
+}
+
+impl StreamLineReader {
+    fn new(fd: i32, is_stdin: bool) -> Self {
+        Self {
+            fd,
+            is_stdin,
+            buf: [0u8; 32768],
+            pos: 0,
+            len: 0,
+            eof: false,
+            next_line_no: 1,
+            pushback: VecDeque::new(),
         }
     }
-    if start < data.len() {
-        lines.push(&data[start..]);
+
+    fn read_line_numbered(&mut self, sys: &mut dyn Sys) -> Result<Option<(u64, Vec<u8>)>, i32> {
+        if let Some(pair) = self.pushback.pop_front() {
+            return Ok(Some(pair));
+        }
+        let mut line = Vec::new();
+        loop {
+            if self.pos < self.len {
+                if let Some(rel_nl) = self.buf[self.pos..self.len].iter().position(|&b| b == b'\n')
+                {
+                    let end = self.pos + rel_nl + 1;
+                    line.extend_from_slice(&self.buf[self.pos..end]);
+                    self.pos = end;
+                    let lno = self.next_line_no;
+                    self.next_line_no += 1;
+                    return Ok(Some((lno, line)));
+                }
+                line.extend_from_slice(&self.buf[self.pos..self.len]);
+                self.pos = self.len;
+            }
+            if self.eof {
+                if line.is_empty() {
+                    return Ok(None);
+                } else {
+                    let lno = self.next_line_no;
+                    self.next_line_no += 1;
+                    return Ok(Some((lno, line)));
+                }
+            }
+            let n = if self.is_stdin {
+                sys.read_stdin(&mut self.buf)?
+            } else {
+                sys.read_fd(self.fd, &mut self.buf)?
+            };
+            if n == 0 {
+                self.eof = true;
+            } else {
+                self.pos = 0;
+                self.len = n;
+            }
+        }
     }
-    lines
+
+    fn push_front_lines(&mut self, lines: VecDeque<(u64, Vec<u8>)>) {
+        for item in lines.into_iter().rev() {
+            self.pushback.push_front(item);
+        }
+    }
+}
+
+struct OutPiece {
+    fd: Option<i32>,
+    name: Vec<u8>,
+    bytes: u64,
+    ignore: bool,
+    elide_empty: bool,
+}
+
+impl OutPiece {
+    fn new_opened(
+        name: Vec<u8>,
+        ignore: bool,
+        elide_empty: bool,
+        program_name: &[u8],
+        locale: LocaleKind,
+        sys: &mut dyn Sys,
+    ) -> Result<Self, i32> {
+        let fd = if !ignore && !elide_empty {
+            match sys.open_write_target(&name, false) {
+                Ok(fd) => Some(fd),
+                Err(errno) => {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_locale(&name, locale)));
+                    return Err(1);
+                }
+            }
+        } else {
+            None
+        };
+        Ok(Self {
+            fd,
+            name,
+            bytes: 0,
+            ignore,
+            elide_empty,
+        })
+    }
+
+    fn write_bytes(
+        &mut self,
+        data: &[u8],
+        program_name: &[u8],
+        locale: LocaleKind,
+        sys: &mut dyn Sys,
+    ) -> Result<(), i32> {
+        if self.ignore || data.is_empty() {
+            return Ok(());
+        }
+        if self.fd.is_none() {
+            match sys.open_write_target(&self.name, false) {
+                Ok(fd) => self.fd = Some(fd),
+                Err(errno) => {
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_locale(&self.name, locale)),
+                    );
+                    return Err(1);
+                }
+            }
+        }
+        if let Some(fd) = self.fd {
+            if let Err(errno) = sys.write_fd(fd, data) {
+                let mut msg = Vec::from(&b"write error for "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(&self.name, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return Err(1);
+            }
+            self.bytes = self.bytes.saturating_add(data.len() as u64);
+        }
+        Ok(())
+    }
+
+    fn finish(
+        mut self,
+        created: &mut Vec<Vec<u8>>,
+        suppress_count: bool,
+        program_name: &[u8],
+        locale: LocaleKind,
+        sys: &mut dyn Sys,
+    ) -> Result<(), i32> {
+        if self.ignore || (self.elide_empty && self.bytes == 0) {
+            if let Some(fd) = self.fd.take() {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink(&self.name);
+            }
+            return Ok(());
+        }
+        if let Some(fd) = self.fd.take() {
+            if let Err(errno) = sys.close_fd(fd) {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_locale(&self.name, locale)),
+                );
+                created.push(self.name);
+                return Err(1);
+            }
+            created.push(self.name);
+        }
+        if !suppress_count {
+            let line = format!("{}\n", self.bytes);
+            write_stdout_checked(sys, program_name, line.as_bytes(), 1)?;
+        }
+        Ok(())
+    }
+
+    fn close_on_error(
+        mut self,
+        created: &mut Vec<Vec<u8>>,
+        suppress_count: bool,
+        program_name: &[u8],
+        sys: &mut dyn Sys,
+    ) {
+        if let Some(fd) = self.fd.take() {
+            let _ = sys.close_fd(fd);
+            created.push(self.name);
+            if !suppress_count {
+                let line = format!("{}\n", self.bytes);
+                let _ = write_stdout_checked(sys, program_name, line.as_bytes(), 1);
+            }
+        }
+    }
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -373,17 +554,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let input_path = parsed.operands[0];
     let pat_args = &parsed.operands[1..];
 
-    let data = if input_path == b"-" {
-        match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), b"read error"));
-                return 1;
-            }
-        }
+    let (input_fd, input_is_stdin) = if input_path == b"-" {
+        (0, true)
     } else {
-        match sys.read_file(input_path) {
-            Ok(d) => d,
+        match sys.open_file_read(input_path) {
+            Ok(fd) => (fd, false),
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(input_path, locale));
@@ -507,12 +682,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         pi += 1;
     }
 
-    let lines = split_lines_keep_newline(&data);
-    let total_lines = lines.len();
-    let mut next_line_idx = 0usize; // 0-based index of first unremoved line (`first_available - 1`)
-    let mut current_line = 0usize; // 1-based line cursor used for regex search
+    let mut reader = StreamLineReader::new(input_fd, input_is_stdin);
+    let mut current_line = 0u64; // last consumed/emitted 1-based line number
+    let mut search_after_line = 0u64; // regex matches must strictly exceed this 1-based line number
     let mut created_files: Vec<Vec<u8>> = Vec::new();
-    let mut stdout_sizes = Vec::new();
 
     let make_name = |idx: usize| -> Vec<u8> {
         let mut name = prefix.clone();
@@ -525,49 +698,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         name
     };
 
-    let write_piece = |bytes: &[u8],
-                       created: &mut Vec<Vec<u8>>,
-                       sizes: &mut Vec<u8>,
-                       sys: &mut dyn Sys|
-     -> Result<(), i32> {
-        if bytes.is_empty() && elide_empty_files {
-            return Ok(());
-        }
-        let name = make_name(created.len());
-        let fd = match sys.open_write_target(&name, false) {
-            Ok(fd) => fd,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_locale(&name, locale)));
-                return Err(1);
-            }
-        };
-        if !bytes.is_empty() {
-            if let Err(errno) = sys.write_fd(fd, bytes) {
-                let _ = sys.close_fd(fd);
-                let mut msg = Vec::from(&b"write error for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&name, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                created.push(name);
-                return Err(1);
-            }
-        }
-        if let Err(errno) = sys.close_fd(fd) {
-            emit_stderr(sys, &format_error(program_name, Some(errno), &quote_locale(&name, locale)));
-            created.push(name);
-            return Err(1);
-        }
-        created.push(name);
-        if !suppress_count {
-            sizes.extend_from_slice(format!("{}\n", bytes.len()).as_bytes());
-        }
-        Ok(())
-    };
-
     let cleanup = |created: &[Vec<u8>], sys: &mut dyn Sys| {
         if remove_files_on_error {
             for name in created.iter().rev() {
                 let _ = sys.unlink(name);
             }
+        }
+        if !input_is_stdin {
+            let _ = sys.close_fd(input_fd);
         }
     };
 
@@ -576,89 +714,234 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut rep = 0u64;
         while ctrl.repeat_forever || rep <= ctrl.repeat {
             if let Some(re) = &ctrl.regex {
-                let mut matched_line: Option<usize> = None;
-                loop {
-                    current_line += 1;
-                    if current_line > total_lines {
-                        break;
-                    }
-                    let raw_line = lines[current_line - 1];
-                    let body = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
-                    if re.has_match(body) {
-                        matched_line = Some(current_line);
-                        break;
-                    }
-                }
-                let Some(mline) = matched_line else {
-                    if ctrl.repeat_forever {
-                        let mut rest = Vec::new();
-                        if !ctrl.ignore {
-                            while next_line_idx < total_lines {
-                                rest.extend_from_slice(lines[next_line_idx]);
-                                next_line_idx += 1;
-                            }
-                            if write_piece(&rest, &mut created_files, &mut stdout_sizes, sys).is_err() {
-                                cleanup(&created_files, sys);
-                                return 1;
-                            }
-                        }
-                        finished_forever = true;
-                        break;
-                    } else {
-                        if !ctrl.ignore {
-                            let mut rest = Vec::new();
-                            while next_line_idx < total_lines {
-                                rest.extend_from_slice(lines[next_line_idx]);
-                                next_line_idx += 1;
-                            }
-                            let _ = write_piece(&rest, &mut created_files, &mut stdout_sizes, sys);
-                        }
-                        let mut msg = quote_locale(&ctrl.arg, locale);
-                        msg.extend_from_slice(b": match not found");
-                        if rep > 0 {
-                            msg.extend_from_slice(format!(" on repetition {rep}").as_bytes());
-                        }
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                let mut piece = match OutPiece::new_opened(
+                    make_name(created_files.len()),
+                    ctrl.ignore,
+                    elide_empty_files,
+                    program_name,
+                    locale,
+                    sys,
+                ) {
+                    Ok(p) => p,
+                    Err(_) => {
                         cleanup(&created_files, sys);
                         return 1;
                     }
                 };
 
-                let break_line_signed = (mline as i64).saturating_add(ctrl.offset);
-                let first_avail = (next_line_idx + 1) as i64;
-                if next_line_idx >= total_lines || break_line_signed < first_avail || break_line_signed > (total_lines as i64) + 1 {
+                let neg_hold = if ctrl.offset < 0 {
+                    (-ctrl.offset) as usize
+                } else {
+                    0
+                };
+                let mut hold: VecDeque<(u64, Vec<u8>)> = VecDeque::new();
+                let mut lines_before_match: u64 = 0;
+                let mut matched_pair: Option<(u64, Vec<u8>)> = None;
+
+                loop {
+                    let (lno, line) = match reader.read_line_numbered(sys) {
+                        Ok(Some(pair)) => pair,
+                        Ok(None) => break,
+                        Err(errno) => {
+                            piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                            emit_stderr(sys, &format_error(program_name, Some(errno), b"read error"));
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                    };
+                    if lno > search_after_line {
+                        let body = line.strip_suffix(b"\n").unwrap_or(&line);
+                        if re.has_match(body) {
+                            matched_pair = Some((lno, line));
+                            break;
+                        }
+                    }
+                    lines_before_match += 1;
+                    if neg_hold == 0 {
+                        if piece.write_bytes(&line, program_name, locale, sys).is_err() {
+                            piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                        current_line = lno;
+                    } else {
+                        hold.push_back((lno, line));
+                        if hold.len() > neg_hold {
+                            if let Some((old_lno, old)) = hold.pop_front() {
+                                if piece.write_bytes(&old, program_name, locale, sys).is_err() {
+                                    piece.close_on_error(
+                                        &mut created_files,
+                                        suppress_count,
+                                        program_name,
+                                        sys,
+                                    );
+                                    cleanup(&created_files, sys);
+                                    return 1;
+                                }
+                                current_line = old_lno;
+                            }
+                        }
+                    }
+                }
+
+                let Some((mline_no, mline_bytes)) = matched_pair else {
+                    while let Some((old_lno, old)) = hold.pop_front() {
+                        if piece.write_bytes(&old, program_name, locale, sys).is_err() {
+                            piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                        current_line = old_lno;
+                    }
+                    if ctrl.repeat_forever {
+                        if piece
+                            .finish(&mut created_files, suppress_count, program_name, locale, sys)
+                            .is_err()
+                        {
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                        finished_forever = true;
+                        break;
+                    }
+                    let _ = piece.finish(
+                        &mut created_files,
+                        suppress_count,
+                        program_name,
+                        locale,
+                        sys,
+                    );
                     let mut msg = quote_locale(&ctrl.arg, locale);
-                    msg.extend_from_slice(b": line number out of range");
+                    msg.extend_from_slice(b": match not found");
+                    if rep > 0 {
+                        msg.extend_from_slice(format!(" on repetition {rep}").as_bytes());
+                    }
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     cleanup(&created_files, sys);
                     return 1;
-                }
-                let count = (break_line_signed - first_avail) as usize;
-                let mut piece = Vec::new();
-                for _ in 0..count {
-                    piece.extend_from_slice(lines[next_line_idx]);
-                    next_line_idx += 1;
-                }
-                if !ctrl.ignore {
-                    if write_piece(&piece, &mut created_files, &mut stdout_sizes, sys).is_err() {
+                };
+
+                if ctrl.offset <= 0 {
+                    let back = (-ctrl.offset) as usize;
+                    if lines_before_match < back as u64 {
+                        let _ = piece.finish(
+                            &mut created_files,
+                            suppress_count,
+                            program_name,
+                            locale,
+                            sys,
+                        );
+                        let mut msg = quote_locale(&ctrl.arg, locale);
+                        msg.extend_from_slice(b": line number out of range");
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
                         cleanup(&created_files, sys);
                         return 1;
                     }
-                }
-                if ctrl.offset > 0 {
-                    current_line = break_line_signed as usize;
+                    hold.push_back((mline_no, mline_bytes));
+                    let push_count = (back + 1).min(hold.len());
+                    let emit_count = hold.len() - push_count;
+                    for _ in 0..emit_count {
+                        if let Some((old_lno, old)) = hold.pop_front() {
+                            if piece.write_bytes(&old, program_name, locale, sys).is_err() {
+                                piece.close_on_error(
+                                    &mut created_files,
+                                    suppress_count,
+                                    program_name,
+                                    sys,
+                                );
+                                cleanup(&created_files, sys);
+                                return 1;
+                            }
+                            current_line = old_lno;
+                        }
+                    }
+                    search_after_line = search_after_line.max(mline_no);
+                    if suppress_matched {
+                        if let Some((drop_lno, _)) = hold.pop_front() {
+                            current_line = current_line.max(drop_lno);
+                            search_after_line = search_after_line.max(drop_lno);
+                        }
+                    }
+                    reader.push_front_lines(hold);
                 } else {
-                    current_line = current_line.max(next_line_idx);
+                    // offset > 0: write `mline` + `(ctrl.offset - 1)` extra lines into piece.
+                    if piece.write_bytes(&mline_bytes, program_name, locale, sys).is_err() {
+                        piece.close_on_error(
+                            &mut created_files,
+                            suppress_count,
+                            program_name,
+                            sys,
+                        );
+                        cleanup(&created_files, sys);
+                        return 1;
+                    }
+                    current_line = mline_no;
+                    let mut need_extra = (ctrl.offset - 1) as u64;
+                    while need_extra > 0 {
+                        match reader.read_line_numbered(sys) {
+                            Ok(Some((lno, l))) => {
+                                if piece.write_bytes(&l, program_name, locale, sys).is_err() {
+                                    piece.close_on_error(
+                                        &mut created_files,
+                                        suppress_count,
+                                        program_name,
+                                        sys,
+                                    );
+                                    cleanup(&created_files, sys);
+                                    return 1;
+                                }
+                                current_line = lno;
+                                need_extra -= 1;
+                            }
+                            Ok(None) => {
+                                let _ = piece.finish(
+                                    &mut created_files,
+                                    suppress_count,
+                                    program_name,
+                                    locale,
+                                    sys,
+                                );
+                                let mut msg = quote_locale(&ctrl.arg, locale);
+                                msg.extend_from_slice(b": line number out of range");
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                                cleanup(&created_files, sys);
+                                return 1;
+                            }
+                            Err(errno) => {
+                                piece.close_on_error(
+                                    &mut created_files,
+                                    suppress_count,
+                                    program_name,
+                                    sys,
+                                );
+                                emit_stderr(
+                                    sys,
+                                    &format_error(program_name, Some(errno), b"read error"),
+                                );
+                                cleanup(&created_files, sys);
+                                return 1;
+                            }
+                        }
+                    }
+                    if suppress_matched {
+                        if let Ok(Some((slno, _))) = reader.read_line_numbered(sys) {
+                            current_line = slno;
+                        }
+                    }
+                    search_after_line = search_after_line.max(current_line);
                 }
-                if suppress_matched && next_line_idx < total_lines {
-                    next_line_idx += 1;
-                    current_line = current_line.max(next_line_idx);
+
+                if piece
+                    .finish(&mut created_files, suppress_count, program_name, locale, sys)
+                    .is_err()
+                {
+                    cleanup(&created_files, sys);
+                    return 1;
                 }
             } else {
                 let last_line_to_save = ctrl.lines_required.saturating_mul(rep + 1);
-                if (suppress_matched && next_line_idx + 1 >= total_lines)
-                    || next_line_idx >= total_lines
-                {
+                let first_avail = current_line + 1;
+                if first_avail > last_line_to_save {
                     let num_s = format!("{}", ctrl.lines_required);
                     let mut msg = quote_locale(num_s.as_bytes(), locale);
                     msg.extend_from_slice(b": line number out of range");
@@ -669,40 +952,100 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     cleanup(&created_files, sys);
                     return 1;
                 }
-                let mut linenum = (next_line_idx + 1) as u64;
-                let mut piece = Vec::new();
-                while linenum < last_line_to_save {
-                    if next_line_idx >= total_lines {
-                        let num_s = format!("{}", ctrl.lines_required);
-                        let mut msg = quote_locale(num_s.as_bytes(), locale);
-                        msg.extend_from_slice(b": line number out of range");
-                        if rep > 0 {
-                            msg.extend_from_slice(format!(" on repetition {rep}").as_bytes());
-                        }
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                let mut piece = match OutPiece::new_opened(
+                    make_name(created_files.len()),
+                    false,
+                    elide_empty_files,
+                    program_name,
+                    locale,
+                    sys,
+                ) {
+                    Ok(p) => p,
+                    Err(_) => {
                         cleanup(&created_files, sys);
                         return 1;
                     }
-                    piece.extend_from_slice(lines[next_line_idx]);
-                    next_line_idx += 1;
-                    linenum += 1;
+                };
+
+                let mut saw_any = false;
+                while current_line + 1 < last_line_to_save {
+                    match reader.read_line_numbered(sys) {
+                        Ok(Some((lno, l))) => {
+                            saw_any = true;
+                            current_line = lno;
+                            if piece.write_bytes(&l, program_name, locale, sys).is_err() {
+                                piece.close_on_error(
+                                    &mut created_files,
+                                    suppress_count,
+                                    program_name,
+                                    sys,
+                                );
+                                cleanup(&created_files, sys);
+                                return 1;
+                            }
+                        }
+                        Ok(None) => {
+                            let _ = piece.finish(
+                                &mut created_files,
+                                suppress_count,
+                                program_name,
+                                locale,
+                                sys,
+                            );
+                            let num_s = format!("{}", ctrl.lines_required);
+                            let mut msg = quote_locale(num_s.as_bytes(), locale);
+                            msg.extend_from_slice(b": line number out of range");
+                            if rep > 0 {
+                                msg.extend_from_slice(format!(" on repetition {rep}").as_bytes());
+                            }
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                        Err(errno) => {
+                            piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                            emit_stderr(sys, &format_error(program_name, Some(errno), b"read error"));
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                    }
                 }
-                if write_piece(&piece, &mut created_files, &mut stdout_sizes, sys).is_err() {
+                if !saw_any && last_line_to_save == current_line + 1 {
+                    match reader.read_line_numbered(sys) {
+                        Ok(Some(pair)) => reader.push_front_lines(VecDeque::from([pair])),
+                        Ok(None) => {
+                            if let Some(fd) = piece.fd.take() {
+                                let _ = sys.close_fd(fd);
+                                let _ = sys.unlink(&piece.name);
+                            }
+                            let num_s = format!("{}", ctrl.lines_required);
+                            let mut msg = quote_locale(num_s.as_bytes(), locale);
+                            msg.extend_from_slice(b": line number out of range");
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                        Err(errno) => {
+                            piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                            emit_stderr(sys, &format_error(program_name, Some(errno), b"read error"));
+                            cleanup(&created_files, sys);
+                            return 1;
+                        }
+                    }
+                }
+                if suppress_matched {
+                    if let Ok(Some((slno, _))) = reader.read_line_numbered(sys) {
+                        current_line = slno;
+                    }
+                }
+                search_after_line = search_after_line.max(current_line);
+                if piece
+                    .finish(&mut created_files, suppress_count, program_name, locale, sys)
+                    .is_err()
+                {
                     cleanup(&created_files, sys);
                     return 1;
                 }
-                if suppress_matched && next_line_idx < total_lines {
-                    next_line_idx += 1;
-                }
-                if !suppress_matched && next_line_idx + 1 >= total_lines && total_lines == 0 {
-                    let num_s = format!("{}", ctrl.lines_required);
-                    let mut msg = quote_locale(num_s.as_bytes(), locale);
-                    msg.extend_from_slice(b": line number out of range");
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    cleanup(&created_files, sys);
-                    return 1;
-                }
-                current_line = current_line.max(next_line_idx);
             }
             rep += 1;
         }
@@ -712,19 +1055,56 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if !finished_forever {
-        let mut rest = Vec::new();
-        while next_line_idx < total_lines {
-            rest.extend_from_slice(lines[next_line_idx]);
-            next_line_idx += 1;
+        let mut piece = match OutPiece::new_opened(
+            make_name(created_files.len()),
+            false,
+            elide_empty_files,
+            program_name,
+            locale,
+            sys,
+        ) {
+            Ok(p) => p,
+            Err(_) => {
+                cleanup(&created_files, sys);
+                return 1;
+            }
+        };
+        let mut wrote_any = false;
+        loop {
+            match reader.read_line_numbered(sys) {
+                Ok(Some((_, l))) => {
+                    wrote_any = true;
+                    if piece.write_bytes(&l, program_name, locale, sys).is_err() {
+                        piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                        cleanup(&created_files, sys);
+                        return 1;
+                    }
+                }
+                Ok(None) => break,
+                Err(errno) => {
+                    piece.close_on_error(&mut created_files, suppress_count, program_name, sys);
+                    emit_stderr(sys, &format_error(program_name, Some(errno), b"read error"));
+                    cleanup(&created_files, sys);
+                    return 1;
+                }
+            }
         }
-        if write_piece(&rest, &mut created_files, &mut stdout_sizes, sys).is_err() {
-            cleanup(&created_files, sys);
-            return 1;
+        if wrote_any || !elide_empty_files {
+            if piece
+                .finish(&mut created_files, suppress_count, program_name, locale, sys)
+                .is_err()
+            {
+                cleanup(&created_files, sys);
+                return 1;
+            }
+        } else if let Some(fd) = piece.fd.take() {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink(&piece.name);
         }
     }
 
-    match write_stdout_checked(sys, program_name, &stdout_sizes, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
+    if !input_is_stdin {
+        let _ = sys.close_fd(input_fd);
     }
+    0
 }

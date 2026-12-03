@@ -110,21 +110,51 @@ fn parse_head_num(
     }
 }
 
-fn read_fd_all(fd: i32, sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
-    let mut data = Vec::new();
-    let mut buf = [0u8; 32768];
-    loop {
-        let n = if fd == 0 {
-            sys.read_stdin(&mut buf)?
-        } else {
-            sys.read_fd(fd, &mut buf)?
-        };
-        if n == 0 {
-            break;
-        }
-        data.extend_from_slice(&buf[..n]);
+fn head_write_stdout(
+    sys: &mut dyn Sys,
+    program_name: &[u8],
+    locale: LocaleKind,
+    data: &[u8],
+) -> Result<(), i32> {
+    if let Err(errno) = sys.write_stdout(data) {
+        let mut msg = Vec::from(&b"error writing "[..]);
+        msg.extend_from_slice(&quote_shell_escape_always(b"standard output", locale));
+        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+        return Err(1);
     }
-    Ok(data)
+    Ok(())
+}
+
+fn head_read_chunk(fd: i32, buf: &mut [u8], sys: &mut dyn Sys) -> Result<usize, i32> {
+    if fd == 0 {
+        sys.read_stdin(buf)
+    } else {
+        sys.read_fd(fd, buf)
+    }
+}
+
+fn head_copy_rest(
+    fd: i32,
+    pretty: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<bool, i32> {
+    let mut buf = [0u8; 8192];
+    loop {
+        let n_read = match head_read_chunk(fd, &mut buf, sys) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                let mut msg = Vec::from(&b"error reading "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
+                emit_stderr(sys, &format_error(program_name, Some(e), &msg));
+                return Ok(false);
+            }
+        };
+        head_write_stdout(sys, program_name, locale, &buf[..n_read])?;
+    }
+    Ok(true)
 }
 
 fn head_bytes(
@@ -139,12 +169,7 @@ fn head_bytes(
     let mut buf = [0u8; 8192];
     while rem > 0 {
         let want = usize::try_from(rem).unwrap_or(buf.len()).min(buf.len());
-        let res = if fd == 0 {
-            sys.read_stdin(&mut buf[..want])
-        } else {
-            sys.read_fd(fd, &mut buf[..want])
-        };
-        let n_read = match res {
+        let n_read = match head_read_chunk(fd, &mut buf[..want], sys) {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) => {
@@ -155,7 +180,7 @@ fn head_bytes(
             }
         };
         rem -= n_read as u64;
-        write_stdout_checked(sys, program_name, &buf[..n_read], 1)?;
+        head_write_stdout(sys, program_name, locale, &buf[..n_read])?;
     }
     Ok(true)
 }
@@ -171,12 +196,7 @@ fn head_lines(
 ) -> Result<bool, i32> {
     let mut buf = [0u8; 8192];
     while lines_left > 0 {
-        let res = if fd == 0 {
-            sys.read_stdin(&mut buf)
-        } else {
-            sys.read_fd(fd, &mut buf)
-        };
-        let n_read = match res {
+        let n_read = match head_read_chunk(fd, &mut buf, sys) {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) => {
@@ -203,7 +223,7 @@ fn head_lines(
                 }
             }
         }
-        write_stdout_checked(sys, program_name, &buf[..to_write], 1)?;
+        head_write_stdout(sys, program_name, locale, &buf[..to_write])?;
     }
     Ok(true)
 }
@@ -216,19 +236,45 @@ fn elide_tail_bytes(
     n_elide: u64,
     sys: &mut dyn Sys,
 ) -> Result<bool, i32> {
-    let data = match read_fd_all(fd, sys) {
-        Ok(d) => d,
-        Err(e) => {
-            let mut msg = Vec::from(&b"error reading "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
-            emit_stderr(sys, &format_error(program_name, Some(e), &msg));
-            return Ok(false);
+    if n_elide == 0 {
+        return head_copy_rest(fd, pretty, program_name, locale, sys);
+    }
+    if let (Ok(st), Ok(start_pos)) = (sys.fstat_fd(fd), sys.lseek_cur(fd)) {
+        if (st.mode & 0o170000) == 0o100000 && start_pos >= 0 && st.size > st.blksize.max(512) {
+            if st.size <= start_pos {
+                return Ok(true);
+            }
+            let avail = (st.size - start_pos) as u64;
+            let keep = avail.saturating_sub(n_elide);
+            if keep == 0 {
+                let _ = sys.lseek_set(fd, st.size);
+                return Ok(true);
+            }
+            return head_bytes(fd, pretty, program_name, locale, keep, sys);
         }
-    };
-    let len = data.len() as u64;
-    let keep = usize::try_from(len.saturating_sub(n_elide)).unwrap_or(0);
-    if keep > 0 {
-        write_stdout_checked(sys, program_name, &data[..keep], 1)?;
+    }
+
+    // Streaming bounded holdback buffer for pipes and small/pseudo files.
+    let keep_tail = usize::try_from(n_elide).unwrap_or(usize::MAX);
+    let mut ring: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let n_read = match head_read_chunk(fd, &mut buf, sys) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                let mut msg = Vec::from(&b"error reading "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
+                emit_stderr(sys, &format_error(program_name, Some(e), &msg));
+                return Ok(false);
+            }
+        };
+        ring.extend_from_slice(&buf[..n_read]);
+        if ring.len() > keep_tail {
+            let emit_len = ring.len() - keep_tail;
+            head_write_stdout(sys, program_name, locale, &ring[..emit_len])?;
+            ring.drain(..emit_len);
+        }
     }
     Ok(true)
 }
@@ -242,51 +288,147 @@ fn elide_tail_lines(
     delim: u8,
     sys: &mut dyn Sys,
 ) -> Result<bool, i32> {
-    let data = match read_fd_all(fd, sys) {
-        Ok(d) => d,
-        Err(e) => {
-            let mut msg = Vec::from(&b"error reading "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
-            emit_stderr(sys, &format_error(program_name, Some(e), &msg));
-            return Ok(false);
-        }
-    };
-    if data.is_empty() {
-        return Ok(true);
-    }
     if n_elide == 0 {
-        write_stdout_checked(sys, program_name, &data, 1)?;
-        return Ok(true);
+        return head_copy_rest(fd, pretty, program_name, locale, sys);
     }
-    let cut = compute_elide_lines_end(&data, n_elide, delim);
-    if cut > 0 {
-        write_stdout_checked(sys, program_name, &data[..cut], 1)?;
+
+    if let (Ok(st), Ok(start_pos)) = (sys.fstat_fd(fd), sys.lseek_cur(fd)) {
+        if (st.mode & 0o170000) == 0o100000 && start_pos >= 0 && st.size > st.blksize.max(512) {
+            if st.size <= start_pos {
+                return Ok(true);
+            }
+            // Seek backward from EOF in 8 KiB blocks matching GNU `elide_tail_lines_seekable`.
+            const BLK: i64 = 8192;
+            let mut pos = st.size;
+            let mut n = (pos - start_pos) % BLK;
+            if n == 0 {
+                n = BLK;
+            }
+            pos -= n;
+            let mut lines_left = n_elide;
+            let mut found_end: Option<i64> = None;
+            let mut all_eol = true;
+            let mut buf = [0u8; 8192];
+
+            loop {
+                if let Err(e) = sys.lseek_set(fd, pos) {
+                    let mut msg = Vec::from(&b"cannot lseek "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(e), &msg));
+                    return Ok(false);
+                }
+                let nr = match sys.read_fd(fd, &mut buf[..(n as usize)]) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let mut msg = Vec::from(&b"error reading "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(e), &msg));
+                        return Ok(false);
+                    }
+                };
+                if nr == 0 {
+                    break;
+                }
+                let mut check = nr;
+                if all_eol {
+                    all_eol = false;
+                    if buf[nr - 1] != delim {
+                        lines_left = lines_left.saturating_sub(1);
+                        if lines_left == 0 && nr > 0 {
+                            found_end = Some(pos + nr as i64);
+                        }
+                    }
+                }
+                // Walk backwards counting `delim`.
+                let mut cur_n = check;
+                while cur_n > 0 {
+                    if let Some(rel) = buf[..cur_n].iter().rposition(|&b| b == delim) {
+                        if lines_left == 0 {
+                            found_end = Some(pos + rel as i64 + 1);
+                            break;
+                        }
+                        lines_left -= 1;
+                        cur_n = rel;
+                    } else {
+                        break;
+                    }
+                }
+                let _ = &mut check;
+                if found_end.is_some() || pos == start_pos {
+                    break;
+                }
+                n = BLK.min(pos - start_pos);
+                pos -= n;
+            }
+
+            if let Some(desired_end) = found_end {
+                if desired_end > start_pos {
+                    let _ = sys.lseek_set(fd, start_pos);
+                    let res = head_bytes(
+                        fd,
+                        pretty,
+                        program_name,
+                        locale,
+                        (desired_end - start_pos) as u64,
+                        sys,
+                    )?;
+                    let _ = sys.lseek_set(fd, desired_end);
+                    return Ok(res);
+                }
+            } else {
+                let _ = sys.lseek_set(fd, st.size);
+            }
+            return Ok(true);
+        }
+    }
+
+    // Pipe / small-file path: stream keeping only at most `n_elide` trailing lines,
+    // and rewind seekable fds so caller sees the exact end position (`head-pos.sh`).
+    let start_pos = sys.lseek_cur(fd).ok();
+    let keep_lines = usize::try_from(n_elide).unwrap_or(usize::MAX);
+    let mut lines: alloc::collections::VecDeque<Vec<u8>> = alloc::collections::VecDeque::new();
+    let mut current = Vec::new();
+    let mut bytes_written: usize = 0;
+    let mut buf = [0u8; 8192];
+    loop {
+        let n_read = match head_read_chunk(fd, &mut buf, sys) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                let mut msg = Vec::from(&b"error reading "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(pretty, locale));
+                emit_stderr(sys, &format_error(program_name, Some(e), &msg));
+                return Ok(false);
+            }
+        };
+        for &b in &buf[..n_read] {
+            current.push(b);
+            if b == delim {
+                lines.push_back(core::mem::take(&mut current));
+                if lines.len() > keep_lines {
+                    if let Some(front) = lines.pop_front() {
+                        bytes_written += front.len();
+                        head_write_stdout(sys, program_name, locale, &front)?;
+                    }
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push_back(current);
+        if lines.len() > keep_lines {
+            if let Some(front) = lines.pop_front() {
+                bytes_written += front.len();
+                head_write_stdout(sys, program_name, locale, &front)?;
+            }
+        }
+    }
+    if let Some(sp) = start_pos {
+        if sp >= 0 {
+            let _ = sys.lseek_set(fd, sp + bytes_written as i64);
+        }
     }
     Ok(true)
-}
-
-fn compute_elide_lines_end(data: &[u8], n_elide: u64, delim: u8) -> usize {
-    if n_elide == 0 {
-        return data.len();
-    }
-    if data.is_empty() {
-        return 0;
-    }
-    let mut ends: Vec<usize> = Vec::new();
-    for (idx, &b) in data.iter().enumerate() {
-        if b == delim {
-            ends.push(idx + 1);
-        }
-    }
-    if data[data.len() - 1] != delim {
-        ends.push(data.len());
-    }
-    let total = ends.len() as u64;
-    if total <= n_elide {
-        0
-    } else {
-        ends[(total - n_elide - 1) as usize]
-    }
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

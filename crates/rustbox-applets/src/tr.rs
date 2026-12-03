@@ -47,9 +47,10 @@ enum CharClass {
     Xdigit,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum SetItem {
     Byte(u8),
+    Equiv(u8),
     Class(CharClass),
     RepeatWild(u8),
 }
@@ -139,175 +140,221 @@ fn in_class(b: u8, cls: CharClass, _locale: LocaleKind) -> bool {
     }
 }
 
-fn parse_escaped_byte(s: &[u8], idx: &mut usize) -> u8 {
-    let i = *idx;
-    if i + 1 >= s.len() {
-        *idx += 1;
-        return b'\\';
-    }
-    let next = s[i + 1];
-    match next {
-        b'a' => { *idx += 2; 7 }
-        b'b' => { *idx += 2; 8 }
-        b'f' => { *idx += 2; 12 }
-        b'n' => { *idx += 2; b'\n' }
-        b'r' => { *idx += 2; b'\r' }
-        b't' => { *idx += 2; b'\t' }
-        b'v' => { *idx += 2; 11 }
-        b'\\' => { *idx += 2; b'\\' }
-        b'0'..=b'7' => {
-            let mut val = u16::from(next - b'0');
-            let mut adv = 2usize;
-            while adv < 4 && i + adv < s.len() && (b'0'..=b'7').contains(&s[i + adv]) {
-                let next_val = val * 8 + u16::from(s[i + adv] - b'0');
-                if next_val > 255 {
-                    break;
-                }
-                val = next_val;
-                adv += 1;
+fn unquote_set(s: &[u8], program_name: &[u8], sys: &mut dyn Sys) -> (Vec<u8>, Vec<bool>) {
+    let mut out = Vec::with_capacity(s.len());
+    let mut escaped = Vec::with_capacity(s.len());
+    let mut i = 0usize;
+    while i < s.len() {
+        if s[i] == b'\\' {
+            if i + 1 >= s.len() {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"warning: an unescaped backslash at end of string is not portable",
+                    ),
+                );
+                out.push(b'\\');
+                escaped.push(false);
+                i += 1;
+            } else {
+                let next = s[i + 1];
+                let (b, adv) = match next {
+                    b'\\' => (b'\\', 2),
+                    b'a' => (7, 2),
+                    b'b' => (8, 2),
+                    b'f' => (12, 2),
+                    b'n' => (b'\n', 2),
+                    b'r' => (b'\r', 2),
+                    b't' => (b'\t', 2),
+                    b'v' => (11, 2),
+                    b'0'..=b'7' => {
+                        let mut val = u16::from(next - b'0');
+                        let mut a = 2usize;
+                        while a < 4 && i + a < s.len() && (b'0'..=b'7').contains(&s[i + a]) {
+                            let nv = val * 8 + u16::from(s[i + a] - b'0');
+                            if nv > 255 {
+                                break;
+                            }
+                            val = nv;
+                            a += 1;
+                        }
+                        (val as u8, a)
+                    }
+                    other => (other, 2),
+                };
+                out.push(b);
+                escaped.push(true);
+                i += adv;
             }
-            *idx += adv;
-            val as u8
-        }
-        other => {
-            *idx += 2;
-            other
+        } else {
+            out.push(s[i]);
+            escaped.push(false);
+            i += 1;
         }
     }
+    (out, escaped)
+}
+
+fn find_closing_delim_unescaped(
+    s: &[u8],
+    escaped: &[bool],
+    start: usize,
+    delim: u8,
+) -> Option<usize> {
+    let mut i = start;
+    while i + 1 < s.len() {
+        if !escaped[i] && s[i] == delim && !escaped[i + 1] && s[i + 1] == b']' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 fn parse_set(
-    s: &[u8],
-    is_set2: bool,
+    raw: &[u8],
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> Result<Vec<SetItem>, i32> {
-    let mut tokens: Vec<(u8, bool)> = Vec::new(); // (byte, is_escaped)
+    let (s, escaped) = unquote_set(raw, program_name, sys);
     let mut items: Vec<SetItem> = Vec::new();
     let mut i = 0usize;
 
-    let unescape_one = |s: &[u8], idx: &mut usize| -> u8 {
-        if s[*idx] == b'\\' {
-            parse_escaped_byte(s, idx)
-        } else {
-            let b = s[*idx];
-            *idx += 1;
-            b
-        }
-    };
-
     while i < s.len() {
-        if s[i] == b'[' {
-            if s.get(i + 1) == Some(&b':') {
-                if let Some(end_rel) = s[i + 2..].windows(2).position(|w| w == b":]") {
-                    let name = &s[i + 2..i + 2 + end_rel];
-                    let cls = match name {
-                        b"alnum" => CharClass::Alnum,
-                        b"alpha" => CharClass::Alpha,
-                        b"blank" => CharClass::Blank,
-                        b"cntrl" => CharClass::Cntrl,
-                        b"digit" => CharClass::Digit,
-                        b"graph" => CharClass::Graph,
-                        b"lower" => CharClass::Lower,
-                        b"print" => CharClass::Print,
-                        b"punct" => CharClass::Punct,
-                        b"space" => CharClass::Space,
-                        b"upper" => CharClass::Upper,
-                        b"xdigit" => CharClass::Xdigit,
-                        _ => {
+        if !escaped[i] && s[i] == b'[' {
+            if i + 2 < s.len() && !escaped[i + 1] && (s[i + 1] == b':' || s[i + 1] == b'=') {
+                let delim = s[i + 1];
+                if let Some(close_delim) = find_closing_delim_unescaped(&s, &escaped, i + 2, delim)
+                {
+                    let inner = &s[i + 2..close_delim];
+                    if inner.is_empty() {
+                        if delim == b':' {
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    program_name,
+                                    None,
+                                    b"missing character class name '[::]'",
+                                ),
+                            );
+                        } else {
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    program_name,
+                                    None,
+                                    b"missing equivalence class character '[==]'",
+                                ),
+                            );
+                        }
+                        return Err(1);
+                    }
+                    if delim == b':' {
+                        let cls_opt = match inner {
+                            b"alnum" => Some(CharClass::Alnum),
+                            b"alpha" => Some(CharClass::Alpha),
+                            b"blank" => Some(CharClass::Blank),
+                            b"cntrl" => Some(CharClass::Cntrl),
+                            b"digit" => Some(CharClass::Digit),
+                            b"graph" => Some(CharClass::Graph),
+                            b"lower" => Some(CharClass::Lower),
+                            b"print" => Some(CharClass::Print),
+                            b"punct" => Some(CharClass::Punct),
+                            b"space" => Some(CharClass::Space),
+                            b"upper" => Some(CharClass::Upper),
+                            b"xdigit" => Some(CharClass::Xdigit),
+                            _ => None,
+                        };
+                        if let Some(cls) = cls_opt {
+                            items.push(SetItem::Class(cls));
+                            i = close_delim + 2;
+                            continue;
+                        }
+                        // Check if `[c*n]` repeat follows (`star_digits_closebracket` in GNU tr.c).
+                        let mut has_repeat = false;
+                        if i + 2 < s.len() && !escaped[i + 2] && s[i + 2] == b'*' {
+                            let mut rk = i + 3;
+                            while rk < s.len() && !escaped[rk] {
+                                if s[rk] == b']' {
+                                    has_repeat = true;
+                                    break;
+                                }
+                                rk += 1;
+                            }
+                        }
+                        if !has_repeat {
                             let mut msg = Vec::from(&b"invalid character class "[..]);
-                            msg.extend_from_slice(&quote_locale(name, locale));
+                            msg.extend_from_slice(&quote_locale(inner, locale));
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             return Err(1);
                         }
-                    };
-                    items.push(SetItem::Class(cls));
-                    i = i + 2 + end_rel + 2;
-                    continue;
-                }
-            } else if s.get(i + 1) == Some(&b'=') {
-                if let Some(end_rel) = s[i + 2..].windows(2).position(|w| w == b"=]") {
-                    let inner = &s[i + 2..i + 2 + end_rel];
-                    if inner.len() == 1 {
-                        items.push(SetItem::Byte(inner[0]));
-                        i = i + 2 + end_rel + 2;
+                    } else if inner.len() == 1 {
+                        items.push(SetItem::Equiv(inner[0]));
+                        i = close_delim + 2;
                         continue;
                     }
                 }
-            } else if i + 2 < s.len() {
-                // Check `[c*]` or `[c*repeat]`
-                let mut k = i + 1;
-                let ch = unescape_one(s, &mut k);
-                if s.get(k) == Some(&b'*') {
-                    if let Some(close_rel) = s[k + 1..].iter().position(|&b| b == b']') {
-                        let rep_s = &s[k + 1..k + 1 + close_rel];
-                        if rep_s.is_empty() {
-                            if !is_set2 {
-                                emit_stderr(
-                                    sys,
-                                    &format_error(
-                                        program_name,
-                                        None,
-                                        b"the [c*] repeat construct may not appear in string1",
-                                    ),
-                                );
-                                return Err(1);
-                            }
-                            items.push(SetItem::RepeatWild(ch));
-                        } else {
-                            let radix = if rep_s.starts_with(b"0") { 8 } else { 10 };
-                            let mut count = 0usize;
-                            for &d in rep_s {
-                                let digit = match d {
-                                    b'0'..=b'9' => d - b'0',
-                                    _ => {
-                                        let mut msg = Vec::from(&b"invalid repeat count "[..]);
-                                        msg.extend_from_slice(&quote_locale(rep_s, locale));
-                                        msg.extend_from_slice(b" in [c*n] construct");
-                                        emit_stderr(sys, &format_error(program_name, None, &msg));
-                                        return Err(1);
-                                    }
-                                };
-                                if usize::from(digit) >= radix {
+            }
+
+            // Try `[c*]` or `[c*n]` bracketed repeat construct (requires unescaped `*`, unescaped digits/], no escaped bytes in `[c*n]`).
+            if i + 2 < s.len() && !escaped[i + 2] && s[i + 2] == b'*' {
+                let ch = s[i + 1];
+                let mut k = i + 3;
+                let mut close_idx: Option<usize> = None;
+                while k < s.len() && !escaped[k] {
+                    if s[k] == b']' {
+                        close_idx = Some(k);
+                        break;
+                    }
+                    k += 1;
+                }
+                if let Some(cidx) = close_idx {
+                    let rep_s = &s[i + 3..cidx];
+                    if rep_s.is_empty() {
+                        items.push(SetItem::RepeatWild(ch));
+                    } else {
+                        let radix = if rep_s[0] == b'0' { 8 } else { 10 };
+                        let mut count = 0usize;
+                        for &d in rep_s {
+                            let digit = match d {
+                                b'0'..=b'9' => d - b'0',
+                                _ => {
                                     let mut msg = Vec::from(&b"invalid repeat count "[..]);
                                     msg.extend_from_slice(&quote_locale(rep_s, locale));
                                     msg.extend_from_slice(b" in [c*n] construct");
                                     emit_stderr(sys, &format_error(program_name, None, &msg));
                                     return Err(1);
                                 }
-                                count = count.saturating_mul(radix).saturating_add(usize::from(digit));
+                            };
+                            if usize::from(digit) >= radix {
+                                let mut msg = Vec::from(&b"invalid repeat count "[..]);
+                                msg.extend_from_slice(&quote_locale(rep_s, locale));
+                                msg.extend_from_slice(b" in [c*n] construct");
+                                emit_stderr(sys, &format_error(program_name, None, &msg));
+                                return Err(1);
                             }
-                            if count == 0 {
-                                if !is_set2 {
-                                    emit_stderr(
-                                        sys,
-                                        &format_error(
-                                            program_name,
-                                            None,
-                                            b"the [c*] repeat construct may not appear in string1",
-                                        ),
-                                    );
-                                    return Err(1);
-                                }
-                                items.push(SetItem::RepeatWild(ch));
-                            } else {
-                                for _ in 0..count {
-                                    items.push(SetItem::Byte(ch));
-                                }
+                            count = count.saturating_mul(radix).saturating_add(usize::from(digit));
+                        }
+                        if count == 0 {
+                            items.push(SetItem::RepeatWild(ch));
+                        } else {
+                            for _ in 0..count {
+                                items.push(SetItem::Byte(ch));
                             }
                         }
-                        i = k + 1 + close_rel + 1;
-                        continue;
                     }
+                    i = cidx + 1;
+                    continue;
                 }
             }
         }
-        let b = unescape_one(s, &mut i);
-        // Check range b1-b2
-        if i + 1 < s.len() && s[i] == b'-' {
-            i += 1;
-            let b2 = unescape_one(s, &mut i);
+
+        let b = s[i];
+        if i + 2 < s.len() && !escaped[i + 1] && s[i + 1] == b'-' {
+            let b2 = s[i + 2];
             if b > b2 {
                 emit_stderr(
                     sys,
@@ -322,20 +369,110 @@ fn parse_set(
             for x in b..=b2 {
                 items.push(SetItem::Byte(x));
             }
+            i += 3;
             continue;
         }
         items.push(SetItem::Byte(b));
-        tokens.push((b, false));
+        i += 1;
     }
-    let _ = tokens;
+
     Ok(items)
+}
+
+fn item_bytes_len(item: SetItem, locale: LocaleKind) -> usize {
+    match item {
+        SetItem::Byte(_) | SetItem::Equiv(_) => 1,
+        SetItem::Class(cls) => (0u8..=255).filter(|&b| in_class(b, cls, locale)).count(),
+        SetItem::RepeatWild(_) => 0,
+    }
+}
+
+fn validate_case_classes(
+    s1: &[SetItem],
+    s2: &[SetItem],
+    locale: LocaleKind,
+    program_name: &[u8],
+    sys: &mut dyn Sys,
+) -> Result<(), i32> {
+    let expand_steps = |items: &[SetItem]| -> Vec<(bool, Option<CharClass>)> {
+        let mut steps = Vec::new();
+        for &item in items {
+            match item {
+                SetItem::Byte(_) | SetItem::Equiv(_) => steps.push((true, None)),
+                SetItem::RepeatWild(_) => {}
+                SetItem::Class(cls) => {
+                    let ul = if matches!(cls, CharClass::Lower | CharClass::Upper) {
+                        Some(cls)
+                    } else {
+                        None
+                    };
+                    let n = item_bytes_len(item, locale);
+                    for k in 0..n {
+                        steps.push((k == 0, ul));
+                    }
+                }
+            }
+        }
+        steps
+    };
+    let st1 = expand_steps(s1);
+    let st2 = expand_steps(s2);
+    let mut i1 = 0usize;
+    let mut i2 = 0usize;
+    while i1 < st1.len() && i2 < st2.len() {
+        let (new1, c1) = st1[i1];
+        let (new2, c2) = st2[i2];
+        if new2 && c2.is_some() && !(new1 && c1.is_some()) {
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"misaligned [:upper:] and/or [:lower:] construct",
+                ),
+            );
+            return Err(1);
+        }
+        if c2.is_some() {
+            let n1 = item_bytes_len(SetItem::Class(c1.unwrap()), locale);
+            let n2 = item_bytes_len(SetItem::Class(c2.unwrap()), locale);
+            i1 += n1;
+            i2 += n2;
+        } else {
+            i1 += 1;
+            i2 += 1;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_s2_wildcards(items: &[SetItem], s1_len: usize, locale: LocaleKind) -> Vec<SetItem> {
+    let fixed_len: usize = items.iter().map(|&it| item_bytes_len(it, locale)).sum();
+    let wild_fill = s1_len.saturating_sub(fixed_len);
+    let mut out = Vec::with_capacity(items.len() + wild_fill);
+    let mut used_wild = false;
+    for &it in items {
+        match it {
+            SetItem::RepeatWild(ch) if !used_wild => {
+                used_wild = true;
+                for _ in 0..wild_fill {
+                    out.push(SetItem::Byte(ch));
+                }
+            }
+            SetItem::RepeatWild(_) => {}
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn expand_membership(items: &[SetItem], complement: bool, locale: LocaleKind) -> [bool; 256] {
     let mut set = [false; 256];
     for item in items {
         match *item {
-            SetItem::Byte(b) | SetItem::RepeatWild(b) => set[usize::from(b)] = true,
+            SetItem::Byte(b) | SetItem::Equiv(b) | SetItem::RepeatWild(b) => {
+                set[usize::from(b)] = true
+            }
             SetItem::Class(cls) => {
                 for b in 0u8..=255 {
                     if in_class(b, cls, locale) {
@@ -359,7 +496,7 @@ fn expand_to_bytes(items: &[SetItem], target_len: Option<usize>, locale: LocaleK
     let mut out = Vec::new();
     for item in items {
         match *item {
-            SetItem::Byte(b) => out.push(b),
+            SetItem::Byte(b) | SetItem::Equiv(b) => out.push(b),
             SetItem::Class(cls) => {
                 for b in 0u8..=255 {
                     if in_class(b, cls, locale) {
@@ -474,18 +611,147 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let set_locale = if c_locale { LocaleKind::Posix } else { locale };
 
-    let s1 = match parse_set(parsed.operands[0], false, program_name, set_locale, sys) {
+    let s1 = match parse_set(parsed.operands[0], program_name, set_locale, sys) {
         Ok(v) => v,
         Err(c) => return c,
     };
-    let s2 = if parsed.operands.len() == 2 {
-        match parse_set(parsed.operands[1], true, program_name, set_locale, sys) {
+    let mut s2_opt = if parsed.operands.len() == 2 {
+        match parse_set(parsed.operands[1], program_name, set_locale, sys) {
             Ok(v) => Some(v),
             Err(c) => return c,
         }
     } else {
         None
     };
+
+    if s1.iter().any(|it| matches!(it, SetItem::RepeatWild(_))) {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"the [c*] repeat construct may not appear in string1",
+            ),
+        );
+        return 1;
+    }
+
+    let translating = !delete && s2_opt.is_some();
+    if let Some(ref mut s2) = s2_opt {
+        let indef_count = s2
+            .iter()
+            .filter(|it| matches!(it, SetItem::RepeatWild(_)))
+            .count();
+        if indef_count > 1 {
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"only one [c*] repeat construct may appear in string2",
+                ),
+            );
+            return 1;
+        }
+        if !translating {
+            if indef_count > 0 {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"the [c*] construct may appear in string2 only when translating",
+                    ),
+                );
+                return 1;
+            }
+        } else {
+            if s2.iter().any(|it| matches!(it, SetItem::Equiv(_))) {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"[=c=] expressions may not appear in string2 when translating",
+                    ),
+                );
+                return 1;
+            }
+            if s2.iter().any(|it| {
+                matches!(it, SetItem::Class(cls) if !matches!(cls, CharClass::Upper | CharClass::Lower))
+            }) {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"when translating, the only character classes that may appear in\nstring2 are 'upper' and 'lower'",
+                    ),
+                );
+                return 1;
+            }
+
+            let s1_eff_len = if complement {
+                let in_s1 = expand_membership(&s1, false, set_locale);
+                in_s1.iter().filter(|&&present| !present).count()
+            } else {
+                s1.iter().map(|&it| item_bytes_len(it, set_locale)).sum()
+            };
+            *s2 = resolve_s2_wildcards(s2, s1_eff_len, set_locale);
+
+            let s2_has_class = s2.iter().any(|it| matches!(it, SetItem::Class(_)));
+            if !complement && s2_has_class {
+                if let Err(c) = validate_case_classes(&s1, s2, set_locale, program_name, sys) {
+                    return c;
+                }
+            }
+
+            let target = if truncate_set1 { None } else { Some(s1_eff_len) };
+            let s2_len: usize = s2.iter().map(|&it| item_bytes_len(it, set_locale)).sum();
+            if s1_eff_len > s2_len && !truncate_set1 {
+                if s2.is_empty() {
+                    emit_stderr(
+                        sys,
+                        &format_error(
+                            program_name,
+                            None,
+                            b"when not truncating set1, string2 must be non-empty",
+                        ),
+                    );
+                    return 1;
+                }
+                if matches!(s2.last(), Some(SetItem::Class(_))) {
+                    emit_stderr(
+                        sys,
+                        &format_error(
+                            program_name,
+                            None,
+                            b"when translating with string1 longer than string2,\nthe latter string must not end with a character class",
+                        ),
+                    );
+                    return 1;
+                }
+            }
+
+            let s1_has_class = s1.iter().any(|it| matches!(it, SetItem::Class(_)));
+            if complement && s1_has_class {
+                let b2 = expand_to_bytes(s2, target, set_locale);
+                let homogeneous = b2.first().is_none_or(|&f| b2.iter().all(|&b| b == f));
+                if !(b2.len() == s1_eff_len && homogeneous) {
+                    emit_stderr(
+                        sys,
+                        &format_error(
+                            program_name,
+                            None,
+                            b"when translating with complemented character classes,\nstring2 must map all characters in the domain to one",
+                        ),
+                    );
+                    return 1;
+                }
+            }
+        }
+    }
+    let s2 = s2_opt.as_deref();
 
     enum TrAction {
         SqueezeOnly([bool; 256]),
@@ -525,30 +791,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 _ => {
                     let b1 = expand_to_bytes(&s1, None, set_locale);
-                    let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
-                    let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
+                    let target = if truncate_set1 { None } else { Some(b1.len()) };
+                    let b2 = expand_to_bytes(s2, target, set_locale);
+                    let limit = b1.len().min(b2.len());
                     for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
                         xlate[usize::from(src)] = dst;
                     }
                 }
             }
-        } else if complement {
-            let in_s1 = expand_membership(&s1, false, set_locale);
-            let mut b1 = Vec::new();
-            for b in 0u8..=255 {
-                if !in_s1[usize::from(b)] {
-                    b1.push(b);
-                }
-            }
-            let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
-            let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
-            for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
-                xlate[usize::from(src)] = dst;
-            }
         } else {
-            let b1 = expand_to_bytes(&s1, None, set_locale);
-            let b2 = expand_to_bytes(s2, Some(b1.len()), set_locale);
-            let limit = if truncate_set1 { b1.len().min(b2.len()) } else { b1.len() };
+            let b1 = if complement {
+                let in_s1 = expand_membership(&s1, false, set_locale);
+                (0u8..=255).filter(|&b| !in_s1[usize::from(b)]).collect()
+            } else {
+                expand_to_bytes(&s1, None, set_locale)
+            };
+            let target = if truncate_set1 { None } else { Some(b1.len()) };
+            let b2 = expand_to_bytes(s2, target, set_locale);
+            let limit = b1.len().min(b2.len());
             for (&src, &dst) in b1[..limit].iter().zip(b2.iter()) {
                 xlate[usize::from(src)] = dst;
             }

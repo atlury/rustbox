@@ -17,6 +17,76 @@ use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
 };
 
+fn count_wc_fd(
+    fd: i32,
+    is_stdin: bool,
+    only_bytes: bool,
+    locale: LocaleKind,
+    posix: bool,
+    print_linelen: bool,
+    sys: &mut dyn Sys,
+) -> Result<WcCounts, i32> {
+    if only_bytes {
+        let mut bytes: u64 = 0;
+        let mut skip_read = false;
+        if let Ok(st) = sys.fstat_fd(fd) {
+            if (st.mode & 0o170000) == 0o100000 && st.size >= 0 {
+                if let Ok(cur) = sys.lseek_cur(fd) {
+                    let end_pos = st.size;
+                    let page_size: i64 = 4096;
+                    if end_pos % page_size != 0 {
+                        bytes = if end_pos < cur { 0 } else { (end_pos - cur) as u64 };
+                        if bytes == 0 || sys.lseek_set(fd, cur + bytes as i64).is_ok() {
+                            skip_read = true;
+                        } else {
+                            bytes = 0;
+                        }
+                    } else {
+                        let blk = st.blksize.clamp(512, 131_072);
+                        let hi_pos = end_pos - (end_pos % (blk + 1));
+                        if cur >= 0 && cur < hi_pos && sys.lseek_set(fd, hi_pos).is_ok() {
+                            bytes = (hi_pos - cur) as u64;
+                        }
+                    }
+                }
+            }
+        }
+        if !skip_read {
+            let mut buf = [0u8; 32768];
+            loop {
+                let n = if is_stdin {
+                    sys.read_stdin(&mut buf)?
+                } else {
+                    sys.read_fd(fd, &mut buf)?
+                };
+                if n == 0 {
+                    break;
+                }
+                bytes = bytes.saturating_add(n as u64);
+            }
+        }
+        return Ok(WcCounts {
+            bytes,
+            ..WcCounts::default()
+        });
+    }
+
+    let mut data = Vec::new();
+    let mut buf = [0u8; 32768];
+    loop {
+        let n = if is_stdin {
+            sys.read_stdin(&mut buf)?
+        } else {
+            sys.read_fd(fd, &mut buf)?
+        };
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    Ok(count_wc_slice(&data, locale, posix, print_linelen))
+}
+
 const DEBUG_VAL: i32 = 256;
 const FILES0_FROM_VAL: i32 = 257;
 const TOTAL_VAL: i32 = 258;
@@ -357,6 +427,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut total = WcCounts::default();
     let mut out = Vec::new();
 
+    let only_bytes = print_bytes && !print_chars && !print_lines && !print_linelen && !print_words;
+
     for t in &targets {
         if let Some(p) = t {
             if p.is_empty() {
@@ -365,14 +437,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         }
-        let data_res = match t {
-            None => read_input_or_stdin(b"-", sys),
-            Some(path) if path.as_slice() == b"-" => read_input_or_stdin(b"-", sys),
-            Some(path) => sys.read_file(path),
+        let is_stdin = matches!(t, None) || t.as_deref() == Some(b"-".as_slice());
+        let data_res = if is_stdin {
+            count_wc_fd(0, true, only_bytes, locale, posix, print_linelen, sys)
+        } else {
+            let path = t.as_deref().unwrap();
+            match sys.open_file_read(path) {
+                Ok(fd) => {
+                    let res = count_wc_fd(fd, false, only_bytes, locale, posix, print_linelen, sys);
+                    let _ = sys.close_fd(fd);
+                    res
+                }
+                Err(e) => Err(e),
+            }
         };
         match data_res {
-            Ok(buf) => {
-                let c = count_wc_slice(&buf, locale, posix, print_linelen);
+            Ok(c) => {
                 total.lines = total.lines.saturating_add(c.lines);
                 total.words = total.words.saturating_add(c.words);
                 total.chars = total.chars.saturating_add(c.chars);
