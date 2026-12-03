@@ -9,7 +9,10 @@ use crate::mcel::decode_utf8_char;
 pub enum QuotingStyle {
     Literal,
     C,
+    CMaybe,
+    Escape,
     Locale,
+    Clocale,
     Shell,
     ShellAlways,
     ShellEscape,
@@ -24,8 +27,11 @@ pub fn parse_quoting_style(val: &[u8]) -> Option<QuotingStyle> {
         b"shell-always" => Some(QuotingStyle::ShellAlways),
         b"shell-escape" => Some(QuotingStyle::ShellEscape),
         b"shell-escape-always" => Some(QuotingStyle::ShellEscapeAlways),
-        b"c" | b"c-maybe" => Some(QuotingStyle::C),
+        b"c" => Some(QuotingStyle::C),
+        b"c-maybe" => Some(QuotingStyle::CMaybe),
+        b"escape" => Some(QuotingStyle::Escape),
         b"locale" => Some(QuotingStyle::Locale),
+        b"clocale" => Some(QuotingStyle::Clocale),
         _ => None,
     }
 }
@@ -105,15 +111,26 @@ fn is_simple_unquoted_byte(b: u8) -> bool {
 }
 
 pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> Vec<u8> {
+    quote_with_options(arg, style, locale, b"").0
+}
+
+/// Quote `arg` like gnulib `quotearg_buffer_restyled`, returning `(quoted_bytes, has_outer_quotes)`.
+pub fn quote_with_options(
+    arg: &[u8],
+    style: QuotingStyle,
+    locale: LocaleKind,
+    extra_quoted: &[u8],
+) -> (Vec<u8>, bool) {
     if style == QuotingStyle::Literal {
-        return arg.to_vec();
+        return (arg.to_vec(), false);
     }
 
     let mut effective_style = style;
     let mut elide_outer_quotes = matches!(
         style,
-        QuotingStyle::Shell | QuotingStyle::ShellEscape
+        QuotingStyle::Shell | QuotingStyle::ShellEscape | QuotingStyle::CMaybe
     );
+    let mut active_extra = extra_quoted;
 
     loop {
         let mut out = Vec::with_capacity(arg.len() + 8);
@@ -122,16 +139,22 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
         let quote_right: &[u8];
 
         match effective_style {
-            QuotingStyle::C => {
+            QuotingStyle::C | QuotingStyle::CMaybe => {
                 if !elide_outer_quotes {
                     out.push(b'"');
                 }
                 backslash_escapes = true;
                 quote_right = b"\"";
             }
-            QuotingStyle::Locale => {
+            QuotingStyle::Escape => {
+                backslash_escapes = true;
+                quote_right = b"";
+            }
+            QuotingStyle::Locale | QuotingStyle::Clocale => {
                 let (lq, rq): (&[u8], &[u8]) = if locale == LocaleKind::Utf8 {
                     ("\u{2018}".as_bytes(), "\u{2019}".as_bytes())
+                } else if effective_style == QuotingStyle::Clocale {
+                    (b"\"", b"\"")
                 } else {
                     (b"'", b"'")
                 };
@@ -150,15 +173,13 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
             }
             QuotingStyle::ShellEscape | QuotingStyle::ShellEscapeAlways => {
                 is_shell_always = true;
+                backslash_escapes = true;
                 if !elide_outer_quotes {
-                    backslash_escapes = true;
                     out.push(b'\'');
-                } else {
-                    backslash_escapes = true;
                 }
                 quote_right = b"'";
             }
-            QuotingStyle::Literal => return arg.to_vec(),
+            QuotingStyle::Literal => return (arg.to_vec(), false),
         }
 
         let mut pending_shell_escape_end = false;
@@ -274,11 +295,11 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
                             force_outer = true;
                             break;
                         }
-                    } else if !(backslash_escapes && elide_outer_quotes && !quote_right.is_empty())
-                    {
-                        if backslash_escapes {
-                            do_escape = true;
-                        }
+                    } else if backslash_escapes && elide_outer_quotes && !quote_right.is_empty() {
+                        force_outer = true;
+                        break;
+                    } else if backslash_escapes {
+                        do_escape = true;
                     }
                 }
                 b'{' | b'}' => {
@@ -378,6 +399,14 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
                 }
             }
 
+            if !do_escape
+                && !is_right_quote
+                && ((backslash_escapes && !is_shell_always) || elide_outer_quotes)
+                && active_extra.contains(&c)
+            {
+                do_escape = true;
+            }
+
             if !handled_multi && (do_escape || is_right_quote) {
                 if elide_outer_quotes {
                     force_outer = true;
@@ -409,6 +438,7 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
 
         if force_outer {
             elide_outer_quotes = false;
+            active_extra = b"";
             continue;
         }
 
@@ -418,15 +448,17 @@ pub fn quote_with_style(arg: &[u8], style: QuotingStyle, locale: LocaleKind) -> 
             && all_c_and_shell_quote_compat
         {
             effective_style = QuotingStyle::C;
+            active_extra = b"";
             continue;
         }
 
+        let has_outer_quotes = !quote_right.is_empty() && !elide_outer_quotes;
         if pending_shell_escape_end {
             out.extend_from_slice(b"'");
-        } else if !quote_right.is_empty() && !elide_outer_quotes {
+        } else if has_outer_quotes {
             out.extend_from_slice(quote_right);
         }
-        return out;
+        return (out, has_outer_quotes || pending_shell_escape_end);
     }
 }
 

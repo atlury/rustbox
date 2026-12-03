@@ -148,6 +148,7 @@ const AT_REMOVEDIR: usize = 0x200;
 const AT_EACCESS: usize = 0x200;
 const AT_SYMLINK_FOLLOW: usize = 0x400;
 const AT_EMPTY_PATH: usize = 0x1000;
+const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
 const O_RDONLY: usize = 0;
 const O_WRONLY: usize = 1;
@@ -500,26 +501,97 @@ fn decode_file_stat(st: &[u8; 144]) -> FileStat {
     }
 }
 
-fn fill_btime(fs: &mut FileStat, dirfd: isize, c_path_ptr: usize, flags: usize) {
+fn gnu_dev_makedev(major: u32, minor: u32) -> u64 {
+    let maj = u64::from(major);
+    let min = u64::from(minor);
+    (min & 0xff)
+        | ((maj & 0xfff) << 8)
+        | ((min & !0xff) << 12)
+        | ((maj & !0xfff) << 32)
+}
+
+fn decode_statx(stx: &[u8; 256]) -> FileStat {
+    let mask = u32::from_le_bytes(stx[0..4].try_into().unwrap());
+    let blksize = i64::from(u32::from_le_bytes(stx[4..8].try_into().unwrap()));
+    let nlink = u64::from(u32::from_le_bytes(stx[16..20].try_into().unwrap()));
+    let uid = u32::from_le_bytes(stx[20..24].try_into().unwrap());
+    let gid = u32::from_le_bytes(stx[24..28].try_into().unwrap());
+    let mode = u32::from(u16::from_le_bytes(stx[28..30].try_into().unwrap()));
+    let ino = u64::from_le_bytes(stx[32..40].try_into().unwrap());
+    let size = i64::from_le_bytes(stx[40..48].try_into().unwrap());
+    let blocks_512 = i64::from_le_bytes(stx[48..56].try_into().unwrap());
+    let atime_sec = i64::from_le_bytes(stx[64..72].try_into().unwrap());
+    let atime_nsec = i64::from(u32::from_le_bytes(stx[72..76].try_into().unwrap()));
+    let (btime_sec, btime_nsec) = if (mask & (STATX_BTIME as u32)) != 0 {
+        (
+            Some(i64::from_le_bytes(stx[80..88].try_into().unwrap())),
+            i64::from(u32::from_le_bytes(stx[88..92].try_into().unwrap())),
+        )
+    } else {
+        (None, 0)
+    };
+    let ctime_sec = i64::from_le_bytes(stx[96..104].try_into().unwrap());
+    let ctime_nsec = i64::from(u32::from_le_bytes(stx[104..108].try_into().unwrap()));
+    let mtime_sec = i64::from_le_bytes(stx[112..120].try_into().unwrap());
+    let mtime_nsec = i64::from(u32::from_le_bytes(stx[120..124].try_into().unwrap()));
+    let rdev_maj = u32::from_le_bytes(stx[128..132].try_into().unwrap());
+    let rdev_min = u32::from_le_bytes(stx[132..136].try_into().unwrap());
+    let dev_maj = u32::from_le_bytes(stx[136..140].try_into().unwrap());
+    let dev_min = u32::from_le_bytes(stx[140..144].try_into().unwrap());
+    FileStat {
+        dev: gnu_dev_makedev(dev_maj, dev_min),
+        ino,
+        nlink,
+        mode,
+        uid,
+        gid,
+        rdev: gnu_dev_makedev(rdev_maj, rdev_min),
+        size,
+        blksize,
+        blocks_512,
+        atime_sec,
+        atime_nsec,
+        mtime_sec,
+        mtime_nsec,
+        ctime_sec,
+        ctime_nsec,
+        btime_sec,
+        btime_nsec,
+    }
+}
+
+fn stat_at_single(dirfd: isize, c_path_ptr: usize, follow_symlinks: bool) -> Result<FileStat, i32> {
+    let flags = if follow_symlinks {
+        0
+    } else {
+        AT_SYMLINK_NOFOLLOW
+    };
     let mut stx = [0u8; 256];
-    if cvt(unsafe {
+    match cvt(unsafe {
         syscall5(
             SYS_STATX,
             dirfd as usize,
             c_path_ptr,
             flags,
-            STATX_BTIME,
+            STATX_BASIC_STATS | STATX_BTIME,
             stx.as_mut_ptr() as usize,
         )
-    })
-    .is_ok()
-    {
-        let mask = u32::from_le_bytes(stx[0..4].try_into().unwrap());
-        if (mask & (STATX_BTIME as u32)) != 0 {
-            fs.btime_sec = Some(i64::from_le_bytes(stx[80..88].try_into().unwrap()));
-            fs.btime_nsec = i64::from(u32::from_le_bytes(stx[88..92].try_into().unwrap()));
-        }
+    }) {
+        Ok(_) => return Ok(decode_statx(&stx)),
+        Err(ENOSYS) => {}
+        Err(e) => return Err(e),
     }
+    let mut st = [0u8; 144];
+    cvt(unsafe {
+        syscall4(
+            SYS_NEWFSTATAT,
+            dirfd as usize,
+            c_path_ptr,
+            st.as_mut_ptr() as usize,
+            flags,
+        )
+    })?;
+    Ok(decode_file_stat(&st))
 }
 
 fn read_from_fd(fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
@@ -1071,6 +1143,7 @@ fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         let n = match res {
             Ok(0) => break,
             Ok(n) => n,
+            Err(ENOENT) => break,
             Err(e) => return Err(e),
         };
         let mut off = 0usize;
@@ -1523,24 +1596,7 @@ impl Sys for LinuxX86_64Sys {
 
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let c_path = to_c_path(path)?;
-        let mut st = [0u8; 144];
-        let flags = if follow_symlinks {
-            0
-        } else {
-            AT_SYMLINK_NOFOLLOW
-        };
-        cvt(unsafe {
-            syscall4(
-                SYS_NEWFSTATAT,
-                AT_FDCWD as usize,
-                c_path.as_ptr() as usize,
-                st.as_mut_ptr() as usize,
-                flags,
-            )
-        })?;
-        let mut out = decode_file_stat(&st);
-        fill_btime(&mut out, AT_FDCWD, c_path.as_ptr() as usize, flags);
-        Ok(out)
+        stat_at_single(AT_FDCWD, c_path.as_ptr() as usize, follow_symlinks)
     }
 
     fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32> {
@@ -1657,11 +1713,24 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
+        let mut stx = [0u8; 256];
+        match cvt(unsafe {
+            syscall5(
+                SYS_STATX,
+                fd as isize as usize,
+                b"\0".as_ptr() as usize,
+                AT_EMPTY_PATH,
+                STATX_BASIC_STATS | STATX_BTIME,
+                stx.as_mut_ptr() as usize,
+            )
+        }) {
+            Ok(_) => return Ok(decode_statx(&stx)),
+            Err(ENOSYS) => {}
+            Err(e) => return Err(e),
+        }
         let mut st = [0u8; 144];
         cvt(unsafe { syscall2(SYS_FSTAT, fd as isize as usize, st.as_mut_ptr() as usize) })?;
-        let mut out = decode_file_stat(&st);
-        fill_btime(&mut out, fd as isize, b"\0".as_ptr() as usize, AT_EMPTY_PATH);
-        Ok(out)
+        Ok(decode_file_stat(&st))
     }
 
     fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
@@ -2942,24 +3011,7 @@ impl Sys for LinuxX86_64Sys {
 
     fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let c_name = to_c_path(name)?;
-        let mut st = [0u8; 144];
-        let flags = if follow_symlinks {
-            0
-        } else {
-            AT_SYMLINK_NOFOLLOW
-        };
-        cvt(unsafe {
-            syscall4(
-                SYS_NEWFSTATAT,
-                dirfd as isize as usize,
-                c_name.as_ptr() as usize,
-                st.as_mut_ptr() as usize,
-                flags,
-            )
-        })?;
-        let mut out = decode_file_stat(&st);
-        fill_btime(&mut out, dirfd as isize, c_name.as_ptr() as usize, flags);
-        Ok(out)
+        stat_at_single(dirfd as isize, c_name.as_ptr() as usize, follow_symlinks)
     }
 
     fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {

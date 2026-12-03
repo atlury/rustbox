@@ -900,7 +900,7 @@ fn verrevcmp(s1: &[u8], s2: &[u8]) -> Ordering {
     Ordering::Equal
 }
 
-fn filevercmp(a: &[u8], b: &[u8]) -> Ordering {
+pub(crate) fn filevercmp(a: &[u8], b: &[u8]) -> Ordering {
     if a.is_empty() {
         return if b.is_empty() { Ordering::Equal } else { Ordering::Less };
     }
