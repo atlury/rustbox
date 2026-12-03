@@ -362,6 +362,35 @@ pub trait Sys {
         ignore_sigs: &[i32],
         block_sigs: &[i32],
     ) -> i32;
+    fn env_raw_entries(&self) -> Vec<Vec<u8>> {
+        self.env_vars()
+            .into_iter()
+            .map(|(k, v)| {
+                let mut item = Vec::with_capacity(k.len() + 1 + v.len());
+                item.extend_from_slice(&k);
+                item.push(b'=');
+                item.extend_from_slice(&v);
+                item
+            })
+            .collect()
+    }
+    fn execvp_raw_env(&mut self, file: &[u8], argv: &[&[u8]], env_raw: &[&[u8]]) -> i32 {
+        let mut pairs: Vec<(&[u8], &[u8])> = Vec::with_capacity(env_raw.len());
+        for &entry in env_raw {
+            if let Some(eq) = entry.iter().position(|&b| b == b'=') {
+                pairs.push((&entry[..eq], &entry[eq + 1..]));
+            }
+        }
+        self.execvp_env_full(file, argv, &pairs, &[], &[], &[])
+    }
+    fn env_apply_signals(
+        &mut self,
+        _actions: &[(i32, u8)],
+        _block_sigs: &[i32],
+        _unblock_sigs: &[i32],
+    ) -> Result<Vec<(i32, bool, bool)>, (i32, i32, bool)> {
+        Ok(Vec::new())
+    }
     fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32>;
     fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32>;
     fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32>;

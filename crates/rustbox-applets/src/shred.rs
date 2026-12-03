@@ -14,7 +14,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_core::randint::RandintState;
-use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
+use rustbox_core::size::{SizeError, parse_unsigned_with_radix_and_suffix};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -693,11 +693,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 x if x == b's' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    match parse_unsigned_with_suffix(raw, b"cbBkKMGTPEZYRQ", true) {
+                    match parse_unsigned_with_radix_and_suffix(raw, 0, b"cbBkKMGTPEZYRQ", true, false) {
                         Ok(v) if v <= (i64::MAX as u128) => size = Some(v as u64),
                         Ok(_) | Err(SizeError::Overflow) | Err(SizeError::Invalid) => {
-                            let mut msg = quote_locale(raw, locale);
-                            msg.extend_from_slice(b": invalid file size");
+                            let mut msg = Vec::from(&b"invalid file size: "[..]);
+                            msg.extend_from_slice(&quote_locale(raw, locale));
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             return 1;
                         }

@@ -58,6 +58,17 @@ pub fn parse_unsigned_with_suffix_gnu(
     radix_zero_suffix: bool,
     allow_implicit_one: bool,
 ) -> Result<u128, SizeError> {
+    parse_unsigned_with_radix_and_suffix(bytes, 10, valid_suffixes, radix_zero_suffix, allow_implicit_one)
+}
+
+/// Like `parse_unsigned_with_suffix_gnu`, with configurable numeric `base` (`0` = C auto-detect decimal/octal/hex).
+pub fn parse_unsigned_with_radix_and_suffix(
+    bytes: &[u8],
+    radix: u32,
+    valid_suffixes: &[u8],
+    radix_zero_suffix: bool,
+    allow_implicit_one: bool,
+) -> Result<u128, SizeError> {
     let mut i = 0usize;
     while i < bytes.len() && bytes[i].is_ascii_whitespace() {
         i += 1;
@@ -71,25 +82,51 @@ pub fn parse_unsigned_with_suffix_gnu(
         return Err(SizeError::Invalid);
     }
 
+    let (base, digits_slice): (u128, &[u8]) = if radix == 0 {
+        if (rest.starts_with(b"0x") || rest.starts_with(b"0X"))
+            && rest.get(2).is_some_and(|b| b.is_ascii_hexdigit())
+        {
+            (16, &rest[2..])
+        } else if rest.starts_with(b"0") {
+            (8, rest)
+        } else {
+            (10, rest)
+        }
+    } else {
+        (u128::from(radix), rest)
+    };
+
+    let digit_val = |b: u8, b_base: u128| -> Option<u128> {
+        let v = match b {
+            b'0'..=b'9' => u128::from(b - b'0'),
+            b'a'..=b'f' if b_base == 16 => u128::from(b - b'a' + 10),
+            b'A'..=b'F' if b_base == 16 => u128::from(b - b'A' + 10),
+            _ => return None,
+        };
+        if v < b_base { Some(v) } else { None }
+    };
+
     let mut idx = 0usize;
     let mut overflow = false;
     let mut val: u128 = 0;
-    if !rest[0].is_ascii_digit() {
-        if !(allow_implicit_one && valid_suffixes.contains(&rest[0]) && rest[0] != b'0') {
+    if digit_val(digits_slice[0], base).is_none() {
+        if !(allow_implicit_one && valid_suffixes.contains(&digits_slice[0]) && digits_slice[0] != b'0') {
             return Err(SizeError::Invalid);
         }
         val = 1;
     }
-    while idx < rest.len() && rest[idx].is_ascii_digit() {
-        let d = u128::from(rest[idx] - b'0');
-        match val.checked_mul(10).and_then(|v| v.checked_add(d)) {
+    while idx < digits_slice.len() {
+        let Some(d) = digit_val(digits_slice[idx], base) else {
+            break;
+        };
+        match val.checked_mul(base).and_then(|v| v.checked_add(d)) {
             Some(next) => val = next,
             None => overflow = true,
         }
         idx += 1;
     }
 
-    let tail = &rest[idx..];
+    let tail = &digits_slice[idx..];
     if tail.is_empty() {
         return if overflow {
             Err(SizeError::Overflow)

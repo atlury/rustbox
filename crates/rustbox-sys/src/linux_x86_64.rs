@@ -562,23 +562,14 @@ fn move_fd_above_stdio(fd: i32) -> i32 {
 
 pub struct LinuxX86_64Sys;
 
-fn execve_with_env_pairs(
+fn execve_with_raw_cstrs(
     file: &[u8],
     argv: &[&[u8]],
-    env_pairs: Vec<(Vec<u8>, Vec<u8>)>,
+    env_cstrs: Vec<Vec<u8>>,
     path_lookup: Vec<u8>,
 ) -> i32 {
     if file.is_empty() || file.contains(&0) {
         return ENOENT;
-    }
-    let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_pairs.len());
-    for (kb, vb) in env_pairs {
-        let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
-        item.extend_from_slice(&kb);
-        item.push(b'=');
-        item.extend_from_slice(&vb);
-        item.push(0);
-        env_cstrs.push(item);
     }
     let mut env_ptrs: Vec<*const u8> = env_cstrs.iter().map(|s| s.as_ptr()).collect();
     env_ptrs.push(core::ptr::null());
@@ -650,6 +641,24 @@ fn execve_with_env_pairs(
         }
     }
     if seen_eacces { EACCES } else { last_err }
+}
+
+fn execve_with_env_pairs(
+    file: &[u8],
+    argv: &[&[u8]],
+    env_pairs: Vec<(Vec<u8>, Vec<u8>)>,
+    path_lookup: Vec<u8>,
+) -> i32 {
+    let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_pairs.len());
+    for (kb, vb) in env_pairs {
+        let mut item = Vec::with_capacity(kb.len() + 1 + vb.len() + 1);
+        item.extend_from_slice(&kb);
+        item.push(b'=');
+        item.extend_from_slice(&vb);
+        item.push(0);
+        env_cstrs.push(item);
+    }
+    execve_with_raw_cstrs(file, argv, env_cstrs, path_lookup)
 }
 
 #[repr(C)]
@@ -1092,6 +1101,24 @@ impl Sys for LinuxX86_64Sys {
         {
             std::env::vars_os()
                 .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+                .collect()
+        }
+    }
+
+    fn env_raw_entries(&self) -> Vec<Vec<u8>> {
+        #[cfg(feature = "freestanding")]
+        {
+            crate::freestanding::boot_raw_env_entries()
+        }
+        #[cfg(not(feature = "freestanding"))]
+        {
+            std::env::vars_os()
+                .map(|(k, v)| {
+                    let mut item = Vec::from(k.as_bytes());
+                    item.push(b'=');
+                    item.extend_from_slice(v.as_bytes());
+                    item
+                })
                 .collect()
         }
     }
@@ -2466,6 +2493,144 @@ impl Sys for LinuxX86_64Sys {
         }
         let path_env = path_lookup.unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
         execve_with_env_pairs(file, argv, env_pairs, path_env)
+    }
+
+    fn execvp_raw_env(&mut self, file: &[u8], argv: &[&[u8]], env_raw: &[&[u8]]) -> i32 {
+        let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_raw.len());
+        let mut path_lookup = None;
+        for &entry in env_raw {
+            if entry.contains(&0) {
+                continue;
+            }
+            if path_lookup.is_none() {
+                if let Some(p) = entry.strip_prefix(b"PATH=") {
+                    path_lookup = Some(p.to_vec());
+                }
+            }
+            let mut item = Vec::with_capacity(entry.len() + 1);
+            item.extend_from_slice(entry);
+            item.push(0);
+            env_cstrs.push(item);
+        }
+        let path_env = path_lookup.unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
+        execve_with_raw_cstrs(file, argv, env_cstrs, path_env)
+    }
+
+    fn env_apply_signals(
+        &mut self,
+        actions: &[(i32, u8)],
+        block_sigs: &[i32],
+        unblock_sigs: &[i32],
+    ) -> Result<Vec<(i32, bool, bool)>, (i32, i32, bool)> {
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        for &(sig, mode) in actions {
+            if !(1..=64).contains(&sig) {
+                continue;
+            }
+            let noerr = mode == 3 || mode == 4;
+            let handler = if mode == 1 || mode == 3 { 0 } else { 1 };
+            let mut cur = KernelSigaction {
+                sa_handler: 0,
+                sa_flags: 0,
+                sa_restorer: 0,
+                sa_mask: 0,
+            };
+            if let Err(errno) = cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    sig as usize,
+                    0,
+                    (&mut cur as *mut KernelSigaction) as usize,
+                    8,
+                )
+            }) {
+                if !noerr {
+                    return Err((errno, sig, false));
+                }
+                continue;
+            }
+            cur.sa_handler = handler;
+            if let Err(errno) = cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    sig as usize,
+                    (&cur as *const KernelSigaction) as usize,
+                    0,
+                    8,
+                )
+            }) {
+                if !noerr {
+                    return Err((errno, sig, false));
+                }
+            }
+        }
+        let mut mask: u64 = 0;
+        if let Err(errno) = cvt(unsafe {
+            syscall4(
+                SYS_RT_SIGPROCMASK,
+                0,
+                0,
+                (&mut mask as *mut u64) as usize,
+                8,
+            )
+        }) {
+            return Err((errno, 0, true));
+        }
+        for &sig in unblock_sigs {
+            if (1..=64).contains(&sig) {
+                mask &= !(1u64 << ((sig - 1) as u32));
+            }
+        }
+        for &sig in block_sigs {
+            if (1..=64).contains(&sig) {
+                mask |= 1u64 << ((sig - 1) as u32);
+            }
+        }
+        if !block_sigs.is_empty() || !unblock_sigs.is_empty() {
+            if let Err(errno) = cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGPROCMASK,
+                    SIG_SETMASK,
+                    (&mask as *const u64) as usize,
+                    0,
+                    8,
+                )
+            }) {
+                return Err((errno, 0, true));
+            }
+        }
+        let mut out = Vec::with_capacity(64);
+        for sig in 1i32..=64 {
+            let mut cur = KernelSigaction {
+                sa_handler: 0,
+                sa_flags: 0,
+                sa_restorer: 0,
+                sa_mask: 0,
+            };
+            if cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    sig as usize,
+                    0,
+                    (&mut cur as *mut KernelSigaction) as usize,
+                    8,
+                )
+            })
+            .is_err()
+            {
+                continue;
+            }
+            let ignored = cur.sa_handler == 1;
+            let blocked = ((mask >> ((sig - 1) as u32)) & 1) != 0;
+            out.push((sig, blocked, ignored));
+        }
+        Ok(out)
     }
 
     fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> {

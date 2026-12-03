@@ -82,6 +82,30 @@ fn push_gid(out: &mut Vec<u8>, gid: u32, use_name: bool, group_db: &[u8]) {
     out.extend_from_slice(format!("{gid}").as_bytes());
 }
 
+fn parse_id_spec<'a>(
+    spec: &[u8],
+    passwd_db: &'a [u8],
+) -> Option<rustbox_core::passwd::PasswdRecord<'a>> {
+    if spec.is_empty() {
+        return None;
+    }
+    if let Some(rest) = spec.strip_prefix(b"+") {
+        if rest.is_empty() || !rest.iter().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let uid = core::str::from_utf8(rest).ok()?.parse::<u32>().ok()?;
+        return lookup_passwd_by_uid(passwd_db, uid);
+    }
+    if let Some(rec) = lookup_passwd_by_name(passwd_db, spec) {
+        return Some(rec);
+    }
+    if spec.iter().all(|b| b.is_ascii_digit()) {
+        let uid = core::str::from_utf8(spec).ok()?.parse::<u32>().ok()?;
+        return lookup_passwd_by_uid(passwd_db, uid);
+    }
+    None
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -180,6 +204,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ok = true;
     let sep = if opt_zero { b'\0' } else { b' ' };
     let eol = if opt_zero { b'\0' } else { b'\n' };
+    let multiple_users = parsed.operands.len() > 1;
 
     let users: Vec<Option<&[u8]>> = if parsed.operands.is_empty() {
         alloc::vec![None]
@@ -190,7 +215,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for user_opt in users {
         let (ruid, euid, rgid, egid, supps): (u32, u32, u32, u32, Vec<u32>) =
             if let Some(uname) = user_opt {
-                let Some(rec) = lookup_passwd_by_name(&passwd_db, uname) else {
+                let Some(rec) = parse_id_spec(uname, &passwd_db) else {
                     let mut msg = quote_locale(uname, locale);
                     msg.extend_from_slice(b": no such user");
                     emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -233,7 +258,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 push_gid(&mut out, g, use_name, &group_db);
             }
-            out.push(eol);
+            if opt_zero && multiple_users {
+                out.push(b'\0');
+                out.push(b'\0');
+            } else {
+                out.push(eol);
+            }
         } else {
             out.extend_from_slice(format!("uid={ruid}").as_bytes());
             if let Some(rec) = lookup_passwd_by_uid(&passwd_db, ruid) {

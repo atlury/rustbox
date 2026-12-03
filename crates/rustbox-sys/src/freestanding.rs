@@ -204,7 +204,7 @@ unsafe fn cstr_len(p: *const u8) -> usize {
     n
 }
 
-pub fn boot_env_vars() -> Vec<(Vec<u8>, Vec<u8>)> {
+pub fn boot_raw_env_entries() -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut cur = BOOT_ENVP.load(Ordering::Acquire) as *const *const u8;
     if cur.is_null() {
@@ -214,10 +214,18 @@ pub fn boot_env_vars() -> Vec<(Vec<u8>, Vec<u8>)> {
         let ptr = unsafe { *cur };
         let len = unsafe { cstr_len(ptr) };
         let entry = unsafe { core::slice::from_raw_parts(ptr, len) };
+        out.push(entry.to_vec());
+        cur = unsafe { cur.add(1) };
+    }
+    out
+}
+
+pub fn boot_env_vars() -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut out = Vec::new();
+    for entry in boot_raw_env_entries() {
         if let Some(eq) = entry.iter().position(|&b| b == b'=') {
             out.push((entry[..eq].to_vec(), entry[eq + 1..].to_vec()));
         }
-        cur = unsafe { cur.add(1) };
     }
     out
 }

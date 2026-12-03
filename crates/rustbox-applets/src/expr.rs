@@ -10,7 +10,7 @@ use rustbox_core::expr_eval::{BigInt, expr_is_null_bytes, strintcmp};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::quote_locale;
-use rustbox_core::regex_bre::{RegexSyntax, compile_regex};
+use rustbox_core::regex_bre::{RegexSyntax, compile_regex_locale};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
@@ -243,7 +243,7 @@ impl<'a, 'b> Parser<'a, 'b> {
     fn docolon(&mut self, sv: Value, pv: Value) -> Result<Value, i32> {
         let s = sv.into_string_bytes();
         let p = pv.into_string_bytes();
-        let re = match compile_regex(&p, RegexSyntax::PosixBasic) {
+        let re = match compile_regex_locale(&p, RegexSyntax::PosixBasic, false, self.locale) {
             Ok(r) => r,
             Err(errmsg) => {
                 return Err(syntax_err(self.program_name, errmsg, self.sys));

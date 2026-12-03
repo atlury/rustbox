@@ -7,8 +7,8 @@ use rustbox_core::diag::{
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
-use rustbox_core::quote::{quote_locale, quote_shell_escape_colon, quote_with_style};
-use rustbox_core::signal::operand2sig;
+use rustbox_core::quote::{QuotingStyle, quote_locale, quote_with_style};
+use rustbox_core::signal::{operand2sig, sig2str};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, resolve_quoting_style, write_stdout_checked};
@@ -21,7 +21,7 @@ const DEFAULT_SIGNAL_VAL: i32 = 258;
 const IGNORE_SIGNAL_VAL: i32 = 259;
 const LIST_SIGNAL_VAL: i32 = 260;
 
-const SPECS: [OptSpec<'static>; 12] = [
+const SPECS: [OptSpec<'static>; 18] = [
     OptSpec { long: "argv0", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
     OptSpec { long: "ignore-environment", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
     OptSpec { long: "env0-from", short: None, arg_kind: OptArgKind::Required, val: ENV0_FROM_VAL },
@@ -34,6 +34,12 @@ const SPECS: [OptSpec<'static>; 12] = [
     OptSpec { long: "ignore-signal", short: None, arg_kind: OptArgKind::Optional, val: IGNORE_SIGNAL_VAL },
     OptSpec { long: "list-signal-handling", short: None, arg_kind: OptArgKind::None, val: LIST_SIGNAL_VAL },
     OptSpec { long: "debug", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec { long: "", short: Some(b' '), arg_kind: OptArgKind::None, val: b' ' as i32 },
+    OptSpec { long: "", short: Some(b'\t'), arg_kind: OptArgKind::None, val: b'\t' as i32 },
+    OptSpec { long: "", short: Some(b'\n'), arg_kind: OptArgKind::None, val: b'\n' as i32 },
+    OptSpec { long: "", short: Some(0x0b), arg_kind: OptArgKind::None, val: 0x0bi32 },
+    OptSpec { long: "", short: Some(0x0c), arg_kind: OptArgKind::None, val: 0x0ci32 },
+    OptSpec { long: "", short: Some(b'\r'), arg_kind: OptArgKind::None, val: b'\r' as i32 },
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -288,6 +294,12 @@ fn split_string_args(
     Ok(out)
 }
 
+fn vmsg(debug: bool, sys: &mut dyn Sys, bytes: &[u8]) {
+    if debug {
+        emit_stderr(sys, bytes);
+    }
+}
+
 fn expand_split_args(
     args: &[&[u8]],
     env_vars: &[(Vec<u8>, Vec<u8>)],
@@ -298,6 +310,7 @@ fn expand_split_args(
     let mut result = Vec::new();
     let mut i = 0usize;
     let mut stop_opts = false;
+    let mut seen_debug = false;
     while i < args.len() {
         let a = args[i];
         if !stop_opts {
@@ -307,8 +320,26 @@ fn expand_split_args(
                 i += 1;
                 continue;
             }
+            if a == b"-v" || a == b"--debug" {
+                seen_debug = true;
+            }
             if let Some(rest) = a.strip_prefix(b"--split-string=") {
-                result.extend(split_string_args(rest, env_vars, program_name, locale, sys)?);
+                let parts = split_string_args(rest, env_vars, program_name, locale, sys)?;
+                if seen_debug && !parts.is_empty() {
+                    let mut msg = Vec::from(&b"split -S:  "[..]);
+                    msg.extend_from_slice(&quote_locale(rest, locale));
+                    msg.push(b'\n');
+                    msg.extend_from_slice(b" into:     ");
+                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
+                    msg.push(b'\n');
+                    for p in &parts[1..] {
+                        msg.extend_from_slice(b"     &     ");
+                        msg.extend_from_slice(&quote_locale(p, locale));
+                        msg.push(b'\n');
+                    }
+                    emit_stderr(sys, &msg);
+                }
+                result.extend(parts);
                 i += 1;
                 continue;
             }
@@ -318,12 +349,42 @@ fn expand_split_args(
                     i += 1;
                     continue;
                 };
-                result.extend(split_string_args(val, env_vars, program_name, locale, sys)?);
+                let parts = split_string_args(val, env_vars, program_name, locale, sys)?;
+                if seen_debug && !parts.is_empty() {
+                    let mut msg = Vec::from(&b"split -S:  "[..]);
+                    msg.extend_from_slice(&quote_locale(val, locale));
+                    msg.push(b'\n');
+                    msg.extend_from_slice(b" into:     ");
+                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
+                    msg.push(b'\n');
+                    for p in &parts[1..] {
+                        msg.extend_from_slice(b"     &     ");
+                        msg.extend_from_slice(&quote_locale(p, locale));
+                        msg.push(b'\n');
+                    }
+                    emit_stderr(sys, &msg);
+                }
+                result.extend(parts);
                 i += 2;
                 continue;
             }
             if let Some(rest) = a.strip_prefix(b"-S") {
-                result.extend(split_string_args(rest, env_vars, program_name, locale, sys)?);
+                let parts = split_string_args(rest, env_vars, program_name, locale, sys)?;
+                if seen_debug && !parts.is_empty() {
+                    let mut msg = Vec::from(&b"split -S:  "[..]);
+                    msg.extend_from_slice(&quote_locale(rest, locale));
+                    msg.push(b'\n');
+                    msg.extend_from_slice(b" into:     ");
+                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
+                    msg.push(b'\n');
+                    for p in &parts[1..] {
+                        msg.extend_from_slice(b"     &     ");
+                        msg.extend_from_slice(&quote_locale(p, locale));
+                        msg.push(b'\n');
+                    }
+                    emit_stderr(sys, &msg);
+                }
+                result.extend(parts);
                 i += 1;
                 continue;
             }
@@ -334,22 +395,13 @@ fn expand_split_args(
     Ok(result)
 }
 
-fn parse_sig_list(
-    arg: Option<&[u8]>,
-    dest: &mut Vec<i32>,
+fn parse_sig_csv(
+    raw: &[u8],
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
-) -> Result<(), i32> {
-    let Some(raw) = arg else {
-        for sig in 1..=64 {
-            dest.push(sig);
-        }
-        return Ok(());
-    };
-    if raw.is_empty() {
-        return Ok(());
-    }
+) -> Result<Vec<i32>, i32> {
+    let mut out = Vec::new();
     for part in raw.split(|&b| b == b',') {
         if part.is_empty() {
             continue;
@@ -370,33 +422,156 @@ fn parse_sig_list(
             emit_stderr(sys, &err);
             return Err(ENV_CANCELED);
         }
-        dest.push(sig);
+        out.push(sig);
     }
-    Ok(())
+    Ok(out)
 }
 
-fn set_env_var(env: &mut Vec<(Vec<u8>, Vec<u8>)>, key: &[u8], val: &[u8]) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.as_slice() == key) {
-        v.clear();
-        v.extend_from_slice(val);
+fn entry_has_name(entry: &[u8], name: &[u8]) -> bool {
+    let Some(eq) = entry.iter().position(|&b| b == b'=') else {
+        return false;
+    };
+    &entry[..eq] == name
+}
+
+fn set_raw_assignment(env: &mut Vec<Vec<u8>>, assignment: &[u8], eq: usize) {
+    let name = &assignment[..eq];
+    for slot in env.iter_mut() {
+        if entry_has_name(slot, name) {
+            *slot = assignment.to_vec();
+            return;
+        }
+    }
+    env.push(assignment.to_vec());
+}
+
+fn read_env0_records(
+    file: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<Vec<Vec<u8>>, i32> {
+    let data = if file == b"-" {
+        let mut all = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            match sys.read_fd(0, &mut buf) {
+                Ok(0) => break,
+                Ok(n) => all.extend_from_slice(&buf[..n]),
+                Err(4) => continue,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot read "[..]);
+                    msg.extend_from_slice(&quote_locale(file, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return Err(ENV_CANCELED);
+                }
+            }
+        }
+        all
     } else {
-        env.push((key.to_vec(), val.to_vec()));
+        match sys.read_file(file) {
+            Ok(d) => d,
+            Err(errno) => {
+                let mut msg = Vec::from(&b"cannot read "[..]);
+                msg.extend_from_slice(&quote_locale(file, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return Err(ENV_CANCELED);
+            }
+        }
+    };
+    if !data.is_empty() && data[data.len() - 1] != 0 {
+        let mut msg = quote_locale(file, locale);
+        msg.extend_from_slice(b": file must end with a NUL byte");
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        return Err(ENV_CANCELED);
     }
+    if data.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(data[..data.len() - 1]
+        .split(|&b| b == 0)
+        .map(|s| s.to_vec())
+        .collect())
 }
 
-fn unset_env_var(env: &mut Vec<(Vec<u8>, Vec<u8>)>, key: &[u8]) {
-    env.retain(|(k, _)| k.as_slice() != key);
+fn print_env_entry(out: &mut Vec<u8>, entry: &[u8], style: Option<QuotingStyle>, term: u8, locale: LocaleKind) {
+    if let Some(st) = style {
+        if let Some(eq) = entry.iter().position(|&b| b == b'=') {
+            out.extend_from_slice(&quote_with_style(&entry[..eq], st, locale));
+            out.push(b'=');
+            let val = &entry[eq + 1..];
+            if !val.is_empty() {
+                out.extend_from_slice(&quote_with_style(val, st, locale));
+            }
+        } else {
+            out.extend_from_slice(&quote_with_style(entry, st, locale));
+        }
+    } else {
+        out.extend_from_slice(entry);
+    }
+    out.push(term);
+}
+
+fn is_c_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let initial_env = sys.env_vars();
+    let initial_env_pairs = sys.env_vars();
 
-    let expanded_vecs = match expand_split_args(args, &initial_env, program_name, locale, sys) {
+    let expanded_vecs = match expand_split_args(args, &initial_env_pairs, program_name, locale, sys) {
         Ok(v) => v,
         Err(code) => return code,
     };
     let expanded_slices: Vec<&[u8]> = expanded_vecs.iter().map(Vec::as_slice).collect();
+
+    {
+        let mut idx = 0usize;
+        while idx < expanded_slices.len() {
+            let a = expanded_slices[idx];
+            if a == b"--" || a == b"-" || !a.starts_with(b"-") {
+                break;
+            }
+            if a.starts_with(b"--") {
+                let takes_next = !a.contains(&b'=')
+                    && (b"--argv0".starts_with(a)
+                        || b"--env0-from".starts_with(a)
+                        || b"--unset".starts_with(a)
+                        || b"--chdir".starts_with(a)
+                        || b"--split-string".starts_with(a));
+                idx += if takes_next && idx + 1 < expanded_slices.len() { 2 } else { 1 };
+                continue;
+            }
+            let mut k = 1usize;
+            let mut took_arg = false;
+            while k < a.len() {
+                let ch = a[k];
+                if matches!(ch, b'a' | b'u' | b'C' | b'S') {
+                    took_arg = k + 1 == a.len();
+                    break;
+                }
+                if is_c_space(ch) {
+                    let mut m1 = Vec::from(&b"invalid option -- "[..]);
+                    m1.extend_from_slice(&quote_locale(&[ch], locale));
+                    let mut err = format_error(program_name, None, &m1);
+                    err.extend_from_slice(&format_error(
+                        program_name,
+                        None,
+                        b"use -[v]S to pass options in shebang lines",
+                    ));
+                    append_try_help(&mut err, program_name);
+                    emit_stderr(sys, &err);
+                    return ENV_CANCELED;
+                }
+                if !matches!(ch, b'i' | b'v' | b'0') {
+                    break;
+                }
+                k += 1;
+            }
+            idx += if took_arg && idx + 1 < expanded_slices.len() { 2 } else { 1 };
+        }
+    }
 
     let parsed = match parse_getopt_long(
         program_name,
@@ -408,21 +583,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     ) {
         Ok(p) => p,
         Err(err) => {
-            let mut stderr = err.stderr;
-            let _ = &mut stderr;
-            emit_stderr(sys, &stderr);
+            emit_stderr(sys, &err.stderr);
             return ENV_CANCELED;
         }
     };
 
-    let mut env = initial_env;
+    let mut ignore_env = false;
     let mut env0_from: Option<&[u8]> = None;
+    let mut unsets: Vec<&[u8]> = Vec::new();
     let mut nul_term = false;
     let mut chdir_target: Option<&[u8]> = None;
     let mut argv0_override: Option<&[u8]> = None;
-    let mut default_sigs = Vec::new();
-    let mut ignore_sigs = Vec::new();
-    let mut block_sigs = Vec::new();
+    let mut dev_debug = false;
+    let mut list_signal_handling = false;
+    let mut sig_actions = [0u8; 65];
+    let mut block_mask = 0u64;
+    let mut unblock_mask = 0u64;
+    let mut sig_mask_changed = false;
 
     for ev in &parsed.events {
         match *ev {
@@ -445,75 +622,211 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => argv0_override = arg,
-                x if x == b'i' as i32 => env.clear(),
+                x if x == b'i' as i32 => ignore_env = true,
                 ENV0_FROM_VAL => env0_from = arg,
                 x if x == b'0' as i32 => nul_term = true,
-                x if x == b'u' as i32 => {
-                    let u = arg.unwrap_or_default();
-                    if u.is_empty() || u.contains(&b'=') {
-                        let mut msg = Vec::from(&b"cannot unset "[..]);
-                        msg.extend_from_slice(&quote_locale(u, locale));
-                        msg.extend_from_slice(b": Invalid argument");
-                        let mut err = format_error(program_name, None, &msg);
-                        append_try_help(&mut err, program_name);
-                        emit_stderr(sys, &err);
-                        return ENV_CANCELED;
-                    }
-                    unset_env_var(&mut env, u);
-                }
+                x if x == b'u' as i32 => unsets.push(arg.unwrap_or_default()),
                 x if x == b'C' as i32 => chdir_target = arg,
+                x if x == b'v' as i32 => dev_debug = true,
                 DEFAULT_SIGNAL_VAL => {
-                    if let Err(c) = parse_sig_list(arg, &mut default_sigs, program_name, locale, sys) {
-                        return c;
+                    if let Some(raw) = arg {
+                        let sigs = match parse_sig_csv(raw, program_name, locale, sys) {
+                            Ok(s) => s,
+                            Err(c) => return c,
+                        };
+                        if !sig_mask_changed {
+                            block_mask = 0;
+                            unblock_mask = 0;
+                        }
+                        sig_mask_changed = true;
+                        for sig in sigs {
+                            if (1..=64).contains(&sig) {
+                                sig_actions[sig as usize] = 1;
+                                let bit = 1u64 << ((sig - 1) as u32);
+                                unblock_mask |= bit;
+                                block_mask &= !bit;
+                            }
+                        }
+                    } else {
+                        for slot in sig_actions[1..=64].iter_mut() {
+                            *slot = 3;
+                        }
+                        block_mask = 0;
+                        unblock_mask = u64::MAX;
+                        sig_mask_changed = true;
                     }
                 }
                 IGNORE_SIGNAL_VAL => {
-                    if let Err(c) = parse_sig_list(arg, &mut ignore_sigs, program_name, locale, sys) {
-                        return c;
+                    if let Some(raw) = arg {
+                        let sigs = match parse_sig_csv(raw, program_name, locale, sys) {
+                            Ok(s) => s,
+                            Err(c) => return c,
+                        };
+                        for sig in sigs {
+                            if (1..=64).contains(&sig) {
+                                sig_actions[sig as usize] = 2;
+                            }
+                        }
+                    } else {
+                        for slot in sig_actions[1..=64].iter_mut() {
+                            *slot = 4;
+                        }
                     }
                 }
                 BLOCK_SIGNAL_VAL => {
-                    if let Err(c) = parse_sig_list(arg, &mut block_sigs, program_name, locale, sys) {
-                        return c;
+                    if let Some(raw) = arg {
+                        let sigs = match parse_sig_csv(raw, program_name, locale, sys) {
+                            Ok(s) => s,
+                            Err(c) => return c,
+                        };
+                        if !sig_mask_changed {
+                            block_mask = 0;
+                            unblock_mask = 0;
+                        }
+                        sig_mask_changed = true;
+                        for sig in sigs {
+                            if (1..=64).contains(&sig) {
+                                let bit = 1u64 << ((sig - 1) as u32);
+                                block_mask |= bit;
+                                unblock_mask &= !bit;
+                            }
+                        }
+                    } else {
+                        block_mask = u64::MAX;
+                        unblock_mask = 0;
+                        sig_mask_changed = true;
                     }
                 }
-                LIST_SIGNAL_VAL | _ => {}
+                LIST_SIGNAL_VAL => list_signal_handling = true,
+                x if (0..=255).contains(&x) && is_c_space(x as u8) => {
+                    let ch = x as u8;
+                    let mut m1 = Vec::from(&b"invalid option -- "[..]);
+                    m1.extend_from_slice(&quote_locale(&[ch], locale));
+                    let mut err = format_error(program_name, None, &m1);
+                    err.extend_from_slice(&format_error(
+                        program_name,
+                        None,
+                        b"use -[v]S to pass options in shebang lines",
+                    ));
+                    append_try_help(&mut err, program_name);
+                    emit_stderr(sys, &err);
+                    return ENV_CANCELED;
+                }
+                _ => {}
             },
-        }
-    }
-
-    if let Some(f0) = env0_from {
-        env.clear();
-        let data = match sys.read_file(f0) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(f0, locale)),
-                );
-                return ENV_CANCELED;
-            }
-        };
-        for rec in data.split(|&b| b == 0) {
-            if rec.is_empty() {
-                continue;
-            }
-            if let Some(eq) = rec.iter().position(|&b| b == b'=') {
-                set_env_var(&mut env, &rec[..eq], &rec[eq + 1..]);
-            }
         }
     }
 
     let mut op_idx = 0usize;
     if parsed.operands.get(op_idx) == Some(&b"-".as_slice()) {
-        env.clear();
+        ignore_env = true;
         op_idx += 1;
+    }
+
+    let quoting_style = resolve_quoting_style(program_name, locale, sys, nul_term, true);
+    let mut env_entries: Vec<Vec<u8>> = sys.env_raw_entries();
+
+    if ignore_env {
+        vmsg(dev_debug, sys, b"clearing environment\n");
+        if let Some(f0) = env0_from {
+            let records = match read_env0_records(f0, program_name, locale, sys) {
+                Ok(r) => r,
+                Err(c) => return c,
+            };
+            env_entries.clear();
+            for rec in records {
+                if dev_debug {
+                    let prefix: &[u8] = if rec.contains(&b'=') {
+                        b"setting:   "
+                    } else {
+                        b"adding:    "
+                    };
+                    let mut m = Vec::from(prefix);
+                    m.extend_from_slice(&quote_locale(&rec, locale));
+                    m.push(b'\n');
+                    emit_stderr(sys, &m);
+                }
+                env_entries.push(rec);
+            }
+        } else {
+            env_entries.clear();
+        }
+    } else if let Some(f0) = env0_from {
+        let records = match read_env0_records(f0, program_name, locale, sys) {
+            Ok(r) => r,
+            Err(c) => return c,
+        };
+        if !records.is_empty() {
+            let inherited_end = env_entries.len();
+            let mut slot_names: Vec<(Vec<u8>, usize)> = Vec::new();
+            for (i, entry) in env_entries[..inherited_end].iter().enumerate() {
+                if let Some(eq) = entry.iter().position(|&b| b == b'=') {
+                    let name = &entry[..eq];
+                    if !slot_names.iter().any(|(n, _)| n.as_slice() == name) {
+                        slot_names.push((name.to_vec(), i));
+                    }
+                }
+            }
+            for rec in records {
+                if let Some(eq) = rec.iter().position(|&b| b == b'=') {
+                    if dev_debug {
+                        let mut m = Vec::from(&b"setting:   "[..]);
+                        m.extend_from_slice(&quote_locale(&rec, locale));
+                        m.push(b'\n');
+                        emit_stderr(sys, &m);
+                    }
+                    let name = &rec[..eq];
+                    if let Some((_, idx)) = slot_names.iter().find(|(n, _)| n.as_slice() == name) {
+                        env_entries[*idx] = rec;
+                    } else {
+                        let new_idx = env_entries.len();
+                        slot_names.push((name.to_vec(), new_idx));
+                        env_entries.push(rec);
+                    }
+                } else {
+                    if dev_debug {
+                        let mut m = Vec::from(&b"adding:    "[..]);
+                        m.extend_from_slice(&quote_locale(&rec, locale));
+                        m.push(b'\n');
+                        emit_stderr(sys, &m);
+                    }
+                    env_entries.push(rec);
+                }
+            }
+        }
+    }
+
+    if !ignore_env || env0_from.is_some() {
+        for u in unsets {
+            if dev_debug {
+                let mut m = Vec::from(&b"unsetting: "[..]);
+                m.extend_from_slice(&quote_locale(u, locale));
+                m.push(b'\n');
+                emit_stderr(sys, &m);
+            }
+            if u.is_empty() || u.contains(&b'=') {
+                let mut msg = Vec::from(&b"cannot unset "[..]);
+                msg.extend_from_slice(&quote_locale(u, locale));
+                msg.extend_from_slice(b": Invalid argument");
+                let mut err = format_error(program_name, None, &msg);
+                append_try_help(&mut err, program_name);
+                emit_stderr(sys, &err);
+                return ENV_CANCELED;
+            }
+            env_entries.retain(|entry| !entry_has_name(entry, u));
+        }
     }
 
     while op_idx < parsed.operands.len() {
         let op = parsed.operands[op_idx];
         if let Some(eq) = op.iter().position(|&b| b == b'=') {
-            set_env_var(&mut env, &op[..eq], &op[eq + 1..]);
+            if dev_debug {
+                let mut m = Vec::from(&b"setting:   "[..]);
+                m.extend_from_slice(&quote_locale(op, locale));
+                m.push(b'\n');
+                emit_stderr(sys, &m);
+            }
+            set_raw_assignment(&mut env_entries, op, eq);
             op_idx += 1;
         } else {
             break;
@@ -531,18 +844,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &err);
             return ENV_CANCELED;
         }
-        let style = resolve_quoting_style(program_name, locale, sys, nul_term, true);
+        if argv0_override.is_some() {
+            let mut err = format_error(
+                program_name,
+                None,
+                b"must specify command with --argv0 (-a)",
+            );
+            append_try_help(&mut err, program_name);
+            emit_stderr(sys, &err);
+            return ENV_CANCELED;
+        }
         let mut out = Vec::new();
         let term = if nul_term { 0u8 } else { b'\n' };
-        for (k, v) in &env {
-            out.extend_from_slice(k);
-            out.push(b'=');
-            if let Some(st) = style {
-                out.extend_from_slice(&quote_with_style(v, st, locale));
-            } else {
-                out.extend_from_slice(v);
-            }
-            out.push(term);
+        for entry in &env_entries {
+            print_env_entry(&mut out, entry, quoting_style, term, locale);
         }
         if !out.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &out, ENV_CANCELED) {
@@ -559,7 +874,64 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return ENV_CANCELED;
     }
 
+    let mut actions = Vec::new();
+    for sig in 1i32..=64 {
+        let m = sig_actions[sig as usize];
+        if m != 0 {
+            actions.push((sig, m));
+        }
+    }
+    let mut block_sigs = Vec::new();
+    let mut unblock_sigs = Vec::new();
+    if sig_mask_changed {
+        for sig in 1i32..=64 {
+            let bit = 1u64 << ((sig - 1) as u32);
+            if (block_mask & bit) != 0 {
+                block_sigs.push(sig);
+            } else if (unblock_mask & bit) != 0 {
+                unblock_sigs.push(sig);
+            }
+        }
+    }
+
+    match sys.env_apply_signals(&actions, &block_sigs, &unblock_sigs) {
+        Ok(sig_status) => {
+            if list_signal_handling {
+                for (sig, blocked, ignored) in sig_status {
+                    if !blocked && !ignored {
+                        continue;
+                    }
+                    let name = sig2str(sig).unwrap_or_else(|| format!("SIG{sig}").into_bytes());
+                    let name_s = core::str::from_utf8(&name).unwrap_or("SIG?");
+                    let act = match (blocked, ignored) {
+                        (true, true) => "BLOCK,IGNORE",
+                        (true, false) => "BLOCK",
+                        (false, true) => "IGNORE",
+                        (false, false) => "",
+                    };
+                    let line = format!("{name_s:<10} ({sig:>2}): {act}\n");
+                    emit_stderr(sys, line.as_bytes());
+                }
+            }
+        }
+        Err((errno, sig, is_mask)) => {
+            let msg = if is_mask {
+                format!("failed to set signal process mask")
+            } else {
+                format!("failed to set signal action for signal {sig}")
+            };
+            emit_stderr(sys, &format_error(program_name, Some(errno), msg.as_bytes()));
+            return ENV_CANCELED;
+        }
+    }
+
     if let Some(dir) = chdir_target {
+        if dev_debug {
+            let mut m = Vec::from(&b"change dir: "[..]);
+            m.extend_from_slice(&quote_locale(dir, locale));
+            m.push(b'\n');
+            emit_stderr(sys, &m);
+        }
         if let Err(errno) = sys.chdir(dir) {
             let mut msg = Vec::from(&b"cannot change directory to "[..]);
             msg.extend_from_slice(&quote_locale(dir, locale));
@@ -570,28 +942,50 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let cmd = parsed.operands[op_idx];
     let mut exec_argv: Vec<&[u8]> = Vec::with_capacity(parsed.operands.len() - op_idx);
-    exec_argv.push(argv0_override.unwrap_or(cmd));
+    if let Some(a0) = argv0_override {
+        if dev_debug {
+            let mut m = Vec::from(&b"argv0:     "[..]);
+            m.extend_from_slice(&quote_locale(a0, locale));
+            m.push(b'\n');
+            emit_stderr(sys, &m);
+        }
+        exec_argv.push(a0);
+    } else {
+        exec_argv.push(cmd);
+    }
     for &arg in &parsed.operands[op_idx + 1..] {
         exec_argv.push(arg);
     }
-    let env_refs: Vec<(&[u8], &[u8])> = env
-        .iter()
-        .map(|(k, v)| (k.as_slice(), v.as_slice()))
-        .collect();
+    if dev_debug {
+        let mut m = Vec::from(&b"executing: "[..]);
+        m.extend_from_slice(&quote_locale(cmd, locale));
+        m.push(b'\n');
+        emit_stderr(sys, &m);
+        for (idx, &a) in exec_argv.iter().enumerate() {
+            let mut am = Vec::from(format!("   arg[{idx}]= ").as_bytes());
+            am.extend_from_slice(&quote_locale(a, locale));
+            am.push(b'\n');
+            emit_stderr(sys, &am);
+        }
+    }
+    let env_refs: Vec<&[u8]> = env_entries.iter().map(Vec::as_slice).collect();
     if sys.take_stderr_error() {
         return ENV_CANCELED;
     }
-    let errno = sys.execvp_env_full(
-        cmd,
-        &exec_argv,
-        &env_refs,
-        &default_sigs,
-        &ignore_sigs,
-        &block_sigs,
-    );
+    let errno = sys.execvp_raw_env(cmd, &exec_argv, &env_refs);
     emit_stderr(
         sys,
-        &format_error(program_name, Some(errno), &quote_shell_escape_colon(cmd, locale)),
+        &format_error(program_name, Some(errno), &quote_locale(cmd, locale)),
     );
+    if errno == 2 && cmd.iter().any(|&b| is_c_space(b)) {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"use -[v]S to pass options in shebang lines",
+            ),
+        );
+    }
     if errno == 2 { 127 } else { 126 }
 }

@@ -7,6 +7,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::fnmatch_glob::match_posix_class;
+use crate::locale::LocaleKind;
+use crate::mcel::decode_utf8_char;
+
+const RE_DUP_MAX: usize = 32767;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegexSyntax {
@@ -53,19 +57,51 @@ impl RegexSyntax {
 enum CharMatcher {
     Literal(u8),
     LiteralIcase(u8),
+    Utf8Literal(char),
     Any { dot_newline: bool },
+    AnyUtf8 { dot_newline: bool },
     Class { negated: bool, bitmap: [u64; 4] },
+    Utf8Class {
+        negated: bool,
+        bitmap: [u64; 4],
+        chars: Vec<char>,
+        ranges: Vec<(char, char)>,
+    },
 }
 
 impl CharMatcher {
-    fn matches(&self, b: u8) -> bool {
-        match *self {
-            CharMatcher::Literal(c) => b == c,
-            CharMatcher::LiteralIcase(c) => b.to_ascii_lowercase() == c,
-            CharMatcher::Any { dot_newline } => dot_newline || b != b'\n',
+    fn matches_at(&self, hay: &[u8], pos: usize) -> Option<usize> {
+        let b = *hay.get(pos)?;
+        match self {
+            CharMatcher::Literal(c) => (b == *c).then_some(1),
+            CharMatcher::LiteralIcase(c) => (b.to_ascii_lowercase() == *c).then_some(1),
+            CharMatcher::Utf8Literal(ch) => {
+                let (got, len) = decode_utf8_char(&hay[pos..])?;
+                (got == *ch).then_some(len)
+            }
+            CharMatcher::Any { dot_newline } => (*dot_newline || b != b'\n').then_some(1),
+            CharMatcher::AnyUtf8 { dot_newline } => {
+                let (got, len) = decode_utf8_char(&hay[pos..])?;
+                (*dot_newline || got != '\n').then_some(len)
+            }
             CharMatcher::Class { negated, bitmap } => {
                 let bit = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
-                if negated { !bit } else { bit }
+                (bit ^ *negated).then_some(1)
+            }
+            CharMatcher::Utf8Class {
+                negated,
+                bitmap,
+                chars,
+                ranges,
+            } => {
+                let (ch, len) = decode_utf8_char(&hay[pos..])?;
+                let matched = if (ch as u32) < 128 {
+                    let cb = ch as u8;
+                    ((bitmap[(cb >> 6) as usize] >> (cb & 63)) & 1) != 0
+                } else {
+                    chars.contains(&ch) || ranges.iter().any(|&(a, z)| ch >= a && ch <= z)
+                };
+                (matched ^ *negated).then_some(len)
             }
         }
     }
@@ -153,6 +189,7 @@ fn parse_bracket(
     pat: &[u8],
     start: usize,
     ignore_case: bool,
+    utf8_mode: bool,
 ) -> Result<(CharMatcher, usize), &'static [u8]> {
     let n = pat.len();
     let mut i = start;
@@ -166,6 +203,8 @@ fn parse_bracket(
     }
     let content_start = i;
     let mut bitmap = [0u64; 4];
+    let mut chars: Vec<char> = Vec::new();
+    let mut ranges: Vec<(char, char)> = Vec::new();
     while i < n {
         if pat[i] == b']' && i > content_start {
             if ignore_case {
@@ -178,6 +217,17 @@ fn parse_bracket(
                         set_bitmap(&mut bitmap, up_b);
                     }
                 }
+            }
+            if utf8_mode {
+                return Ok((
+                    CharMatcher::Utf8Class {
+                        negated,
+                        bitmap,
+                        chars,
+                        ranges,
+                    },
+                    i + 1,
+                ));
             }
             return Ok((CharMatcher::Class { negated, bitmap }, i + 1));
         }
@@ -220,6 +270,33 @@ fn parse_bracket(
                 continue;
             }
         }
+        if utf8_mode {
+            if let Some((first_c, len1)) = decode_utf8_char(&pat[i..]) {
+                let next_i = i + len1;
+                if next_i + 1 < n && pat[next_i] == b'-' && pat[next_i + 1] != b']' {
+                    if let Some((last_c, len2)) = decode_utf8_char(&pat[next_i + 1..]) {
+                        if first_c <= last_c {
+                            if (last_c as u32) < 128 {
+                                for b in (first_c as u8)..=(last_c as u8) {
+                                    set_bitmap(&mut bitmap, b);
+                                }
+                            } else {
+                                ranges.push((first_c, last_c));
+                            }
+                        }
+                        i = next_i + 1 + len2;
+                        continue;
+                    }
+                }
+                if (first_c as u32) < 128 {
+                    set_bitmap(&mut bitmap, first_c as u8);
+                } else if !chars.contains(&first_c) {
+                    chars.push(first_c);
+                }
+                i = next_i;
+                continue;
+            }
+        }
         let first = pat[i];
         if i + 2 < n && pat[i + 1] == b'-' && pat[i + 2] != b']' {
             let last = pat[i + 2];
@@ -256,6 +333,7 @@ struct Parser<'a> {
     pos: usize,
     syntax: RegexSyntax,
     ignore_case: bool,
+    utf8_mode: bool,
     next_group: usize,
     closed_groups: usize,
 }
@@ -329,12 +407,17 @@ impl<'a> Parser<'a> {
             }
 
             let atom = if self.pat[self.pos] == b'[' {
-                let (m, next_pos) = parse_bracket(self.pat, self.pos + 1, self.ignore_case)?;
+                let (m, next_pos) =
+                    parse_bracket(self.pat, self.pos + 1, self.ignore_case, self.utf8_mode)?;
                 self.pos = next_pos;
                 Node::Match(m)
             } else if self.pat[self.pos] == b'.' {
                 self.pos += 1;
-                Node::Match(CharMatcher::Any { dot_newline })
+                if self.utf8_mode {
+                    Node::Match(CharMatcher::AnyUtf8 { dot_newline })
+                } else {
+                    Node::Match(CharMatcher::Any { dot_newline })
+                }
             } else if self.pat[self.pos] == b'^' && (is_gnu_default || is_ere || nodes.is_empty())
             {
                 self.pos += 1;
@@ -505,6 +588,21 @@ impl<'a> Parser<'a> {
                         other => Node::Match(CharMatcher::Literal(other)),
                     }
                 }
+            } else if self.utf8_mode {
+                if let Some((ch, clen)) = decode_utf8_char(&self.pat[self.pos..]) {
+                    self.pos += clen;
+                    if clen == 1 && self.ignore_case {
+                        Node::Match(CharMatcher::LiteralIcase((ch as u8).to_ascii_lowercase()))
+                    } else if clen == 1 {
+                        Node::Match(CharMatcher::Literal(ch as u8))
+                    } else {
+                        Node::Match(CharMatcher::Utf8Literal(ch))
+                    }
+                } else {
+                    let ch = self.pat[self.pos];
+                    self.pos += 1;
+                    Node::Match(CharMatcher::Literal(ch))
+                }
             } else {
                 let ch = self.pat[self.pos];
                 self.pos += 1;
@@ -585,10 +683,10 @@ impl<'a> Parser<'a> {
                                 Some(min_val)
                             };
                             if cur < self.pat.len() && self.pat[cur] == b'}' {
-                                if let Some(mx) = max_opt {
-                                    if mx < min_val {
-                                        return Err(b"Invalid content of \\{\\}");
-                                    }
+                                if min_val > RE_DUP_MAX
+                                    || max_opt.is_some_and(|mx| mx > RE_DUP_MAX || mx < min_val)
+                                {
+                                    return Err(b"Invalid content of \\{\\}");
                                 }
                                 self.pos = cur + 1;
                                 let lazy = take_lazy(self);
@@ -608,27 +706,39 @@ impl<'a> Parser<'a> {
                     && self.pat[self.pos] == b'\\'
                     && self.pat[self.pos + 1] == b'{'
                 {
-                    let (min_opt, p1) = parse_uint_until(self.pat, self.pos + 2).unwrap();
-                    let min_val = min_opt.ok_or(b"Invalid content of \\{\\}" as &[u8])?;
-                    let mut cur = p1;
-                    let max_opt = if cur < self.pat.len() && self.pat[cur] == b',' {
-                        cur += 1;
-                        let (m2, p2) = parse_uint_until(self.pat, cur).unwrap();
-                        cur = p2;
-                        m2
-                    } else {
-                        Some(min_val)
+                    let mut scan = self.pos + 2;
+                    let mut end_brace = None;
+                    while scan + 1 < self.pat.len() {
+                        if self.pat[scan] == b'\\' && self.pat[scan + 1] == b'}' {
+                            end_brace = Some(scan);
+                            break;
+                        }
+                        scan += 1;
+                    }
+                    let Some(end_brace) = end_brace else {
+                        return Err(b"Unmatched \\{");
                     };
-                    if cur + 1 >= self.pat.len() || self.pat[cur] != b'\\' || self.pat[cur + 1] != b'}'
+                    let (min_opt, p1) = parse_uint_until(self.pat, self.pos + 2).unwrap();
+                    let (min_val, max_opt) = if p1 < end_brace && self.pat[p1] == b',' {
+                        let min_val = min_opt.unwrap_or(0);
+                        let (m2, p2) = parse_uint_until(self.pat, p1 + 1).unwrap();
+                        if p2 != end_brace {
+                            return Err(b"Invalid content of \\{\\}");
+                        }
+                        (min_val, m2)
+                    } else {
+                        let min_val = min_opt.ok_or(b"Invalid content of \\{\\}" as &[u8])?;
+                        if p1 != end_brace {
+                            return Err(b"Invalid content of \\{\\}");
+                        }
+                        (min_val, Some(min_val))
+                    };
+                    if min_val > RE_DUP_MAX
+                        || max_opt.is_some_and(|mx| mx > RE_DUP_MAX || mx < min_val)
                     {
                         return Err(b"Invalid content of \\{\\}");
                     }
-                    if let Some(mx) = max_opt {
-                        if mx < min_val {
-                            return Err(b"Invalid content of \\{\\}");
-                        }
-                    }
-                    self.pos = cur + 2;
+                    self.pos = end_brace + 2;
                     node = Node::Repeat {
                         atom: Box::new(node),
                         min: min_val,
@@ -646,7 +756,7 @@ impl<'a> Parser<'a> {
 }
 
 pub fn compile_regex(pattern: &[u8], syntax: RegexSyntax) -> Result<CompiledRegex, &'static [u8]> {
-    compile_regex_icase(pattern, syntax, false)
+    compile_regex_locale(pattern, syntax, false, LocaleKind::Posix)
 }
 
 pub fn compile_regex_icase(
@@ -654,11 +764,21 @@ pub fn compile_regex_icase(
     syntax: RegexSyntax,
     ignore_case: bool,
 ) -> Result<CompiledRegex, &'static [u8]> {
+    compile_regex_locale(pattern, syntax, ignore_case, LocaleKind::Posix)
+}
+
+pub fn compile_regex_locale(
+    pattern: &[u8],
+    syntax: RegexSyntax,
+    ignore_case: bool,
+    locale: LocaleKind,
+) -> Result<CompiledRegex, &'static [u8]> {
     let mut parser = Parser {
         pat: pattern,
         pos: 0,
         syntax,
         ignore_case,
+        utf8_mode: locale == LocaleKind::Utf8,
         next_group: 0,
         closed_groups: 0,
     };
@@ -742,9 +862,9 @@ fn match_node_states(
             }
         }
         Node::Match(cm) => {
-            if pos < hay.len() && cm.matches(hay[pos]) {
+            if let Some(advance) = cm.matches_at(hay, pos) {
                 let mut ns = st;
-                ns.pos = pos + 1;
+                ns.pos = pos + advance;
                 push_unique_state(out, ns);
             }
         }
@@ -810,42 +930,92 @@ fn match_node_states(
             }
         }
         Node::Repeat { atom, min, max, lazy } => {
-            let mut layers: Vec<Vec<MatchState>> = Vec::new();
-            let mut cur = vec![st];
-            let mut step = 0usize;
-            if *min == 0 {
-                layers.push(cur.clone());
-            }
-            loop {
-                if let Some(mx) = max {
-                    if step >= *mx {
+            if matches!(
+                atom.as_ref(),
+                Node::Group { .. } | Node::Lookahead { .. } | Node::Lookbehind { .. } | Node::Repeat { .. }
+            ) {
+                fn repeat_dfs(
+                    atom: &Node,
+                    min: usize,
+                    max: Option<usize>,
+                    lazy: bool,
+                    hay: &[u8],
+                    cst: MatchState,
+                    step: usize,
+                    newline_anchor: bool,
+                    ignore_case: bool,
+                    out: &mut Vec<MatchState>,
+                ) {
+                    if lazy && step >= min {
+                        push_unique_state(out, cst.clone());
+                    }
+                    if max.is_none_or(|mx| step < mx) {
+                        let mut next = Vec::new();
+                        match_node_states(atom, hay, cst.clone(), newline_anchor, ignore_case, &mut next);
+                        for ns in next {
+                            if ns.pos == cst.pos && step >= min && ns == cst {
+                                continue;
+                            }
+                            if max.is_none() && ns.pos == cst.pos && step >= min && step > 1 {
+                                continue;
+                            }
+                            repeat_dfs(
+                                atom,
+                                min,
+                                max,
+                                lazy,
+                                hay,
+                                ns,
+                                step + 1,
+                                newline_anchor,
+                                ignore_case,
+                                out,
+                            );
+                        }
+                    }
+                    if !lazy && step >= min {
+                        push_unique_state(out, cst);
+                    }
+                }
+                repeat_dfs(atom, *min, *max, *lazy, hay, st, 0, newline_anchor, ignore_case, out);
+            } else {
+                let mut layers: Vec<Vec<MatchState>> = Vec::new();
+                let mut cur = vec![st];
+                let mut step = 0usize;
+                if *min == 0 {
+                    layers.push(cur.clone());
+                }
+                loop {
+                    if let Some(mx) = max {
+                        if step >= *mx {
+                            break;
+                        }
+                    }
+                    let mut next = Vec::new();
+                    for cst in &cur {
+                        match_node_states(atom, hay, cst.clone(), newline_anchor, ignore_case, &mut next);
+                    }
+                    if next.is_empty() || next == cur {
                         break;
                     }
-                }
-                let mut next = Vec::new();
-                for cst in &cur {
-                    match_node_states(atom, hay, cst.clone(), newline_anchor, ignore_case, &mut next);
-                }
-                if next.is_empty() || next == cur {
-                    break;
-                }
-                step += 1;
-                if step >= *min {
-                    layers.push(next.clone());
-                }
-                cur = next;
-            }
-            if *lazy {
-                for layer in layers {
-                    for ns in layer {
-                        push_unique_state(out, ns);
+                    step += 1;
+                    if step >= *min {
+                        layers.push(next.clone());
                     }
+                    cur = next;
                 }
-            } else {
-                // Emit greedy-first so longest repetitions win ties.
-                for layer in layers.into_iter().rev() {
-                    for ns in layer {
-                        push_unique_state(out, ns);
+                if *lazy {
+                    for layer in layers {
+                        for ns in layer {
+                            push_unique_state(out, ns);
+                        }
+                    }
+                } else {
+                    // Emit greedy-first so longest repetitions win ties.
+                    for layer in layers.into_iter().rev() {
+                        for ns in layer {
+                            push_unique_state(out, ns);
+                        }
                     }
                 }
             }
