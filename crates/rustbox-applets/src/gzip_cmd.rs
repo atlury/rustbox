@@ -3419,7 +3419,16 @@ fn emit_doc_or_fallback(sys: &mut dyn Sys, applet: &[u8], flag: &[u8], prog: &[u
     None
 }
 
+fn is_zstd_magic4(hdr: &[u8]) -> bool {
+    if hdr.len() < 4 {
+        return false;
+    }
+    let m = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+    m == 0xFD2F_B528 || (0x184D_2A50..=0x184D_2A5F).contains(&m)
+}
+
 struct GzipState {
+    is_zcat: bool,
     decompress: bool,
     to_stdout: bool,
     force: usize,
@@ -3520,9 +3529,59 @@ impl GzipState {
             _ => 0,
         };
         if self.decompress {
+            let mut prefix = [0u8; 4];
+            let mut prefix_len = 0usize;
+            if self.is_zcat {
+                while prefix_len < 4 {
+                    match sys.read_stdin(&mut prefix[prefix_len..]) {
+                        Ok(0) => break,
+                        Ok(n) => prefix_len += n,
+                        Err(e) => {
+                            let _ = sys.write_stderr(format!("{prog}: standard input: errno {e}\n").as_bytes());
+                            self.exit_code = ERROR;
+                            return;
+                        }
+                    }
+                }
+                if is_zstd_magic4(&prefix[..prefix_len]) {
+                    let mut all = prefix[..prefix_len].to_vec();
+                    let mut buf = [0u8; 32768];
+                    loop {
+                        match sys.read_stdin(&mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => all.extend_from_slice(&buf[..n]),
+                            Err(e) => {
+                                let _ = sys.write_stderr(format!("{prog}: standard input: errno {e}\n").as_bytes());
+                                self.exit_code = ERROR;
+                                return;
+                            }
+                        }
+                    }
+                    match crate::zstd_cmd::zstd_decompress_bytes(&all) {
+                        Ok(dec) => {
+                            if !self.test && !self.list && write_all_stdout(sys, &dec).is_err() {
+                                self.exit_code = ERROR;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = sys.write_stderr(format!("{prog}: standard input: {e}\n").as_bytes());
+                            self.exit_code = ERROR;
+                        }
+                    }
+                    return;
+                }
+            }
+            let prefix_off = RefCell::new(0usize);
             let sys_cell = RefCell::new(sys);
             let write_err = RefCell::new(false);
             let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
+                let mut off = prefix_off.borrow_mut();
+                if *off < prefix_len && !buf.is_empty() {
+                    let n = (prefix_len - *off).min(buf.len());
+                    buf[..n].copy_from_slice(&prefix[*off..*off + n]);
+                    *off += n;
+                    return Ok(n);
+                }
                 sys_cell.borrow_mut().read_stdin(buf)
             };
             let mut on_hdr = |_: Option<&[u8]>, _: Option<u32>| Ok(());
@@ -3893,6 +3952,51 @@ impl GzipState {
         };
 
         if self.decompress {
+            let mut prefix = [0u8; 4];
+            let mut prefix_len = 0usize;
+            if self.is_zcat {
+                while prefix_len < 4 {
+                    match sys.read_fd(ifd, &mut prefix[prefix_len..]) {
+                        Ok(0) => break,
+                        Ok(n) => prefix_len += n,
+                        Err(e) => {
+                            let _ = sys.close_fd(ifd);
+                            let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
+                            self.exit_code = ERROR;
+                            return;
+                        }
+                    }
+                }
+                if is_zstd_magic4(&prefix[..prefix_len]) {
+                    let mut all = prefix[..prefix_len].to_vec();
+                    let mut buf = [0u8; 32768];
+                    loop {
+                        match sys.read_fd(ifd, &mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => all.extend_from_slice(&buf[..n]),
+                            Err(e) => {
+                                let _ = sys.close_fd(ifd);
+                                let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
+                                self.exit_code = ERROR;
+                                return;
+                            }
+                        }
+                    }
+                    let _ = sys.close_fd(ifd);
+                    match crate::zstd_cmd::zstd_decompress_bytes(&all) {
+                        Ok(dec) => {
+                            if !self.test && !self.list && write_all_stdout(sys, &dec).is_err() {
+                                self.exit_code = ERROR;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = sys.write_stderr(format!("{prog}: {in_str}: {e}\n").as_bytes());
+                            self.exit_code = ERROR;
+                        }
+                    }
+                    return;
+                }
+            }
             let force = self.force;
             let to_stdout = self.to_stdout;
             let list = self.list;
@@ -3903,6 +4007,7 @@ impl GzipState {
             let presume_input_tty = self.presume_input_tty;
             let quiet = self.quiet;
 
+            let prefix_off = RefCell::new(0usize);
             let sys_cell = RefCell::new(sys);
             let ofd_cell: RefCell<Option<i32>> = RefCell::new(None);
             let final_ofname = RefCell::new(ofname.clone());
@@ -3910,6 +4015,13 @@ impl GzipState {
             let aborted_warn = RefCell::new(false);
 
             let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
+                let mut off = prefix_off.borrow_mut();
+                if *off < prefix_len && !buf.is_empty() {
+                    let n = (prefix_len - *off).min(buf.len());
+                    buf[..n].copy_from_slice(&prefix[*off..*off + n]);
+                    *off += n;
+                    return Ok(n);
+                }
                 sys_cell.borrow_mut().read_fd(ifd, buf)
             };
             let mut on_hdr = |orig: Option<&[u8]>, _: Option<u32>| -> Result<(), Option<String>> {
@@ -4192,6 +4304,7 @@ fn run_gzip_core(
     };
 
     let mut st = GzipState {
+        is_zcat: default_stdout,
         decompress: default_decomp,
         to_stdout: default_stdout,
         force: 0,
@@ -5761,6 +5874,7 @@ mod tests {
     fn test_list_big_64bit_streaming() {
         // Test streaming 64-bit output counting & list formatting (> 4 GiB boundary)
         let mut st = GzipState {
+            is_zcat: false,
             decompress: true,
             to_stdout: true,
             force: 0,

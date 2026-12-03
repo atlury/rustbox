@@ -173,19 +173,17 @@ fn xxh32(data: &[u8], seed: u32) -> u32 {
 
 #[inline]
 fn read_le16(b: &[u8], i: usize) -> u16 {
-    u16::from_le_bytes([b[i], b[i + 1]])
+    u16::from_le_bytes(b[i..i + 2].try_into().unwrap())
 }
 
 #[inline]
 fn read_le32(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
 }
 
 #[inline]
 fn read_le64(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes([
-        b[i], b[i + 1], b[i + 2], b[i + 3], b[i + 4], b[i + 5], b[i + 6], b[i + 7],
-    ])
+    u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
 }
 
 #[inline]
@@ -1480,12 +1478,6 @@ impl Lz4HcCtx {
                 // skip
             } else if match_idx >= prefix_idx {
                 let mptr = (match_idx - prefix_idx) as usize;
-                let back_check = if look_back_length == 0 {
-                    src[i_low_limit + longest as usize - 1..][..2]
-                        == src[mptr + longest as usize - 1..][..2]
-                } else {
-                    true
-                };
                 let fwd_check = if look_back_length != 0 {
                     // Check iLowLimit + longest - 1 vs matchPtr - lookBackLength + longest - 1
                     let a = mptr as isize - look_back_length as isize + longest as isize - 1;
@@ -1497,7 +1489,6 @@ impl Lz4HcCtx {
                     read_le16(src, i_low_limit + longest as usize - 1)
                         == read_le16(src, mptr + longest as usize - 1)
                 };
-                let _ = back_check;
                 if fwd_check && read_le32(src, mptr) == pattern {
                     let back = if look_back_length != 0 {
                         self.count_back(src, ip, match_idx, i_low_limit)

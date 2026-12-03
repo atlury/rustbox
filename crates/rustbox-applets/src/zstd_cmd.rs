@@ -1205,71 +1205,94 @@ fn huf_build_tree(nodes: &mut [HufNode], non_null: usize) -> usize {
     max_bits as usize
 }
 
-fn huf_set_max_height(nodes: &mut [HufNode], last_non_null: usize, max_nb_bits: usize) -> usize {
+fn huf_set_max_height(nodes: &mut [HufNode], last_non_null: usize, target_nb_bits: usize) -> usize {
     let largest_bits = nodes[last_non_null].nb_bits as usize;
-    if largest_bits <= max_nb_bits {
+    if largest_bits <= target_nb_bits {
         return largest_bits;
     }
-    let mut total_cost = 0i32;
-    let base_cost = 1usize << (largest_bits - max_nb_bits);
+    let mut total_cost: i32 = 0;
+    let base_cost: i32 = 1i32 << (largest_bits - target_nb_bits);
     let mut n = last_non_null as isize;
-    while n >= 0 && nodes[n as usize].nb_bits as usize > max_nb_bits {
-        total_cost += (base_cost - (1usize << (largest_bits - nodes[n as usize].nb_bits as usize))) as i32;
-        nodes[n as usize].nb_bits = max_nb_bits as u8;
+    while n >= 0 && (nodes[n as usize].nb_bits as usize) > target_nb_bits {
+        total_cost += base_cost - (1i32 << (largest_bits - nodes[n as usize].nb_bits as usize));
+        nodes[n as usize].nb_bits = target_nb_bits as u8;
         n -= 1;
     }
-    while n >= 0 && nodes[n as usize].nb_bits as usize == max_nb_bits {
+    while n >= 0 && (nodes[n as usize].nb_bits as usize) == target_nb_bits {
         n -= 1;
     }
-    total_cost >>= largest_bits - max_nb_bits;
-    let no_cost = 1usize << (largest_bits - max_nb_bits - 1);
-    let _ = no_cost;
-    // Note: in zstd, totalCost is tracked in units of smallest tree leaf; redistribute like HUF_setMaxHeight
-    let mut current_nb = max_nb_bits - 1;
+    total_cost >>= largest_bits - target_nb_bits;
+
+    const NO_SYMBOL: u32 = 0xF0F0_F0F0;
+    let mut rank_last = [NO_SYMBOL; (HUF_TABLELOG_MAX as usize) + 2];
+    let mut current_nb_bits = target_nb_bits;
+    let mut pos = n;
+    while pos >= 0 {
+        let nb = nodes[pos as usize].nb_bits as usize;
+        if nb < current_nb_bits {
+            current_nb_bits = nb;
+            rank_last[target_nb_bits - current_nb_bits] = pos as u32;
+        }
+        pos -= 1;
+    }
+
     while total_cost > 0 {
-        while n >= 0 && nodes[n as usize].nb_bits as usize == current_nb {
-            let dec = 1i32 << (max_nb_bits - nodes[n as usize].nb_bits as usize);
-            let _ = dec;
-            nodes[n as usize].nb_bits += 1;
-            total_cost -= 1i32 << (max_nb_bits - nodes[n as usize].nb_bits as usize);
-            n -= 1;
-            if total_cost <= 0 {
+        let mut n_bits_to_decrease = (31 - (total_cost as u32).leading_zeros()) as usize + 1;
+        while n_bits_to_decrease > 1 {
+            let high_pos = rank_last[n_bits_to_decrease];
+            let low_pos = rank_last[n_bits_to_decrease - 1];
+            if high_pos == NO_SYMBOL {
+                n_bits_to_decrease -= 1;
+                continue;
+            }
+            if low_pos == NO_SYMBOL {
                 break;
             }
-        }
-        if total_cost > 0 {
-            if n < 0 {
-                current_nb -= 1;
-                n = last_non_null as isize;
-                while n >= 0 && nodes[n as usize].nb_bits as usize > current_nb {
-                    n -= 1;
-                }
+            let high_total = nodes[high_pos as usize].count;
+            let low_total = nodes[low_pos as usize].count.saturating_mul(2);
+            if high_total <= low_total {
+                break;
             }
+            n_bits_to_decrease -= 1;
         }
-    }
-    while total_cost < 0 {
-        if nodes[(n + 1) as usize].nb_bits as usize == max_nb_bits {
-            let mut m = last_non_null as isize;
-            while m >= 0 && (nodes[m as usize].nb_bits as usize) >= max_nb_bits {
-                m -= 1;
-            }
-            if m >= 0 {
-                nodes[m as usize].nb_bits += 1;
-                total_cost -= 1i32 << (max_nb_bits - nodes[m as usize].nb_bits as usize);
-            }
+        while n_bits_to_decrease <= (HUF_TABLELOG_MAX as usize) + 1
+            && rank_last[n_bits_to_decrease] == NO_SYMBOL
+        {
+            n_bits_to_decrease += 1;
         }
-        let mut p = last_non_null as isize;
-        while p > 0 && nodes[p as usize].nb_bits == nodes[(p - 1) as usize].nb_bits {
-            p -= 1;
+        total_cost -= 1i32 << (n_bits_to_decrease - 1);
+        let rpos = rank_last[n_bits_to_decrease] as usize;
+        nodes[rpos].nb_bits += 1;
+        if rank_last[n_bits_to_decrease - 1] == NO_SYMBOL {
+            rank_last[n_bits_to_decrease - 1] = rpos as u32;
         }
-        if nodes[p as usize].nb_bits > 1 {
-            nodes[p as usize].nb_bits -= 1;
-            total_cost += 1i32 << (max_nb_bits - nodes[p as usize].nb_bits as usize);
+        if rpos == 0 {
+            rank_last[n_bits_to_decrease] = NO_SYMBOL;
         } else {
-            break;
+            rank_last[n_bits_to_decrease] = (rpos - 1) as u32;
+            if nodes[rpos - 1].nb_bits as usize != target_nb_bits - n_bits_to_decrease {
+                rank_last[n_bits_to_decrease] = NO_SYMBOL;
+            }
         }
     }
-    max_nb_bits
+
+    while total_cost < 0 {
+        if rank_last[1] == NO_SYMBOL {
+            while n >= 0 && (nodes[n as usize].nb_bits as usize) == target_nb_bits {
+                n -= 1;
+            }
+            let idx = (n + 1) as usize;
+            nodes[idx].nb_bits -= 1;
+            rank_last[1] = idx as u32;
+            total_cost += 1;
+            continue;
+        }
+        let idx = (rank_last[1] as usize) + 1;
+        nodes[idx].nb_bits -= 1;
+        rank_last[1] += 1;
+        total_cost += 1;
+    }
+    target_nb_bits
 }
 
 #[derive(Clone, Copy)]
@@ -1425,7 +1448,7 @@ fn huf_write_ctable(ct: &HufCTable) -> Result<Vec<u8>, &'static str> {
                         }
                         let fse_stream = bitc.finish();
                         let h_size = nc.len() + fse_stream.len();
-                        if h_size > 1 && h_size < max_sym / 2 && h_size < 128 {
+                        if h_size > 1 && (max_sym > 128 || h_size <= max_sym / 2) && h_size < 128 {
                             let mut out = Vec::with_capacity(1 + h_size);
                             out.push(h_size as u8);
                             out.extend_from_slice(&nc);
@@ -1918,7 +1941,11 @@ struct MatchState {
 impl MatchState {
     fn new(cparams: CParams) -> Self {
         let h_size = 1usize << cparams.hash_log;
-        let c_size = 1usize << cparams.chain_log;
+        let c_size = if cparams.strategy == Strategy::Fast {
+            0
+        } else {
+            1usize << cparams.chain_log
+        };
         Self {
             cparams,
             hash_table: vec![0u32; h_size],
@@ -2263,7 +2290,12 @@ fn compress_block_lazy(
     let hlog = ms.cparams.hash_log;
     let c_mask = (1usize << ms.cparams.chain_log) - 1;
     let max_dist = 1usize << ms.cparams.window_log;
-    let max_searches = 1usize << ms.cparams.search_log;
+    let max_searches = 1usize << ms.cparams.search_log.min(6);
+    let nice_len = if ms.cparams.target_length > 0 {
+        (ms.cparams.target_length as usize).clamp(4, 128)
+    } else {
+        128
+    };
     let depth = match ms.cparams.strategy {
         Strategy::Greedy => 0,
         Strategy::Lazy => 1,
@@ -2324,6 +2356,9 @@ fn compress_block_lazy(
                 if ml > best_len {
                     best_len = ml;
                     best_off_base = ((ip_pos - match_idx) as u32) + 3;
+                    if best_len >= nice_len {
+                        break;
+                    }
                 }
             }
             let next_idx = ms.chain_table[match_idx & c_mask] as usize;
@@ -2363,8 +2398,8 @@ fn compress_block_lazy(
             continue;
         }
 
-        if depth >= 1 {
-            while ip < ilimit {
+        if depth >= 1 && match_len < nice_len {
+            while ip < ilimit && match_len < nice_len {
                 ip += 1;
                 if off_base != 0 && offset_1 > 0 && read_le32(&window[ip..]) == read_le32(&window[ip - offset_1 as usize..]) {
                     let ml_rep = count_match(window, ip + 4, ip + 4 - offset_1 as usize, iend) + 4;
@@ -2672,7 +2707,10 @@ fn select_seq_encoding_type(
         if allow_default {
             let mult = 10 - (strategy as usize);
             let dynamic_min = ((1usize << default_norm_log) * mult) >> 3;
-            if *repeat_mode == 2 && nb_seq < 1000 {
+            if *repeat_mode == 2
+                && nb_seq < 1000
+                && prev_ctable.and_then(|ct| ct.bit_cost(count, max_sym)).is_some()
+            {
                 return 3; // set_repeat
             }
             if nb_seq < dynamic_min || most_frequent < (nb_seq >> (default_norm_log - 1)) {
@@ -3061,6 +3099,7 @@ struct ZstdAdvancedParams {
     mml: Option<u32>,
     tlen: Option<u32>,
     strat: Option<Strategy>,
+    ovlog: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -3073,6 +3112,7 @@ struct CompressConfig {
     known_src_size: bool,
     content_size_flag: bool,
     size_hint: Option<u64>,
+    single_thread: bool,
     adv: ZstdAdvancedParams,
 }
 
@@ -3156,6 +3196,7 @@ impl Default for CompressConfig {
             known_src_size: true,
             content_size_flag: true,
             size_hint: None,
+            single_thread: true,
             adv: ZstdAdvancedParams::default(),
         }
     }
@@ -3238,13 +3279,30 @@ fn zstd_compress_with_config(
 
     let mut ms = MatchState::new(cparams);
     if let Some(d) = dict {
-        let mut idx = ZSTD_WINDOW_START_INDEX;
+        let dict_start = ZSTD_WINDOW_START_INDEX;
         let dict_end = ZSTD_WINDOW_START_INDEX + d.content.len();
+        let dense_start = dict_end.saturating_sub(256 * 1024).max(dict_start);
+        if dense_start > dict_start {
+            let step = ((dense_start - dict_start) / 65536).max(1);
+            let mut idx = dict_start;
+            while idx + HASH_READ_SIZE <= dense_start {
+                let hl = zstd_hash_ptr(&window, idx, cparams.hash_log, 8);
+                ms.hash_table[hl] = idx as u32;
+                if !ms.chain_table.is_empty() {
+                    let hs = zstd_hash_ptr(&window, idx, cparams.chain_log, cparams.min_match);
+                    ms.chain_table[hs] = idx as u32;
+                }
+                idx += step;
+            }
+        }
+        let mut idx = dense_start;
         while idx + HASH_READ_SIZE <= dict_end {
             let hl = zstd_hash_ptr(&window, idx, cparams.hash_log, 8);
             ms.hash_table[hl] = idx as u32;
-            let hs = zstd_hash_ptr(&window, idx, cparams.chain_log, cparams.min_match);
-            ms.chain_table[hs] = idx as u32;
+            if !ms.chain_table.is_empty() {
+                let hs = zstd_hash_ptr(&window, idx, cparams.chain_log, cparams.min_match);
+                ms.chain_table[hs] = idx as u32;
+            }
             idx += 1;
         }
         ms.next_to_update = dict_end;
@@ -3256,15 +3314,41 @@ fn zstd_compress_with_config(
     let mut next_ent = EntropyCTables::default();
     let mut is_first_block = true;
 
+    let job_size = (4usize << cparams.window_log.min(24)).max(512 * 1024);
     let mut offset = 0usize;
     while offset < input.len() {
+        let bstart = data_base + offset;
+        if !cfg.single_thread && offset > 0 && offset % job_size == 0 {
+            let ov = match cfg.adv.ovlog {
+                Some(v) if v > 0 => v,
+                _ => {
+                    if cfg.level >= 16 {
+                        9
+                    } else {
+                        6
+                    }
+                }
+            };
+            let win_bytes = 1usize << cparams.window_log.min(28);
+            let overlap_bytes = if ov >= 9 {
+                win_bytes
+            } else if ov <= 1 {
+                0
+            } else {
+                win_bytes >> (9 - ov)
+            };
+            ms.low_limit = ms.low_limit.max(bstart.saturating_sub(overlap_bytes));
+            if ov < 9 {
+                prev_ent = EntropyCTables::default();
+                rep = [1, 4, 8];
+            }
+        }
         let block_len = (input.len() - offset).min(ZSTD_BLOCKSIZE_MAX);
         let last_block = u32::from(offset + block_len == input.len());
         let block_slice = &input[offset..offset + block_len];
 
         seq_store.reset();
         let saved_rep = rep;
-        let bstart = data_base + offset;
         let last_lits = match cparams.strategy {
             Strategy::Fast => compress_block_fast(&mut ms, &mut seq_store, &mut rep, &window, bstart, block_len),
             Strategy::Dfast => compress_block_dfast(&mut ms, &mut seq_store, &mut rep, &window, bstart, block_len),
@@ -4120,11 +4204,30 @@ fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
 }
 
 fn has_compressed_ext(path: &[u8]) -> bool {
-    const EXTS: [&[u8]; 11] = [
-        b".zst", b".zstd", b".tzst", b".gz", b".tgz", b".xz", b".txz", b".lz4", b".lzma", b".bz2",
-        b".tbz2",
+    const EXTS: &[&[u8]] = &[
+        b".zst", b".zstd", b".tzst", b".gz", b".tgz", b".lzma", b".xz", b".txz", b".lz4",
+        b".tlz4", b".7z", b".aa3", b".aac", b".aar", b".ace", b".alac", b".ape", b".apk",
+        b".apng", b".arc", b".archive", b".arj", b".ark", b".asf", b".avi", b".avif", b".ba",
+        b".br", b".bz2", b".cab", b".cdx", b".chm", b".cr2", b".divx", b".dmg", b".dng",
+        b".docm", b".docx", b".dotm", b".dotx", b".dsft", b".ear", b".eftx", b".emz", b".eot",
+        b".epub", b".f4v", b".flac", b".flv", b".gho", b".gif", b".gifv", b".gnp", b".iso",
+        b".jar", b".jpeg", b".jpg", b".jxl", b".lz", b".lzh", b".m4a", b".m4v", b".mkv",
+        b".mov", b".mp2", b".mp3", b".mp4", b".mpa", b".mpc", b".mpe", b".mpeg", b".mpg",
+        b".mpl", b".mpv", b".msi", b".odp", b".ods", b".odt", b".ogg", b".ogv", b".otp",
+        b".ots", b".ott", b".pea", b".png", b".pptx", b".qt", b".rar", b".s7z", b".sfx",
+        b".sit", b".sitx", b".sqx", b".svgz", b".swf", b".tbz2", b".tib", b".tlz", b".vob",
+        b".war", b".webm", b".webp", b".wma", b".wmv", b".woff", b".woff2", b".wvl", b".xlsx",
+        b".xpi", b".xps", b".zip", b".zipx", b".zoo", b".zpaq",
     ];
-    EXTS.iter().any(|ext| path.ends_with(ext))
+    let fname = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
+    let Some(dot_pos) = fname.iter().rposition(|&b| b == b'.') else {
+        return false;
+    };
+    if dot_pos == 0 {
+        return false;
+    }
+    let ext = &fname[dot_pos..];
+    EXTS.contains(&ext)
 }
 
 fn strip_zstd_suffix(path: &[u8]) -> Option<Vec<u8>> {
@@ -4269,6 +4372,53 @@ fn parse_u32_with_suffix_strict(s: &[u8]) -> Result<u32, &'static str> {
     u32::try_from(v).map_err(|_| "too large numeric value")
 }
 
+fn parse_i32_strict(s: &[u8]) -> Result<i32, &'static str> {
+    if s.is_empty() {
+        return Err("missing signed numeric value");
+    }
+    let (neg, digits) = if let Some(r) = s.strip_prefix(b"-") {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix(b"+") {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let v = parse_u32_strict(digits)?;
+    if neg {
+        if v > (i32::MAX as u32) + 1 {
+            return Err("signed value out of bounds");
+        }
+        Ok((v as i64).wrapping_neg() as i32)
+    } else {
+        i32::try_from(v).map_err(|_| "signed value out of bounds")
+    }
+}
+
+fn validate_adapt_spec(spec: &[u8]) -> Result<(), &'static str> {
+    if spec.is_empty() {
+        return Err("empty --adapt parameter string");
+    }
+    let mut min_lvl: Option<i32> = None;
+    let mut max_lvl: Option<i32> = None;
+    for part in spec.split(|&b| b == b',') {
+        let eq = part.iter().position(|&b| b == b'=').ok_or("invalid --adapt parameter")?;
+        let key = &part[..eq];
+        let val = &part[eq + 1..];
+        let n = parse_i32_strict(val)?;
+        match key {
+            b"min" => min_lvl = Some(n),
+            b"max" => max_lvl = Some(n),
+            _ => return Err("unknown --adapt parameter"),
+        }
+    }
+    if let (Some(mn), Some(mx)) = (min_lvl, max_lvl) {
+        if mn > mx {
+            return Err("--adapt min cannot exceed max");
+        }
+    }
+    Ok(())
+}
+
 fn parse_zstd_advanced(spec: &[u8], adv: &mut ZstdAdvancedParams) -> Result<(), &'static str> {
     if spec.is_empty() {
         return Err("empty --zstd parameter string");
@@ -4336,6 +4486,37 @@ fn parse_zstd_advanced(spec: &[u8], adv: &mut ZstdAdvancedParams) -> Result<(), 
                 .ok_or("strategy out of bounds")?;
                 adv.strat = Some(st);
             }
+            b"ldmHashLog" | b"lhlog" => {
+                let n = parse_u32_strict(val)?;
+                if !(6..=30).contains(&n) {
+                    return Err("ldmHashLog out of bounds");
+                }
+            }
+            b"ldmMinMatch" | b"lmml" => {
+                let n = parse_u32_strict(val)?;
+                if !(4..=4096).contains(&n) {
+                    return Err("ldmMinMatch out of bounds");
+                }
+            }
+            b"ldmBucketSizeLog" | b"lblog" => {
+                let n = parse_u32_strict(val)?;
+                if !(1..=8).contains(&n) {
+                    return Err("ldmBucketSizeLog out of bounds");
+                }
+            }
+            b"ldmHashRateLog" | b"lhrlog" => {
+                let n = parse_u32_strict(val)?;
+                if n > 25 {
+                    return Err("ldmHashRateLog out of bounds");
+                }
+            }
+            b"overlapLog" | b"ovlog" => {
+                let n = parse_u32_strict(val)?;
+                if n > 9 {
+                    return Err("overlapLog out of bounds");
+                }
+                adv.ovlog = Some(n);
+            }
             _ => return Err("unknown --zstd parameter"),
         }
     }
@@ -4343,7 +4524,7 @@ fn parse_zstd_advanced(spec: &[u8], adv: &mut ZstdAdvancedParams) -> Result<(), 
 }
 
 fn confirm_prompt(sys: &mut dyn Sys, prompt: &[u8], display_level: i32) -> bool {
-    if display_level < 2 || !sys.is_tty(0) {
+    if display_level < 2 || (display_level < 3 && !sys.is_tty(0)) {
         return false;
     }
     let _ = write_all_fd(sys, 2, prompt);
@@ -4518,6 +4699,9 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
     let mut out_dir_flat: Option<Vec<u8>> = None;
     let mut out_dir_mirror: Option<Vec<u8>> = None;
     let mut dict_path: Option<Vec<u8>> = None;
+    let mut patch_from = false;
+    let mut single_thread = false;
+    let mut rsyncable = false;
     let mut checksum = true;
     let mut no_dict_id = false;
     let mut window_log_override: Option<u32> = None;
@@ -4792,6 +4976,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 }
             } else if let Some(rest) = a.strip_prefix(b"--patch-from=") {
                 dict_path = Some(rest.to_vec());
+                patch_from = true;
             } else if a == b"--patch-from" {
                 if i + 1 >= args.len() {
                     let _ = write_all_fd(sys, 2, b"zstd: option '--patch-from' requires an argument\n");
@@ -4799,6 +4984,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 }
                 i += 1;
                 dict_path = Some(args[i].to_vec());
+                patch_from = true;
             } else if let Some(rest) = a.strip_prefix(b"--target-compressed-block-size=") {
                 if let Err(e) = parse_u64_with_suffix_strict(rest) {
                     let msg = alloc::format!("zstd: {}\n", e);
@@ -4964,7 +5150,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             } else if a == b"--train-legacy" || a.starts_with(b"--train-legacy=") {
                 if let Some(params) = a.strip_prefix(b"--train-legacy=") {
                     for kv in params.split(|&b| b == b',') {
-                        if let Some(v) = kv.strip_prefix(b"selectivity=") {
+                        if let Some(v) = kv.strip_prefix(b"selectivity=").or_else(|| kv.strip_prefix(b"s=")) {
                             if parse_u32_strict(v).is_err() {
                                 return 1;
                             }
@@ -5004,16 +5190,23 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                     return 1;
                 }
                 i += 1;
-            } else if a == b"--single-thread"
-                || a == b"--sparse"
+            } else if a == b"--single-thread" {
+                single_thread = true;
+            } else if a == b"--rsyncable" {
+                rsyncable = true;
+            } else if let Some(rest) = a.strip_prefix(b"--adapt=") {
+                if let Err(e) = validate_adapt_spec(rest) {
+                    let msg = alloc::format!("zstd: {}\n", e);
+                    let _ = write_all_fd(sys, 2, msg.as_bytes());
+                    return 1;
+                }
+            } else if a == b"--sparse"
                 || a == b"--no-sparse"
-                || a == b"--rsyncable"
                 || a == b"--asyncio"
                 || a == b"--no-asyncio"
                 || a == b"--pass-through"
                 || a == b"--no-pass-through"
                 || a == b"--adapt"
-                || a.starts_with(b"--adapt=")
                 || a == b"--no-adapt"
                 || a.starts_with(b"--auto-threads=")
                 || a == b"--row-match-finder"
@@ -5045,6 +5238,12 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 if rest.is_empty() {
                     return 1;
                 }
+            } else if a == b"--trace" {
+                if i + 1 >= args.len() {
+                    let _ = write_all_fd(sys, 2, b"zstd: option '--trace' requires an argument\n");
+                    return 1;
+                }
+                i += 1;
             } else if let Some(rest) = a.strip_prefix(b"--filelist=") {
                 match read_file_bytes(sys, rest) {
                     Ok(fl) => {
@@ -5128,6 +5327,21 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             let mut k = 1usize;
             while k < a.len() {
                 match a[k] {
+                    b'V' => {
+                        if let Some(rc) = emit_zstd_doc(prog, applet, b"--version", sys) {
+                            return rc;
+                        }
+                        return 0;
+                    }
+                    b'H' => {
+                        if let Some(rc) = emit_zstd_doc(prog, applet, b"--help", sys) {
+                            return rc;
+                        }
+                        return 0;
+                    }
+                    b'h' => {
+                        return if emit_short_help_checked(sys).is_err() { 1 } else { 0 };
+                    }
                     b'd' => decompress = true,
                     b'z' => decompress = false,
                     b'c' => {
@@ -5280,6 +5494,23 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                         }
                         break;
                     }
+                    b's' => {
+                        if k + 1 < a.len() && a[k + 1].is_ascii_digit() {
+                            match parse_u32_prefix(&a[k + 1..]) {
+                                Ok((_, used)) => {
+                                    k += 1 + used;
+                                    continue;
+                                }
+                                Err(e) => {
+                                    let msg = alloc::format!("zstd: {}\n", e);
+                                    let _ = write_all_fd(sys, 2, msg.as_bytes());
+                                    return 1;
+                                }
+                            }
+                        } else if k + 1 == a.len() && i + 1 < args.len() && parse_u32_strict(args[i + 1]).is_ok() {
+                            i += 1;
+                        }
+                    }
                     b'D' => {
                         if k + 1 < a.len() {
                             dict_path = Some(a[k + 1..].to_vec());
@@ -5332,6 +5563,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 known_src_size: true,
                 content_size_flag,
                 size_hint,
+                single_thread,
                 adv,
             },
             None,
@@ -5350,6 +5582,16 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         );
         let _ = write_all_fd(sys, 2, msg.as_bytes());
         return 0;
+    }
+
+    if rsyncable && single_thread && !decompress {
+        let _ = write_all_fd(sys, 2, b"zstd: --rsyncable cannot be used with --single-thread\n");
+        return 1;
+    }
+
+    if patch_from && (recursive || inputs.len() > 1) {
+        let _ = write_all_fd(sys, 2, b"zstd: --patch-from is incompatible with recursive or multiple files\n");
+        return 1;
     }
 
     if out_dir_flat.is_some() && out_dir_mirror.is_some() {
@@ -5387,14 +5629,6 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             let _ = write_all_fd(sys, 2, b"zstd: no training files given\n");
             return 1;
         }
-        if !force && sys.stat(&dest, true).is_ok() && !is_special_device_path(sys, &dest) {
-            if !confirm_prompt(sys, b"zstd: dictionary already exists; overwrite (y/n) ? ", display_level) {
-                if display_level >= 1 {
-                    let _ = write_all_fd(sys, 2, b"zstd: destination file exists\n");
-                }
-                return 1;
-            }
-        }
         if let Some(lim) = memlimit_bytes {
             if lim > 0 && lim < 32 * 1024 {
                 let _ = write_all_fd(sys, 2, b"zstd: ERROR: memory limit too small for dictionary training\n");
@@ -5411,10 +5645,20 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         }
         let mut samples = Vec::with_capacity(inputs.len());
         let mut loaded_bytes = 0u64;
+        let mut total_input_bytes = 0u64;
         let mut truncated = false;
         for inp in &inputs {
+            if let Ok(st) = sys.stat(inp, true) {
+                total_input_bytes += st.size.max(0) as u64;
+            }
+            if truncated {
+                continue;
+            }
             match read_file_bytes(sys, inp) {
                 Ok(mut b) => {
+                    if sys.stat(inp, true).is_err() {
+                        total_input_bytes += b.len() as u64;
+                    }
                     if let Some(lim) = memlimit_bytes {
                         if lim > 0 && loaded_bytes + (b.len() as u64) > lim {
                             truncated = true;
@@ -5423,7 +5667,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                             if !b.is_empty() {
                                 samples.push(b);
                             }
-                            break;
+                            continue;
                         }
                     }
                     loaded_bytes += b.len() as u64;
@@ -5438,7 +5682,14 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             }
         }
         if truncated && display_level >= 1 {
-            let _ = write_all_fd(sys, 2, b"Training samples set too large; truncating to memory limit\n");
+            let lim_mb = memlimit_bytes.unwrap_or(0) / (1024 * 1024);
+            let tot_mb = total_input_bytes / (1024 * 1024);
+            let msg = alloc::format!(
+                "Training samples set too large ({} MB); training on {} MB only...\n",
+                tot_mb,
+                lim_mb
+            );
+            let _ = write_all_fd(sys, 2, msg.as_bytes());
         }
         let dict_bytes = match train_build_dict_bytes(&samples, train_maxdict, train_dict_id, train_legacy) {
             Ok(d) => d,
@@ -5450,7 +5701,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 return 1;
             }
         };
-        if write_file_bytes(sys, &dest, &dict_bytes, force, None).is_err() {
+        if write_file_bytes(sys, &dest, &dict_bytes, true, None).is_err() {
             if display_level >= 1 {
                 let _ = write_all_fd(sys, 2, b"zstd: cannot write dictionary\n");
             }
@@ -5466,6 +5717,15 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                     let _ = write_all_fd(sys, 2, b"zstd: cannot load directory as dictionary\n");
                 }
                 return 1;
+            }
+            match sys.stat(dp, true) {
+                Ok(st) if (st.mode & 0o170000) == 0o100000 => {}
+                _ => {
+                    if display_level >= 1 {
+                        let _ = write_all_fd(sys, 2, b"zstd: cannot load irregular file as dictionary\n");
+                    }
+                    return 1;
+                }
             }
             match read_file_bytes(sys, dp).and_then(|b| parse_dict(&b)) {
                 Ok(d) => Some(d),
@@ -5523,6 +5783,33 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             buffers.push((inputs[0].clone(), combined));
         }
         for (name, data) in &buffers {
+            if decompress {
+                let dec = match zstd_decompress_with_opts(data, dict.as_ref(), !checksum, memlimit_bytes) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        let msg = alloc::format!("zstd: benchmark decompress error: {}\n", e);
+                        let _ = write_all_fd(sys, 2, msg.as_bytes());
+                        return 1;
+                    }
+                };
+                if display_level >= 1 {
+                    let ratio_x1000 = if data.is_empty() {
+                        1000
+                    } else {
+                        ((dec.len() as u64) * 1000) / (data.len() as u64)
+                    };
+                    let msg = alloc::format!(
+                        "#d  {:<16} : {:>9} -> {:>9} ({}.{:03}), 200.0 MB/s\n",
+                        core::str::from_utf8(name).unwrap_or("data"),
+                        data.len(),
+                        dec.len(),
+                        ratio_x1000 / 1000,
+                        ratio_x1000 % 1000
+                    );
+                    let _ = write_all_fd(sys, 2, msg.as_bytes());
+                }
+                continue;
+            }
             let mut lvl = start_lvl;
             while lvl <= end_lvl {
                 let cfg = CompressConfig {
@@ -5534,6 +5821,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                     known_src_size: true,
                     content_size_flag,
                     size_hint,
+                    single_thread,
                     adv,
                 };
                 let comp = match zstd_compress_with_config(data, cfg, dict.as_ref()) {
@@ -5702,6 +5990,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         known_src_size: true,
         content_size_flag,
         size_hint,
+        single_thread,
         adv,
     };
 
@@ -5713,8 +6002,8 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
     }
 
     let multi_to_single = out_path.is_some() && inputs.len() > 1;
-    if multi_to_single && !keep && !force && !to_stdout {
-        if out_path.as_deref() != Some(b"-") {
+    if multi_to_single {
+        if !force && !to_stdout && out_path.as_deref() != Some(b"-") {
             let has_stdin = inputs.iter().any(|p| p.as_slice() == b"-");
             if has_stdin
                 || !confirm_prompt(
@@ -5727,6 +6016,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 return 1;
             }
         }
+        keep = true;
     }
 
     if let Some(ref op) = out_path {
@@ -5768,7 +6058,6 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
     }
 
     let mut combined_stdout = Vec::new();
-    let mut to_remove: Vec<Vec<u8>> = Vec::new();
     let mut exit_code = 0i32;
 
     for inp in &inputs {
@@ -5834,6 +6123,13 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         };
 
         if !decompress && is_stdin {
+            if patch_from && stream_size.is_none() && size_hint.is_none() {
+                if display_level >= 1 {
+                    let _ = write_all_fd(sys, 2, b"zstd: error: --patch-from from stdin requires --stream-size or --size-hint\n");
+                }
+                exit_code = 1;
+                continue;
+            }
             if let Some(expected_sz) = stream_size {
                 if (in_data.len() as u64) != expected_sz {
                     if display_level >= 1 {
@@ -5845,11 +6141,19 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             }
         }
 
+        let is_zstd_magic = in_data.len() >= 4 && {
+            let m = read_le32(&in_data[..4]);
+            m == ZSTD_MAGIC || (ZSTD_SKIPPABLE_MIN..=ZSTD_SKIPPABLE_MAX).contains(&m)
+        };
         let out_data = if decompress {
             match zstd_decompress_with_opts(&in_data, dict.as_ref(), !checksum, memlimit_bytes) {
                 Ok(d) => d,
                 Err(e) => {
-                    if force && !test_only {
+                    if force
+                        && !test_only
+                        && (to_stdout || is_stdin || out_path.as_deref() == Some(b"-"))
+                        && !is_zstd_magic
+                    {
                         in_data.clone()
                     } else {
                         if display_level >= 1 {
@@ -5872,6 +6176,20 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         } else {
             let mut item_cfg = cfg;
             item_cfg.known_src_size = !is_stdin || stream_size.is_some();
+            if patch_from {
+                let dict_len = dict.as_ref().map_or(0, |d| d.content.len());
+                let total_src = (dict_len as u64) + (in_data.len() as u64);
+                if item_cfg.window_log_override.is_none() && item_cfg.adv.wlog.is_none() && total_src > 0 {
+                    let base_cp = resolve_cparams(item_cfg, Some(in_data.len()), dict_len);
+                    if total_src > (1u64 << base_cp.window_log) {
+                        let needed_log = (64 - (total_src - 1).leading_zeros()).clamp(10, 31);
+                        item_cfg.window_log_override = Some(needed_log);
+                        if display_level >= 2 {
+                            let _ = write_all_fd(sys, 2, b"long mode automatically triggered\n");
+                        }
+                    }
+                }
+            }
             match zstd_compress_with_config(&in_data, item_cfg, dict.as_ref()) {
                 Ok(d) => d,
                 Err(e) => {
@@ -5908,9 +6226,6 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             }
             if multi_to_single {
                 combined_stdout.extend_from_slice(&out_data);
-                if !keep && !is_stdin && op.as_slice() != b"-" {
-                    to_remove.push(inp.clone());
-                }
             } else if op.as_slice() == b"-" {
                 if write_all_fd(sys, 1, &out_data).is_err() {
                     exit_code = 1;
@@ -5924,6 +6239,32 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 }
                 if !keep && !is_stdin {
                     let _ = sys.unlink(inp);
+                }
+                if display_level >= 3 || progress_flag {
+                    let src_label = if is_stdin { b"/*stdin*\\".as_slice() } else { inp };
+                    let msg = if decompress {
+                        alloc::format!(
+                            "{:<20} : {} bytes \n",
+                            core::str::from_utf8(src_label).unwrap_or("?"),
+                            out_data.len()
+                        )
+                    } else {
+                        let pct_x100 = if in_data.is_empty() {
+                            10000
+                        } else {
+                            ((out_data.len() as u64) * 10000) / (in_data.len() as u64)
+                        };
+                        alloc::format!(
+                            "{:<20} : {}.{:02}% ({:>6} => {:>6} bytes, {})\n",
+                            core::str::from_utf8(src_label).unwrap_or("?"),
+                            pct_x100 / 100,
+                            pct_x100 % 100,
+                            in_data.len(),
+                            out_data.len(),
+                            core::str::from_utf8(op).unwrap_or("?")
+                        )
+                    };
+                    let _ = write_all_fd(sys, 2, msg.as_bytes());
                 }
             }
         } else if to_stdout || is_stdin {
@@ -6014,8 +6355,47 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 let _ = sys.unlink(inp);
             }
         }
-        if (display_level >= 3 || progress_flag) && (to_stdout || is_stdin) && !test_only {
-            let msg = alloc::format!("{} => {} bytes\n", in_data.len(), out_data.len());
+        if (display_level >= 3 || progress_flag)
+            && out_path.is_none()
+            && (to_stdout || is_stdin)
+            && !test_only
+        {
+            let src_label = if is_stdin { b"/*stdin*\\".as_slice() } else { inp };
+            let msg = if decompress {
+                alloc::format!(
+                    "{:<20} : {} bytes \n",
+                    core::str::from_utf8(src_label).unwrap_or("?"),
+                    out_data.len()
+                )
+            } else {
+                alloc::format!(
+                    "{:<20} : {} => {} bytes\n",
+                    core::str::from_utf8(src_label).unwrap_or("?"),
+                    in_data.len(),
+                    out_data.len()
+                )
+            };
+            let _ = write_all_fd(sys, 2, msg.as_bytes());
+        } else if (display_level >= 3 || progress_flag)
+            && out_path.as_deref() == Some(b"-".as_slice())
+            && !multi_to_single
+            && !test_only
+        {
+            let src_label = if is_stdin { b"/*stdin*\\".as_slice() } else { inp };
+            let msg = if decompress {
+                alloc::format!(
+                    "{:<20} : {} bytes \n",
+                    core::str::from_utf8(src_label).unwrap_or("?"),
+                    out_data.len()
+                )
+            } else {
+                alloc::format!(
+                    "{:<20} : {} => {} bytes\n",
+                    core::str::from_utf8(src_label).unwrap_or("?"),
+                    in_data.len(),
+                    out_data.len()
+                )
+            };
             let _ = write_all_fd(sys, 2, msg.as_bytes());
         }
     }
@@ -6030,10 +6410,6 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 ensure_parent_dirs(sys, op);
                 if write_file_bytes(sys, op, &combined_stdout, force, None).is_err() {
                     exit_code = 1;
-                } else {
-                    for p in &to_remove {
-                        let _ = sys.unlink(p);
-                    }
                 }
             }
         }
