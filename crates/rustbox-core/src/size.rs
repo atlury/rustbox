@@ -31,12 +31,12 @@ fn mul_base(suffix: u8, si: bool) -> Option<(u128, u32)> {
         b'M' | b'm' => 2,
         b'G' | b'g' => 3,
         b'T' | b't' => 4,
-        b'P' => 5,
-        b'E' => 6,
-        b'Z' => 7,
-        b'Y' => 8,
-        b'R' => 9,
-        b'Q' => 10,
+        b'P' | b'p' => 5,
+        b'E' | b'e' => 6,
+        b'Z' | b'z' => 7,
+        b'Y' | b'y' => 8,
+        b'R' | b'r' => 9,
+        b'Q' | b'q' => 10,
         _ => return None,
     };
     Some((base, exp))

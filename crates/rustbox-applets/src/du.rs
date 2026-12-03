@@ -2,20 +2,21 @@
 
 use alloc::collections::BTreeSet;
 use alloc::format;
+use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_extra_operand, format_version_authors,
+    append_try_help, format_error, format_version_authors,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
-use rustbox_core::size::parse_unsigned_with_suffix;
+use rustbox_core::size::{parse_unsigned_with_radix_and_suffix, parse_unsigned_with_suffix};
 use rustbox_core::tz_datetime::TzRule;
-use rustbox_sys::Sys;
+use rustbox_sys::{FileKind, Sys};
 
 use crate::common::{
     InputReader, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
@@ -31,7 +32,7 @@ const FILES0_FROM_VAL: i32 = 261;
 const TIME_VAL: i32 = 262;
 const TIME_STYLE_VAL: i32 = 263;
 
-const SPECS: [OptSpec<'static>; 27] = [
+const SPECS: [OptSpec<'static>; 28] = [
     OptSpec { long: "null", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
     OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
     OptSpec { long: "apparent-size", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
@@ -53,7 +54,8 @@ const SPECS: [OptSpec<'static>; 27] = [
     OptSpec { long: "separate-dirs", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
     OptSpec { long: "si", short: None, arg_kind: OptArgKind::None, val: SI_VAL },
     OptSpec { long: "summarize", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "threshold", short: Some(b't'), arg_kind: OptArgKind::Required, val: THRESHOLD_VAL },
+    OptSpec { long: "threshold", short: None, arg_kind: OptArgKind::Required, val: THRESHOLD_VAL },
+    OptSpec { long: "", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
     OptSpec { long: "time", short: None, arg_kind: OptArgKind::Optional, val: TIME_VAL },
     OptSpec { long: "time-style", short: None, arg_kind: OptArgKind::Required, val: TIME_STYLE_VAL },
     OptSpec { long: "exclude-from", short: Some(b'X'), arg_kind: OptArgKind::Required, val: b'X' as i32 },
@@ -200,6 +202,9 @@ struct DuCfg {
     block_size: u64,
     human_1024: bool,
     human_1000: bool,
+    group_digits: bool,
+    unit_suffix: Vec<u8>,
+    thousands_sep: Vec<u8>,
     excludes: Vec<Vec<u8>>,
     threshold: Option<Threshold>,
     time_type: TimeType,
@@ -246,10 +251,118 @@ fn is_excluded(path: &[u8], patterns: &[Vec<u8>]) -> bool {
         .any(|pat| fnmatch_noflags(pat, path) || fnmatch_noflags(pat, base))
 }
 
-fn format_size(bytes_or_count: u128, cfg: &DuCfg) -> Vec<u8> {
-    if cfg.inodes_mode {
-        return format!("{bytes_or_count}").into_bytes();
+fn locale_thousands_sep_bytes(sys: &dyn Sys) -> Vec<u8> {
+    let raw = sys
+        .env_var(b"LC_ALL")
+        .filter(|v| !v.is_empty())
+        .or_else(|| sys.env_var(b"LC_NUMERIC").filter(|v| !v.is_empty()))
+        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()));
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    if raw == b"C" || raw == b"POSIX" || raw.starts_with(b"C.") {
+        return Vec::new();
     }
+    if raw.starts_with(b"tr_") {
+        return b".".to_vec();
+    }
+    if raw.starts_with(b"fr_") {
+        if raw.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
+            || raw.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
+        {
+            return vec![0xe2, 0x80, 0xaf];
+        }
+        return vec![0xa0];
+    }
+    if raw.starts_with(b"en_") || raw.starts_with(b"ja_") {
+        return b",".to_vec();
+    }
+    Vec::new()
+}
+
+fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
+    const BLOCK_ARGS: [(&[u8], bool); 2] = [(b"human-readable", true), (b"si", false)];
+    let mut spec = raw;
+    let mut group = false;
+    while let Some(after) = spec.strip_prefix(b"'") {
+        group = true;
+        spec = after;
+    }
+    if spec.is_empty() {
+        return Err(());
+    }
+    if let Ok(is_1024) = argmatch(spec, &BLOCK_ARGS) {
+        cfg.block_size = 1;
+        cfg.human_1024 = is_1024;
+        cfg.human_1000 = !is_1024;
+        cfg.group_digits = group;
+        cfg.unit_suffix.clear();
+        return Ok(());
+    }
+    let val = parse_unsigned_with_radix_and_suffix(
+        spec,
+        0,
+        b"eEgGkKmMpPtTyYzZrRqQ",
+        true,
+        true,
+    )
+    .map_err(|_| ())?;
+    if val == 0 || val > u64::MAX as u128 {
+        return Err(());
+    }
+    let block_size = val as u64;
+    let mut suffix = Vec::new();
+    let has_digit = spec.iter().any(|b| b.is_ascii_digit());
+    if !has_digit {
+        let has_b = spec.ends_with(b"B");
+        let base_1024 = !has_b || spec.ends_with(b"iB");
+        let base: u64 = if base_1024 { 1024 } else { 1000 };
+        let letters = b" KMGTPEZYRQ";
+        let mut power = 1u64;
+        let mut exp = 0usize;
+        while power < block_size && exp + 1 < letters.len() {
+            exp += 1;
+            power = power.saturating_mul(base);
+        }
+        if exp > 0 {
+            let ch = if !base_1024 && exp == 1 {
+                b'k'
+            } else {
+                letters[exp]
+            };
+            suffix.push(ch);
+        }
+        if has_b {
+            if base_1024 && exp > 0 {
+                suffix.push(b'i');
+            }
+            suffix.push(b'B');
+        }
+    }
+    cfg.block_size = block_size;
+    cfg.human_1024 = false;
+    cfg.human_1000 = false;
+    cfg.group_digits = group;
+    cfg.unit_suffix = suffix;
+    Ok(())
+}
+
+fn push_grouped_digits(out: &mut Vec<u8>, digits: &[u8], sep: &[u8]) {
+    if sep.is_empty() || digits.len() <= 3 {
+        out.extend_from_slice(digits);
+        return;
+    }
+    let first = digits.len() % 3;
+    let mut idx = if first == 0 { 3 } else { first };
+    out.extend_from_slice(&digits[..idx]);
+    while idx < digits.len() {
+        out.extend_from_slice(sep);
+        out.extend_from_slice(&digits[idx..idx + 3]);
+        idx += 3;
+    }
+}
+
+fn format_size(bytes_or_count: u128, cfg: &DuCfg) -> Vec<u8> {
     if cfg.human_1024 || cfg.human_1000 {
         let base: u128 = if cfg.human_1000 { 1000 } else { 1024 };
         let suffixes = if cfg.human_1000 { b" kMGTPEZYRQ" } else { b" KMGTPEZYRQ" };
@@ -260,16 +373,40 @@ fn format_size(bytes_or_count: u128, cfg: &DuCfg) -> Vec<u8> {
             idx += 1;
         }
         if idx == 0 {
-            return format!("{bytes_or_count}").into_bytes();
+            let s = format!("{bytes_or_count}");
+            if cfg.group_digits && !cfg.thousands_sep.is_empty() {
+                let mut out = Vec::new();
+                push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
+                return out;
+            }
+            return s.into_bytes();
         }
         let tenths = (bytes_or_count * 10).div_ceil(div);
         if tenths < 100 {
             return format!("{}.{}{}", tenths / 10, tenths % 10, char::from(suffixes[idx])).into_bytes();
         }
-        return format!("{}{}", tenths.div_ceil(10), char::from(suffixes[idx])).into_bytes();
+        let rounded = tenths.div_ceil(10);
+        let s = format!("{rounded}");
+        let mut out = Vec::new();
+        if cfg.group_digits && !cfg.thousands_sep.is_empty() {
+            push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
+        } else {
+            out.extend_from_slice(s.as_bytes());
+        }
+        out.push(suffixes[idx]);
+        return out;
     }
     let u = u128::from(cfg.block_size.max(1));
-    format!("{}", bytes_or_count.div_ceil(u)).into_bytes()
+    let val = bytes_or_count.div_ceil(u);
+    let s = format!("{val}");
+    let mut out = Vec::new();
+    if cfg.group_digits && !cfg.thousands_sep.is_empty() {
+        push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
+    } else {
+        out.extend_from_slice(s.as_bytes());
+    }
+    out.extend_from_slice(&cfg.unit_suffix);
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -312,29 +449,34 @@ fn append_du_entry(
 
 #[allow(clippy::too_many_arguments)]
 fn walk_du(
-    path: &[u8],
+    local_path: &[u8],
+    display_path: &[u8],
     depth: usize,
     root_dev: Option<u64>,
+    parent_dev_ino: Option<(u64, u64)>,
+    orig_cwd_fd: Option<i32>,
     cfg: &DuCfg,
     seen: &mut BTreeSet<(u64, u64)>,
+    ancestors: &mut BTreeSet<(u64, u64)>,
+    abort_fts: &mut bool,
     out: &mut Vec<u8>,
     write_err: &mut Option<i32>,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> (u128, Option<(i64, i64)>, bool, bool) {
-    if write_err.is_some() {
+    if write_err.is_some() || *abort_fts {
         return (0, None, false, false);
     }
-    if is_excluded(path, &cfg.excludes) {
+    if is_excluded(display_path, &cfg.excludes) {
         return (0, None, false, true);
     }
     let follow = cfg.deref_all || (depth == 0 && cfg.deref_args);
-    let st = match sys.stat(path, follow) {
+    let st = match sys.stat(local_path, follow) {
         Ok(s) => s,
         Err(errno) => {
             let mut msg = Vec::from(&b"cannot access "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+            msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             return (0, None, false, false);
         }
@@ -345,7 +487,19 @@ fn walk_du(
     }
 
     let is_dir = (st.mode & 0o170000) == 0o040000;
+    if is_dir && !ancestors.insert((st.dev, st.ino)) {
+        if !cfg.deref_all {
+            let mut msg = Vec::from(&b"WARNING: Circular directory structure.\nThis almost certainly means that you have a corrupted file system.\nNOTIFY YOUR SYSTEM MANAGER.\nThe following directory is part of the cycle:\n  "[..]);
+            msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+            emit_stderr(sys, &format_error(program_name, None, &msg));
+            return (0, None, true, false);
+        }
+        return (0, None, true, true);
+    }
     if !cfg.count_links && (cfg.hash_all || !is_dir) && !seen.insert((st.dev, st.ino)) {
+        if is_dir {
+            ancestors.remove(&(st.dev, st.ino));
+        }
         return (0, None, is_dir, true);
     }
 
@@ -366,59 +520,130 @@ fn walk_du(
         TimeType::Ctime => (st.ctime_sec, st.ctime_nsec),
     };
 
-    let mut total = self_units;
-    let mut sub_sum = 0u128;
+    let mut direct_files_sum = 0u128;
+    let mut all_sub_sum = 0u128;
     let mut all_tmax = Some(self_time);
     let mut direct_nondir_tmax = Some(self_time);
     let mut ok = true;
 
+    let use_chdir = orig_cwd_fd.is_some()
+        && !cfg.deref_all
+        && (depth > 0 || !cfg.deref_args || sys.lstat_kind(local_path) == Ok(FileKind::Dir));
+
     if is_dir {
-        match sys.read_dir(path) {
+        let mut entered = false;
+        let read_res = if use_chdir {
+            let chdir_res = if local_path == b"." {
+                Ok(())
+            } else {
+                sys.chdir(local_path)
+            };
+            match chdir_res {
+                Ok(()) => {
+                    entered = local_path != b".";
+                    sys.read_dir(b".")
+                }
+                Err(errno) => Err(errno),
+            }
+        } else {
+            sys.read_dir(local_path)
+        };
+        match read_res {
             Ok(mut entries) => {
                 entries.sort_by(|a, b| a.0.cmp(&b.0));
                 for (name, _) in entries {
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
+                    if *abort_fts || write_err.is_some() {
+                        break;
                     }
-                    child.extend_from_slice(&name);
+                    let mut child_display = display_path.to_vec();
+                    if !child_display.ends_with(b"/") {
+                        child_display.push(b'/');
+                    }
+                    child_display.extend_from_slice(&name);
+                    let child_local = if use_chdir {
+                        name
+                    } else {
+                        let mut p = local_path.to_vec();
+                        if !p.ends_with(b"/") {
+                            p.push(b'/');
+                        }
+                        p.extend_from_slice(&name);
+                        p
+                    };
                     let (csize, ctmax, c_is_dir, cok) = walk_du(
-                        &child,
+                        &child_local,
+                        &child_display,
                         depth + 1,
                         effective_root_dev,
+                        if use_chdir { Some((st.dev, st.ino)) } else { None },
+                        orig_cwd_fd,
                         cfg,
                         seen,
+                        ancestors,
+                        abort_fts,
                         out,
                         write_err,
                         program_name,
                         locale,
                         sys,
                     );
-                    sub_sum += csize;
+                    all_sub_sum += csize;
                     all_tmax = max_time(all_tmax, ctmax);
                     if !c_is_dir {
+                        direct_files_sum += csize;
                         direct_nondir_tmax = max_time(direct_nondir_tmax, ctmax);
                     }
                     if !cok {
                         ok = false;
                     }
-                    if write_err.is_some() {
+                    if write_err.is_some() || *abort_fts {
                         break;
                     }
                 }
             }
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot read directory "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 ok = false;
             }
         }
+        if entered {
+            if *abort_fts {
+                if let Some(root_fd) = orig_cwd_fd {
+                    let _ = sys.fchdir_fd(root_fd);
+                }
+            } else if depth == 0 {
+                if let Some(root_fd) = orig_cwd_fd {
+                    let _ = sys.fchdir_fd(root_fd);
+                }
+            } else if let Some(exp_parent) = parent_dev_ino {
+                let dotdot_ok = match sys.stat(b"..", false) {
+                    Ok(p_st) => (p_st.dev, p_st.ino) == exp_parent,
+                    Err(_) => false,
+                };
+                if !dotdot_ok {
+                    let mut msg = Vec::from(&b"fts_read failed: "[..]);
+                    msg.extend_from_slice(&quote_shell_escape(display_path, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(2), &msg));
+                    if let Some(root_fd) = orig_cwd_fd {
+                        let _ = sys.fchdir_fd(root_fd);
+                    }
+                    *abort_fts = true;
+                    ancestors.remove(&(st.dev, st.ino));
+                    return (0, all_tmax, true, false);
+                }
+                let _ = sys.chdir(b"..");
+            }
+        }
+        ancestors.remove(&(st.dev, st.ino));
     }
 
-    if !cfg.separate_dirs {
-        total += sub_sum;
+    if *abort_fts {
+        return (0, all_tmax, is_dir, false);
     }
+
+    let total = self_units + if cfg.separate_dirs { direct_files_sum } else { all_sub_sum };
     let print_tmax = if cfg.separate_dirs {
         direct_nondir_tmax
     } else {
@@ -436,7 +661,7 @@ fn walk_du(
             out,
             total,
             print_tmax,
-            path,
+            display_path,
             cfg,
             locale,
             write_err,
@@ -445,16 +670,7 @@ fn walk_du(
         );
     }
 
-    (
-        if cfg.separate_dirs {
-            self_units + sub_sum
-        } else {
-            total
-        },
-        all_tmax,
-        is_dir,
-        ok,
-    )
+    (self_units + all_sub_sum, all_tmax, is_dir, ok)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -489,6 +705,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         block_size: if posix_env { 512 } else { 1024 },
         human_1024: false,
         human_1000: false,
+        group_digits: false,
+        unit_suffix: Vec::new(),
+        thousands_sep: locale_thousands_sep_bytes(sys),
         excludes: Vec::new(),
         threshold: None,
         time_type: TimeType::Mtime,
@@ -497,6 +716,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         eol: b'\n',
         qstyle: None,
     };
+    let mut explicit_block_spec = false;
     let mut show_total = false;
     let mut files_from: Option<&[u8]> = None;
     let mut show_time = false;
@@ -537,22 +757,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     cfg.block_size = 1;
                     cfg.human_1024 = false;
                     cfg.human_1000 = false;
+                    cfg.group_digits = false;
+                    cfg.unit_suffix.clear();
+                    explicit_block_spec = true;
                 }
                 x if x == b'B' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    match parse_unsigned_with_suffix(raw, b"kKMGTPEZYRQ", false) {
-                        Ok(v) if v > 0 && v <= u64::MAX as u128 => {
-                            cfg.block_size = v as u64;
-                            cfg.human_1024 = false;
-                            cfg.human_1000 = false;
-                        }
-                        _ => {
-                            let mut msg = Vec::from(&b"invalid --block-size argument "[..]);
-                            msg.extend_from_slice(&quote_locale(raw, locale));
-                            emit_stderr(sys, &format_error(program_name, None, &msg));
-                            return 1;
-                        }
+                    if apply_block_spec(raw, &mut cfg).is_err() {
+                        let mut msg = Vec::from(&b"invalid --block-size argument "[..]);
+                        msg.extend_from_slice(&quote_locale(raw, locale));
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                        return 1;
                     }
+                    explicit_block_spec = true;
                 }
                 x if x == b'c' as i32 => show_total = true,
                 x if x == b'D' as i32 || x == b'H' as i32 => cfg.deref_args = true,
@@ -567,7 +784,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
                         let mut msg = Vec::from(&b"invalid maximum depth "[..]);
                         msg.extend_from_slice(&quote_locale(raw, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                        let mut err = format_error(program_name, None, &msg);
+                        append_try_help(&mut err, program_name);
+                        emit_stderr(sys, &err);
                         return 1;
                     }
                     for &b in raw {
@@ -580,25 +799,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'h' as i32 => {
                     cfg.human_1024 = true;
                     cfg.human_1000 = false;
+                    cfg.group_digits = false;
+                    cfg.unit_suffix.clear();
+                    explicit_block_spec = true;
                 }
                 SI_VAL => {
                     cfg.human_1000 = true;
                     cfg.human_1024 = false;
+                    cfg.group_digits = false;
+                    cfg.unit_suffix.clear();
+                    explicit_block_spec = true;
                 }
                 INODES_VAL => cfg.inodes_mode = true,
                 x if x == b'k' as i32 => {
                     cfg.block_size = 1024;
                     cfg.human_1024 = false;
                     cfg.human_1000 = false;
+                    cfg.group_digits = false;
+                    cfg.unit_suffix.clear();
+                    explicit_block_spec = true;
                 }
                 x if x == b'm' as i32 => {
                     cfg.block_size = 1024 * 1024;
                     cfg.human_1024 = false;
                     cfg.human_1000 = false;
+                    cfg.group_digits = false;
+                    cfg.unit_suffix.clear();
+                    explicit_block_spec = true;
                 }
                 x if x == b'l' as i32 => cfg.count_links = true,
                 x if x == b'S' as i32 => cfg.separate_dirs = true,
-                THRESHOLD_VAL => {
+                v if v == THRESHOLD_VAL || v == b't' as i32 => {
                     let raw = arg.unwrap_or_default();
                     if raw.trim_ascii_start().starts_with(b"-0") && raw.trim_ascii_start().len() == 2 {
                         emit_stderr(
@@ -610,7 +841,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     match parse_threshold(raw) {
                         Ok(th) => cfg.threshold = Some(th),
                         Err(()) => {
-                            let mut msg = Vec::from(&b"invalid --threshold argument "[..]);
+                            let label = if v == b't' as i32 {
+                                &b"invalid -t argument "[..]
+                            } else {
+                                &b"invalid --threshold argument "[..]
+                            };
+                            let mut msg = Vec::from(label);
                             msg.extend_from_slice(&quote_locale(raw, locale));
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             return 1;
@@ -723,21 +959,59 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if !explicit_block_spec {
+        if let Some(env_bs) = sys
+            .env_var(b"DU_BLOCK_SIZE")
+            .or_else(|| sys.env_var(b"BLOCK_SIZE"))
+            .or_else(|| sys.env_var(b"BLOCKSIZE"))
+        {
+            let _ = apply_block_spec(&env_bs, &mut cfg);
+        }
+    }
+
+    if cfg.inodes_mode {
+        if cfg.apparent_size {
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"warning: options --apparent-size and -b are ineffective with --inodes",
+                ),
+            );
+        }
+        cfg.block_size = 1;
+        cfg.unit_suffix.clear();
+    }
+
     cfg.qstyle = resolve_quoting_style(program_name, locale, sys, cfg.eol == 0, false);
 
+    let orig_cwd_fd = sys.open_dir_readonly(b".").ok();
     let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut ancestors: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut abort_fts = false;
     let mut out = Vec::new();
     let mut write_err: Option<i32> = None;
     let mut grand_total = 0u128;
     let mut grand_tmax: Option<(i64, i64)> = None;
     let mut ok = true;
 
+    let close_orig_cwd = |sys: &mut dyn Sys| {
+        if let Some(fd) = orig_cwd_fd {
+            let _ = sys.fchdir_fd(fd);
+            let _ = sys.close_fd(fd);
+        }
+    };
+
     if let Some(ff) = files_from {
         if !parsed.operands.is_empty() {
-            emit_stderr(sys, &format_extra_operand(program_name, parsed.operands[0], locale));
+            let mut msg = Vec::from(&b"extra operand "[..]);
+            msg.extend_from_slice(&quote_locale(parsed.operands[0], locale));
+            emit_stderr(sys, &format_error(program_name, None, &msg));
             let mut note = Vec::from(&b"file operands cannot be combined with --files0-from\n"[..]);
             append_try_help(&mut note, program_name);
             emit_stderr(sys, &note);
+            close_orig_cwd(sys);
             return 1;
         }
         let mut reader = match InputReader::open(ff, sys) {
@@ -747,6 +1021,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 msg.extend_from_slice(&quote_shell_escape_always(ff, locale));
                 msg.extend_from_slice(b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                close_orig_cwd(sys);
                 return 1;
             }
         };
@@ -762,7 +1037,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 write_err: &mut Option<i32>,
                                 out: &mut Vec<u8>,
                                 seen: &mut BTreeSet<(u64, u64)>,
+                                ancestors: &mut BTreeSet<(u64, u64)>,
+                                abort_fts: &mut bool,
                                 sys: &mut dyn Sys| {
+            if *abort_fts {
+                return;
+            }
             if ff == b"-" && item == b"-" {
                 let mut msg = Vec::from(&b"when reading file names from standard input, no file name of "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(item, locale));
@@ -782,10 +1062,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             let (sz, tmax, _, t_ok) = walk_du(
                 item,
+                item,
                 0,
                 None,
+                None,
+                orig_cwd_fd,
                 &cfg,
                 seen,
+                ancestors,
+                abort_fts,
                 out,
                 write_err,
                 program_name,
@@ -811,11 +1096,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     &mut write_err,
                     &mut out,
                     &mut seen,
+                    &mut ancestors,
+                    &mut abort_fts,
                     sys,
                 );
                 idx += 1;
                 if let Some(code) = write_err {
                     reader.close(sys);
+                    close_orig_cwd(sys);
                     return code;
                 }
             }
@@ -823,12 +1111,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(0) => break,
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
                 Err(errno) => {
-                    reader.close(sys);
-                    let mut msg = Vec::from(&b"cannot open "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(ff, locale));
-                    msg.extend_from_slice(b" for reading");
+                    let mut msg = quote_shell_escape(ff, locale);
+                    msg.extend_from_slice(b": read error");
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    return 1;
+                    ok = false;
+                    buf.clear();
+                    break;
                 }
             }
         }
@@ -842,16 +1130,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut write_err,
                 &mut out,
                 &mut seen,
+                &mut ancestors,
+                &mut abort_fts,
                 sys,
             );
         }
         reader.close(sys);
         if let Some(code) = write_err {
+            close_orig_cwd(sys);
             return code;
         }
     } else {
         let mut targets: Vec<Vec<u8>> = Vec::new();
         if parsed.operands.is_empty() {
+            cfg.hash_all = cfg.deref_all;
             targets.push(b".".to_vec());
         } else {
             cfg.hash_all = parsed.operands.len() > 1 || cfg.deref_all;
@@ -865,12 +1157,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         for target in &targets {
+            if abort_fts {
+                break;
+            }
             let (sz, tmax, _, t_ok) = walk_du(
+                target,
                 target,
                 0,
                 None,
+                None,
+                orig_cwd_fd,
                 &cfg,
                 &mut seen,
+                &mut ancestors,
+                &mut abort_fts,
                 &mut out,
                 &mut write_err,
                 program_name,
@@ -883,6 +1183,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ok = false;
             }
             if let Some(code) = write_err {
+                close_orig_cwd(sys);
                 return code;
             }
         }
@@ -901,14 +1202,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             sys,
         );
         if let Some(code) = write_err {
+            close_orig_cwd(sys);
             return code;
         }
     }
 
     if !out.is_empty() {
         if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+            close_orig_cwd(sys);
             return code;
         }
     }
+    close_orig_cwd(sys);
     i32::from(!ok)
 }

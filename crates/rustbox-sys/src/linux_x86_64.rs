@@ -10,9 +10,10 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
-    FiemapExtent, FileKind, FileStat, FloppyParam, IfaceInfo, NetlinkRoute, SchedUclampAttr,
-    SockAddrIn4, SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome,
-    UtsName,
+    DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
+    DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FiemapExtent, FileKind,
+    FileStat, FloppyParam, IfaceInfo, NetlinkRoute, SchedUclampAttr, SockAddrIn4, SockAddrIn6,
+    StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 const SYS_READ: usize = 0;
@@ -149,8 +150,13 @@ const O_NOCTTY: usize = 0o400;
 const O_TRUNC: usize = 0o1000;
 const O_APPEND: usize = 0o2000;
 const O_NONBLOCK: usize = 0o4000;
+const O_DSYNC: usize = 0o10000;
+const O_DIRECT: usize = 0o40000;
 const O_DIRECTORY: usize = 0o200000;
+const O_NOFOLLOW: usize = 0o400000;
+const O_NOATIME: usize = 0o1000000;
 const O_CLOEXEC: usize = 0o2000000;
+const O_SYNC: usize = 0o4010000;
 const RENAME_NOREPLACE: usize = 1;
 const SEEK_SET: usize = 0;
 const SEEK_CUR: usize = 1;
@@ -178,6 +184,7 @@ const MS_MOVE: usize = 0x2000;
 const STATFS_RAMFS_MAGIC: u64 = 0x8584_58f6;
 const STATFS_TMPFS_MAGIC: u64 = 0x0102_1994;
 const SIGKILL: i32 = 9;
+const SIGUSR1: usize = 10;
 const SIGPIPE: usize = 13;
 const SIGCONT: i32 = 18;
 const SIGTTIN: usize = 21;
@@ -196,6 +203,7 @@ const ENOENT: i32 = 2;
 const EINTR: i32 = 4;
 const ENOEXEC: i32 = 8;
 const EACCES: i32 = 13;
+const ENOTDIR: i32 = 20;
 const EINVAL: i32 = 22;
 const ENOTTY: i32 = 25;
 const ENAMETOOLONG: i32 = 36;
@@ -543,6 +551,59 @@ fn set_signal_disposition(sig: usize, handler: usize) {
 
 pub fn reset_sigpipe() {
     set_signal_disposition(SIGPIPE, 0);
+}
+
+static DD_SIGUSR1_COUNT: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
+extern "C" fn dd_on_sigusr1(_sig: i32) {
+    DD_SIGUSR1_COUNT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+}
+
+#[unsafe(naked)]
+unsafe extern "C" fn dd_sigreturn_trampoline() {
+    core::arch::naked_asm!("mov rax, 15", "syscall");
+}
+
+fn dd_flags_to_linux(flags: u32) -> usize {
+    let mut out = 0usize;
+    if (flags & DD_O_APPEND) != 0 {
+        out |= O_APPEND;
+    }
+    if (flags & DD_O_DIRECT) != 0 {
+        out |= O_DIRECT;
+    }
+    if (flags & DD_O_DIRECTORY) != 0 {
+        out |= O_DIRECTORY;
+    }
+    if (flags & DD_O_DSYNC) != 0 {
+        out |= O_DSYNC;
+    }
+    if (flags & DD_O_NOATIME) != 0 {
+        out |= O_NOATIME;
+    }
+    if (flags & DD_O_NOCTTY) != 0 {
+        out |= O_NOCTTY;
+    }
+    if (flags & DD_O_NOFOLLOW) != 0 {
+        out |= O_NOFOLLOW;
+    }
+    if (flags & DD_O_NONBLOCK) != 0 {
+        out |= O_NONBLOCK;
+    }
+    if (flags & DD_O_SYNC) != 0 {
+        out |= O_SYNC;
+    }
+    if (flags & DD_O_CREAT) != 0 {
+        out |= O_CREAT;
+    }
+    if (flags & DD_O_EXCL) != 0 {
+        out |= O_EXCL;
+    }
+    if (flags & DD_O_TRUNC) != 0 {
+        out |= O_TRUNC;
+    }
+    out
 }
 
 static STDERR_WRITE_ERROR: core::sync::atomic::AtomicBool =
@@ -2314,6 +2375,246 @@ impl Sys for LinuxX86_64Sys {
         } else {
             Ok(128 + (status & 0x7f))
         }
+    }
+
+    fn ignore_sigpipe_checked(&mut self) -> bool {
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        let mut old = KernelSigaction {
+            sa_handler: 0,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let new_act = KernelSigaction {
+            sa_handler: 1,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let _ = unsafe {
+            syscall4(
+                SYS_RT_SIGACTION,
+                SIGPIPE,
+                (&new_act as *const KernelSigaction) as usize,
+                (&mut old as *mut KernelSigaction) as usize,
+                8,
+            )
+        };
+        old.sa_handler == 0
+    }
+
+    fn spawn_filter_pipe(
+        &mut self,
+        shell_cmd: &[u8],
+        file_env: &[u8],
+        default_sigpipe: bool,
+    ) -> Result<(i32, i32), i32> {
+        let mut pipe_fds = [0i32; 2];
+        cvt(unsafe {
+            syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC)
+        })?;
+        let pid_res = cvt(unsafe { syscall0(SYS_FORK) });
+        let pid = match pid_res {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                return Err(e);
+            }
+        };
+        if pid == 0 {
+            if default_sigpipe {
+                set_signal_disposition(SIGPIPE, 0);
+            }
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            let _ = unsafe { syscall2(SYS_DUP2, pipe_fds[0] as isize as usize, 0) };
+            if pipe_fds[0] > 0 {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            }
+            let shell = self.env_var(b"SHELL").unwrap_or_else(|| b"/bin/sh".to_vec());
+            let argv0 = match shell.iter().rposition(|&b| b == b'/') {
+                Some(idx) if idx + 1 < shell.len() => shell[idx + 1..].to_vec(),
+                _ => shell.clone(),
+            };
+            let code = self.execvp_with_env(
+                &shell,
+                &[&argv0, b"-c", shell_cmd],
+                &[(b"FILE", file_env)],
+            );
+            unsafe { syscall1(SYS_EXIT_GROUP, code as isize as usize) };
+            loop {}
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+        let write_fd = move_fd_above_stdio(pipe_fds[1]);
+        Ok((write_fd, pid))
+    }
+
+    fn wait_filter_child(&mut self, pid: i32) -> Result<(bool, i32), i32> {
+        let mut status = 0i32;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    pid as isize as usize,
+                    (&mut status as *mut i32) as usize,
+                    0,
+                    0,
+                )
+            }) {
+                Ok(_) => break,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if (status & 0x7f) == 0 {
+            Ok((false, (status >> 8) & 0xff))
+        } else {
+            Ok((true, status & 0x7f))
+        }
+    }
+
+    fn dd_install_sigusr1(&mut self, enable_sigusr1: bool) {
+        DD_SIGUSR1_COUNT.store(0, core::sync::atomic::Ordering::SeqCst);
+        if !enable_sigusr1 {
+            return;
+        }
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        const SA_RESTORER: usize = 0x0400_0000;
+        let act = KernelSigaction {
+            sa_handler: dd_on_sigusr1 as *const () as usize,
+            sa_flags: SA_RESTORER,
+            sa_restorer: dd_sigreturn_trampoline as *const () as usize,
+            sa_mask: 1u64 << (SIGUSR1 - 1),
+        };
+        let _ = unsafe {
+            syscall4(
+                SYS_RT_SIGACTION,
+                SIGUSR1,
+                (&act as *const KernelSigaction) as usize,
+                0,
+                8,
+            )
+        };
+    }
+
+    fn dd_take_sigusr1(&mut self) -> u32 {
+        DD_SIGUSR1_COUNT.swap(0, core::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn open_dd_input_flags(&mut self, path: &[u8], flags: u32) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let open_flags = O_RDONLY | O_CLOEXEC | dd_flags_to_linux(flags);
+        let fd = loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    c_path.as_ptr() as usize,
+                    open_flags,
+                    0,
+                )
+            }) {
+                Ok(fd) => break fd as i32,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        Ok(move_fd_above_stdio(fd))
+    }
+
+    fn open_dd_output_flags(
+        &mut self,
+        path: &[u8],
+        flags: u32,
+        try_rdwr: bool,
+    ) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let common_flags = O_CLOEXEC | dd_flags_to_linux(flags);
+        let open_mode = |mode_bits: usize| -> Result<i32, i32> {
+            loop {
+                match cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        c_path.as_ptr() as usize,
+                        mode_bits | common_flags,
+                        0o666,
+                    )
+                }) {
+                    Ok(fd) => return Ok(fd as i32),
+                    Err(EINTR) => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        let fd = if try_rdwr {
+            match open_mode(O_RDWR) {
+                Ok(f) => f,
+                Err(_) => open_mode(O_WRONLY)?,
+            }
+        } else {
+            open_mode(O_WRONLY)?
+        };
+        Ok(move_fd_above_stdio(fd))
+    }
+
+    fn dd_set_fd_flags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
+        let add = flags & !(DD_O_NOCTTY | DD_O_NOFOLLOW);
+        if add == 0 {
+            return Ok(());
+        }
+        let old_flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_GETFL, 0) })?;
+        let mut new_flags = old_flags | dd_flags_to_linux(add);
+        if new_flags == old_flags && (add & DD_O_DIRECTORY) == 0 {
+            return Ok(());
+        }
+        if (add & DD_O_DIRECTORY) != 0 {
+            let st = self.fstat_fd(fd)?;
+            if (st.mode & 0o170000) != 0o040000 {
+                return Err(ENOTDIR);
+            }
+            new_flags &= !O_DIRECTORY;
+        }
+        if new_flags != old_flags {
+            cvt(unsafe {
+                syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, new_flags)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> {
+        let old_flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_GETFL, 0) })?;
+        cvt(unsafe {
+            syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, old_flags & !O_DIRECT)
+        })?;
+        Ok(())
+    }
+
+    fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        cvt(unsafe {
+            syscall3(
+                SYS_WRITE,
+                fd as isize as usize,
+                data.as_ptr() as usize,
+                data.len(),
+            )
+        })
     }
 
     fn chown_path(

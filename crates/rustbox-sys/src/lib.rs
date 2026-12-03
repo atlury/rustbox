@@ -855,6 +855,54 @@ pub trait Sys {
         let _ = nohang;
         Err(38)
     }
+
+    fn ignore_sigpipe_checked(&mut self) -> bool {
+        false
+    }
+
+    fn spawn_filter_pipe(
+        &mut self,
+        _shell_cmd: &[u8],
+        _file_env: &[u8],
+        _default_sigpipe: bool,
+    ) -> Result<(i32, i32), i32> {
+        Err(38)
+    }
+
+    fn wait_filter_child(&mut self, _pid: i32) -> Result<(bool, i32), i32> {
+        Err(38)
+    }
+
+    fn dd_install_sigusr1(&mut self, _enable_sigusr1: bool) {}
+
+    fn dd_take_sigusr1(&mut self) -> u32 {
+        0
+    }
+
+    fn open_dd_input_flags(&mut self, _path: &[u8], _flags: u32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn open_dd_output_flags(
+        &mut self,
+        _path: &[u8],
+        _flags: u32,
+        _try_rdwr: bool,
+    ) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn dd_set_fd_flags(&mut self, _fd: i32, _flags: u32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn dd_clear_direct(&mut self, _fd: i32) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
+        self.write_fd(fd, data).map(|()| data.len())
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -862,6 +910,54 @@ pub type OsSys = linux_x86_64::LinuxX86_64Sys;
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub type OsSys = unix_std::UnixStdSys;
+
+pub const DD_O_APPEND: u32 = 1 << 0;
+pub const DD_O_DIRECT: u32 = 1 << 1;
+pub const DD_O_DIRECTORY: u32 = 1 << 2;
+pub const DD_O_DSYNC: u32 = 1 << 3;
+pub const DD_O_NOATIME: u32 = 1 << 4;
+pub const DD_O_NOCTTY: u32 = 1 << 5;
+pub const DD_O_NOFOLLOW: u32 = 1 << 6;
+pub const DD_O_NONBLOCK: u32 = 1 << 7;
+pub const DD_O_SYNC: u32 = 1 << 8;
+pub const DD_O_CREAT: u32 = 1 << 9;
+pub const DD_O_EXCL: u32 = 1 << 10;
+pub const DD_O_TRUNC: u32 = 1 << 11;
+
+pub struct AlignedBuf {
+    raw: Vec<u8>,
+    offset: usize,
+    len: usize,
+}
+
+impl AlignedBuf {
+    pub fn try_new(len: usize, align: usize) -> Option<Self> {
+        let a = if align.is_power_of_two() && align > 0 { align } else { 1 };
+        let cap = len.checked_add(a - 1)?;
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(cap).ok()?;
+        raw.resize(cap, 0);
+        let addr = raw.as_ptr() as usize;
+        let offset = (a - (addr & (a - 1))) & (a - 1);
+        Some(Self { raw, offset, len })
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.raw[self.offset..self.offset + self.len]
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.raw[self.offset..self.offset + self.len]
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
 
 pub fn promote_exit_on_stderr_error(applet: &[u8], code: i32, sys: &mut dyn Sys) -> i32 {
     if sys.take_stderr_error() && code == 0 {
