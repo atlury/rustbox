@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
+    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
+    format_error, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape_always;
-use rustbox_sys::{FileStat, Sys};
+use rustbox_sys::{AT_FDCWD, FileStat, Sys};
 
 use crate::common::{
     BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_stderr, is_posixly_correct,
-    read_yesno, write_stdout_checked,
+    write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, UPDATE_ENTRIES, UpdateMode, check_missing_operands, check_not_just_created,
-    check_same_file, copy_reg_bytes, copy_xattrs, is_newer_or_same_mtime, join_path, make_backup,
-    record_just_created, remove_tree, resolve_backup_suffix, resolve_backup_type,
+    BackupType, CopyRegParams, DerefMode, InteractiveMode, ReflinkMode, SameFileOpts, SparseMode,
+    UPDATE_ENTRIES, UpdateMode, check_backup_not_src, check_missing_operands,
+    check_not_just_created, copy_attr_and_mode, copy_reg_stream, is_newer_or_same_mtime,
+    join_path, make_backup, prompt_overwrite, record_just_created, remove_tree,
+    resolve_backup_suffix, resolve_backup_type, same_dir_entry, same_file_ok,
     strip_trailing_slashes_slice, target_path_for,
 };
 
@@ -106,45 +108,281 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn copy_move_fallback(src: &[u8], dst: &[u8], st: &FileStat, program_name: &[u8], locale: rustbox_core::locale::LocaleKind, sys: &mut dyn Sys) -> Result<(), i32> {
+#[allow(clippy::too_many_arguments)]
+fn copy_move_fallback(
+    src: &[u8],
+    dst: &[u8],
+    st: &FileStat,
+    seen_links: &mut BTreeMap<(u64, u64), Vec<u8>>,
+    verbose: bool,
+    bkp_note: Option<&[u8]>,
+    umask: u32,
+    program_name: &[u8],
+    locale: rustbox_core::locale::LocaleKind,
+    sys: &mut dyn Sys,
+    verbose_out: &mut Vec<u8>,
+) -> bool {
     let ftype = st.mode & 0o170000;
+    if ftype != 0o040000 {
+        let key = (st.dev, st.ino);
+        if let Some(prev_dst) = seen_links.get(&key) {
+            match sys.linkat_follow(prev_dst, dst, false) {
+                Ok(()) => {
+                    if verbose {
+                        verbose_out.extend_from_slice(b"copied ");
+                        verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                        verbose_out.extend_from_slice(b" -> ");
+                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                        if let Some(bkp) = bkp_note {
+                            verbose_out.extend_from_slice(b" (backup: ");
+                            verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
+                            verbose_out.push(b')');
+                        }
+                        verbose_out.push(b'\n');
+                    }
+                    return true;
+                }
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot create hard link "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                    msg.extend_from_slice(b" to ");
+                    msg.extend_from_slice(&quote_shell_escape_always(prev_dst, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return false;
+                }
+            }
+        }
+        seen_links.insert(key, dst.to_vec());
+    }
+
     match ftype {
         0o040000 => {
-            sys.mkdir(dst, (st.mode & 0o777) | 0o700)?;
-            for (name, _) in sys.read_dir(src)? {
+            let omitted = st.mode & 0o077;
+            let init_mode = (st.mode & 0o7777) & !omitted;
+            if let Err(errno) = sys.mkdir(dst, init_mode) {
+                let mut msg = Vec::from(&b"cannot create directory "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return false;
+            }
+            if verbose {
+                verbose_out.extend_from_slice(b"created directory ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                verbose_out.push(b'\n');
+            }
+            let cur_mode = sys.stat(dst, false).map(|s| s.mode).unwrap_or(init_mode);
+            let restore_u = (cur_mode & 0o700) != 0o700;
+            if restore_u {
+                let _ = sys.chmod_path(dst, (cur_mode & 0o7777) | 0o700);
+            }
+            let entries = match sys.read_dir(src) {
+                Ok(e) => e,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot open directory "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return false;
+                }
+            };
+            let mut ok = true;
+            for (name, _) in entries {
                 if name == b"." || name == b".." {
                     continue;
                 }
                 let cs = join_path(src, &name);
                 let cd = join_path(dst, &name);
-                if let Ok(cst) = sys.stat(&cs, false) {
-                    copy_move_fallback(&cs, &cd, &cst, program_name, locale, sys)?;
+                match sys.stat(&cs, false) {
+                    Ok(cst) => {
+                        if !copy_move_fallback(
+                            &cs,
+                            &cd,
+                            &cst,
+                            seen_links,
+                            verbose,
+                            None,
+                            umask,
+                            program_name,
+                            locale,
+                            sys,
+                            verbose_out,
+                        ) {
+                            ok = false;
+                        }
+                    }
+                    Err(errno) => {
+                        let mut msg = Vec::from(&b"cannot stat "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(&cs, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        ok = false;
+                    }
                 }
             }
-            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
-            let _ = sys.chown_path(dst, Some(st.uid), Some(st.gid), false);
-            let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), false);
-            let _ = sys.chmod_path(dst, st.mode & 0o7777);
-            Ok(())
+            if !copy_attr_and_mode(
+                src,
+                st,
+                dst,
+                true,
+                omitted,
+                restore_u,
+                cur_mode,
+                umask,
+                false,
+                true,
+                true,
+                true,
+                false,
+                true,
+                false,
+                false,
+                true,
+                program_name,
+                locale,
+                sys,
+            ) {
+                ok = false;
+            }
+            ok
         }
         0o120000 => {
-            let tgt = sys.readlink(src)?;
-            sys.symlink(&tgt, dst)?;
-            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
-            let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), true);
-            Ok(())
+            let tgt = match sys.readlink(src) {
+                Ok(t) => t,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot read symbolic link "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return false;
+                }
+            };
+            if let Err(errno) = sys.symlink(&tgt, dst) {
+                let mut msg = Vec::from(&b"cannot create symbolic link "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return false;
+            }
+            if verbose {
+                verbose_out.extend_from_slice(b"copied ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" -> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                if let Some(bkp) = bkp_note {
+                    verbose_out.extend_from_slice(b" (backup: ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
+                    verbose_out.push(b')');
+                }
+                verbose_out.push(b'\n');
+            }
+            let _ = copy_attr_and_mode(
+                src, st, dst, true, 0, false, 0o777, umask, false, true, true, false, false, true,
+                false, false, true, program_name, locale, sys,
+            );
+            true
         }
         0o100000 => {
-            if copy_reg_bytes(src, dst, (st.mode & 0o777) | 0o200, false, false, program_name, locale, sys).is_err() {
-                return Err(5);
+            if verbose {
+                verbose_out.extend_from_slice(b"copied ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" -> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                if let Some(bkp) = bkp_note {
+                    verbose_out.extend_from_slice(b" (backup: ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
+                    verbose_out.push(b')');
+                }
+                verbose_out.push(b'\n');
             }
-            let _ = copy_xattrs(src, dst, false, false, program_name, locale, sys);
-            let _ = sys.chown_path(dst, Some(st.uid), Some(st.gid), true);
-            let _ = sys.chmod_path(dst, st.mode & 0o7777);
-            let _ = sys.utimensat_path(None, Some(dst), Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]), false);
-            Ok(())
+            let omitted = st.mode & 0o077;
+            let open_mode = ((st.mode & 0o777) & !omitted) | 0o200;
+            let params = CopyRegParams {
+                data_copy_required: true,
+                open_mode,
+                sparse: SparseMode::Auto,
+                reflink: ReflinkMode::Auto,
+                unlink_after_fail: false,
+                move_mode: true,
+                open_dangling_dest_symlink: false,
+                verbose,
+                debug: false,
+            };
+            let res = match copy_reg_stream(
+                src,
+                dst,
+                true,
+                true,
+                &params,
+                program_name,
+                locale,
+                sys,
+                verbose_out,
+            ) {
+                Ok(r) => r,
+                Err(()) => return false,
+            };
+            let updated_st = res.src_stat_updated.as_ref().unwrap_or(st);
+            copy_attr_and_mode(
+                src,
+                updated_st,
+                dst,
+                res.new_dst,
+                omitted,
+                true,
+                res.dst_mode_now,
+                umask,
+                false,
+                true,
+                true,
+                true,
+                false,
+                true,
+                false,
+                false,
+                true,
+                program_name,
+                locale,
+                sys,
+            )
         }
-        _ => sys.mknod(dst, st.mode, st.rdev),
+        0o010000 => {
+            let omitted = st.mode & 0o077;
+            let init_mode = (st.mode & 0o7777) & !omitted;
+            if let Err(errno) = sys.mkfifo(dst, init_mode) {
+                let mut msg = Vec::from(&b"cannot create fifo "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return false;
+            }
+            if verbose {
+                verbose_out.extend_from_slice(b"copied ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" -> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                verbose_out.push(b'\n');
+            }
+            copy_attr_and_mode(
+                src, st, dst, true, omitted, false, init_mode, umask, false, true, true, true, false,
+                true, false, false, true, program_name, locale, sys,
+            )
+        }
+        _ => {
+            let omitted = st.mode & 0o077;
+            let init_mode = (st.mode & 0o7777) & !omitted;
+            if let Err(errno) = sys.mknod(dst, ftype | init_mode, st.rdev) {
+                let mut msg = Vec::from(&b"cannot create special file "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return false;
+            }
+            if verbose {
+                verbose_out.extend_from_slice(b"copied ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" -> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                verbose_out.push(b'\n');
+            }
+            copy_attr_and_mode(
+                src, st, dst, true, omitted, false, init_mode, umask, false, true, true, true, false,
+                true, false, false, true, program_name, locale, sys,
+            )
+        }
     }
 }
 
@@ -169,13 +407,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut backup_arg: Option<&[u8]> = None;
     let mut suffix_arg: Option<&[u8]> = None;
     let mut exchange = false;
-    let mut interactive = false;
+    let mut interactive = InteractiveMode::Unspecified;
     let mut update = UpdateMode::All;
     let mut no_copy = false;
     let mut strip_slashes = false;
     let mut target_directory: Option<&[u8]> = None;
     let mut no_target_directory = false;
     let mut verbose = false;
+    let mut debug = false;
+    let stdin_tty = sys.is_tty(0);
+    let umask = sys.get_umask();
 
     for ev in &parsed.events {
         match *ev {
@@ -201,24 +442,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 x if x == b'b' as i32 => make_backups = true,
-                DEBUG_VAL => verbose = true,
+                DEBUG_VAL => {
+                    verbose = true;
+                    debug = true;
+                }
                 EXCHANGE_VAL => exchange = true,
-                x if x == b'f' as i32 => {
-                    interactive = false;
-                    if update == UpdateMode::None {
-                        update = UpdateMode::All;
-                    }
-                }
-                x if x == b'i' as i32 => {
-                    interactive = true;
-                    if update == UpdateMode::None {
-                        update = UpdateMode::All;
-                    }
-                }
-                x if x == b'n' as i32 => {
-                    interactive = false;
-                    update = UpdateMode::None;
-                }
+                x if x == b'f' as i32 => interactive = InteractiveMode::AlwaysYes,
+                x if x == b'i' as i32 => interactive = InteractiveMode::AskUser,
+                x if x == b'n' as i32 => interactive = InteractiveMode::AlwaysSkip,
                 NO_COPY_VAL => no_copy = true,
                 STRIP_SLASHES_VAL => strip_slashes = true,
                 x if x == b'S' as i32 => {
@@ -262,6 +493,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if interactive == InteractiveMode::AlwaysSkip {
+        update = UpdateMode::None;
+    }
+
+    if make_backups && (exchange || update == UpdateMode::None || update == UpdateMode::NoneFail) {
+        let mut msg = format_error(
+            program_name,
+            None,
+            b"cannot combine --backup with --exchange, -n, or --update=none-fail",
+        );
+        append_try_help(&mut msg, program_name);
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+
     let mut backup_type = BackupType::None;
     let mut backup_suffix = Vec::new();
     if make_backups {
@@ -291,10 +537,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut created_set = BTreeSet::new();
+    let mut seen_src_dirs: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
+    let mut seen_links: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
-    for &raw_src in srcs {
+    for (idx, &raw_src) in srcs.iter().enumerate() {
+        let last_file = idx + 1 == srcs.len();
         let src = if strip_slashes {
             strip_trailing_slashes_slice(raw_src)
         } else {
@@ -311,44 +560,136 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
         let dst_path = target_path_for(src, &dst_arg, dst_is_dir, false);
-        let src_clean = strip_trailing_slashes_slice(src);
-        let dst_clean = strip_trailing_slashes_slice(&dst_path);
+        let dst_clean = if dst_is_dir {
+            strip_trailing_slashes_slice(&dst_path)
+        } else {
+            dst_path.as_slice()
+        };
 
         if exchange {
-            if let Err(errno) = sys.rename_exchange(src_clean, dst_clean) {
+            if let Err(errno) = sys.rename_exchange(src, dst_clean) {
                 let mut msg = Vec::from(&b"cannot exchange "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(src, locale));
                 msg.extend_from_slice(b" and ");
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 ok = false;
+            } else if verbose {
+                verbose_out.extend_from_slice(b"exchanged ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" <-> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                verbose_out.push(b'\n');
             }
             continue;
         }
 
-        let dst_existing = sys.stat(dst_clean, false).ok();
-        if let Some(ref dst_st) = dst_existing {
-            if check_same_file(&src_st, dst_st) {
-                let mut msg = quote_shell_escape_always(src, locale);
-                msg.extend_from_slice(b" and ");
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                msg.extend_from_slice(b" are the same file");
-                emit_stderr(sys, &format_error(program_name, None, &msg));
+        let dst_existing = match sys.stat(dst_clean, false) {
+            Ok(st) => Some(st),
+            Err(2) => None,
+            Err(errno) => {
+                let mut msg = Vec::from(&b"cannot stat "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 ok = false;
                 continue;
             }
-            match update {
-                UpdateMode::None => continue,
-                UpdateMode::NoneFail => {
-                    let mut msg = Vec::from(&b"not replacing "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+        };
+
+        let src_is_dir = (src_st.mode & 0o170000) == 0o040000;
+        let same_opts = SameFileOpts {
+            dereference: DerefMode::Never,
+            backup_type,
+            move_mode: true,
+            hard_link: false,
+            symbolic_link: false,
+            unlink_dest_before_opening: false,
+        };
+
+        if let Some(ref dst_st) = dst_existing {
+            if update != UpdateMode::None && update != UpdateMode::NoneFail {
+                let (sf_ok, ret_now) = same_file_ok(src, &src_st, dst_clean, dst_st, &same_opts, sys);
+                if !sf_ok {
+                    let mut msg = quote_shell_escape_always(src, locale);
+                    msg.extend_from_slice(b" and ");
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    msg.extend_from_slice(b" are the same file");
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     ok = false;
                     continue;
                 }
-                UpdateMode::Older if is_newer_or_same_mtime(&src_st, dst_st) => continue,
-                _ => {}
+                if ret_now {
+                    continue;
+                }
             }
+
+            if update == UpdateMode::Older && !src_is_dir && is_newer_or_same_mtime(&src_st, dst_st) {
+                if debug {
+                    verbose_out.extend_from_slice(b"skipped ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    verbose_out.push(b'\n');
+                }
+                seen_links.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
+                continue;
+            }
+
+            let abandon = match update {
+                UpdateMode::None => {
+                    if debug {
+                        verbose_out.extend_from_slice(b"skipped ");
+                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                        verbose_out.push(b'\n');
+                    }
+                    true
+                }
+                UpdateMode::NoneFail => {
+                    let mut msg = Vec::from(&b"not replacing "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
+                    true
+                }
+                _ => {
+                    let need_prompt = interactive == InteractiveMode::AskUser
+                        || (interactive == InteractiveMode::Unspecified
+                            && stdin_tty
+                            && !crate::copy_common::is_writable_dest(dst_clean, dst_st, sys));
+                    if need_prompt && !prompt_overwrite(dst_clean, dst_st, true, true, program_name, locale, sys) {
+                        if debug {
+                            verbose_out.extend_from_slice(b"skipped ");
+                            verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                            verbose_out.push(b'\n');
+                        }
+                        ok = false;
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+            if abandon {
+                continue;
+            }
+
+            let dst_is_dir_entry = (dst_st.mode & 0o170000) == 0o040000;
+            if src_is_dir != dst_is_dir_entry && backup_type == BackupType::None {
+                let mut msg = Vec::from(if src_is_dir {
+                    &b"cannot overwrite non-directory "[..]
+                } else {
+                    &b"cannot overwrite directory "[..]
+                });
+                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                msg.extend_from_slice(if src_is_dir {
+                    b" with directory "
+                } else {
+                    b" with non-directory "
+                });
+                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                ok = false;
+                continue;
+            }
+
             if !check_not_just_created(
                 dst_st,
                 dst_clean,
@@ -362,14 +703,38 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ok = false;
                 continue;
             }
-            if interactive {
-                let mut q = Vec::new();
-                q.extend_from_slice(rustbox_core::diag::short_program_name(program_name));
-                q.extend_from_slice(b": overwrite ");
-                q.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                q.extend_from_slice(b"? ");
-                emit_stderr(sys, &q);
-                if !read_yesno(sys) {
+
+            if !check_backup_not_src(
+                src,
+                &src_st,
+                dst_clean,
+                backup_type,
+                &backup_suffix,
+                true,
+                program_name,
+                locale,
+                sys,
+            ) {
+                ok = false;
+                continue;
+            }
+        }
+
+        if src_is_dir {
+            if let Some(prev_dst) = seen_src_dirs.get(&(src_st.dev, src_st.ino)) {
+                if same_dir_entry(src, prev_dst, sys) {
+                    let mut msg = Vec::from(&b"cannot move "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    msg.extend_from_slice(b" to a subdirectory of itself, ");
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
+                    continue;
+                } else if same_dir_entry(dst_clean, prev_dst, sys) {
+                    let mut msg = Vec::from(&b"warning: source directory "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    msg.extend_from_slice(b" specified more than once");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
                     continue;
                 }
             }
@@ -386,53 +751,99 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
 
-        match sys.rename_noreplace(src_clean, dst_clean, false) {
-            Ok(()) => {}
+        match sys.rename_noreplace(src, dst_clean, false) {
+            Ok(()) => {
+                if !last_file {
+                    record_just_created(&mut created_set, dst_clean, sys);
+                }
+                if verbose {
+                    verbose_out.extend_from_slice(b"renamed ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    verbose_out.extend_from_slice(b" -> ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    if let Some(ref bkp) = bkp_note {
+                        verbose_out.extend_from_slice(b" (backup: ");
+                        verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
+                        verbose_out.push(b')');
+                    }
+                    verbose_out.push(b'\n');
+                }
+            }
             Err(22) => {
-                // EINVAL: moving a directory into a subdirectory of itself.
+                if src_is_dir {
+                    seen_src_dirs.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
+                }
                 let mut msg = Vec::from(&b"cannot move "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(src, locale));
                 msg.extend_from_slice(b" to a subdirectory of itself, ");
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 ok = false;
-                continue;
             }
             Err(18) if !no_copy => {
-                if let Err(errno) = copy_move_fallback(src_clean, dst_clean, &src_st, program_name, locale, sys) {
-                    let mut msg = Vec::from(&b"cannot move "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    msg.extend_from_slice(b" to ");
-                    msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                if let Err(errno) = sys.unlink_at(AT_FDCWD, dst_clean, src_is_dir) {
+                    if errno != 2 {
+                        let mut msg = Vec::from(&b"inter-device move failed: "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                        msg.extend_from_slice(b" to ");
+                        msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                        msg.extend_from_slice(b"; unable to remove target");
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        if let Some(ref bkp) = bkp_note {
+                            let _ = sys.rename_noreplace(bkp, dst_clean, false);
+                        }
+                        ok = false;
+                        continue;
+                    }
+                }
+                let src_clean = strip_trailing_slashes_slice(src);
+                if !copy_move_fallback(
+                    src_clean,
+                    dst_clean,
+                    &src_st,
+                    &mut seen_links,
+                    verbose,
+                    bkp_note.as_deref(),
+                    umask,
+                    program_name,
+                    locale,
+                    sys,
+                    &mut verbose_out,
+                ) {
+                    if let Some(ref bkp) = bkp_note {
+                        let _ = sys.rename_noreplace(bkp, dst_clean, false);
+                    }
                     ok = false;
                     continue;
                 }
-                let _ = remove_tree(src_clean, sys);
+                if !last_file {
+                    record_just_created(&mut created_set, dst_clean, sys);
+                }
+                if let Err(errno) = remove_tree(src_clean, sys) {
+                    let mut msg = Vec::from(&b"cannot remove "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                }
             }
             Err(errno) => {
-                let mut msg = Vec::from(&b"cannot move "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                let overwrite_err = matches!(errno, 17 | 21 | 26 | 28 | 31 | 39 | 122);
+                if overwrite_err {
+                    let mut msg = Vec::from(&b"cannot overwrite "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                } else {
+                    let mut msg = Vec::from(&b"cannot move "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                    msg.extend_from_slice(b" to ");
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                }
+                if let Some(ref bkp) = bkp_note {
+                    let _ = sys.rename_noreplace(bkp, dst_clean, false);
+                }
                 ok = false;
-                continue;
             }
-        }
-        record_just_created(&mut created_set, dst_clean, sys);
-
-        if verbose {
-            verbose_out.extend_from_slice(b"renamed ");
-            verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-            verbose_out.extend_from_slice(b" -> ");
-            verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-            if let Some(bkp) = bkp_note {
-                verbose_out.extend_from_slice(b" (backup: ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(&bkp, locale));
-                verbose_out.push(b')');
-            }
-            verbose_out.push(b'\n');
         }
     }
 

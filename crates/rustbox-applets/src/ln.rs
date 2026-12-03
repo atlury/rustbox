@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
@@ -17,8 +18,8 @@ use crate::common::{
     write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, find_backup_path, resolve_backup_suffix, resolve_backup_type,
-    strip_trailing_slashes_slice,
+    BackupType, check_not_just_created, find_backup_path, record_just_created,
+    resolve_backup_suffix, resolve_backup_type, strip_trailing_slashes_slice,
 };
 
 const BACKUP_VAL: i32 = 256;
@@ -182,6 +183,7 @@ fn do_link(
     backup_suffix: &[u8],
     hard_dir_link: bool,
     verbose: bool,
+    created_set: Option<&BTreeSet<(u64, u64, Vec<u8>)>>,
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> bool {
@@ -252,6 +254,20 @@ fn do_link(
                                 emit_stderr(sys, &format_error(program_name, None, &msg));
                                 return false;
                             }
+                        }
+                    }
+                    if let Some(created) = created_set {
+                        if !check_not_just_created(
+                            &dest_st,
+                            dest,
+                            source_in,
+                            created,
+                            backup_type,
+                            program_name,
+                            locale,
+                            sys,
+                        ) {
+                            return false;
                         }
                     }
                     if interactive {
@@ -549,6 +565,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let ok = if let Some(dir) = effective_dir {
         let mut all_ok = true;
+        let mut created_set = BTreeSet::new();
+        let track_created = source_count >= 2;
         for &src in &files[..source_count] {
             let dest = join_dir_base(&dir, src);
             let step_ok = do_link(
@@ -564,9 +582,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &backup_suffix,
                 hard_dir_link,
                 verbose,
+                track_created.then_some(&created_set),
                 locale,
                 sys,
             );
+            if step_ok && track_created {
+                record_just_created(&mut created_set, &dest, sys);
+            }
             all_ok = step_ok && all_ok;
         }
         all_ok
@@ -584,6 +606,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             &backup_suffix,
             hard_dir_link,
             verbose,
+            None,
             locale,
             sys,
         )

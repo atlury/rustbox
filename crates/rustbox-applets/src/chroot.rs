@@ -151,6 +151,12 @@ fn resolve_userspec(
 
     let (uid, pw_gid, pw_name) = if user_part.is_empty() {
         (None, None, None)
+    } else if let Some(num_part) = user_part.strip_prefix(b"+") {
+        let Some(u) = parse_u32_strict(num_part) else {
+            return Err(b"invalid user");
+        };
+        let pw_gid = lookup_passwd_by_uid(passwd_bytes, u).map(|r| r.gid);
+        (Some(u), pw_gid, None)
     } else if let Some(rec) = lookup_passwd_by_name(passwd_bytes, user_part) {
         (Some(rec.uid), Some(rec.gid), Some(rec.name.to_vec()))
     } else if let Some(u) = parse_u32_strict(user_part) {
@@ -166,7 +172,12 @@ fn resolve_userspec(
     let gid = match group_part {
         None | Some(b"") => pw_gid,
         Some(gp) => {
-            if let Some(g) = lookup_group_by_name(group_bytes, gp) {
+            if let Some(num_part) = gp.strip_prefix(b"+") {
+                let Some(g) = parse_u32_strict(num_part) else {
+                    return Err(b"invalid group");
+                };
+                Some(g)
+            } else if let Some(g) = lookup_group_by_name(group_bytes, gp) {
                 Some(g)
             } else if let Some(g) = parse_u32_strict(gp) {
                 Some(g)
@@ -200,7 +211,9 @@ fn parse_additional_groups(
                 break;
             }
         }
-        let found = if let Some(g) = parse_u32_strict(trimmed) {
+        let found = if let Some(num_part) = trimmed.strip_prefix(b"+") {
+            parse_u32_strict(num_part)
+        } else if let Some(g) = parse_u32_strict(trimmed) {
             lookup_group_by_name(group_bytes, trimmed).or(Some(g))
         } else {
             lookup_group_by_name(group_bytes, raw)

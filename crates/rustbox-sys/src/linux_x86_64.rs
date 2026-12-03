@@ -3014,6 +3014,19 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
 
+    fn ficlone_fd(&mut self, dst_fd: i32, src_fd: i32) -> Result<(), i32> {
+        const FICLONE: usize = 0x4004_9409;
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                dst_fd as isize as usize,
+                FICLONE,
+                src_fd as isize as usize,
+            )
+        })?;
+        Ok(())
+    }
+
     fn chown_path(
         &mut self,
         path: &[u8],

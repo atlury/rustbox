@@ -1000,6 +1000,10 @@ pub trait Sys {
             Err(38)
         }
     }
+
+    fn ficlone_fd(&mut self, _dst_fd: i32, _src_fd: i32) -> Result<(), i32> {
+        Err(95)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;
