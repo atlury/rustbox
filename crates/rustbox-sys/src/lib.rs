@@ -808,6 +808,21 @@ pub trait Sys {
         let _ = (fd, start, length, max_extents);
         Err(38)
     }
+
+    fn spawn_exec(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        stdin_devnull: bool,
+    ) -> Result<i32, i32> {
+        let _ = (file, argv, stdin_devnull);
+        Err(38)
+    }
+
+    fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> {
+        let _ = nohang;
+        Err(38)
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

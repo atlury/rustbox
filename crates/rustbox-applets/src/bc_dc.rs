@@ -419,12 +419,6 @@ impl BigDec {
         self.limbs.is_empty()
     }
 
-    fn abs(&self) -> Self {
-        let mut r = self.clone();
-        r.neg = false;
-        r
-    }
-
     fn neg(&self) -> Self {
         if self.is_zero() {
             return self.clone();
@@ -678,10 +672,13 @@ fn dec_sqrt(a: &BigDec, cur_scale: usize) -> Option<BigDec> {
     if a.neg {
         return None;
     }
-    let target_scale = cur_scale.max(a.scale);
     if a.is_zero() {
-        return Some(BigDec::zero_with_scale(target_scale));
+        return Some(BigDec::zero());
     }
+    if dec_cmp(a, &BigDec::from_i64(1)) == core::cmp::Ordering::Equal {
+        return Some(BigDec::from_i64(1));
+    }
+    let target_scale = cur_scale.max(a.scale);
     let work_scale = target_scale + 6;
     // Scale `a` up to at least `2 * work_scale`? No, compute a fast u128 initial guess at `target_scale`!
     // Value `a * 10^(2 * gscale)` has integer part `top_val`; its isqrt * 10^(-gscale) approximates sqrt(a).
@@ -983,387 +980,243 @@ fn format_bc_dc(val: &BigDec, obase: u32, max_cols: usize) -> Vec<u8> {
     wrapped
 }
 
-// --- bc -l math library ---
+// --- bc -l math library (GNU bc 1.08.2 libmath.b) ---
 
-fn div_two(a: &BigDec) -> BigDec {
-    let mut r = BigDec {
-        neg: a.neg,
-        limbs: mul_limbs_u32(&a.limbs, 5),
-        scale: a.scale + 1,
-    };
-    r.trim_top();
-    r
+const BC_LIBMATH_B: &[u8] = br#"
+scale = 20
+
+define e(x) {
+  auto  a, b, d, e, f, i, m, n, v, z
+
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = e(x);
+     ibase = b;
+     return (v);
+  }
+
+  if (x<0) {
+    m = 1
+    x = -x
+  }
+
+  z = scale;
+  n = 6 + z + .44*x;
+  scale = scale(x)+1;
+  while (x > 1) {
+    f += 1;
+    x /= 2;
+    scale += 1;
+  }
+
+  scale = n;
+  v = 1+x
+  a = x
+  d = 1
+
+  for (i=2; 1; i++) {
+    e = (a *= x) / (d *= i)
+    if (e == 0) {
+      if (f>0) while (f--)  v = v*v;
+      scale = z
+      if (m) return (1/v);
+      return (v/1);
+    }
+    v += e
+  }
 }
 
-fn div_bigdec_u32(a: &BigDec, d: u32) -> BigDec {
-    let (q, _) = div_limbs_u32(&a.limbs, d);
-    let mut r = BigDec {
-        neg: a.neg,
-        limbs: q,
-        scale: a.scale,
-    };
-    r.trim_top();
-    r
+define l(x) {
+  auto b, e, f, i, m, n, v, z
+
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = l(x);
+     ibase = b;
+     return (v);
+  }
+
+  if (x <= 0) return ((1 - 10^scale)/1)
+
+  z = scale;
+  scale = 6 + scale;
+  f = 2;
+  i=0
+  while (x >= 2) {
+    f *= 2;
+    x = sqrt(x);
+  }
+  while (x <= .5) {
+    f *= 2;
+    x = sqrt(x);
+  }
+
+  v = n = (x-1)/(x+1)
+  m = n*n
+
+  for (i=3; 1; i+=2) {
+    e = (n *= m) / i
+    if (e == 0) {
+      v = f*v
+      scale = z
+      return (v/1)
+    }
+    v += e
+  }
 }
 
-fn atan_recip(inv_x: u32, work_scale: usize) -> BigDec {
-    let inv_x2 = (inv_x as u64) * (inv_x as u64);
-    let one = BigDec::from_i64(1).rescale(work_scale);
-    let mut term = div_bigdec_u32(&one, inv_x);
-    let mut sum = term.clone();
-    let mut k = 1u32;
-    loop {
-        if inv_x2 <= u32::MAX as u64 {
-            term = div_bigdec_u32(&term, inv_x2 as u32);
-        } else {
-            term = div_bigdec_u32(&term, inv_x);
-            term = div_bigdec_u32(&term, inv_x);
-        }
-        let add = div_bigdec_u32(&term, 2 * k + 1);
-        if add.is_zero() {
-            break;
-        }
-        if k % 2 == 1 {
-            sum = dec_sub(&sum, &add);
-        } else {
-            sum = dec_add(&sum, &add);
-        }
-        k += 1;
+define s(x) {
+  auto  b, e, i, m, n, s, v, z
+
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = s(x);
+     ibase = b;
+     return (v);
+  }
+
+  z = scale
+  scale = 1.1*z + 2;
+  v = a(1)
+  if (x < 0) {
+    m = 1;
+    x = -x;
+  }
+  scale = 0
+  n = (x / v + 2 )/4
+  x = x - 4*n*v
+  if (n%2) x = -x
+
+  scale = z + 2;
+  v = e = x
+  s = -x*x
+  for (i=3; 1; i+=2) {
+    e *= s/(i*(i-1))
+    if (e == 0) {
+      scale = z
+      if (m) return (-v/1);
+      return (v/1);
     }
-    sum
+    v += e
+  }
 }
 
-/// Machin's formula: `pi = 16 * atan(1/5) - 4 * atan(1/239)` (zero square roots).
-fn compute_pi(work_scale: usize) -> BigDec {
-    let ws = work_scale + 6;
-    let a5 = atan_recip(5, ws);
-    let a239 = atan_recip(239, ws);
-    let p1 = BigDec {
-        neg: false,
-        limbs: mul_limbs_u32(&a5.limbs, 16),
-        scale: ws,
-    };
-    let p2 = BigDec {
-        neg: false,
-        limbs: mul_limbs_u32(&a239.limbs, 4),
-        scale: ws,
-    };
-    dec_sub(&p1, &p2).rescale(work_scale)
+define c(x) {
+  auto b, v, z;
+
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = c(x);
+     ibase = b;
+     return (v);
+  }
+
+  z = scale;
+  scale = scale*1.2;
+  v = s(x+a(1)*2);
+  scale = z;
+  return (v/1);
 }
 
-fn math_atan_core(x: &BigDec, cur_scale: usize, pi_cache: &mut BTreeMap<usize, BigDec>) -> BigDec {
-    let work_scale = cur_scale + 10;
-    let one = BigDec::from_i64(1);
-    let mut t = x.abs();
-    let mut invert = false;
-    if dec_cmp(&t, &one) == core::cmp::Ordering::Greater {
-        let (inv, _) = dec_div_rem(&one, &t, work_scale + 4).unwrap();
-        t = inv;
-        invert = true;
-    }
+define a(x) {
+  auto a, b, e, f, i, m, n, s, v, z
 
-    // Reduce t <= 0.2 using atan(t) = atan(0.2) + atan((t - 0.2)/(1 + 0.2*t))
-    let pt2 = BigDec {
-        neg: false,
-        limbs: vec![2],
-        scale: 1,
-    };
-    let mut count = 0u32;
-    while dec_cmp(&t, &pt2) == core::cmp::Ordering::Greater {
-        let num = dec_sub(&t, &pt2);
-        let prod = dec_mul(&t, &pt2, work_scale + 4);
-        let den = dec_add(&one, &prod);
-        let (nt, _) = dec_div_rem(&num, &den, work_scale + 4).unwrap();
-        t = nt;
-        count += 1;
-    }
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = a(x);
+     ibase = b;
+     return (v);
+  }
 
-    let t2 = dec_mul(&t, &t, work_scale);
-    let mut term = t.clone();
-    let mut sum = t;
-    let mut k = 1u32;
-    loop {
-        term = dec_mul(&term, &t2, work_scale);
-        let add = div_bigdec_u32(&term, 2 * k + 1);
-        if add.is_zero() {
-            break;
-        }
-        if k % 2 == 1 {
-            sum = dec_sub(&sum, &add);
-        } else {
-            sum = dec_add(&sum, &add);
-        }
-        k += 1;
-    }
+  m = 1;
+  if (x<0) {
+    m = -1;
+    x = -x;
+  }
 
-    if count > 0 {
-        let a_pt2 = atan_recip(5, work_scale);
-        let mul = BigDec {
-            neg: false,
-            limbs: mul_limbs_u32(&a_pt2.limbs, count),
-            scale: a_pt2.scale,
-        };
-        sum = dec_add(&sum, &mul);
-    }
+  if (x==1) {
+    if (scale <= 25) return (.7853981633974483096156608/m)
+    if (scale <= 40) return (.7853981633974483096156608458198757210492/m)
+    if (scale <= 60) \
+      return (.785398163397448309615660845819875721049292349843776455243736/m)
+  }
+  if (x==.2) {
+    if (scale <= 25) return (.1973955598498807583700497/m)
+    if (scale <= 40) return (.1973955598498807583700497651947902934475/m)
+    if (scale <= 60) \
+      return (.197395559849880758370049765194790293447585103787852101517688/m)
+  }
 
-    if invert {
-        let pi_ws = work_scale + 4;
-        let pi = pi_cache
-            .entry(pi_ws)
-            .or_insert_with(|| compute_pi(pi_ws))
-            .clone();
-        let half_pi = BigDec {
-            neg: false,
-            limbs: shift_down_dec(&mul_limbs_u32(&pi.limbs, 5), 1),
-            scale: pi.scale,
-        };
-        sum = dec_sub(&half_pi, &sum);
-    }
+  z = scale;
 
-    let res = sum.rescale(cur_scale);
-    if x.neg { res.neg() } else { res }
+  if (x > .2)  {
+    scale = z+5;
+    a = a(.2);
+  }
+
+  scale = z+3;
+  while (x > .2) {
+    f += 1;
+    x = (x-.2) / (1+x*.2);
+  }
+
+  v = n = x;
+  s = -x*x;
+
+  for (i=3; 1; i+=2) {
+    e = (n *= s) / i;
+    if (e == 0) {
+      scale = z;
+      return ((f*a+v)/m);
+    }
+    v += e
+  }
 }
 
-fn math_sin_cos(
-    x: &BigDec,
-    cur_scale: usize,
-    is_cos: bool,
-    pi_cache: &mut BTreeMap<usize, BigDec>,
-) -> BigDec {
-    let extra_int = x.int_digits().max(2);
-    let pi_scale = cur_scale + extra_int + 12;
-    let pi = pi_cache
-        .entry(pi_scale)
-        .or_insert_with(|| compute_pi(pi_scale))
-        .clone();
-    let two_pi = BigDec {
-        neg: false,
-        limbs: mul_limbs_u32(&pi.limbs, 2),
-        scale: pi.scale,
-    };
-    let (k, _) = dec_div_rem(x, &two_pi, 0).unwrap();
-    let k_twopi = dec_mul(&k, &two_pi, pi_scale);
-    let mut r = dec_sub(x, &k_twopi);
-    if is_cos {
-        let half_pi = BigDec {
-            neg: false,
-            limbs: shift_down_dec(&mul_limbs_u32(&pi.limbs, 5), 1),
-            scale: pi.scale,
-        };
-        r = dec_add(&r, &half_pi);
+define j(n,x) {
+  auto a, b, d, e, f, i, m, s, v, z
+
+  if (ibase != A) {
+     b = ibase;
+     ibase = A;
+     v = j(n,x);
+     ibase = b;
+     return (v);
+  }
+
+  z = scale;
+  scale = 0;
+  n = n/1;
+  if (n<0) {
+    n = -n;
+    if (n%2 == 1) m = 1;
+  }
+
+  f = 1;
+  for (i=2; i<=n; i++) f = f*i;
+  scale = 1.5*z;
+  f = x^n / 2^n / f;
+
+  v = e = 1;
+  s = -x*x/4
+  scale = 1.5*z + length(f) - scale(f);
+
+  for (i=1; 1; i++) {
+    e =  e * s / i / (n+i);
+    if (e == 0) {
+       scale = z
+       if (m) return (-f*v/1);
+       return (f*v/1);
     }
-    let work_scale = cur_scale + 12;
-    r = r.rescale(work_scale);
-    let r2 = dec_mul(&r, &r, work_scale);
-    let mut term = r.clone();
-    let mut sum = r;
-    let mut n = 1u64;
-    loop {
-        let d = (2 * n) * (2 * n + 1);
-        term = dec_mul(&term, &r2, work_scale);
-        term = div_bigdec_u32(&term, d as u32);
-        if term.is_zero() {
-            break;
-        }
-        if n % 2 == 1 {
-            sum = dec_sub(&sum, &term);
-        } else {
-            sum = dec_add(&sum, &term);
-        }
-        n += 1;
-    }
-    sum.rescale(cur_scale)
+    v += e;
+  }
 }
-
-fn math_exp(x: &BigDec, cur_scale: usize) -> BigDec {
-    if x.is_zero() {
-        return BigDec::from_i64(1).rescale(cur_scale);
-    }
-    if x.neg {
-        let abs_x = x.abs();
-        let x_int = abs_x.to_i64_trunc() as usize;
-        // If e^(-x) > 10^(cur_scale + 2), 1 / e^(-x) rounds to 0 at cur_scale.
-        if x_int > (cur_scale + 4) * 3 {
-            return BigDec::zero_with_scale(cur_scale);
-        }
-        let pos = math_exp(&abs_x, cur_scale + 8);
-        let one = BigDec::from_i64(1);
-        let (q, _) = dec_div_rem(&one, &pos, cur_scale).unwrap();
-        return q;
-    }
-    let x_int = x.to_i64_trunc().max(0) as usize;
-    let mut t = x.clone();
-    let mut halves = 0usize;
-    let thresh = BigDec {
-        neg: false,
-        limbs: vec![1],
-        scale: 1,
-    }; // 0.1
-    let est_digits = (x_int * 44) / 100;
-    let work_scale = cur_scale + est_digits + 24;
-    while dec_cmp(&t, &thresh) == core::cmp::Ordering::Greater && halves < 64 {
-        t = div_two(&t);
-        if t.scale > work_scale {
-            t = t.rescale(work_scale);
-        }
-        halves += 1;
-    }
-    t = t.rescale(work_scale);
-    let mut sum = BigDec::from_i64(1).rescale(work_scale);
-    let mut term = sum.clone();
-    let mut k = 1u32;
-    loop {
-        term = dec_mul(&term, &t, work_scale);
-        term = div_bigdec_u32(&term, k);
-        if term.is_zero() {
-            break;
-        }
-        sum = dec_add(&sum, &term);
-        k += 1;
-    }
-    for _ in 0..halves {
-        sum = dec_mul(&sum, &sum, work_scale);
-    }
-    sum.rescale(cur_scale)
-}
-
-fn math_ln(
-    x: &BigDec,
-    cur_scale: usize,
-    sqrt2_cache: &mut BTreeMap<usize, BigDec>,
-    ln2_cache: &mut BTreeMap<usize, BigDec>,
-) -> BigDec {
-    if x.neg || x.is_zero() {
-        let mut p10 = BigDec::from_i64(1);
-        p10.limbs = shift_up_dec(&[1], cur_scale);
-        return dec_sub(&BigDec::from_i64(1), &p10).rescale(cur_scale);
-    }
-    let one = BigDec::from_i64(1);
-    if dec_cmp(x, &one) == core::cmp::Ordering::Equal {
-        return BigDec::zero();
-    }
-    let work_scale = cur_scale + 16;
-    let sqrt2 = sqrt2_cache
-        .entry(work_scale)
-        .or_insert_with(|| dec_sqrt(&BigDec::from_i64(2), work_scale).unwrap())
-        .clone();
-    let (inv_sqrt2, _) = dec_div_rem(&one, &sqrt2, work_scale).unwrap();
-    let mut t = x.rescale(work_scale.max(x.scale));
-    let mut k2: i64 = 0;
-    while dec_cmp(&t, &sqrt2) == core::cmp::Ordering::Greater {
-        t = div_two(&t);
-        if t.scale > work_scale {
-            t = t.rescale(work_scale);
-        }
-        k2 += 1;
-    }
-    while dec_cmp(&t, &inv_sqrt2) == core::cmp::Ordering::Less {
-        t = BigDec {
-            neg: false,
-            limbs: mul_limbs_u32(&t.limbs, 2),
-            scale: t.scale,
-        };
-        k2 -= 1;
-    }
-    let num = dec_sub(&t, &one);
-    let den = dec_add(&t, &one);
-    let (y, _) = dec_div_rem(&num, &den, work_scale).unwrap();
-    let y2 = dec_mul(&y, &y, work_scale);
-    let mut term = y.clone();
-    let mut sum = y;
-    let mut m = 1u32;
-    loop {
-        term = dec_mul(&term, &y2, work_scale);
-        let add = div_bigdec_u32(&term, 2 * m + 1);
-        if add.is_zero() {
-            break;
-        }
-        sum = dec_add(&sum, &add);
-        m += 1;
-    }
-    let mut res = BigDec {
-        neg: sum.neg,
-        limbs: mul_limbs_u32(&sum.limbs, 2),
-        scale: sum.scale,
-    };
-    if k2 != 0 {
-        let ln2 = ln2_cache
-            .entry(work_scale)
-            .or_insert_with(|| {
-                let (y_two, _) = dec_div_rem(&one, &BigDec::from_i64(3), work_scale).unwrap();
-                let y2_two = dec_mul(&y_two, &y_two, work_scale);
-                let mut t2 = y_two.clone();
-                let mut s2 = y_two;
-                let mut m2 = 1u32;
-                loop {
-                    t2 = dec_mul(&t2, &y2_two, work_scale);
-                    let add = div_bigdec_u32(&t2, 2 * m2 + 1);
-                    if add.is_zero() {
-                        break;
-                    }
-                    s2 = dec_add(&s2, &add);
-                    m2 += 1;
-                }
-                BigDec {
-                    neg: false,
-                    limbs: mul_limbs_u32(&s2.limbs, 2),
-                    scale: s2.scale,
-                }
-            })
-            .clone();
-        let add_k = dec_mul(&BigDec::from_i64(k2), &ln2, work_scale);
-        res = dec_add(&res, &add_k);
-    }
-    res.rescale(cur_scale)
-}
-
-fn math_bessel(n: i64, x: &BigDec, cur_scale: usize) -> BigDec {
-    let abs_n = n.unsigned_abs();
-    let pre_scale = (cur_scale * 3) / 2 + 12;
-    let mut fact = BigDec::from_i64(1);
-    for i in 2..=abs_n {
-        fact.limbs = mul_limbs_u32(&fact.limbs, i as u32);
-    }
-    let x_pow = dec_pow(x, abs_n as i64, pre_scale).unwrap_or_else(|_| BigDec::zero());
-    let two_pow = dec_pow(&BigDec::from_i64(2), abs_n as i64, pre_scale).unwrap();
-    let (t1, _) = dec_div_rem(&x_pow, &two_pow, pre_scale).unwrap();
-    let (f, _) = dec_div_rem(&t1, &fact, pre_scale).unwrap();
-
-    let f_int_digits = f.int_digits();
-    let x_int = x.int_digits();
-    let work_scale = pre_scale + f_int_digits + x_int + 16;
-
-    let x2 = dec_mul(x, x, work_scale);
-    let neg_x2_4 = BigDec {
-        neg: !x2.neg,
-        limbs: div_limbs_u32(&x2.limbs, 4).0,
-        scale: x2.scale,
-    };
-
-    let mut term = BigDec::from_i64(1).rescale(work_scale);
-    let mut sum = term.clone();
-    let mut k = 1u64;
-    loop {
-        term = dec_mul(&term, &neg_x2_4, work_scale);
-        let denom = k * (abs_n + k);
-        if denom <= u32::MAX as u64 {
-            term = div_bigdec_u32(&term, denom as u32);
-        } else {
-            let (nt, _) = dec_div_rem(&term, &BigDec::from_i64(denom as i64), work_scale).unwrap();
-            term = nt;
-        }
-        if term.is_zero() {
-            break;
-        }
-        sum = dec_add(&sum, &term);
-        k += 1;
-    }
-    let mut res = dec_mul(&f, &sum, cur_scale);
-    if n < 0 && (abs_n % 2 == 1) {
-        res = res.neg();
-    }
-    res
-}
+"#;
 
 // --- BC Parser & Interpreter ---
 
@@ -1653,14 +1506,42 @@ struct BcVm<'a> {
     ibase: u32,
     obase: u32,
     last: BigDec,
-    mathlib: bool,
     out: Vec<u8>,
-    pi_cache: BTreeMap<usize, BigDec>,
-    sqrt2_cache: BTreeMap<usize, BigDec>,
-    ln2_cache: BTreeMap<usize, BigDec>,
+    out_col: usize,
+    line_len: usize,
+    std_only: bool,
 }
 
 impl<'a> BcVm<'a> {
+    #[inline]
+    fn emit_bc_char(&mut self, b: u8, wrap_in_std: bool) {
+        if b == b'\n' {
+            self.out_col = 0;
+            self.out.push(b'\n');
+        } else {
+            if wrap_in_std || !self.std_only {
+                self.out_col += 1;
+                if self.line_len > 0 && self.out_col >= self.line_len - 1 {
+                    self.out.extend_from_slice(b"\\\n");
+                    self.out_col = 1;
+                }
+            }
+            self.out.push(b);
+        }
+    }
+
+    fn emit_bc_str(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.emit_bc_char(b, false);
+        }
+    }
+
+    fn emit_bc_num(&mut self, val: &BigDec) {
+        let raw = format_bc_dc(val, self.obase, usize::MAX);
+        for &b in &raw {
+            self.emit_bc_char(b, true);
+        }
+    }
     fn ensure_array_slot(&mut self, name: &[u8]) -> usize {
         if let Some(&id) = self.array_env.get(name) {
             id
@@ -1812,29 +1693,6 @@ impl<'a> BcVm<'a> {
                 return Ok(BigDec::from_i64(v.scale as i64));
             }
         }
-        if self.mathlib && !self.funcs.contains_key(name) {
-            match (name, eval_args.as_slice()) {
-                (b"s", [EvalArg::Val(v)]) => {
-                    return Ok(math_sin_cos(v, self.scale, false, &mut self.pi_cache));
-                }
-                (b"c", [EvalArg::Val(v)]) => {
-                    return Ok(math_sin_cos(v, self.scale, true, &mut self.pi_cache));
-                }
-                (b"a", [EvalArg::Val(v)]) => {
-                    return Ok(math_atan_core(v, self.scale, &mut self.pi_cache));
-                }
-                (b"e", [EvalArg::Val(v)]) => {
-                    return Ok(math_exp(v, self.scale));
-                }
-                (b"l", [EvalArg::Val(v)]) => {
-                    return Ok(math_ln(v, self.scale, &mut self.sqrt2_cache, &mut self.ln2_cache));
-                }
-                (b"j", [EvalArg::Val(n), EvalArg::Val(v)]) => {
-                    return Ok(math_bessel(n.to_i64_trunc(), v, self.scale));
-                }
-                _ => {}
-            }
-        }
 
         let func = match self.funcs.get(name) {
             Some(f) => Rc::clone(f),
@@ -1952,17 +1810,20 @@ impl<'a> BcVm<'a> {
                 Ok(Flow::Return(v))
             }
             BcStmt::Str(s) => {
-                self.out.extend_from_slice(s);
+                self.emit_bc_str(s);
                 Ok(Flow::None)
             }
             BcStmt::Print(args) => {
                 for a in args {
                     match a {
-                        BcPrintArg::Str(s) => self.out.extend_from_slice(&unescape_bc_str(s)),
+                        BcPrintArg::Str(s) => {
+                            let bytes = unescape_bc_str(s);
+                            self.emit_bc_str(&bytes);
+                        }
                         BcPrintArg::Expr(e) => {
                             let v = self.eval_expr(e)?;
                             self.last = v.clone();
-                            self.out.extend_from_slice(&format_bc_dc(&v, self.obase, 68));
+                            self.emit_bc_num(&v);
                         }
                     }
                 }
@@ -1973,8 +1834,8 @@ impl<'a> BcVm<'a> {
                 let v = self.eval_expr(e)?;
                 if !suppress {
                     self.last = v.clone();
-                    self.out.extend_from_slice(&format_bc_dc(&v, self.obase, 68));
-                    self.out.push(b'\n');
+                    self.emit_bc_num(&v);
+                    self.emit_bc_char(b'\n', true);
                 }
                 Ok(Flow::None)
             }
@@ -2668,6 +2529,26 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     };
 
+    let lib_stmts = if mathlib {
+        let lib_toks = lex_bc(BC_LIBMATH_B).unwrap_or_default();
+        let mut parser = BcParser {
+            toks: &lib_toks,
+            pos: 0,
+            warn_ext: false,
+            std_err: false,
+            sys,
+            saw_std_error: false,
+        };
+        parser.parse_top().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let line_len = sys
+        .env_var(b"BC_LINE_LENGTH")
+        .and_then(|v| core::str::from_utf8(&v).ok().and_then(|s| s.trim().parse::<usize>().ok()))
+        .map_or(70, |n| if n == 0 { 0 } else if n < 3 { 70 } else { n });
+
     let mut vm = BcVm {
         sys,
         vars: BTreeMap::new(),
@@ -2678,12 +2559,18 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         ibase: 10,
         obase: 10,
         last: BigDec::zero(),
-        mathlib,
         out: Vec::new(),
-        pi_cache: BTreeMap::new(),
-        sqrt2_cache: BTreeMap::new(),
-        ln2_cache: BTreeMap::new(),
+        out_col: 0,
+        line_len,
+        std_only: std_err,
     };
+    for st in lib_stmts {
+        if let Ok(Flow::Halt) = vm.exec_stmt(&st) {
+            break;
+        }
+    }
+    vm.out.clear();
+    vm.out_col = 0;
     for st in stmts {
         match vm.exec_stmt(&st) {
             Ok(Flow::Halt) => break,
@@ -3283,15 +3170,15 @@ p(a[]);
         let (rc2, out2, err2) = run_bc_script(&[], aryprm);
         assert_eq!(rc2, 0);
         assert_eq!(err2, "");
-        let lines: Vec<&str> = out2.lines().collect();
-        assert_eq!(lines.len(), 23);
-        assert_eq!(lines[0], "0");
-        assert_eq!(lines[1], "1.00000000000000000000");
-        assert_eq!(lines[2], "1.41421356237309504880");
-        assert_eq!(lines[10], "0"); // return of p(a[])
-        assert_eq!(lines[11], "0"); // return of m(a[])
-        assert_eq!(lines[12], "0"); // a[0] unchanged
-        assert_eq!(lines[13], "1.00000000000000000000"); // a[1] unchanged
+        let expected_aryprm = "\
+0\n1\n1.41421356237309504880\n1.73205080756887729352\n\
+2.00000000000000000000\n2.23606797749978969640\n2.44948974278317809819\n\
+2.64575131106459059050\n2.82842712474619009760\n3.00000000000000000000\n\
+0\n0\n0\n\
+1\n1.41421356237309504880\n1.73205080756887729352\n\
+2.00000000000000000000\n2.23606797749978969640\n2.44948974278317809819\n\
+2.64575131106459059050\n2.82842712474619009760\n3.00000000000000000000\n0\n";
+        assert_eq!(out2, expected_aryprm);
     }
 
     #[test]
@@ -3324,6 +3211,51 @@ quit
         assert_eq!(
             out,
             "49900000000000000000000000000000000000000000000000000000000000002445\\\n1\n"
+        );
+    }
+
+    #[test]
+    fn test_bc_checklib_subset() {
+        let script = br#"
+scale = 10; v1 = e(97); scale = 14; v2 = e(97);
+scale = 10; v1; v2; v1 - v2/1
+scale = 10; s1 = s(.80); scale = 14; s2 = s(.80);
+scale = 10; s1; s2; s1 - s2/1
+scale = 20; l1 = l(10); a1 = a(1); j01 = j(0, 1); j11 = j(1, 2); c1 = c(1);
+scale = 24; l2 = l(10); a2 = a(1); j02 = j(0, 1); j12 = j(1, 2); c2 = c(1);
+scale = 20;
+l1 - l2/1
+a1 - a2/1
+j01 - j02/1
+j11 - j12/1
+c1 - c2/1
+quit
+"#;
+        let (rc, out, err) = run_bc_script(&[b"-l"], script);
+        assert_eq!(rc, 0);
+        assert_eq!(err, "");
+        let expected = "\
+1338334719204269500461736408706115029076717.4572136445\n\
+1338334719204269500461736408706115029076717.45721364460012\n\
+-.0000000001\n\
+.7173560909\n\
+.71735609089952\n\
+.0000000001\n\
+0\n\
+0\n\
+0\n\
+0\n\
+0\n";
+        assert_eq!(out, expected);
+
+        // Verify GNU out_col continuity across string literal + expression (`"  val1 = "; u`)
+        let wrap_script = b"scale = 0; u = 1234567890123456789012345678901234567890123456789012345678901\n\"  val1 = \"; u\nquit\n";
+        let (wrc, wout, werr) = run_bc_script(&[], wrap_script);
+        assert_eq!(wrc, 0);
+        assert_eq!(werr, "");
+        assert_eq!(
+            wout,
+            "  val1 = 12345678901234567890123456789012345678901234567890123456789\\\n01\n"
         );
     }
 }

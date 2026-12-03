@@ -13,7 +13,6 @@ unsafe fn run_c_with<F>(argc: c_int, argv: *const *const c_char, f: F) -> c_int
 where
     F: FnOnce(&[u8], &[&[u8]], &mut rustbox_sys::OsSys) -> i32,
 {
-    rustbox_sys::reset_sigpipe();
     if argc <= 0 || argv.is_null() {
         return 1;
     }

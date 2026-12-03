@@ -69,6 +69,13 @@ enum NumField {
     Gid,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutTarget {
+    Stdout,
+    Stderr,
+    File(usize),
+}
+
 #[derive(Clone)]
 enum FindExpr {
     True,
@@ -87,9 +94,9 @@ enum FindExpr {
     Prune,
     Quit,
     Delete,
-    Print { nul: bool, file: Option<usize> },
-    Printf { fmt: Vec<u8>, file: Option<usize> },
-    Ls { file: Option<usize> },
+    Print { nul: bool, file: OutTarget },
+    Printf { fmt: Vec<u8>, file: OutTarget },
+    Ls { file: OutTarget },
     Exec {
         argv: Vec<Vec<u8>>,
         dir: bool,
@@ -151,6 +158,7 @@ struct FindOpts {
 
 struct OutFile {
     path: Vec<u8>,
+    dev_ino: Option<(u64, u64)>,
     buf: Vec<u8>,
 }
 
@@ -169,6 +177,7 @@ struct FindCtx {
     exit_status: i32,
     quit: bool,
     pruned: bool,
+    saw_expr: bool,
     now_sec: i64,
     now_nsec: i64,
     cur_day_start_sec: i64,
@@ -179,29 +188,53 @@ struct FindCtx {
 }
 
 impl FindCtx {
-    fn open_out_file(&mut self, path: &[u8]) -> Option<usize> {
+    fn open_out_file(&mut self, sys: &mut dyn Sys, path: &[u8]) -> Result<OutTarget, Vec<u8>> {
         if path == b"/dev/stdout" {
-            return None;
+            return Ok(OutTarget::Stdout);
+        }
+        if path == b"/dev/stderr" {
+            return Ok(OutTarget::Stderr);
         }
         if let Some(idx) = self.out_files.iter().position(|t| t.path.as_slice() == path) {
-            return Some(idx);
+            return Ok(OutTarget::File(idx));
+        }
+        let fd = sys.open_create_mode(path, 0o666, true, false).map_err(|_| {
+            find_err(
+                &self.prog,
+                &format!(
+                    "{}: cannot open for writing",
+                    String::from_utf8_lossy(path)
+                ),
+            )
+        })?;
+        let dev_ino = sys
+            .fstat_fd(fd)
+            .ok()
+            .filter(|s| s.ino != 0)
+            .map(|s| (s.dev, s.ino));
+        let _ = sys.close_fd(fd);
+        if let Some(di) = dev_ino {
+            if let Some(idx) = self.out_files.iter().position(|t| t.dev_ino == Some(di)) {
+                return Ok(OutTarget::File(idx));
+            }
         }
         let idx = self.out_files.len();
         self.out_files.push(OutFile {
             path: path.to_vec(),
+            dev_ino,
             buf: Vec::new(),
         });
-        Some(idx)
+        Ok(OutTarget::File(idx))
     }
 
-    fn emit_to_target(&mut self, sys: &mut dyn Sys, target: Option<usize>, data: &[u8]) {
+    fn emit_to_target(&mut self, sys: &mut dyn Sys, target: OutTarget, data: &[u8]) {
         match target {
-            None => self.stdout_buf.extend_from_slice(data),
-            Some(idx) => {
+            OutTarget::Stdout => self.stdout_buf.extend_from_slice(data),
+            OutTarget::Stderr => emit_stderr(sys, data),
+            OutTarget::File(idx) => {
                 if let Some(out) = self.out_files.get_mut(idx) {
                     out.buf.extend_from_slice(data);
                 }
-                let _ = sys;
             }
         }
     }
@@ -218,33 +251,34 @@ impl FindCtx {
 
     fn flush_all_out_files(&mut self, sys: &mut dyn Sys) {
         self.flush_stdout_buf(sys);
-        for OutFile { path, buf } in &mut self.out_files {
-            if true {
-                match sys.open_create_mode(path, 0o666, true, false) {
-                    Ok(fd) => {
-                        let mut off = 0usize;
-                        while off < buf.len() {
-                            let n = (buf.len() - off).min(65536);
-                            if sys.write_fd(fd, &buf[off..off + n]).is_err() {
-                                self.exit_status = 1;
-                                break;
-                            }
-                            off += n;
-                        }
-                        let _ = sys.close_fd(fd);
-                    }
-                    Err(_) => {
-                        let msg = format!(
-                            "{}: {}: cannot open for writing\n",
-                            String::from_utf8_lossy(&self.prog),
-                            String::from_utf8_lossy(path)
-                        );
-                        emit_stderr(sys, msg.as_bytes());
-                        self.exit_status = 1;
-                    }
-                }
-                buf.clear();
+        for OutFile { path, buf, .. } in &mut self.out_files {
+            if buf.is_empty() {
+                continue;
             }
+            match sys.open_create_mode(path, 0o666, true, false) {
+                Ok(fd) => {
+                    let mut off = 0usize;
+                    while off < buf.len() {
+                        let n = (buf.len() - off).min(65536);
+                        if sys.write_fd(fd, &buf[off..off + n]).is_err() {
+                            self.exit_status = 1;
+                            break;
+                        }
+                        off += n;
+                    }
+                    let _ = sys.close_fd(fd);
+                }
+                Err(_) => {
+                    let msg = format!(
+                        "{}: {}: cannot open for writing\n",
+                        String::from_utf8_lossy(&self.prog),
+                        String::from_utf8_lossy(path)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    self.exit_status = 1;
+                }
+            }
+            buf.clear();
         }
     }
 
@@ -272,31 +306,52 @@ fn type_char_bit(c: u8) -> Option<u32> {
     }
 }
 
-fn parse_type_mask(arg: &[u8], prog: &[u8]) -> Result<u32, Vec<u8>> {
+fn parse_type_mask(pred: &[u8], arg: &[u8], prog: &[u8]) -> Result<u32, Vec<u8>> {
+    let pred_s = String::from_utf8_lossy(pred);
     if arg.is_empty() {
-        return Err(find_err(prog, "Arguments to -type should contain at least one letter"));
+        return Err(find_err(
+            prog,
+            &format!("Arguments to {pred_s} should contain at least one letter"),
+        ));
     }
     let mut mask = 0u32;
-    for part in arg.split(|&b| b == b',') {
-        if part.len() != 1 {
+    let mut idx = 0usize;
+    while idx < arg.len() {
+        let ch = arg[idx];
+        let Some(bit) = type_char_bit(ch) else {
+            return Err(find_err(
+                prog,
+                &format!("Unknown argument to {pred_s}: {}", ch as char),
+            ));
+        };
+        if (mask & bit) != 0 {
             return Err(find_err(
                 prog,
                 &format!(
-                    "Unknown argument to -type: {}",
-                    String::from_utf8_lossy(part)
+                    "Duplicate file type '{}' in the argument list to {pred_s}.",
+                    ch as char
                 ),
             ));
         }
-        let Some(bit) = type_char_bit(part[0]) else {
-            return Err(find_err(
-                prog,
-                &format!(
-                    "Unknown argument to -type: {}",
-                    String::from_utf8_lossy(part)
-                ),
-            ));
-        };
         mask |= bit;
+        idx += 1;
+        if idx < arg.len() {
+            if arg[idx] != b',' {
+                return Err(find_err(
+                    prog,
+                    &format!("Must separate multiple arguments to {pred_s} using: ','"),
+                ));
+            }
+            idx += 1;
+            if idx >= arg.len() {
+                return Err(find_err(
+                    prog,
+                    &format!(
+                        "Last file type in list argument to {pred_s} is missing, i.e., list is ending on: ','"
+                    ),
+                ));
+            }
+        }
     }
     Ok(mask)
 }
@@ -727,6 +782,15 @@ fn parse_find_expr(
 ) -> Result<FindExpr, Vec<u8>> {
     let expr = parse_comma(sys, toks, pos, ctx)?;
     if *pos < toks.len() {
+        if toks[*pos] == b")" {
+            if !ctx.saw_expr {
+                return Err(find_err(
+                    &ctx.prog,
+                    "invalid expression: expected expression before closing parentheses ')'.",
+                ));
+            }
+            return Err(find_err(&ctx.prog, "invalid expression; you have too many ')'"));
+        }
         return Err(find_err(
             &ctx.prog,
             &format!(
@@ -837,6 +901,7 @@ fn parse_unary(
     if toks[*pos] == b"!" || toks[*pos] == b"-not" {
         let op = toks[*pos];
         *pos += 1;
+        ctx.saw_expr = true;
         if *pos >= toks.len() || toks[*pos] == b")" {
             return Err(find_err(
                 &ctx.prog,
@@ -847,6 +912,7 @@ fn parse_unary(
     }
     if toks[*pos] == b"(" {
         *pos += 1;
+        ctx.saw_expr = true;
         if *pos >= toks.len() || toks[*pos] == b")" {
             return Err(find_err(&ctx.prog, "invalid expression; empty parentheses are not allowed."));
         }
@@ -858,11 +924,38 @@ fn parse_unary(
         return Err(find_err(&ctx.prog, "invalid expression; expected `)'"));
     }
     if toks[*pos] == b")" {
+        if !ctx.saw_expr {
+            return Err(find_err(
+                &ctx.prog,
+                "invalid expression: expected expression before closing parentheses ')'.",
+            ));
+        }
         return Err(find_err(&ctx.prog, "invalid expression; you have too many ')'"));
     }
 
     let t = toks[*pos];
     *pos += 1;
+    let is_positional_opt = matches!(
+        t,
+        b"-follow"
+            | b"-daystart"
+            | b"-warn"
+            | b"-nowarn"
+            | b"-xdev"
+            | b"-mount"
+            | b"-noleaf"
+            | b"-ignore_readdir_race"
+            | b"-noignore_readdir_race"
+            | b"-regextype"
+            | b"-files0-from"
+            | b"-mindepth"
+            | b"-maxdepth"
+            | b"-depth"
+            | b"-d"
+    );
+    if !is_positional_opt {
+        ctx.saw_expr = true;
+    }
     let prog = ctx.prog.clone();
     match t {
         b"-true" => Ok(FindExpr::True),
@@ -986,11 +1079,11 @@ fn parse_unary(
         }
         b"-type" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::Type(parse_type_mask(arg, &prog)?))
+            Ok(FindExpr::Type(parse_type_mask(t, arg, &prog)?))
         }
         b"-xtype" => {
             let arg = need_arg(toks, pos, t, &prog)?;
-            Ok(FindExpr::XType(parse_type_mask(arg, &prog)?))
+            Ok(FindExpr::XType(parse_type_mask(t, arg, &prog)?))
         }
         b"-empty" => Ok(FindExpr::Empty),
         b"-readable" => Ok(FindExpr::Access(4)),
@@ -1196,34 +1289,34 @@ fn parse_unary(
             };
             Ok(FindExpr::Newer { field: x, ref_sec, ref_nsec })
         }
-        b"-print" => Ok(FindExpr::Print { nul: false, file: None }),
-        b"-print0" => Ok(FindExpr::Print { nul: true, file: None }),
+        b"-print" => Ok(FindExpr::Print { nul: false, file: OutTarget::Stdout }),
+        b"-print0" => Ok(FindExpr::Print { nul: true, file: OutTarget::Stdout }),
         b"-fprint" => {
             let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(f);
+            let id = ctx.open_out_file(sys, f)?;
             Ok(FindExpr::Print { nul: false, file: id })
         }
         b"-fprint0" => {
             let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(f);
+            let id = ctx.open_out_file(sys, f)?;
             Ok(FindExpr::Print { nul: true, file: id })
         }
         b"-printf" => {
             let arg = need_arg(toks, pos, t, &prog)?;
             validate_printf_fmt(sys, arg, &ctx.opts, &prog)?;
-            Ok(FindExpr::Printf { fmt: arg.to_vec(), file: None })
+            Ok(FindExpr::Printf { fmt: arg.to_vec(), file: OutTarget::Stdout })
         }
         b"-fprintf" => {
             let f = need_arg(toks, pos, t, &prog)?;
             let arg = need_arg(toks, pos, t, &prog)?;
             validate_printf_fmt(sys, arg, &ctx.opts, &prog)?;
-            let id = ctx.open_out_file(f);
+            let id = ctx.open_out_file(sys, f)?;
             Ok(FindExpr::Printf { fmt: arg.to_vec(), file: id })
         }
-        b"-ls" => Ok(FindExpr::Ls { file: None }),
+        b"-ls" => Ok(FindExpr::Ls { file: OutTarget::Stdout }),
         b"-fls" => {
             let f = need_arg(toks, pos, t, &prog)?;
-            let id = ctx.open_out_file(f);
+            let id = ctx.open_out_file(sys, f)?;
             Ok(FindExpr::Ls { file: id })
         }
         b"-exec" | b"-execdir" | b"-ok" | b"-okdir" => {
@@ -1534,7 +1627,6 @@ fn format_printf(
     root: &[u8],
     depth: usize,
     st: &FileStat,
-    follow_effective: bool,
 ) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -1685,8 +1777,15 @@ fn format_printf(
                         Vec::new()
                     }
                 }
-                b'y' => alloc::vec![resolve_type_y(sys, path, follow_effective)],
-                b'Y' => alloc::vec![resolve_type_y(sys, path, true)],
+                b'y' => alloc::vec![mode_to_type_char(st.mode)],
+                b'Y' => {
+                    let ch = if (st.mode & 0o170000) == 0o120000 {
+                        resolve_type_y(sys, path, true)
+                    } else {
+                        mode_to_type_char(st.mode)
+                    };
+                    alloc::vec![ch]
+                }
                 b'a' => format_find_time_char(st.atime_sec, st.atime_nsec, b'c'),
                 b'c' => format_find_time_char(st.ctime_sec, st.ctime_nsec, b'c'),
                 b't' => format_find_time_char(st.mtime_sec, st.mtime_nsec, b'c'),
@@ -1903,10 +2002,14 @@ fn eval_find_expr(
             }
         }
         FindExpr::Name { pat, icase } => {
-            let base = if path == b"/" {
+            let base = if !path.is_empty() && path.iter().all(|&b| b == b'/') {
                 b"/".as_slice()
             } else {
-                let trimmed = path.strip_suffix(b"/").unwrap_or(path);
+                let mut end = path.len();
+                while end > 0 && path[end - 1] == b'/' {
+                    end -= 1;
+                }
+                let trimmed = &path[..end];
                 trimmed.rsplit(|&b| b == b'/').next().unwrap_or(trimmed)
             };
             if *icase {
@@ -2054,9 +2157,9 @@ fn eval_find_expr(
         }
         FindExpr::Printf { fmt, file } => {
             let (rendered, stop_c) =
-                format_printf(sys, ctx, fmt, path, root, depth, st, follow_effective);
+                format_printf(sys, ctx, fmt, path, root, depth, st);
             ctx.emit_to_target(sys, *file, &rendered);
-            if stop_c && file.is_none() {
+            if stop_c && *file == OutTarget::Stdout {
                 ctx.flush_stdout_buf(sys);
             }
             true
@@ -2357,10 +2460,11 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         exit_status: 0,
         quit: false,
         pruned: false,
+        saw_expr: false,
         now_sec,
         now_nsec,
         cur_day_start_sec: now_sec - DAY_SECS,
-        cur_day_start_nsec: 0,
+        cur_day_start_nsec: now_nsec,
         passwd: sys.read_file(b"/etc/passwd").unwrap_or_default(),
         group_db: sys.read_file(b"/etc/group").unwrap_or_default(),
         prog: prog.to_vec(),
@@ -2373,7 +2477,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 if !e.has_side_effect() {
                     FindExpr::And(
                         Box::new(e),
-                        Box::new(FindExpr::Print { nul: false, file: None }),
+                        Box::new(FindExpr::Print { nul: false, file: OutTarget::Stdout }),
                     )
                 } else {
                     e
@@ -2385,7 +2489,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
         }
     } else {
-        FindExpr::Print { nul: false, file: None }
+        FindExpr::Print { nul: false, file: OutTarget::Stdout }
     };
 
     if let Some(ref f0) = ctx.opts.files0_from {
@@ -2398,10 +2502,10 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             emit_stderr(sys, msg.as_bytes());
             return 1;
         }
-        let is_stdin_path = f0.as_slice() == b"-" || f0.as_slice() == b"/dev/stdin";
+        let is_stdin_path = f0.as_slice() == b"-";
         if ctx.opts.has_ok_action && is_stdin_path {
             let msg = format!(
-                "{}: cannot use standard input for -files0-from; it cannot be combined with -ok, -okdir\n",
+                "{}: option -files0-from reading from standard input cannot be combined with -ok, -okdir\n",
                 String::from_utf8_lossy(prog)
             );
             emit_stderr(sys, msg.as_bytes());
@@ -2411,8 +2515,9 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if let (Ok(st_f), Ok(st_in)) = (sys.stat(f0, true), sys.fstat_fd(0)) {
                 if st_f.dev == st_in.dev && st_f.ino == st_in.ino && st_f.ino != 0 {
                     let msg = format!(
-                        "{}: standard input is the same file as -files0-from; cannot be combined with -ok, -okdir\n",
-                        String::from_utf8_lossy(prog)
+                        "{}: option -files0-from: standard input must not refer to the same file when combined with -ok, -okdir: `{}'\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(f0),
                     );
                     emit_stderr(sys, msg.as_bytes());
                     return 1;
@@ -2427,30 +2532,51 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         } else {
             match sys.read_file(f0) {
                 Ok(d) => d,
-                Err(_) => {
-                    let msg = format!(
-                        "{}: cannot open `{}' for reading: No such file or directory\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(f0)
-                    );
+                Err(e) => {
+                    let msg = if e == 21 {
+                        format!(
+                            "{}: `{}': read error: Is a directory\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(f0)
+                        )
+                    } else {
+                        let reason = match e {
+                            13 => "Permission denied",
+                            20 => "Not a directory",
+                            _ => "No such file or directory",
+                        };
+                        format!(
+                            "{}: cannot open `{}' for reading: {}\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(f0),
+                            reason
+                        )
+                    };
                     emit_stderr(sys, msg.as_bytes());
                     return 1;
                 }
             }
         };
-        for (idx, part) in data.split(|&b| b == 0).enumerate() {
-            if idx + 1 == data.split(|&b| b == 0).count() && part.is_empty() {
-                continue;
+        if !data.is_empty() {
+            let body = data.strip_suffix(b"\0").unwrap_or(&data);
+            let src_name = if f0.as_slice() == b"-" {
+                String::from("(standard input)")
+            } else {
+                String::from_utf8_lossy(f0).into_owned()
+            };
+            for (idx, part) in body.split(|&b| b == 0).enumerate() {
+                if part.is_empty() {
+                    let msg = format!(
+                        "{}: `{}':{}: invalid zero-length file name\n",
+                        String::from_utf8_lossy(prog),
+                        src_name,
+                        idx + 1
+                    );
+                    ctx.err_msg(sys, msg.as_bytes());
+                    continue;
+                }
+                roots.push(part.to_vec());
             }
-            if part.is_empty() {
-                let msg = format!(
-                    "{}: invalid zero-length file name\n",
-                    String::from_utf8_lossy(prog)
-                );
-                ctx.err_msg(sys, msg.as_bytes());
-                continue;
-            }
-            roots.push(part.to_vec());
         }
     } else if roots.is_empty() {
         roots.push(b".".to_vec());
@@ -2493,19 +2619,68 @@ impl XargsExcl {
     }
 }
 
-fn warn_xargs_excl(sys: &mut dyn Sys, prev: &mut Option<XargsExcl>, next: XargsExcl) {
-    if let Some(p) = *prev {
-        if p != next {
-            let msg = format!(
-                "xargs: warning: options {} and {} are mutually exclusive, ignoring previous {} value\n",
-                p.long_name(),
-                next.pair_name(),
-                p.long_name()
-            );
-            emit_stderr(sys, msg.as_bytes());
-        }
+fn emit_xargs_excl_warn(sys: &mut dyn Sys, prev: XargsExcl, next: XargsExcl) {
+    let msg = format!(
+        "xargs: warning: options {} and {} are mutually exclusive, ignoring previous {} value\n",
+        prev.long_name(),
+        next.pair_name(),
+        prev.long_name()
+    );
+    emit_stderr(sys, msg.as_bytes());
+}
+
+fn set_xargs_max_args(
+    sys: &mut dyn Sys,
+    n: usize,
+    max_args: &mut Option<usize>,
+    max_lines: &mut Option<usize>,
+    replace_str: &mut Option<Vec<u8>>,
+) {
+    if max_lines.take().is_some() {
+        emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::MaxArgs);
     }
-    *prev = Some(next);
+    if replace_str.is_some() {
+        if n == 1 {
+            // GNU xargs ignores -n1 when --replace/-I/-i is active (sv.gnu.org/patch/?1500).
+            *max_args = None;
+            return;
+        }
+        *replace_str = None;
+        emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxArgs);
+    }
+    *max_args = Some(n);
+}
+
+fn set_xargs_max_lines(
+    sys: &mut dyn Sys,
+    n: usize,
+    max_args: &mut Option<usize>,
+    max_lines: &mut Option<usize>,
+    replace_str: &mut Option<Vec<u8>>,
+) {
+    if max_args.take().is_some() {
+        emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::MaxLines);
+    }
+    if replace_str.take().is_some() {
+        emit_xargs_excl_warn(sys, XargsExcl::Replace, XargsExcl::MaxLines);
+    }
+    *max_lines = Some(n);
+}
+
+fn set_xargs_replace(
+    sys: &mut dyn Sys,
+    val: Vec<u8>,
+    max_args: &mut Option<usize>,
+    max_lines: &mut Option<usize>,
+    replace_str: &mut Option<Vec<u8>>,
+) {
+    if max_args.take().is_some() {
+        emit_xargs_excl_warn(sys, XargsExcl::MaxArgs, XargsExcl::Replace);
+    }
+    if max_lines.take().is_some() {
+        emit_xargs_excl_warn(sys, XargsExcl::MaxLines, XargsExcl::Replace);
+    }
+    *replace_str = Some(val);
 }
 
 fn is_xargs_blank(b: u8) -> bool {
@@ -2741,6 +2916,182 @@ fn xargs_cmd_bytes(cmd: &[Vec<u8>]) -> usize {
     cmd.iter().map(|a| a.len() + 1).sum()
 }
 
+struct XargsRunner {
+    trace: bool,
+    interactive: bool,
+    locale: LocaleKind,
+    stdin_devnull: bool,
+    max_procs: usize,
+    running: Vec<(i32, Vec<u8>)>,
+    status: i32,
+}
+
+impl XargsRunner {
+    fn handle_outcome(
+        sys: &mut dyn Sys,
+        cmd0: &[u8],
+        outcome: TimeoutOutcome,
+        status: &mut i32,
+    ) -> Option<i32> {
+        match outcome {
+            TimeoutOutcome::Exited { code: 0, .. } => None,
+            TimeoutOutcome::Exited { code: 255, .. } => {
+                let msg = format!(
+                    "{}: exited with status 255; aborting\n",
+                    String::from_utf8_lossy(cmd0)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                Some(124)
+            }
+            TimeoutOutcome::Exited { code: code @ (126 | 127), .. } => {
+                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0));
+                emit_stderr(sys, msg.as_bytes());
+                Some(code)
+            }
+            TimeoutOutcome::Exited { .. } => {
+                *status = 123;
+                None
+            }
+            TimeoutOutcome::Signaled { sig, .. } => {
+                let msg = format!(
+                    "{}: terminated by signal {sig}\n",
+                    String::from_utf8_lossy(cmd0)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                Some(125)
+            }
+            TimeoutOutcome::ExecFailed(e) => {
+                let rc = if e == 2 { 127 } else { 126 };
+                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0));
+                emit_stderr(sys, msg.as_bytes());
+                Some(rc)
+            }
+            TimeoutOutcome::ForkFailed(_) | TimeoutOutcome::WaitFailed(_) => {
+                *status = 123;
+                None
+            }
+        }
+    }
+
+    fn reap_one(&mut self, sys: &mut dyn Sys, nohang: bool) -> Result<bool, i32> {
+        match sys.wait_any_child(nohang) {
+            Ok(Some((pid, outcome))) => {
+                let cmd0 = if let Some(idx) = self.running.iter().position(|(p, _)| *p == pid) {
+                    self.running.swap_remove(idx).1
+                } else if !self.running.is_empty() {
+                    self.running.swap_remove(0).1
+                } else {
+                    b"xargs".to_vec()
+                };
+                if let Some(fatal) = Self::handle_outcome(sys, &cmd0, outcome, &mut self.status) {
+                    return Err(fatal);
+                }
+                Ok(true)
+            }
+            Ok(None) => Ok(false),
+            Err(38) => Err(38),
+            Err(_) => {
+                self.running.clear();
+                Ok(false)
+            }
+        }
+    }
+
+    fn drain_nonblocking(&mut self, sys: &mut dyn Sys) -> Result<(), i32> {
+        while !self.running.is_empty() {
+            match self.reap_one(sys, true) {
+                Ok(true) => continue,
+                Ok(false) | Err(38) => break,
+                Err(fatal) => return Err(fatal),
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, sys: &mut dyn Sys) -> Result<i32, i32> {
+        while !self.running.is_empty() {
+            if !self.reap_one(sys, false)? {
+                break;
+            }
+        }
+        Ok(self.status)
+    }
+
+    fn finish_with_fatal(mut self, sys: &mut dyn Sys, fatal: i32) -> i32 {
+        while !self.running.is_empty() {
+            match self.reap_one(sys, false) {
+                Ok(true) => continue,
+                _ => break,
+            }
+        }
+        fatal
+    }
+
+    fn submit(&mut self, sys: &mut dyn Sys, cmd: &[Vec<u8>]) -> Option<i32> {
+        if self.interactive || self.max_procs == 1 {
+            if let Err(fatal) = self.drain_all_before_sync(sys) {
+                return Some(fatal);
+            }
+            return xargs_exec_one(
+                sys,
+                cmd,
+                self.trace,
+                self.interactive,
+                self.locale,
+                &mut self.status,
+            );
+        }
+
+        if let Err(fatal) = self.drain_nonblocking(sys) {
+            return Some(fatal);
+        }
+        while self.max_procs > 0 && self.running.len() >= self.max_procs {
+            match self.reap_one(sys, false) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(38) => break,
+                Err(fatal) => return Some(fatal),
+            }
+        }
+
+        if self.trace {
+            let mut line = Vec::new();
+            for (idx, a) in cmd.iter().enumerate() {
+                if idx > 0 {
+                    line.push(b' ');
+                }
+                line.extend_from_slice(&quote_with_style(a, QuotingStyle::ShellEscape, self.locale));
+            }
+            line.push(b'\n');
+            emit_stderr(sys, &line);
+        }
+
+        let refs: Vec<&[u8]> = cmd.iter().map(|v| v.as_slice()).collect();
+        match sys.spawn_exec(&cmd[0], &refs, self.stdin_devnull) {
+            Ok(pid) => {
+                self.running.push((pid, cmd[0].clone()));
+                None
+            }
+            Err(38) => xargs_exec_one(sys, cmd, false, false, self.locale, &mut self.status),
+            Err(e) => {
+                let rc = if e == 2 { 127 } else { 126 };
+                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(&cmd[0]));
+                emit_stderr(sys, msg.as_bytes());
+                Some(rc)
+            }
+        }
+    }
+
+    fn drain_all_before_sync(&mut self, sys: &mut dyn Sys) -> Result<(), i32> {
+        while !self.running.is_empty() {
+            if !self.reap_one(sys, false)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn xargs_exec_one(
     sys: &mut dyn Sys,
     cmd: &[Vec<u8>],
@@ -2777,6 +3128,49 @@ fn xargs_exec_one(
         }
     }
     let refs: Vec<&[u8]> = cmd.iter().map(|v| v.as_slice()).collect();
+    // Prefer fork_exec_stdio so a signal-killed child does not re-raise its signal onto xargs.
+    match sys.fork_exec_stdio(&cmd[0], &refs, None, None, false, false, None) {
+        Ok((0, _, _)) => return None,
+        Ok((255, _, _)) => {
+            let msg = format!(
+                "{}: exited with status 255; aborting\n",
+                String::from_utf8_lossy(&cmd[0])
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Some(124);
+        }
+        Ok((code, _, _)) if code > 128 => {
+            let sig = code - 128;
+            let msg = format!(
+                "{}: terminated by signal {sig}\n",
+                String::from_utf8_lossy(&cmd[0])
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Some(125);
+        }
+        Ok((code @ (126 | 127), _, _)) => {
+            let msg = format!(
+                "{}: cannot execute\n",
+                String::from_utf8_lossy(&cmd[0])
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Some(code);
+        }
+        Ok((_, _, _)) => {
+            *status = 123;
+            return None;
+        }
+        Err(38) => {}
+        Err(e) => {
+            let rc = if e == 2 { 127 } else { 126 };
+            let msg = format!(
+                "{}: cannot execute\n",
+                String::from_utf8_lossy(&cmd[0])
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Some(rc);
+        }
+    }
     match sys.run_with_timeout(&cmd[0], &refs, None, None, 15, true, None, None) {
         TimeoutOutcome::Exited { code: 0, .. } => None,
         TimeoutOutcome::Exited { code: 255, .. } => {
@@ -2828,7 +3222,8 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut interactive = false;
     let mut exit_if_too_big = false;
     let mut show_limits = false;
-    let mut last_excl: Option<XargsExcl> = None;
+    let mut max_procs: Option<usize> = None;
+    let mut open_tty = false;
     let mut i = 1usize;
 
     fn parse_err(sys: &mut dyn Sys, opt: &[u8]) -> i32 {
@@ -2941,10 +3336,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 emit_stderr(sys, b"xargs: invalid number for -n\n");
                 return 1;
             };
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxArgs);
-            max_args = Some(n);
-            max_lines = None;
-            replace_str = None;
+            set_xargs_max_args(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
         } else if a == b"-L" {
             if i + 1 >= args.len() {
                 return missing_arg(sys, a);
@@ -2954,15 +3346,9 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 emit_stderr(sys, b"xargs: invalid number for -L\n");
                 return 1;
             };
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxLines);
-            max_lines = Some(n);
-            max_args = None;
-            replace_str = None;
+            set_xargs_max_lines(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
         } else if a == b"--max-lines" {
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxLines);
-            max_lines = Some(1);
-            max_args = None;
-            replace_str = None;
+            set_xargs_max_lines(sys, 1, &mut max_args, &mut max_lines, &mut replace_str);
         } else if let Some(val) = a.strip_prefix(b"--max-lines=") {
             let n = if val.is_empty() {
                 1
@@ -2973,10 +3359,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 };
                 n
             };
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxLines);
-            max_lines = Some(n);
-            max_args = None;
-            replace_str = None;
+            set_xargs_max_lines(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
         } else if a == b"-s" || a == b"--max-chars" || a.starts_with(b"--max-chars=") {
             let val = if let Some(v) = a.strip_prefix(b"--max-chars=") {
                 v
@@ -3000,30 +3383,23 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             } else {
                 return missing_arg(sys, a);
             };
-            if core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).is_none() {
+            let Some(p) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) else {
                 emit_stderr(sys, b"xargs: invalid number for -P\n");
                 return 1;
-            }
+            };
+            max_procs = Some(p);
         } else if a == b"-I" {
             if i + 1 < args.len() {
                 i += 1;
-                warn_xargs_excl(sys, &mut last_excl, XargsExcl::Replace);
-                replace_str = Some(args[i].to_vec());
+                set_xargs_replace(sys, args[i].to_vec(), &mut max_args, &mut max_lines, &mut replace_str);
             } else {
                 return missing_arg(sys, a);
             }
-            max_args = None;
-            max_lines = None;
         } else if a == b"--replace" {
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::Replace);
-            replace_str = Some(b"{}".to_vec());
-            max_args = None;
-            max_lines = None;
+            set_xargs_replace(sys, b"{}".to_vec(), &mut max_args, &mut max_lines, &mut replace_str);
         } else if let Some(v) = a.strip_prefix(b"--replace=") {
-            warn_xargs_excl(sys, &mut last_excl, XargsExcl::Replace);
-            replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
-            max_args = None;
-            max_lines = None;
+            let val = if v.is_empty() { b"{}".to_vec() } else { v.to_vec() };
+            set_xargs_replace(sys, val, &mut max_args, &mut max_lines, &mut replace_str);
         } else if a.starts_with(b"--") {
             return parse_err(sys, a);
         } else if a.starts_with(b"-") && a.len() > 1 {
@@ -3039,17 +3415,15 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         trace = true;
                     }
                     b'x' => exit_if_too_big = true,
-                    b'o' => {}
+                    b'o' => open_tty = true,
                     b'e' => {
                         eof_str = if k + 1 < a.len() { Some(a[k + 1..].to_vec()) } else { None };
                         break;
                     }
                     b'i' => {
                         let v = if k + 1 < a.len() { &a[k + 1..] } else { b"{}" };
-                        warn_xargs_excl(sys, &mut last_excl, XargsExcl::Replace);
-                        replace_str = Some(if v.is_empty() { b"{}".to_vec() } else { v.to_vec() });
-                        max_args = None;
-                        max_lines = None;
+                        let val = if v.is_empty() { b"{}".to_vec() } else { v.to_vec() };
+                        set_xargs_replace(sys, val, &mut max_args, &mut max_lines, &mut replace_str);
                         break;
                     }
                     b'l' => {
@@ -3058,10 +3432,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             emit_stderr(sys, b"xargs: invalid number for -l\n");
                             return 1;
                         };
-                        warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxLines);
-                        max_lines = Some(n);
-                        max_args = None;
-                        replace_str = None;
+                        set_xargs_max_lines(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
                         break;
                     }
                     b'd' | b'n' | b'L' | b'I' | b's' | b'P' | b'a' => {
@@ -3084,26 +3455,17 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     emit_stderr(sys, b"xargs: invalid number for -n\n");
                                     return 1;
                                 };
-                                warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxArgs);
-                                max_args = Some(n);
-                                max_lines = None;
-                                replace_str = None;
+                                set_xargs_max_args(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
                             }
                             b'L' => {
                                 let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
                                     emit_stderr(sys, b"xargs: invalid number for -L\n");
                                     return 1;
                                 };
-                                warn_xargs_excl(sys, &mut last_excl, XargsExcl::MaxLines);
-                                max_lines = Some(n);
-                                max_args = None;
-                                replace_str = None;
+                                set_xargs_max_lines(sys, n, &mut max_args, &mut max_lines, &mut replace_str);
                             }
                             b'I' => {
-                                warn_xargs_excl(sys, &mut last_excl, XargsExcl::Replace);
-                                replace_str = Some(val.to_vec());
-                                max_args = None;
-                                max_lines = None;
+                                set_xargs_replace(sys, val.to_vec(), &mut max_args, &mut max_lines, &mut replace_str);
                             }
                             b's' => {
                                 let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
@@ -3114,10 +3476,11 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             }
                             b'a' => arg_file = Some(val.to_vec()),
                             b'P' => {
-                                if core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()).is_none() {
+                                let Some(p) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) else {
                                     emit_stderr(sys, b"xargs: invalid number for -P\n");
                                     return 1;
-                                }
+                                };
+                                max_procs = Some(p);
                             }
                             _ => {}
                         }
@@ -3164,13 +3527,27 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut lineno = 0usize;
     let mut first_on_line = true;
     let mut nul_warned = false;
-    let mut status = 0i32;
     let char_limit = max_chars.unwrap_or(131_072);
+
+    if max_procs.is_some() {
+        // GNU xargs catches SIGUSR1/SIGUSR2 when -P is given so they are non-fatal.
+        sys.ignore_signal(10);
+        sys.ignore_signal(12);
+    }
+
+    let mut runner = XargsRunner {
+        trace,
+        interactive,
+        locale,
+        stdin_devnull: !open_tty && arg_file.is_none(),
+        max_procs: max_procs.unwrap_or(1),
+        running: Vec::new(),
+        status: 0,
+    };
 
     let base_bytes = xargs_cmd_bytes(&cmd);
 
     if let Some(ref rep) = replace_str {
-        let mut ran_any = false;
         loop {
             let line_opt = if let Some(d) = raw_delim {
                 read_xargs_delim_token(&mut reader, sys, d, &mut eof_reached, &mut lineno)
@@ -3188,7 +3565,7 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     Ok(v) => v,
                     Err(msg) => {
                         emit_stderr(sys, &msg);
-                        return 1;
+                        return runner.finish_with_fatal(sys, 1);
                     }
                 }
             };
@@ -3212,21 +3589,20 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             if xargs_cmd_bytes(&argv_owned) > char_limit {
                 emit_stderr(sys, b"xargs: argument list too long\n");
-                return 1;
+                return runner.finish_with_fatal(sys, 1);
             }
-            ran_any = true;
-            if let Some(fatal) = xargs_exec_one(sys, &argv_owned, trace, interactive, locale, &mut status) {
-                return fatal;
-            }
-        }
-        if !ran_any && !no_run_empty {
-            if let Some(fatal) = xargs_exec_one(sys, &cmd, trace, interactive, locale, &mut status) {
-                return fatal;
+            if let Some(fatal) = runner.submit(sys, &argv_owned) {
+                return runner.finish_with_fatal(sys, fatal);
             }
         }
+        let status = match runner.finish(sys) {
+            Ok(s) => s,
+            Err(fatal) => fatal,
+        };
         return finish_stdout(sys, prog, status, 1);
     }
 
+    let effective_exit_if_too_big = exit_if_too_big || max_lines.is_some();
     let mut batch: Vec<Vec<u8>> = cmd.clone();
     let mut batch_items = 0usize;
     let mut cur_bytes = base_bytes;
@@ -3250,13 +3626,13 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             ) {
                 Ok(v) => v,
                 Err(msg) => {
-                    if batch_items > 0 {
-                        if let Some(fatal) = xargs_exec_one(sys, &batch, trace, interactive, locale, &mut status) {
+                    if batch_items > 0 && !effective_exit_if_too_big {
+                        if let Some(fatal) = runner.submit(sys, &batch) {
                             let _ = fatal;
                         }
                     }
                     emit_stderr(sys, &msg);
-                    return 1;
+                    return runner.finish_with_fatal(sys, 1);
                 }
             }
         };
@@ -3264,20 +3640,29 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             break;
         };
 
-        let add_bytes = item.len() + 1;
-        let over_chars = batch_items > 0 && cur_bytes + add_bytes > char_limit;
-        let over_args = batch_items > 0 && max_args.is_some_and(|ma| batch_items >= ma);
         let over_lines = batch_items > 0
             && max_lines.is_some_and(|ml| prev_lineno - batch_lines_start >= ml);
+        if over_lines {
+            ran_any = true;
+            if let Some(fatal) = runner.submit(sys, &batch) {
+                return runner.finish_with_fatal(sys, fatal);
+            }
+            batch = cmd.clone();
+            batch_items = 0;
+            cur_bytes = base_bytes;
+            batch_lines_start = prev_lineno;
+        }
 
-        if over_chars || over_args || over_lines {
-            if exit_if_too_big && over_chars && max_args.is_some() {
+        let add_bytes = item.len() + 1;
+        let over_chars = batch_items > 0 && cur_bytes + add_bytes > char_limit;
+        if over_chars {
+            if effective_exit_if_too_big && (max_args.is_some() || max_lines.is_some()) {
                 emit_stderr(sys, b"xargs: argument list too long\n");
-                return 1;
+                return runner.finish_with_fatal(sys, 1);
             }
             ran_any = true;
-            if let Some(fatal) = xargs_exec_one(sys, &batch, trace, interactive, locale, &mut status) {
-                return fatal;
+            if let Some(fatal) = runner.submit(sys, &batch) {
+                return runner.finish_with_fatal(sys, fatal);
             }
             batch = cmd.clone();
             batch_items = 0;
@@ -3287,24 +3672,39 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
         if cur_bytes + add_bytes > char_limit {
             emit_stderr(sys, b"xargs: argument list too long\n");
-            return 1;
+            return runner.finish_with_fatal(sys, 1);
         }
         batch.push(item);
         batch_items += 1;
         cur_bytes += add_bytes;
+
+        if max_args.is_some_and(|ma| batch_items >= ma) {
+            ran_any = true;
+            if let Some(fatal) = runner.submit(sys, &batch) {
+                return runner.finish_with_fatal(sys, fatal);
+            }
+            batch = cmd.clone();
+            batch_items = 0;
+            cur_bytes = base_bytes;
+            batch_lines_start = lineno;
+        }
     }
 
     if batch_items > 0 {
         ran_any = true;
-        if let Some(fatal) = xargs_exec_one(sys, &batch, trace, interactive, locale, &mut status) {
-            return fatal;
+        if let Some(fatal) = runner.submit(sys, &batch) {
+            return runner.finish_with_fatal(sys, fatal);
         }
     }
     if !ran_any && !no_run_empty {
-        if let Some(fatal) = xargs_exec_one(sys, &cmd, trace, interactive, locale, &mut status) {
-            return fatal;
+        if let Some(fatal) = runner.submit(sys, &cmd) {
+            return runner.finish_with_fatal(sys, fatal);
         }
     }
+    let status = match runner.finish(sys) {
+        Ok(s) => s,
+        Err(fatal) => fatal,
+    };
     finish_stdout(sys, prog, status, 1)
 }
 
@@ -4388,5 +4788,325 @@ mod tests {
             &[b"find", b"root", b"-name", b"a.txt", b"-execdir", b"echo", b"saw {}", b";"],
         );
         assert_eq!(rc_ed, 0);
+    }
+
+    #[test]
+    fn find_printf_y_and_y_upper_symlinks() {
+        let mut sys = MockSys::default();
+        sys.symlinks.insert(b"tmp/LINK".to_vec(), b"/etc/passwd".to_vec());
+        sys.symlinks.insert(b"tmp/BROKEN".to_vec(), b"/NOSUCHFILE".to_vec());
+        sys.stats.insert(
+            b"tmp/BROKEN".to_vec(),
+            FileStat {
+                dev: 1,
+                ino: 201,
+                nlink: 1,
+                mode: 0o120777,
+                ..Default::default()
+            },
+        );
+        // Simulate broken symlink: stat(..., false) returns symlink, and %Y checks target.
+        let st_broken = sys.stats.get(b"tmp/BROKEN".as_slice()).copied().unwrap();
+        let ctx = FindCtx {
+            opts: FindOpts {
+                mindepth: None,
+                maxdepth: None,
+                depth_first: false,
+                follow_mode: FollowMode::Always,
+                daystart: false,
+                warn: false,
+                xdev: false,
+                ignore_readdir_race: false,
+                regex_syntax: RegexSyntax::GnuDefault,
+                files0_from: None,
+                has_ok_action: false,
+            },
+            out_files: Vec::new(),
+            exec_batches: Vec::new(),
+            stdout_buf: Vec::new(),
+            exit_status: 0,
+            quit: false,
+            pruned: false,
+            saw_expr: false,
+            now_sec: 1_700_000_000,
+            now_nsec: 0,
+            cur_day_start_sec: 1_700_000_000 - DAY_SECS,
+            cur_day_start_nsec: 0,
+            passwd: Vec::new(),
+            group_db: Vec::new(),
+            prog: b"find".to_vec(),
+        };
+        let (out, _) = format_printf(&sys, &ctx, b"%y %d %p\\n", b"tmp/BROKEN", b"tmp/BROKEN", 0, &st_broken);
+        assert_eq!(out, b"l 0 tmp/BROKEN\n");
+
+        // Regular file (already followed via -L/-follow) prints 'f' for both %y and %Y.
+        let st_file = FileStat {
+            dev: 1,
+            ino: 202,
+            nlink: 1,
+            mode: 0o100644,
+            ..Default::default()
+        };
+        let (out_f, _) = format_printf(&sys, &ctx, b"%y %Y\\n", b"tmp/LINK", b"tmp/LINK", 0, &st_file);
+        assert_eq!(out_f, b"f f\n");
+
+        // Unfollowed symlink with missing target prints 'l' for %y and 'N' for %Y.
+        let mut sys2 = MockSys::default();
+        sys2.symlinks.insert(b"tmp/DANGLE".to_vec(), b"ENOENT".to_vec());
+        sys2.stats.insert(
+            b"tmp/DANGLE".to_vec(),
+            FileStat {
+                dev: 1,
+                ino: 203,
+                nlink: 1,
+                mode: 0o120777,
+                ..Default::default()
+            },
+        );
+        // Remove stats entry so MockSys::stat returns Err(2) (ENOENT) while lstat_kind returns Symlink.
+        sys2.stats.remove(b"tmp/DANGLE".as_slice());
+        let (out_d, _) = format_printf(&sys2, &ctx, b"%y %Y\\n", b"tmp/DANGLE", b"tmp/DANGLE", 0, &st_broken);
+        assert_eq!(out_d, b"l N\n");
+    }
+
+    #[test]
+    fn find_name_slash_and_trailing_slashes() {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/".to_vec());
+        sys.dirs.push(b"///".to_vec());
+        sys.dirs.push(b"tmp".to_vec());
+        sys.dirs.push(b"tmp/foo".to_vec());
+        sys.dirs.push(b"tmp/bar".to_vec());
+        sys.dirs.push(b"tmp/foo///".to_vec());
+        sys.dirs.push(b"tmp/bar///".to_vec());
+
+        let rc = run_find(&mut sys, &[b"find", b"/", b"///", b"-maxdepth", b"0", b"-name", b"/"]);
+        assert_eq!(rc, 0);
+        assert_eq!(sys.stdout, b"/\n///\n");
+
+        sys.stdout.clear();
+        let rc2 = run_find(
+            &mut sys,
+            &[b"find", b"tmp/foo///", b"tmp/bar///", b"-name", b"foo", b"-o", b"-name", b"bar?*"],
+        );
+        assert_eq!(rc2, 0);
+        assert_eq!(sys.stdout, b"tmp/foo///\n");
+    }
+
+    #[test]
+    fn find_mtime0_subsecond_window_and_fprintf_samefile() {
+        // Verify cur_day_start_nsec preserves subsecond origin so files created in the same
+        // second with mtime_nsec == now_nsec satisfy -mtime 0 (delta == 86400.0 <= 86400.0).
+        let now_sec = 1_700_000_100i64;
+        let now_nsec = 500_000_000i64;
+        let (cmp, ref_sec, ref_nsec) = parse_relative_ts(
+            b"-mtime",
+            b"0",
+            now_sec - DAY_SECS,
+            now_nsec,
+            DAY_SECS as f64,
+            true,
+            b"find",
+        )
+        .unwrap();
+        let mut sys = MockSys::default();
+        let mut ctx = FindCtx {
+            opts: FindOpts {
+                mindepth: None,
+                maxdepth: None,
+                depth_first: false,
+                follow_mode: FollowMode::Never,
+                daystart: false,
+                warn: false,
+                xdev: false,
+                ignore_readdir_race: false,
+                regex_syntax: RegexSyntax::GnuDefault,
+                files0_from: None,
+                has_ok_action: false,
+            },
+            out_files: Vec::new(),
+            exec_batches: Vec::new(),
+            stdout_buf: Vec::new(),
+            exit_status: 0,
+            quit: false,
+            pruned: false,
+            saw_expr: false,
+            now_sec,
+            now_nsec,
+            cur_day_start_sec: now_sec - DAY_SECS,
+            cur_day_start_nsec: now_nsec,
+            passwd: Vec::new(),
+            group_db: Vec::new(),
+            prog: b"find".to_vec(),
+        };
+        let expr = FindExpr::TimeCmp {
+            field: Some(TimeField::Mtime),
+            cmp,
+            ref_sec,
+            ref_nsec,
+            window: DAY_SECS,
+        };
+        let st_just_now = FileStat {
+            mode: 0o100644,
+            mtime_sec: now_sec,
+            mtime_nsec: now_nsec,
+            ..Default::default()
+        };
+        assert!(eval_find_expr(&mut sys, &mut ctx, &expr, b"tmp/x", b"tmp", 1, &st_just_now, false));
+
+        // Samefile -fprintf shares one output buffer/file across aliases.
+        let mut sf_sys = MockSys::default();
+        sf_sys.files.insert(b"tmp/top".to_vec(), Vec::new());
+        sf_sys.files.insert(b"tmp/file".to_vec(), Vec::new());
+        sf_sys.files.insert(b"tmp/same".to_vec(), Vec::new());
+        let shared_st = FileStat {
+            dev: 7,
+            ino: 999,
+            nlink: 1,
+            mode: 0o100644,
+            ..Default::default()
+        };
+        sf_sys.stats.insert(b"tmp/file".to_vec(), shared_st);
+        sf_sys.stats.insert(b"tmp/same".to_vec(), shared_st);
+        let rc = run_find(
+            &mut sf_sys,
+            &[
+                b"find",
+                b"tmp/top",
+                b"-fprintf",
+                b"tmp/file",
+                b"1: %p\\n",
+                b"-fprintf",
+                b"tmp/same",
+                b"2: %p\\n",
+            ],
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(
+            sf_sys.files.get(b"tmp/file".as_slice()).map(|v| v.as_slice()),
+            Some(b"1: tmp/top\n2: tmp/top\n".as_slice())
+        );
+    }
+
+    #[test]
+    fn find_files0_from_and_type_list_diagnostics() {
+        // Closing paren right after -files0-from -
+        let mut sys = MockSys::default();
+        assert_eq!(run_find(&mut sys, &[b"find", b"-files0-from", b"-", b")", b"-print"]), 1);
+        let err_s = String::from_utf8_lossy(&sys.stderr);
+        assert!(err_s.contains("expected expression before closing parentheses"));
+
+        let mut sys_np = MockSys::default();
+        assert_eq!(run_find(&mut sys_np, &[b"find", b"-files0-from", b"-", b")"]), 1);
+        let err_np = String::from_utf8_lossy(&sys_np.stderr);
+        assert!(err_np.contains("expected expression before closing parentheses"));
+
+        // Zero-length entry reports source name and 1-based line number
+        let mut sys_z = MockSys::default();
+        sys_z.stdin = b"a\0\0b\0".to_vec();
+        sys_z.files.insert(b"a".to_vec(), Vec::new());
+        sys_z.files.insert(b"b".to_vec(), Vec::new());
+        assert_eq!(run_find(&mut sys_z, &[b"find", b"-files0-from", b"-", b"-print"]), 1);
+        assert_eq!(sys_z.stdout, b"a\nb\n");
+        let err_z = String::from_utf8_lossy(&sys_z.stderr);
+        assert!(err_z.contains("(standard input)':2: invalid zero-length file name"));
+
+        // File source for -files0-from
+        let mut sys_zf = MockSys::default();
+        sys_zf.files.insert(b"file".to_vec(), b"a\0\0b\0".to_vec());
+        sys_zf.files.insert(b"a".to_vec(), Vec::new());
+        sys_zf.files.insert(b"b".to_vec(), Vec::new());
+        assert_eq!(run_find(&mut sys_zf, &[b"find", b"-files0-from", b"file", b"-print"]), 1);
+        assert_eq!(sys_zf.stdout, b"a\nb\n");
+        let err_zf = String::from_utf8_lossy(&sys_zf.stderr);
+        assert!(err_zf.contains("file':2: invalid zero-length file name"));
+
+        // /dev/stdin with -ok reports same-file diagnostic
+        let mut sys_in = MockSys::default();
+        let st_in = FileStat { dev: 1, ino: 42, mode: 0o100644, ..Default::default() };
+        sys_in.stats.insert(b"/dev/stdin".to_vec(), st_in);
+        sys_in.open_fds.insert(
+            0,
+            rustbox_sys::mock::MockFdState {
+                path: b"/dev/stdin".to_vec(),
+                offset: core::cell::Cell::new(0),
+                readable: true,
+                writable: false,
+                append: false,
+            },
+        );
+        assert_eq!(
+            run_find(&mut sys_in, &[b"find", b"-files0-from", b"/dev/stdin", b"-ok", b"echo", b"{}", b";"]),
+            1
+        );
+        let err_in = String::from_utf8_lossy(&sys_in.stderr);
+        assert!(err_in.contains("option -files0-from: standard input must not refer to the same file"));
+
+        // -type and -xtype list diagnostics
+        for pred in [b"-type".as_slice(), b"-xtype".as_slice()] {
+            let pred_s = core::str::from_utf8(pred).unwrap();
+            let mut s1 = make_tree();
+            assert_eq!(run_find(&mut s1, &[b"find", b"root", pred, b""]), 1);
+            assert!(String::from_utf8_lossy(&s1.stderr)
+                .contains(&format!("Arguments to {pred_s} should contain at least one letter")));
+
+            let mut s2 = make_tree();
+            assert_eq!(run_find(&mut s2, &[b"find", b"root", pred, b"fd"]), 1);
+            assert!(String::from_utf8_lossy(&s2.stderr)
+                .contains(&format!("Must separate multiple arguments to {pred_s}")));
+
+            let mut s3 = make_tree();
+            assert_eq!(run_find(&mut s3, &[b"find", b"root", pred, b"f,"]), 1);
+            assert!(String::from_utf8_lossy(&s3.stderr)
+                .contains(&format!("Last file type in list argument to {pred_s} is missing")));
+
+            let mut s4 = make_tree();
+            assert_eq!(run_find(&mut s4, &[b"find", b"root", pred, b"f,f"]), 1);
+            assert!(String::from_utf8_lossy(&s4.stderr)
+                .contains(&format!("Duplicate file type 'f' in the argument list to {pred_s}")));
+        }
+    }
+
+    #[test]
+    fn xargs_n2_s21_x_unmatched_x_space_i_and_conflicting_opts() {
+        // n2-s21-x: flush 3 batches of 2 items (1 22, 333 4444, 55555 666666), then fail on 88888888
+        let mut sys = MockSys::default();
+        sys.stdin = b"1\n22\n333\n4444\n55555\n666666\n7777777\n88888888\n".to_vec();
+        sys.timeout_outcome = Some(TimeoutOutcome::Exited { timed_out: false, code: 0 });
+        let rc = run_xargs(&mut sys, &[b"xargs", b"-t", b"-n2", b"-s21", b"-x"]);
+        assert_eq!(rc, 1);
+        let err = String::from_utf8_lossy(&sys.stderr);
+        assert_eq!(
+            err,
+            "echo 1 22\necho 333 4444\necho 55555 666666\nxargs: argument list too long\n"
+        );
+
+        // unmatched-n2-x: do NOT flush batch on unmatched quote when -x is set
+        let mut sys_u = MockSys::default();
+        sys_u.stdin = b"one\n\"two\nthree".to_vec();
+        sys_u.timeout_outcome = Some(TimeoutOutcome::Exited { timed_out: false, code: 0 });
+        let rc_u = run_xargs(&mut sys_u, &[b"xargs", b"-t", b"-n2", b"-x"]);
+        assert_eq!(rc_u, 1);
+        let err_u = String::from_utf8_lossy(&sys_u.stderr);
+        assert!(!err_u.contains("echo one"));
+        assert!(err_u.contains("unmatched double quote"));
+
+        // space-I: whitespace-only input with -I does not execute command
+        let mut sys_si = MockSys::default();
+        sys_si.stdin = b"\n \x0c\r\t ".to_vec();
+        sys_si.timeout_outcome = Some(TimeoutOutcome::Exited { timed_out: false, code: 0 });
+        let rc_si = run_xargs(&mut sys_si, &[b"xargs", b"-t", b"-IARG", b"echo", b"from", b"ARG"]);
+        assert_eq!(rc_si, 0);
+        assert!(sys_si.stderr.is_empty());
+
+        // conflicting_opts: -I_ -n1 ignores -n1 silently without warning or clearing -I_
+        let mut sys_c = MockSys::default();
+        sys_c.stdin = b"a b c\nd e f\n".to_vec();
+        sys_c.timeout_outcome = Some(TimeoutOutcome::Exited { timed_out: false, code: 0 });
+        let rc_c = run_xargs(&mut sys_c, &[b"xargs", b"-t", b"-I_", b"-n1", b"echo", b"a._.b"]);
+        assert_eq!(rc_c, 0);
+        let err_c = String::from_utf8_lossy(&sys_c.stderr);
+        assert!(!err_c.contains("mutually exclusive"));
+        assert_eq!(err_c, "echo 'a.a b c.b'\necho 'a.d e f.b'\n");
     }
 }

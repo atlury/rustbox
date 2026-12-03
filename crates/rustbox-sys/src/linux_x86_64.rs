@@ -7238,6 +7238,115 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(out)
     }
+
+    fn spawn_exec(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        stdin_devnull: bool,
+    ) -> Result<i32, i32> {
+        let _ = self.flush_stdout();
+        let mut pipe_fds = [-1i32; 2];
+        cvt(unsafe { syscall2(SYS_PIPE2, pipe_fds.as_mut_ptr() as usize, O_CLOEXEC) })?;
+
+        let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+                return Err(e);
+            }
+        };
+
+        if pid == 0 {
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+            if stdin_devnull {
+                if let Ok(dn) = cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        b"/dev/null\0".as_ptr() as usize,
+                        O_RDONLY,
+                        0,
+                    )
+                }) {
+                    let dn_fd = dn as i32;
+                    if dn_fd != 0 {
+                        let _ = unsafe { syscall2(SYS_DUP2, dn_fd as usize, 0) };
+                        let _ = unsafe { syscall1(SYS_CLOSE, dn_fd as isize as usize) };
+                    }
+                }
+            }
+            let errno = self.execvp(file, argv);
+            let _ = write_all_fd(pipe_fds[1], &errno.to_le_bytes());
+            let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+            let code = if errno == ENOENT { 127usize } else { 126usize };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            unreachable!();
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+        let mut exec_err_buf = [0u8; 4];
+        let mut exec_err_read = 0usize;
+        while exec_err_read < 4 {
+            match read_from_fd(pipe_fds[0], &mut exec_err_buf[exec_err_read..]) {
+                Ok(0) => break,
+                Ok(n) => exec_err_read += n,
+                Err(_) => break,
+            }
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+
+        if exec_err_read == 4 {
+            let mut st = 0i32;
+            loop {
+                match cvt(unsafe {
+                    syscall4(SYS_WAIT4, pid as isize as usize, (&mut st as *mut i32) as usize, 0, 0)
+                }) {
+                    Err(e) if e == EINTR => continue,
+                    _ => break,
+                }
+            }
+            return Err(i32::from_le_bytes(exec_err_buf));
+        }
+        Ok(pid)
+    }
+
+    fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> {
+        let flags = if nohang { 1usize } else { 0usize };
+        let mut wstatus = 0i32;
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    (-1isize) as usize,
+                    (&mut wstatus as *mut i32) as usize,
+                    flags,
+                    0,
+                )
+            }) {
+                Ok(0) => return Ok(None),
+                Ok(pid) => {
+                    let sig = wstatus & 0x7f;
+                    let out = if sig == 0 {
+                        TimeoutOutcome::Exited {
+                            timed_out: false,
+                            code: (wstatus >> 8) & 0xff,
+                        }
+                    } else {
+                        TimeoutOutcome::Signaled {
+                            timed_out: false,
+                            sig,
+                            coredump: (wstatus & 0x80) != 0,
+                        }
+                    };
+                    return Ok(Some((pid as i32, out)));
+                }
+                Err(e) if e == EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]

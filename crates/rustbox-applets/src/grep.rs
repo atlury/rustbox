@@ -198,8 +198,11 @@ mod grep_regex {
     use alloc::vec;
     use alloc::vec::Vec;
     use rustbox_core::fnmatch_glob::match_posix_class;
+    use rustbox_core::locale::LocaleKind;
 
     const RE_DUP_MAX: usize = 32767;
+    const MAX_PARSE_DEPTH: usize = 2048;
+    const PCRE_MATCH_LIMIT: usize = 10_000_000;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub enum Syntax {
@@ -212,8 +215,105 @@ mod grep_regex {
     pub struct CompileOpts {
         pub syntax: Syntax,
         pub icase: bool,
-        pub utf8: bool,
+        pub locale: LocaleKind,
         pub dot_newline: bool,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum MatchError {
+        BacktrackLimit,
+    }
+
+    #[inline]
+    pub fn unicode_case_fold(ch: char) -> char {
+        match ch {
+            '\u{00b5}' => '\u{03bc}',
+            '\u{017f}' => 's',
+            '\u{0345}' => '\u{03b9}',
+            '\u{03c2}' => '\u{03c3}',
+            '\u{03d0}' => '\u{03b2}',
+            '\u{03d1}' => '\u{03b8}',
+            '\u{03d5}' => '\u{03c6}',
+            '\u{03d6}' => '\u{03c0}',
+            '\u{03f0}' => '\u{03ba}',
+            '\u{03f1}' => '\u{03c1}',
+            '\u{03f4}' => '\u{03b8}',
+            '\u{03f5}' => '\u{03b5}',
+            '\u{1e9b}' => '\u{1e61}',
+            '\u{1e9e}' => '\u{00df}',
+            '\u{1fbe}' => '\u{03b9}',
+            '\u{2126}' => '\u{03c9}',
+            '\u{212a}' => 'k',
+            '\u{212b}' => '\u{00e5}',
+            _ => {
+                let mut it = ch.to_lowercase();
+                let first = it.next();
+                let second = it.next();
+                match (first, second) {
+                    (Some(c), None) => c,
+                    _ => ch,
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn eucjp_char_len(s: &[u8], pos: usize) -> usize {
+        let Some(&b0) = s.get(pos) else {
+            return 0;
+        };
+        if b0 < 0x80 {
+            return 1;
+        }
+        if b0 == 0x8e {
+            if s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xdf).contains(&b1)) {
+                return 2;
+            }
+            return 1;
+        }
+        if b0 == 0x8f {
+            if s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xfe).contains(&b1))
+                && s.get(pos + 2).is_some_and(|&b2| (0xa1..=0xfe).contains(&b2))
+            {
+                return 3;
+            }
+            return 1;
+        }
+        if (0xa1..=0xfe).contains(&b0)
+            && s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xfe).contains(&b1))
+        {
+            return 2;
+        }
+        1
+    }
+
+    #[inline]
+    pub fn mb_char_len(s: &[u8], pos: usize, locale: LocaleKind) -> usize {
+        match locale {
+            LocaleKind::Utf8 => decode_utf8(s, pos).map_or(1, |(_, l)| l),
+            LocaleKind::EucJp => eucjp_char_len(s, pos),
+            _ => 1,
+        }
+    }
+
+    #[inline]
+    pub fn is_utf8_char_boundary(s: &[u8], pos: usize) -> bool {
+        if pos == 0 || pos == s.len() {
+            return true;
+        }
+        if (s[pos] & 0xc0) != 0x80 {
+            return true;
+        }
+        for back in 1..=3 {
+            if pos >= back {
+                if let Some((_, len)) = decode_utf8(s, pos - back) {
+                    if pos - back + len > pos {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     #[inline]
@@ -318,6 +418,7 @@ mod grep_regex {
         Literal(u8),
         LiteralIcase(u8),
         Utf8Literal { ch: char, icase: bool },
+        MbLiteral([u8; 3], u8),
         Any { dot_newline: bool },
         Space { negated: bool },
         Word { negated: bool },
@@ -325,24 +426,77 @@ mod grep_regex {
         PropSymbol { negated: bool },
         Class {
             negated: bool,
+            icase: bool,
             bitmap: [u64; 4],
             posix_classes: Vec<&'static [u8]>,
             extra_chars: Vec<char>,
-            no_newline: bool,
+            extra_euc: Vec<([u8; 3], u8)>,
         },
     }
 
     impl CharMatcher {
-        fn match_step(&self, s: &[u8], pos: usize, utf8: bool) -> Option<usize> {
+        fn match_step(&self, s: &[u8], pos: usize, locale: LocaleKind) -> Option<usize> {
             if pos >= s.len() {
                 return None;
             }
-            if !utf8 {
+            if locale == LocaleKind::EucJp {
+                let clen = eucjp_char_len(s, pos);
+                let ok = match self {
+                    CharMatcher::Literal(c) => clen == 1 && s[pos] == *c,
+                    CharMatcher::LiteralIcase(c) => clen == 1 && s[pos].to_ascii_lowercase() == *c,
+                    CharMatcher::Utf8Literal { .. } => false,
+                    CharMatcher::MbLiteral(bytes, len) => {
+                        clen == *len as usize && &s[pos..pos + clen] == &bytes[..clen]
+                    }
+                    CharMatcher::Any { dot_newline } => {
+                        *dot_newline || !(clen == 1 && s[pos] == b'\n')
+                    }
+                    CharMatcher::Space { negated } => {
+                        let sp = clen == 1 && matches!(s[pos], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+                        sp != *negated
+                    }
+                    CharMatcher::Word { negated } => {
+                        let w = clen == 1 && is_word_byte(s[pos]);
+                        w != *negated
+                    }
+                    CharMatcher::Digit { negated } => {
+                        let d = clen == 1 && s[pos].is_ascii_digit();
+                        d != *negated
+                    }
+                    CharMatcher::PropSymbol { negated } => {
+                        let sym = clen == 1
+                            && matches!(
+                                s[pos],
+                                b'$' | b'+' | b'<' | b'=' | b'>' | b'^' | b'`' | b'|' | b'~'
+                            );
+                        sym != *negated
+                    }
+                    CharMatcher::Class {
+                        negated,
+                        bitmap,
+                        extra_euc,
+                        ..
+                    } => {
+                        let hit = if clen == 1 {
+                            let b = s[pos];
+                            ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0
+                        } else {
+                            extra_euc
+                                .iter()
+                                .any(|(eb, el)| *el as usize == clen && &eb[..clen] == &s[pos..pos + clen])
+                        };
+                        hit != *negated
+                    }
+                };
+                return if ok { Some(pos + clen) } else { None };
+            }
+
+            if locale != LocaleKind::Utf8 {
                 let b = s[pos];
                 let ok = match self {
                     CharMatcher::Literal(c) => b == *c,
                     CharMatcher::LiteralIcase(c) => b.to_ascii_lowercase() == *c,
-                    CharMatcher::Utf8Literal { .. } => false,
+                    CharMatcher::Utf8Literal { .. } | CharMatcher::MbLiteral(_, _) => false,
                     CharMatcher::Any { dot_newline } => *dot_newline || b != b'\n',
                     CharMatcher::Space { negated } => {
                         let sp = matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
@@ -357,15 +511,10 @@ mod grep_regex {
                     CharMatcher::Class {
                         negated,
                         bitmap,
-                        no_newline,
                         ..
                     } => {
-                        if *no_newline && b == b'\n' {
-                            false
-                        } else {
-                            let bit = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
-                            bit != *negated
-                        }
+                        let bit = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
+                        bit != *negated
                     }
                 };
                 return if ok { Some(pos + 1) } else { None };
@@ -374,14 +523,17 @@ mod grep_regex {
             let (ch, len) = decode_utf8(s, pos)?;
             let ok = match self {
                 CharMatcher::Literal(c) => len == 1 && s[pos] == *c,
-                CharMatcher::LiteralIcase(c) => len == 1 && s[pos].to_ascii_lowercase() == *c,
+                CharMatcher::LiteralIcase(c) => {
+                    unicode_case_fold(ch) == unicode_case_fold(*c as char)
+                }
                 CharMatcher::Utf8Literal { ch: target, icase } => {
                     if *icase {
-                        ch.to_lowercase().eq(target.to_lowercase())
+                        unicode_case_fold(ch) == unicode_case_fold(*target)
                     } else {
                         ch == *target
                     }
                 }
+                CharMatcher::MbLiteral(_, _) => false,
                 CharMatcher::Any { dot_newline } => *dot_newline || ch != '\n',
                 CharMatcher::Space { negated } => ch.is_whitespace() != *negated,
                 CharMatcher::Word { negated } => is_word_char(ch) != *negated,
@@ -399,24 +551,46 @@ mod grep_regex {
                 }
                 CharMatcher::Class {
                     negated,
+                    icase,
                     bitmap,
                     posix_classes,
                     extra_chars,
-                    no_newline,
+                    ..
                 } => {
-                    if *no_newline && ch == '\n' {
-                        false
-                    } else if ch.is_ascii() {
+                    let mut hit = if ch.is_ascii() {
                         let b = ch as u8;
-                        let bit = ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0;
-                        bit != *negated
+                        ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0
                     } else {
-                        let hit = extra_chars.contains(&ch)
-                            || posix_classes
+                        extra_chars.contains(&ch)
+                            || posix_classes.iter().any(|cname| {
+                                let eff = if *icase && (*cname == b"upper" || *cname == b"lower") {
+                                    b"alpha"
+                                } else {
+                                    *cname
+                                };
+                                char_matches_posix_class(eff, ch)
+                            })
+                    };
+                    if !hit && *icase {
+                        let folded = unicode_case_fold(ch);
+                        hit = if folded.is_ascii() {
+                            let b = folded as u8;
+                            ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0
+                        } else {
+                            extra_chars
                                 .iter()
-                                .any(|cname| char_matches_posix_class(cname, ch));
-                        hit != *negated
+                                .any(|&ec| unicode_case_fold(ec) == folded)
+                                || posix_classes.iter().any(|cname| {
+                                    let eff = if *cname == b"upper" || *cname == b"lower" {
+                                        b"alpha"
+                                    } else {
+                                        *cname
+                                    };
+                                    char_matches_posix_class(eff, folded)
+                                })
+                        };
                     }
+                    hit != *negated
                 }
             };
             if ok { Some(pos + len) } else { None }
@@ -447,10 +621,11 @@ mod grep_regex {
     pub struct CompiledGrepRegex {
         branches: Vec<Vec<Node>>,
         num_groups: usize,
+        syntax: Syntax,
         ignore_case: bool,
-        utf8: bool,
-        newline_anchor: bool,
+        locale: LocaleKind,
         anchored_start: bool,
+        perl_prog: Option<BtProg>,
     }
 
     #[derive(Clone, PartialEq, Eq)]
@@ -482,7 +657,88 @@ mod grep_regex {
         }
     }
 
-    fn parse_collating_or_equiv(pat: &[u8], i: usize, kind: u8) -> Result<(u8, usize), Vec<u8>> {
+    fn equiv_base_ascii(ch: char) -> Option<u8> {
+        if ch.is_ascii_alphabetic() {
+            return Some((ch as u8).to_ascii_lowercase());
+        }
+        match ch {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'ā' | 'ă'
+            | 'ą' | 'Ā' | 'Ă' | 'Ą' => Some(b'a'),
+            'ç' | 'Ç' | 'ć' | 'ĉ' | 'ċ' | 'č' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => Some(b'c'),
+            'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'Ē'
+            | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => Some(b'e'),
+            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'İ' | 'ı'
+            | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' => Some(b'i'),
+            'ñ' | 'Ñ' | 'ń' | 'ņ' | 'ň' | 'Ń' | 'Ņ' | 'Ň' => Some(b'n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' | 'ō' | 'ŏ'
+            | 'ő' | 'Ō' | 'Ŏ' | 'Ő' => Some(b'o'),
+            'š' | 'ś' | 'ŝ' | 'ş' | 'Š' | 'Ś' | 'Ŝ' | 'Ş' => Some(b's'),
+            'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų'
+            | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' => Some(b'u'),
+            'ý' | 'ÿ' | 'Ý' | 'Ÿ' | 'ŷ' | 'Ŷ' => Some(b'y'),
+            'ž' | 'ź' | 'ż' | 'Ž' | 'Ź' | 'Ż' => Some(b'z'),
+            _ => None,
+        }
+    }
+
+    fn push_equiv_group(
+        ch: char,
+        utf8: bool,
+        bitmap: &mut [u64; 4],
+        extra_chars: &mut Vec<char>,
+    ) {
+        if !utf8 {
+            if ch.is_ascii() {
+                set_bitmap(bitmap, ch as u8);
+            }
+            return;
+        }
+        let Some(base) = equiv_base_ascii(ch) else {
+            if ch.is_ascii() {
+                set_bitmap(bitmap, ch as u8);
+            } else {
+                extra_chars.push(ch);
+            }
+            return;
+        };
+        set_bitmap(bitmap, base);
+        set_bitmap(bitmap, base.to_ascii_uppercase());
+        let extras: &[char] = match base {
+            b'a' => &[
+                'à', 'á', 'â', 'ã', 'ä', 'å', 'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'ā', 'ă', 'ą', 'Ā',
+                'Ă', 'Ą',
+            ],
+            b'c' => &['ç', 'Ç', 'ć', 'ĉ', 'ċ', 'č', 'Ć', 'Ĉ', 'Ċ', 'Č'],
+            b'e' => &[
+                'è', 'é', 'ê', 'ë', 'È', 'É', 'Ê', 'Ë', 'ē', 'ĕ', 'ė', 'ę', 'ě', 'Ē', 'Ĕ', 'Ė',
+                'Ę', 'Ě',
+            ],
+            b'i' => &[
+                'ì', 'í', 'î', 'ï', 'Ì', 'Í', 'Î', 'Ï', 'ĩ', 'ī', 'ĭ', 'į', 'İ', 'ı', 'Ĩ', 'Ī',
+                'Ĭ', 'Į',
+            ],
+            b'n' => &['ñ', 'Ñ', 'ń', 'ņ', 'ň', 'Ń', 'Ņ', 'Ň'],
+            b'o' => &[
+                'ò', 'ó', 'ô', 'õ', 'ö', 'ø', 'Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'Ø', 'ō', 'ŏ', 'ő', 'Ō',
+                'Ŏ', 'Ő',
+            ],
+            b's' => &['š', 'ś', 'ŝ', 'ş', 'Š', 'Ś', 'Ŝ', 'Ş'],
+            b'u' => &[
+                'ù', 'ú', 'û', 'ü', 'Ù', 'Ú', 'Û', 'Ü', 'ũ', 'ū', 'ŭ', 'ů', 'ű', 'ų', 'Ũ', 'Ū',
+                'Ŭ', 'Ů', 'Ű', 'Ų',
+            ],
+            b'y' => &['ý', 'ÿ', 'Ý', 'Ÿ', 'ŷ', 'Ŷ'],
+            b'z' => &['ž', 'ź', 'ż', 'Ž', 'Ź', 'Ż'],
+            _ => &[],
+        };
+        extra_chars.extend_from_slice(extras);
+    }
+
+    fn parse_collating_or_equiv<'a>(
+        pat: &'a [u8],
+        i: usize,
+        kind: u8,
+    ) -> Result<(&'a [u8], usize), Vec<u8>> {
         let mut k = i + 2;
         while k + 1 < pat.len() && !(pat[k] == kind && pat[k + 1] == b']') {
             k += 1;
@@ -491,10 +747,10 @@ mod grep_regex {
             return Err(b"Unmatched [ or [^".to_vec());
         }
         let inner = &pat[i + 2..k];
-        if inner.len() != 1 {
+        if inner.is_empty() {
             return Err(b"Invalid collation character".to_vec());
         }
-        Ok((inner[0], k + 2))
+        Ok((inner, k + 2))
     }
 
     fn check_bare_posix_class_err(pat: &[u8], start: usize) -> Option<Vec<u8>> {
@@ -540,6 +796,8 @@ mod grep_regex {
         let mut bitmap = [0u64; 4];
         let mut posix_classes = Vec::new();
         let mut extra_chars = Vec::new();
+        let mut extra_euc = Vec::new();
+        let utf8 = opts.locale == LocaleKind::Utf8;
         while i < n {
             if pat[i] == b']' && i > content_start {
                 if opts.icase {
@@ -552,37 +810,71 @@ mod grep_regex {
                             set_bitmap(&mut bitmap, up_b);
                         }
                     }
+                    if utf8 {
+                        for &ec in &extra_chars {
+                            let f = unicode_case_fold(ec);
+                            if f.is_ascii() {
+                                let fb = f as u8;
+                                set_bitmap(&mut bitmap, fb);
+                                if fb.is_ascii_alphabetic() {
+                                    set_bitmap(&mut bitmap, fb.to_ascii_uppercase());
+                                }
+                            }
+                        }
+                    }
                 }
                 return Ok((
                     CharMatcher::Class {
                         negated,
+                        icase: opts.icase,
                         bitmap,
                         posix_classes,
                         extra_chars,
-                        no_newline: matches!(opts.syntax, Syntax::Perl) && !opts.dot_newline,
+                        extra_euc,
                     },
                     i + 1,
                 ));
             }
             if pat[i] == b'[' && i + 1 < n && pat[i + 1] == b':' {
                 let mut k = i + 2;
-                while k < n && pat[k].is_ascii_alphabetic() {
+                while k + 1 < n && !(pat[k] == b':' && pat[k + 1] == b']') {
                     k += 1;
                 }
-                if k > i + 2 && k + 1 < n && pat[k] == b':' && pat[k + 1] == b']' {
-                    let cname = &pat[i + 2..k];
-                    let Some(sc) = static_posix_name(cname) else {
-                        return Err(b"Invalid character class name".to_vec());
-                    };
-                    posix_classes.push(sc);
-                    for b in 0u8..=255 {
-                        if match_posix_class(sc, b) {
-                            set_bitmap(&mut bitmap, b);
-                        }
-                    }
-                    i = k + 2;
-                    continue;
+                if k + 1 >= n {
+                    return Err(b"Unmatched [ or [^".to_vec());
                 }
+                let cname = &pat[i + 2..k];
+                let Some(sc) = static_posix_name(cname) else {
+                    return Err(b"Invalid character class name".to_vec());
+                };
+                posix_classes.push(sc);
+                for b in 0u8..=255 {
+                    if match_posix_class(sc, b) {
+                        set_bitmap(&mut bitmap, b);
+                    }
+                }
+                i = k + 2;
+                continue;
+            }
+            if pat[i] == b'[' && i + 1 < n && pat[i + 1] == b'=' {
+                let (inner, after) = parse_collating_or_equiv(pat, i, b'=')?;
+                if inner.len() == 1 {
+                    push_equiv_group(inner[0] as char, utf8, &mut bitmap, &mut extra_chars);
+                } else if utf8 {
+                    if let Some((ch, clen)) = decode_utf8(inner, 0) {
+                        if clen == inner.len() {
+                            push_equiv_group(ch, true, &mut bitmap, &mut extra_chars);
+                        } else {
+                            return Err(b"Invalid collation character".to_vec());
+                        }
+                    } else {
+                        return Err(b"Invalid collation character".to_vec());
+                    }
+                } else {
+                    return Err(b"Invalid collation character".to_vec());
+                }
+                i = after;
+                continue;
             }
             if matches!(opts.syntax, Syntax::Perl) && pat[i] == b'\\' && i + 1 < n {
                 let esc = pat[i + 1];
@@ -633,29 +925,45 @@ mod grep_regex {
                 }
                 continue;
             }
-            if opts.utf8 && pat[i] >= 0x80 {
+            if utf8 && pat[i] >= 0x80 {
                 if let Some((ch, clen)) = decode_utf8(pat, i) {
                     extra_chars.push(ch);
                     i += clen;
                     continue;
                 }
             }
+            if opts.locale == LocaleKind::EucJp && pat[i] >= 0x80 {
+                let clen = eucjp_char_len(pat, i);
+                if clen > 1 {
+                    let mut buf = [0u8; 3];
+                    buf[..clen].copy_from_slice(&pat[i..i + clen]);
+                    extra_euc.push((buf, clen as u8));
+                    i += clen;
+                    continue;
+                }
+            }
             let (first, after_first) =
-                if pat[i] == b'[' && i + 1 < n && (pat[i + 1] == b'.' || pat[i + 1] == b'=') {
-                    parse_collating_or_equiv(pat, i, pat[i + 1])?
+                if pat[i] == b'[' && i + 1 < n && pat[i + 1] == b'.' {
+                    let (inner, after) = parse_collating_or_equiv(pat, i, b'.')?;
+                    if inner.len() != 1 {
+                        return Err(b"Invalid collation character".to_vec());
+                    }
+                    (inner[0], after)
                 } else {
                     (pat[i], i + 1)
                 };
             if after_first + 1 < n && pat[after_first] == b'-' && pat[after_first + 1] != b']' {
                 let rstart = after_first + 1;
-                let (last, after_last) = if pat[rstart] == b'['
-                    && rstart + 1 < n
-                    && (pat[rstart + 1] == b'.' || pat[rstart + 1] == b'=')
-                {
-                    parse_collating_or_equiv(pat, rstart, pat[rstart + 1])?
-                } else {
-                    (pat[rstart], rstart + 1)
-                };
+                let (last, after_last) =
+                    if pat[rstart] == b'[' && rstart + 1 < n && pat[rstart + 1] == b'.' {
+                        let (inner, after) = parse_collating_or_equiv(pat, rstart, b'.')?;
+                        if inner.len() != 1 {
+                            return Err(b"Invalid collation character".to_vec());
+                        }
+                        (inner[0], after)
+                    } else {
+                        (pat[rstart], rstart + 1)
+                    };
                 if first > last {
                     return Err(b"Invalid range end".to_vec());
                 }
@@ -705,29 +1013,6 @@ mod grep_regex {
             matches!(self.opts.syntax, Syntax::Perl)
         }
 
-        fn parse_branches(&mut self, in_group: bool) -> Result<Vec<Vec<Node>>, Vec<u8>> {
-            let mut branches = Vec::new();
-            let is_ere = self.is_ere();
-            loop {
-                let seq = self.parse_seq(in_group)?;
-                branches.push(seq);
-                if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'|' {
-                    self.pos += 1;
-                    continue;
-                }
-                if !is_ere
-                    && self.pos + 1 < self.pat.len()
-                    && self.pat[self.pos] == b'\\'
-                    && self.pat[self.pos + 1] == b'|'
-                {
-                    self.pos += 2;
-                    continue;
-                }
-                break;
-            }
-            Ok(branches)
-        }
-
         fn at_branch_end(&self, idx: usize) -> bool {
             if idx >= self.pat.len() {
                 return true;
@@ -740,36 +1025,113 @@ mod grep_regex {
                 && (self.pat[idx + 1] == b'|' || self.pat[idx + 1] == b')')
         }
 
-        fn parse_seq(&mut self, in_group: bool) -> Result<Vec<Node>, Vec<u8>> {
-            let mut nodes = Vec::new();
+        fn parse_branches(&mut self) -> Result<Vec<Vec<Node>>, Vec<u8>> {
+            enum FrameKind {
+                Group(usize),
+                Lookahead(bool),
+                Lookbehind(bool),
+            }
+            struct ParseFrame {
+                kind: FrameKind,
+                branches: Vec<Vec<Node>>,
+                nodes: Vec<Node>,
+            }
+
             let is_ere = self.is_ere();
             let is_perl = self.is_perl();
             let dot_newline = self.opts.dot_newline;
 
-            while self.pos < self.pat.len() {
+            let mut frames: Vec<ParseFrame> = Vec::new();
+            let mut cur_branches: Vec<Vec<Node>> = Vec::new();
+            let mut nodes: Vec<Node> = Vec::new();
+
+            loop {
+                if self.pos >= self.pat.len() {
+                    if !frames.is_empty() {
+                        return Err(b"Unmatched ( or \\(".to_vec());
+                    }
+                    cur_branches.push(nodes);
+                    return Ok(cur_branches);
+                }
+
+                let in_group = !frames.is_empty();
+                let mut closed_node: Option<Node> = None;
+
                 if is_ere {
                     let b = self.pat[self.pos];
                     if b == b'|' {
-                        break;
+                        self.pos += 1;
+                        cur_branches.push(core::mem::take(&mut nodes));
+                        continue;
                     }
-                    if b == b')' && in_group {
-                        break;
+                    if b == b')' {
+                        if in_group {
+                            self.pos += 1;
+                            cur_branches.push(core::mem::take(&mut nodes));
+                            let frame = frames.pop().unwrap();
+                            let inner = core::mem::replace(&mut cur_branches, frame.branches);
+                            nodes = frame.nodes;
+                            match frame.kind {
+                                FrameKind::Group(gid) => {
+                                    if gid > 0 {
+                                        self.closed_groups = self.closed_groups.max(gid);
+                                    }
+                                    closed_node = Some(Node::Group {
+                                        id: gid,
+                                        branches: inner,
+                                    });
+                                }
+                                FrameKind::Lookahead(positive) => {
+                                    nodes.push(Node::Lookahead {
+                                        positive,
+                                        branches: inner,
+                                    });
+                                    continue;
+                                }
+                                FrameKind::Lookbehind(positive) => {
+                                    nodes.push(Node::Lookbehind {
+                                        positive,
+                                        branches: inner,
+                                    });
+                                    continue;
+                                }
+                            }
+                        } else if is_perl {
+                            return Err(b"unmatched closing parenthesis".to_vec());
+                        }
                     }
                 } else if self.pos + 1 < self.pat.len() && self.pat[self.pos] == b'\\' {
                     let esc = self.pat[self.pos + 1];
                     if esc == b'|' {
-                        break;
+                        self.pos += 2;
+                        cur_branches.push(core::mem::take(&mut nodes));
+                        continue;
                     }
                     if esc == b')' {
-                        if in_group {
-                            break;
+                        if !in_group {
+                            return Err(b"Unmatched ) or \\)".to_vec());
                         }
-                        return Err(b"Unmatched ) or \\)".to_vec());
+                        self.pos += 2;
+                        cur_branches.push(core::mem::take(&mut nodes));
+                        let frame = frames.pop().unwrap();
+                        let inner = core::mem::replace(&mut cur_branches, frame.branches);
+                        nodes = frame.nodes;
+                        if let FrameKind::Group(gid) = frame.kind {
+                            if gid > 0 {
+                                self.closed_groups = self.closed_groups.max(gid);
+                            }
+                            closed_node = Some(Node::Group {
+                                id: gid,
+                                branches: inner,
+                            });
+                        }
                     }
                 }
 
                 let mut is_bre_anchor = false;
-                let atom = if self.pat[self.pos] == b'[' {
+                let atom = if let Some(n) = closed_node {
+                    n
+                } else if self.pat[self.pos] == b'[' {
                     let (m, next_pos) = parse_bracket(self.pat, self.pos + 1, self.opts)?;
                     self.pos = next_pos;
                     Node::Match(m)
@@ -787,64 +1149,37 @@ mod grep_regex {
                     is_bre_anchor = !is_ere;
                     Node::AnchorEnd
                 } else if is_ere && self.pat[self.pos] == b'(' {
+                    if frames.len() >= MAX_PARSE_DEPTH {
+                        return Err(b"stack overflow".to_vec());
+                    }
                     self.pos += 1;
-                    if is_perl && self.pat[self.pos..].starts_with(b"?:") {
+                    let kind = if is_perl && self.pat[self.pos..].starts_with(b"?:") {
                         self.pos += 2;
-                        let inner = self.parse_branches(true)?;
-                        if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
-                            return Err(b"Unmatched ( or \\(".to_vec());
-                        }
-                        self.pos += 1;
-                        Node::Group {
-                            id: 0,
-                            branches: inner,
-                        }
+                        FrameKind::Group(0)
                     } else if is_perl
                         && (self.pat[self.pos..].starts_with(b"?=")
                             || self.pat[self.pos..].starts_with(b"?!"))
                     {
                         let positive = self.pat[self.pos + 1] == b'=';
                         self.pos += 2;
-                        let inner = self.parse_branches(true)?;
-                        if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
-                            return Err(b"Unmatched ( or \\(".to_vec());
-                        }
-                        self.pos += 1;
-                        nodes.push(Node::Lookahead {
-                            positive,
-                            branches: inner,
-                        });
-                        continue;
+                        FrameKind::Lookahead(positive)
                     } else if is_perl
                         && (self.pat[self.pos..].starts_with(b"?<=")
                             || self.pat[self.pos..].starts_with(b"?<!"))
                     {
                         let positive = self.pat[self.pos + 2] == b'=';
                         self.pos += 3;
-                        let inner = self.parse_branches(true)?;
-                        if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
-                            return Err(b"Unmatched ( or \\(".to_vec());
-                        }
-                        self.pos += 1;
-                        nodes.push(Node::Lookbehind {
-                            positive,
-                            branches: inner,
-                        });
-                        continue;
+                        FrameKind::Lookbehind(positive)
                     } else {
                         self.next_group += 1;
-                        let gid = self.next_group;
-                        let inner = self.parse_branches(true)?;
-                        if self.pos >= self.pat.len() || self.pat[self.pos] != b')' {
-                            return Err(b"Unmatched ( or \\(".to_vec());
-                        }
-                        self.pos += 1;
-                        self.closed_groups = self.closed_groups.max(gid);
-                        Node::Group {
-                            id: gid,
-                            branches: inner,
-                        }
-                    }
+                        FrameKind::Group(self.next_group)
+                    };
+                    frames.push(ParseFrame {
+                        kind,
+                        branches: core::mem::take(&mut cur_branches),
+                        nodes: core::mem::take(&mut nodes),
+                    });
+                    continue;
                 } else if self.pat[self.pos] == b'\\' {
                     if self.pos + 1 >= self.pat.len() {
                         return Err(b"Trailing backslash".to_vec());
@@ -922,21 +1257,16 @@ mod grep_regex {
                     } else {
                         match esc {
                             b'(' => {
+                                if frames.len() >= MAX_PARSE_DEPTH {
+                                    return Err(b"stack overflow".to_vec());
+                                }
                                 self.next_group += 1;
-                                let gid = self.next_group;
-                                let inner = self.parse_branches(true)?;
-                                if self.pos + 1 >= self.pat.len()
-                                    || self.pat[self.pos] != b'\\'
-                                    || self.pat[self.pos + 1] != b')'
-                                {
-                                    return Err(b"Unmatched ( or \\(".to_vec());
-                                }
-                                self.pos += 2;
-                                self.closed_groups = self.closed_groups.max(gid);
-                                Node::Group {
-                                    id: gid,
-                                    branches: inner,
-                                }
+                                frames.push(ParseFrame {
+                                    kind: FrameKind::Group(self.next_group),
+                                    branches: core::mem::take(&mut cur_branches),
+                                    nodes: core::mem::take(&mut nodes),
+                                });
+                                continue;
                             }
                             b'1'..=b'9' => {
                                 let gid = usize::from(esc - b'0');
@@ -977,13 +1307,25 @@ mod grep_regex {
                             other => Node::Match(CharMatcher::Literal(other)),
                         }
                     }
-                } else if self.opts.utf8 && self.pat[self.pos] >= 0x80 {
+                } else if self.opts.locale == LocaleKind::Utf8 && self.pat[self.pos] >= 0x80 {
                     if let Some((ch, clen)) = decode_utf8(self.pat, self.pos) {
                         self.pos += clen;
                         Node::Match(CharMatcher::Utf8Literal {
                             ch,
                             icase: self.opts.icase,
                         })
+                    } else {
+                        let ch = self.pat[self.pos];
+                        self.pos += 1;
+                        Node::Match(CharMatcher::Literal(ch))
+                    }
+                } else if self.opts.locale == LocaleKind::EucJp && self.pat[self.pos] >= 0x80 {
+                    let clen = eucjp_char_len(self.pat, self.pos);
+                    if clen > 1 {
+                        let mut buf = [0u8; 3];
+                        buf[..clen].copy_from_slice(&self.pat[self.pos..self.pos + clen]);
+                        self.pos += clen;
+                        Node::Match(CharMatcher::MbLiteral(buf, clen as u8))
                     } else {
                         let ch = self.pat[self.pos];
                         self.pos += 1;
@@ -1056,7 +1398,9 @@ mod grep_regex {
                         };
                     } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'{' {
                         let save = self.pos;
-                        // Check if this is syntactically a valid {min} or {min,max} brace interval
+                        if self.pos + 1 < self.pat.len() && self.pat[self.pos + 1] == b'}' {
+                            return Err(b"Invalid content of \\{\\}".to_vec());
+                        }
                         let mut k = self.pos + 1;
                         let mut has_min = false;
                         while k < self.pat.len() && self.pat[k].is_ascii_digit() {
@@ -1155,8 +1499,389 @@ mod grep_regex {
                 }
                 nodes.push(node);
             }
-            Ok(nodes)
         }
+    }
+
+    const MAX_SMALL_GROUPS: usize = 16;
+    const MAX_SMALL_SLOTS: usize = 16;
+
+    #[derive(Clone)]
+    enum BtInst {
+        Char(CharMatcher),
+        AnchorStart,
+        AnchorEnd,
+        WordBoundary { want_boundary: bool },
+        WordStart,
+        WordEnd,
+        Backref(usize),
+        SaveStart(usize),
+        SaveEnd(usize),
+        Split(usize, usize),
+        Jmp(usize),
+        RepInit(usize),
+        RepCheck {
+            slot: usize,
+            min: usize,
+            max: Option<usize>,
+            lazy: bool,
+            body_pc: usize,
+            exit_pc: usize,
+        },
+        Lookahead {
+            positive: bool,
+            prog: BtProg,
+        },
+        Lookbehind {
+            positive: bool,
+            prog: BtProg,
+        },
+        Match,
+    }
+
+    #[derive(Clone)]
+    struct BtProg {
+        insts: Vec<BtInst>,
+        num_slots: usize,
+    }
+
+    impl BtProg {
+        fn compile_branches(branches: &[Vec<Node>], num_groups: usize) -> Option<Self> {
+            let mut insts = Vec::new();
+            let mut num_slots = 0usize;
+            Self::emit_branches(branches, &mut insts, &mut num_slots);
+            insts.push(BtInst::Match);
+            if num_groups > MAX_SMALL_GROUPS || num_slots > MAX_SMALL_SLOTS {
+                return None;
+            }
+            Some(Self {
+                insts,
+                num_slots,
+            })
+        }
+
+        fn emit_branches(branches: &[Vec<Node>], insts: &mut Vec<BtInst>, num_slots: &mut usize) {
+            if branches.is_empty() {
+                return;
+            }
+            if branches.len() == 1 {
+                Self::emit_seq(&branches[0], insts, num_slots);
+                return;
+            }
+            let mut jmp_patches = Vec::with_capacity(branches.len() - 1);
+            for (idx, br) in branches.iter().enumerate() {
+                if idx + 1 < branches.len() {
+                    let split_pc = insts.len();
+                    insts.push(BtInst::Split(0, 0));
+                    let br_start = insts.len();
+                    Self::emit_seq(br, insts, num_slots);
+                    let jmp_pc = insts.len();
+                    insts.push(BtInst::Jmp(0));
+                    jmp_patches.push(jmp_pc);
+                    let next_pc = insts.len();
+                    insts[split_pc] = BtInst::Split(br_start, next_pc);
+                } else {
+                    Self::emit_seq(br, insts, num_slots);
+                }
+            }
+            let end_pc = insts.len();
+            for jp in jmp_patches {
+                insts[jp] = BtInst::Jmp(end_pc);
+            }
+        }
+
+        fn emit_seq(nodes: &[Node], insts: &mut Vec<BtInst>, num_slots: &mut usize) {
+            for node in nodes {
+                Self::emit_node(node, insts, num_slots);
+            }
+        }
+
+        fn emit_node(node: &Node, insts: &mut Vec<BtInst>, num_slots: &mut usize) {
+            match node {
+                Node::AnchorStart => insts.push(BtInst::AnchorStart),
+                Node::AnchorEnd => insts.push(BtInst::AnchorEnd),
+                Node::WordBoundary { want_boundary } => insts.push(BtInst::WordBoundary {
+                    want_boundary: *want_boundary,
+                }),
+                Node::WordStart => insts.push(BtInst::WordStart),
+                Node::WordEnd => insts.push(BtInst::WordEnd),
+                Node::Match(cm) => insts.push(BtInst::Char(cm.clone())),
+                Node::Backref(gid) => insts.push(BtInst::Backref(*gid)),
+                Node::Group { id, branches } => {
+                    if *id >= 1 {
+                        insts.push(BtInst::SaveStart(*id));
+                    }
+                    Self::emit_branches(branches, insts, num_slots);
+                    if *id >= 1 {
+                        insts.push(BtInst::SaveEnd(*id));
+                    }
+                }
+                Node::Lookahead { positive, branches } => {
+                    let mut sub_insts = Vec::new();
+                    let mut sub_slots = 0usize;
+                    Self::emit_branches(branches, &mut sub_insts, &mut sub_slots);
+                    sub_insts.push(BtInst::Match);
+                    insts.push(BtInst::Lookahead {
+                        positive: *positive,
+                        prog: BtProg {
+                            insts: sub_insts,
+                            num_slots: sub_slots,
+                        },
+                    });
+                }
+                Node::Lookbehind { positive, branches } => {
+                    let mut sub_insts = Vec::new();
+                    let mut sub_slots = 0usize;
+                    Self::emit_branches(branches, &mut sub_insts, &mut sub_slots);
+                    sub_insts.push(BtInst::Match);
+                    insts.push(BtInst::Lookbehind {
+                        positive: *positive,
+                        prog: BtProg {
+                            insts: sub_insts,
+                            num_slots: sub_slots,
+                        },
+                    });
+                }
+                Node::Repeat {
+                    atom,
+                    min,
+                    max,
+                    lazy,
+                } => {
+                    let slot = *num_slots;
+                    *num_slots += 1;
+                    insts.push(BtInst::RepInit(slot));
+                    let check_pc = insts.len();
+                    insts.push(BtInst::RepCheck {
+                        slot,
+                        min: *min,
+                        max: *max,
+                        lazy: *lazy,
+                        body_pc: 0,
+                        exit_pc: 0,
+                    });
+                    let body_pc = insts.len();
+                    Self::emit_node(atom, insts, num_slots);
+                    insts.push(BtInst::Jmp(check_pc));
+                    let exit_pc = insts.len();
+                    insts[check_pc] = BtInst::RepCheck {
+                        slot,
+                        min: *min,
+                        max: *max,
+                        lazy: *lazy,
+                        body_pc,
+                        exit_pc,
+                    };
+                }
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct BtState {
+        pc: usize,
+        pos: usize,
+        cap_starts: [usize; MAX_SMALL_GROUPS],
+        caps: [Option<(usize, usize)>; MAX_SMALL_GROUPS],
+        counters: [usize; MAX_SMALL_SLOTS],
+        loop_pos: [usize; MAX_SMALL_SLOTS],
+    }
+
+    impl BtState {
+        fn new(pos: usize) -> Self {
+            Self {
+                pc: 0,
+                pos,
+                cap_starts: [0; MAX_SMALL_GROUPS],
+                caps: [None; MAX_SMALL_GROUPS],
+                counters: [0; MAX_SMALL_SLOTS],
+                loop_pos: [usize::MAX; MAX_SMALL_SLOTS],
+            }
+        }
+    }
+
+    fn bt_run(
+        prog: &BtProg,
+        hay: &[u8],
+        start: usize,
+        require_end: Option<usize>,
+        ignore_case: bool,
+        locale: LocaleKind,
+        steps: &mut usize,
+    ) -> Result<Option<usize>, MatchError> {
+        if prog.num_slots > MAX_SMALL_SLOTS {
+            return Ok(None);
+        }
+        let mut stack = Vec::with_capacity(64);
+        stack.push(BtState::new(start));
+
+        while let Some(mut st) = stack.pop() {
+            loop {
+                *steps += 1;
+                if *steps > PCRE_MATCH_LIMIT {
+                    return Err(MatchError::BacktrackLimit);
+                }
+                match &prog.insts[st.pc] {
+                    BtInst::Match => {
+                        if require_end.is_none_or(|req| st.pos == req) {
+                            return Ok(Some(st.pos));
+                        }
+                        break;
+                    }
+                    BtInst::Char(cm) => {
+                        if let Some(next_pos) = cm.match_step(hay, st.pos, locale) {
+                            st.pos = next_pos;
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::AnchorStart => {
+                        if st.pos == 0 {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::AnchorEnd => {
+                        if st.pos == hay.len() {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::WordBoundary { want_boundary } => {
+                        let (left, right) = word_flags_at(hay, st.pos, locale);
+                        if (left != right) == *want_boundary {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::WordStart => {
+                        let (left, right) = word_flags_at(hay, st.pos, locale);
+                        if !left && right {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::WordEnd => {
+                        let (left, right) = word_flags_at(hay, st.pos, locale);
+                        if left && !right {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::Backref(gid) => {
+                        let ok = if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
+                            if let Some((s, e)) = st.caps[*gid - 1] {
+                                match_backref_slice(hay, st.pos, &hay[s..e], ignore_case, locale)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some(next_pos) = ok {
+                            st.pos = next_pos;
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::SaveStart(gid) => {
+                        if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
+                            st.cap_starts[*gid - 1] = st.pos;
+                        }
+                        st.pc += 1;
+                    }
+                    BtInst::SaveEnd(gid) => {
+                        if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
+                            st.caps[*gid - 1] = Some((st.cap_starts[*gid - 1], st.pos));
+                        }
+                        st.pc += 1;
+                    }
+                    BtInst::Split(a, b) => {
+                        let mut alt = st;
+                        alt.pc = *b;
+                        stack.push(alt);
+                        st.pc = *a;
+                    }
+                    BtInst::Jmp(target) => {
+                        st.pc = *target;
+                    }
+                    BtInst::RepInit(slot) => {
+                        st.counters[*slot] = 0;
+                        st.loop_pos[*slot] = usize::MAX;
+                        st.pc += 1;
+                    }
+                    BtInst::RepCheck {
+                        slot,
+                        min,
+                        max,
+                        lazy,
+                        body_pc,
+                        exit_pc,
+                    } => {
+                        if st.counters[*slot] > *min && st.pos == st.loop_pos[*slot] {
+                            st.pc = *exit_pc;
+                        } else if st.counters[*slot] < *min {
+                            st.counters[*slot] += 1;
+                            st.loop_pos[*slot] = st.pos;
+                            st.pc = *body_pc;
+                        } else if max.is_some_and(|mx| st.counters[*slot] >= mx) {
+                            st.pc = *exit_pc;
+                        } else if *lazy {
+                            let mut alt = st;
+                            alt.counters[*slot] += 1;
+                            alt.loop_pos[*slot] = st.pos;
+                            alt.pc = *body_pc;
+                            stack.push(alt);
+                            st.pc = *exit_pc;
+                        } else {
+                            let mut alt = st;
+                            alt.pc = *exit_pc;
+                            stack.push(alt);
+                            st.counters[*slot] += 1;
+                            st.loop_pos[*slot] = st.pos;
+                            st.pc = *body_pc;
+                        }
+                    }
+                    BtInst::Lookahead { positive, prog: sub } => {
+                        let matched =
+                            bt_run(sub, hay, st.pos, None, ignore_case, locale, steps)?.is_some();
+                        if matched == *positive {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    BtInst::Lookbehind { positive, prog: sub } => {
+                        let mut matched = false;
+                        let mut lb_start = st.pos;
+                        loop {
+                            if bt_run(sub, hay, lb_start, Some(st.pos), ignore_case, locale, steps)?
+                                .is_some()
+                            {
+                                matched = true;
+                                break;
+                            }
+                            if lb_start == 0 {
+                                break;
+                            }
+                            lb_start -= 1;
+                        }
+                        if matched == *positive {
+                            st.pc += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 
     pub fn compile(pattern: &[u8], opts: CompileOpts) -> Result<CompiledGrepRegex, Vec<u8>> {
@@ -1173,21 +1898,32 @@ mod grep_regex {
             next_group: 0,
             closed_groups: 0,
         };
-        let branches = parser.parse_branches(false)?;
+        let branches = parser.parse_branches()?;
         if parser.pos < pat.len() {
-            return Err(b"Unmatched ) or \\)".to_vec());
+            let msg: &[u8] = if matches!(opts.syntax, Syntax::Perl) {
+                b"unmatched closing parenthesis"
+            } else {
+                b"Unmatched ) or \\)"
+            };
+            return Err(msg.to_vec());
         }
         let anchored_start = !branches.is_empty()
             && branches
                 .iter()
                 .all(|b| matches!(b.first(), Some(Node::AnchorStart)));
+        let perl_prog = if matches!(opts.syntax, Syntax::Perl) {
+            BtProg::compile_branches(&branches, parser.next_group)
+        } else {
+            None
+        };
         Ok(CompiledGrepRegex {
             branches,
             num_groups: parser.next_group,
+            syntax: opts.syntax,
             ignore_case: opts.icase,
-            utf8: opts.utf8,
-            newline_anchor: opts.dot_newline,
+            locale: opts.locale,
             anchored_start,
+            perl_prog,
         })
     }
 
@@ -1198,19 +1934,55 @@ mod grep_regex {
         }
     }
 
+    fn match_backref_slice(
+        hay: &[u8],
+        pos: usize,
+        sub: &[u8],
+        ignore_case: bool,
+        locale: LocaleKind,
+    ) -> Option<usize> {
+        if !ignore_case {
+            return if hay[pos..].starts_with(sub) {
+                Some(pos + sub.len())
+            } else {
+                None
+            };
+        }
+        if locale != LocaleKind::Utf8 {
+            return if hay.len() - pos >= sub.len()
+                && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
+            {
+                Some(pos + sub.len())
+            } else {
+                None
+            };
+        }
+        let mut si = 0usize;
+        let mut hi = pos;
+        while si < sub.len() {
+            let (sc, sl) = decode_utf8(sub, si)?;
+            let (hc, hl) = decode_utf8(hay, hi)?;
+            if unicode_case_fold(sc) != unicode_case_fold(hc) {
+                return None;
+            }
+            si += sl;
+            hi += hl;
+        }
+        Some(hi)
+    }
+
     fn match_seq_states(
         nodes: &[Node],
         hay: &[u8],
         init: MatchState,
-        newline_anchor: bool,
         ignore_case: bool,
-        utf8: bool,
+        locale: LocaleKind,
     ) -> Vec<MatchState> {
         let mut states = vec![init];
         for node in nodes {
             let mut next = Vec::new();
             for st in states {
-                match_node_states(node, hay, st, newline_anchor, ignore_case, utf8, &mut next);
+                match_node_states(node, hay, st, ignore_case, locale, &mut next);
             }
             if next.is_empty() {
                 return next;
@@ -1220,58 +1992,77 @@ mod grep_regex {
         states
     }
 
-    fn word_flags_at(hay: &[u8], pos: usize, utf8: bool) -> (bool, bool) {
-        if !utf8 {
-            let left = pos > 0 && is_word_byte(hay[pos - 1]);
-            let right = pos < hay.len() && is_word_byte(hay[pos]);
-            return (left, right);
+    fn word_flags_at(hay: &[u8], pos: usize, locale: LocaleKind) -> (bool, bool) {
+        match locale {
+            LocaleKind::Utf8 => {
+                let left = decode_utf8_back(hay, pos).is_some_and(|(ch, _)| is_word_char(ch));
+                let right = decode_utf8(hay, pos).is_some_and(|(ch, _)| is_word_char(ch));
+                (left, right)
+            }
+            LocaleKind::EucJp => {
+                let mut cur = 0usize;
+                let mut prev_word = false;
+                while cur < pos {
+                    let clen = eucjp_char_len(hay, cur);
+                    if cur + clen > pos {
+                        return (false, false);
+                    }
+                    prev_word = clen == 1 && is_word_byte(hay[cur]);
+                    cur += clen;
+                }
+                let right = pos < hay.len()
+                    && eucjp_char_len(hay, pos) == 1
+                    && is_word_byte(hay[pos]);
+                (prev_word, right)
+            }
+            _ => {
+                let left = pos > 0 && is_word_byte(hay[pos - 1]);
+                let right = pos < hay.len() && is_word_byte(hay[pos]);
+                (left, right)
+            }
         }
-        let left = decode_utf8_back(hay, pos).is_some_and(|(ch, _)| is_word_char(ch));
-        let right = decode_utf8(hay, pos).is_some_and(|(ch, _)| is_word_char(ch));
-        (left, right)
     }
 
     fn match_node_states(
         node: &Node,
         hay: &[u8],
         st: MatchState,
-        newline_anchor: bool,
         ignore_case: bool,
-        utf8: bool,
+        locale: LocaleKind,
         out: &mut Vec<MatchState>,
     ) {
         let pos = st.pos;
         match node {
             Node::AnchorStart => {
-                if pos == 0 || (newline_anchor && hay[pos - 1] == b'\n') {
+                if pos == 0 {
                     push_unique_state(out, st);
                 }
             }
             Node::AnchorEnd => {
-                if pos == hay.len() || (newline_anchor && hay[pos] == b'\n') {
+                if pos == hay.len() {
                     push_unique_state(out, st);
                 }
             }
             Node::WordBoundary { want_boundary } => {
-                let (left, right) = word_flags_at(hay, pos, utf8);
+                let (left, right) = word_flags_at(hay, pos, locale);
                 if (left != right) == *want_boundary {
                     push_unique_state(out, st);
                 }
             }
             Node::WordStart => {
-                let (left, right) = word_flags_at(hay, pos, utf8);
+                let (left, right) = word_flags_at(hay, pos, locale);
                 if !left && right {
                     push_unique_state(out, st);
                 }
             }
             Node::WordEnd => {
-                let (left, right) = word_flags_at(hay, pos, utf8);
+                let (left, right) = word_flags_at(hay, pos, locale);
                 if left && !right {
                     push_unique_state(out, st);
                 }
             }
             Node::Match(cm) => {
-                if let Some(next_pos) = cm.match_step(hay, pos, utf8) {
+                if let Some(next_pos) = cm.match_step(hay, pos, locale) {
                     let mut ns = st;
                     ns.pos = next_pos;
                     push_unique_state(out, ns);
@@ -1280,9 +2071,7 @@ mod grep_regex {
             Node::Group { id, branches } => {
                 let gid = *id;
                 for br in branches {
-                    for mut ns in
-                        match_seq_states(br, hay, st.clone(), newline_anchor, ignore_case, utf8)
-                    {
+                    for mut ns in match_seq_states(br, hay, st.clone(), ignore_case, locale) {
                         if gid >= 1 && gid <= ns.caps.len() {
                             ns.caps[gid - 1] = Some((pos, ns.pos));
                         }
@@ -1291,16 +2080,8 @@ mod grep_regex {
                 }
             }
             Node::Lookahead { positive, branches } => {
-                let matched = match_branches(
-                    branches,
-                    hay,
-                    pos,
-                    newline_anchor,
-                    st.caps.len(),
-                    ignore_case,
-                    utf8,
-                )
-                .is_some();
+                let matched = match_branches(branches, hay, pos, st.caps.len(), ignore_case, locale)
+                    .is_some();
                 if matched == *positive {
                     push_unique_state(out, st);
                 }
@@ -1314,7 +2095,7 @@ mod grep_regex {
                         caps: vec![None; st.caps.len()],
                     };
                     for br in branches {
-                        if match_seq_states(br, hay, init.clone(), newline_anchor, ignore_case, utf8)
+                        if match_seq_states(br, hay, init.clone(), ignore_case, locale)
                             .iter()
                             .any(|res| res.pos == pos)
                         {
@@ -1334,22 +2115,22 @@ mod grep_regex {
             Node::Backref(gid) => {
                 if *gid >= 1 && *gid <= st.caps.len() {
                     if let Some((s, e)) = st.caps[*gid - 1] {
-                        let sub = &hay[s..e];
-                        let ok = if ignore_case {
-                            hay.len() - pos >= sub.len()
-                                && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
-                        } else {
-                            hay[pos..].starts_with(sub)
-                        };
-                        if ok {
+                        if let Some(next_pos) =
+                            match_backref_slice(hay, pos, &hay[s..e], ignore_case, locale)
+                        {
                             let mut ns = st;
-                            ns.pos = pos + sub.len();
+                            ns.pos = next_pos;
                             push_unique_state(out, ns);
                         }
                     }
                 }
             }
-            Node::Repeat { atom, min, max, lazy } => {
+            Node::Repeat {
+                atom,
+                min,
+                max,
+                lazy,
+            } => {
                 let mut layers: Vec<Vec<MatchState>> = Vec::new();
                 let mut cur = vec![st];
                 let mut step = 0usize;
@@ -1364,15 +2145,7 @@ mod grep_regex {
                     }
                     let mut next = Vec::new();
                     for cst in &cur {
-                        match_node_states(
-                            atom,
-                            hay,
-                            cst.clone(),
-                            newline_anchor,
-                            ignore_case,
-                            utf8,
-                            &mut next,
-                        );
+                        match_node_states(atom, hay, cst.clone(), ignore_case, locale, &mut next);
                     }
                     if next.is_empty() || next == cur {
                         break;
@@ -1404,10 +2177,9 @@ mod grep_regex {
         branches: &[Vec<Node>],
         hay: &[u8],
         pos: usize,
-        newline_anchor: bool,
         num_groups: usize,
         ignore_case: bool,
-        utf8: bool,
+        locale: LocaleKind,
     ) -> Option<MatchState> {
         let init = MatchState {
             pos,
@@ -1415,14 +2187,7 @@ mod grep_regex {
         };
         let mut best: Option<MatchState> = None;
         for branch in branches {
-            for st in match_seq_states(
-                branch,
-                hay,
-                init.clone(),
-                newline_anchor,
-                ignore_case,
-                utf8,
-            ) {
+            for st in match_seq_states(branch, hay, init.clone(), ignore_case, locale) {
                 let take = match &best {
                     None => true,
                     Some(b) => st.pos > b.pos,
@@ -1436,68 +2201,90 @@ mod grep_regex {
     }
 
     impl CompiledGrepRegex {
-        pub fn find_next(&self, hay: &[u8], start_from: usize) -> Option<(usize, usize)> {
+        pub fn matches_empty_always(&self) -> bool {
+            self.branches.iter().any(|b| b.is_empty())
+        }
+
+        pub fn find_next_checked(
+            &self,
+            hay: &[u8],
+            start_from: usize,
+        ) -> Result<Option<(usize, usize)>, MatchError> {
             let mut start = start_from;
-            if self.anchored_start {
-                while start <= hay.len() {
-                    if start == 0 || (self.newline_anchor && hay[start - 1] == b'\n') {
-                        if let Some(st) = match_branches(
-                            &self.branches,
-                            hay,
-                            start,
-                            self.newline_anchor,
-                            self.num_groups,
-                            self.ignore_case,
-                            self.utf8,
-                        ) {
-                            return Some((start, st.pos));
+            if let Some(ref prog) = self.perl_prog {
+                let _ = self.syntax;
+                let mut steps = 0usize;
+                if self.anchored_start {
+                    if start == 0 {
+                        if let Some(end) =
+                            bt_run(prog, hay, 0, None, self.ignore_case, self.locale, &mut steps)?
+                        {
+                            return Ok(Some((0, end)));
                         }
                     }
-                    if !self.newline_anchor {
+                    return Ok(None);
+                }
+                while start <= hay.len() {
+                    if let Some(end) = bt_run(
+                        prog,
+                        hay,
+                        start,
+                        None,
+                        self.ignore_case,
+                        self.locale,
+                        &mut steps,
+                    )? {
+                        return Ok(Some((start, end)));
+                    }
+                    if start == hay.len() {
                         break;
                     }
-                    if start >= hay.len() {
-                        break;
-                    }
-                    if let Some(rel) = hay[start..].iter().position(|&b| b == b'\n') {
-                        start = start + rel + 1;
-                    } else {
-                        break;
+                    start += mb_char_len(hay, start, self.locale);
+                }
+                return Ok(None);
+            }
+
+            if self.anchored_start {
+                if start == 0 {
+                    if let Some(st) = match_branches(
+                        &self.branches,
+                        hay,
+                        0,
+                        self.num_groups,
+                        self.ignore_case,
+                        self.locale,
+                    ) {
+                        return Ok(Some((0, st.pos)));
                     }
                 }
-                return None;
+                return Ok(None);
             }
             while start <= hay.len() {
                 if let Some(st) = match_branches(
                     &self.branches,
                     hay,
                     start,
-                    self.newline_anchor,
                     self.num_groups,
                     self.ignore_case,
-                    self.utf8,
+                    self.locale,
                 ) {
-                    return Some((start, st.pos));
+                    return Ok(Some((start, st.pos)));
                 }
                 if start == hay.len() {
                     break;
                 }
-                if self.utf8 {
-                    if let Some((_, clen)) = decode_utf8(hay, start) {
-                        start += clen;
-                    } else {
-                        start += 1;
-                    }
-                } else {
-                    start += 1;
-                }
+                start += mb_char_len(hay, start, self.locale);
             }
-            None
+            Ok(None)
         }
     }
 }
 
-use grep_regex::{CompiledGrepRegex, CompileOpts, Syntax, decode_utf8, decode_utf8_back, is_word_byte, is_word_char};
+use grep_regex::{
+    CompileOpts, CompiledGrepRegex, MatchError, Syntax, decode_utf8, decode_utf8_back,
+    eucjp_char_len, is_utf8_char_boundary, is_word_byte, is_word_char, mb_char_len,
+    unicode_case_fold,
+};
 
 #[derive(Clone)]
 enum Pattern {
@@ -1505,11 +2292,79 @@ enum Pattern {
     Regex(CompiledGrepRegex),
 }
 
-fn find_fixed(hay: &[u8], needle: &[u8], start: usize, icase: bool) -> Option<(usize, usize)> {
+fn match_fixed_utf8_icase(hay: &[u8], pos: usize, needle: &[u8]) -> Option<usize> {
+    let mut ni = 0usize;
+    let mut hi = pos;
+    while ni < needle.len() {
+        let (nc, nl) = decode_utf8(needle, ni)?;
+        let (hc, hl) = decode_utf8(hay, hi)?;
+        if unicode_case_fold(nc) != unicode_case_fold(hc) {
+            return None;
+        }
+        ni += nl;
+        hi += hl;
+    }
+    Some(hi)
+}
+
+fn eucjp_ends_at_boundary(hay: &[u8], start: usize, end: usize) -> bool {
+    let mut cur = start;
+    while cur < end {
+        let clen = eucjp_char_len(hay, cur);
+        if clen == 0 {
+            return false;
+        }
+        cur += clen;
+    }
+    cur == end
+}
+
+fn find_fixed(
+    hay: &[u8],
+    needle: &[u8],
+    start: usize,
+    icase: bool,
+    locale: LocaleKind,
+) -> Option<(usize, usize)> {
     if needle.is_empty() {
         return Some((start, start));
     }
+    if locale == LocaleKind::Utf8 && icase {
+        let mut i = start;
+        while i < hay.len() {
+            if let Some(end) = match_fixed_utf8_icase(hay, i, needle) {
+                return Some((i, end));
+            }
+            i += mb_char_len(hay, i, locale);
+        }
+        return None;
+    }
     if start + needle.len() > hay.len() {
+        return None;
+    }
+    let ascii_needle = needle.iter().all(|&b| b < 0x80);
+    if locale == LocaleKind::EucJp && (icase || !ascii_needle) {
+        let mut cur = 0usize;
+        while cur + needle.len() <= hay.len() {
+            if cur >= start {
+                let eq = if icase {
+                    hay[cur..cur + needle.len()]
+                        .iter()
+                        .zip(needle.iter())
+                        .all(|(&a, &b)| ascii_fold_lower(a) == ascii_fold_lower(b))
+                } else {
+                    &hay[cur..cur + needle.len()] == needle
+                };
+                if eq && eucjp_ends_at_boundary(hay, cur, cur + needle.len()) {
+                    return Some((cur, cur + needle.len()));
+                }
+            }
+            let clen = eucjp_char_len(hay, cur);
+            if clen == 0 {
+                break;
+            }
+            cur += clen;
+        }
         return None;
     }
     if !icase {
@@ -1519,7 +2374,11 @@ fn find_fixed(hay: &[u8], needle: &[u8], start: usize, icase: bool) -> Option<(u
         while i <= end {
             if let Some(rel) = hay[i..=end].iter().position(|&b| b == first) {
                 let p = i + rel;
-                if &hay[p..p + needle.len()] == needle {
+                if &hay[p..p + needle.len()] == needle
+                    && (locale != LocaleKind::Utf8
+                        || (is_utf8_char_boundary(hay, p)
+                            && is_utf8_char_boundary(hay, p + needle.len())))
+                {
                     return Some((p, p + needle.len()));
                 }
                 i = p + 1;
@@ -1545,38 +2404,125 @@ fn find_fixed(hay: &[u8], needle: &[u8], start: usize, icase: bool) -> Option<(u
     None
 }
 
-fn word_ok_at(line: &[u8], ms: usize, me: usize, utf8: bool) -> bool {
-    if !utf8 {
-        return (ms == 0 || !is_word_byte(line[ms - 1]))
-            && (me == line.len() || !is_word_byte(line[me]));
+fn word_ok_at(line: &[u8], ms: usize, me: usize, locale: LocaleKind) -> bool {
+    match locale {
+        LocaleKind::Utf8 => {
+            let left_word = decode_utf8_back(line, ms).is_some_and(|(ch, _)| is_word_char(ch));
+            let right_word = decode_utf8(line, me).is_some_and(|(ch, _)| is_word_char(ch));
+            !left_word && !right_word
+        }
+        LocaleKind::EucJp => {
+            let fast_left = ms == 0 || line[ms - 1] < 0x80;
+            let fast_right = me == line.len() || line[me] < 0x80;
+            if fast_left && fast_right && (ms == me || line[ms] < 0x80) {
+                return (ms == 0 || !is_word_byte(line[ms - 1]))
+                    && (me == line.len() || !is_word_byte(line[me]));
+            }
+            let mut cur = 0usize;
+            let mut left_word = false;
+            while cur < ms {
+                let clen = eucjp_char_len(line, cur);
+                if cur + clen > ms {
+                    return false;
+                }
+                left_word = clen == 1 && is_word_byte(line[cur]);
+                cur += clen;
+            }
+            let right_word = me < line.len()
+                && eucjp_char_len(line, me) == 1
+                && is_word_byte(line[me]);
+            !left_word && !right_word
+        }
+        _ => {
+            (ms == 0 || !is_word_byte(line[ms - 1]))
+                && (me == line.len() || !is_word_byte(line[me]))
+        }
     }
-    let left_word = decode_utf8_back(line, ms).is_some_and(|(ch, _)| is_word_char(ch));
-    let right_word = decode_utf8(line, me).is_some_and(|(ch, _)| is_word_char(ch));
-    !left_word && !right_word
 }
 
-fn find_match_in_line(
+fn chunk_has_fixed_candidate(
+    chunk: &[u8],
+    needle: &[u8],
+    icase: bool,
+    word: bool,
+    whole_line: bool,
+    delim: u8,
+    locale: LocaleKind,
+) -> bool {
+    if !word && !whole_line {
+        return find_fixed(chunk, needle, 0, icase, locale).is_some();
+    }
+    let mut pos = 0usize;
+    while pos <= chunk.len() {
+        let Some((ms, me)) = find_fixed(chunk, needle, pos, icase, locale) else {
+            return false;
+        };
+        if !whole_line
+            && (locale != LocaleKind::Utf8
+                && (locale != LocaleKind::EucJp
+                    || ((ms == 0 || chunk[ms - 1] < 0x80)
+                        && (me == chunk.len() || chunk[me] < 0x80)
+                        && (ms == me || chunk[ms] < 0x80))))
+        {
+            if (ms == 0 || !is_word_byte(chunk[ms - 1]))
+                && (me == chunk.len() || !is_word_byte(chunk[me]))
+            {
+                return true;
+            }
+        } else {
+            let lstart = chunk[..ms]
+                .iter()
+                .rposition(|&b| b == delim)
+                .map_or(0, |p| p + 1);
+            let lend = chunk[ms..]
+                .iter()
+                .position(|&b| b == delim)
+                .map_or(chunk.len(), |r| ms + r);
+            if me <= lend {
+                let line = &chunk[lstart..lend];
+                let rel_s = ms - lstart;
+                let rel_e = me - lstart;
+                let line_ok = !whole_line || (rel_s == 0 && rel_e == line.len());
+                let word_ok = !word || word_ok_at(line, rel_s, rel_e, locale);
+                if line_ok && word_ok {
+                    return true;
+                }
+            }
+        }
+        if ms >= chunk.len() {
+            break;
+        }
+        pos = if !icase && locale == LocaleKind::EucJp && needle.iter().all(|&b| b < 0x80) {
+            ms + 1
+        } else {
+            ms + mb_char_len(chunk, ms, locale).max(1)
+        };
+    }
+    false
+}
+
+fn find_match_in_line_checked(
     patterns: &[Pattern],
     line: &[u8],
     start: usize,
     icase: bool,
     word: bool,
     whole_line: bool,
-    utf8: bool,
-) -> Option<(usize, usize)> {
+    locale: LocaleKind,
+) -> Result<Option<(usize, usize)>, MatchError> {
     let mut best: Option<(usize, usize)> = None;
     for pat in patterns {
         let mut s = start;
         while s <= line.len() {
             let found = match pat {
-                Pattern::Fixed(f) => find_fixed(line, f, s, icase),
-                Pattern::Regex(re) => re.find_next(line, s),
+                Pattern::Fixed(f) => find_fixed(line, f, s, icase, locale),
+                Pattern::Regex(re) => re.find_next_checked(line, s)?,
             };
             let Some((ms, me)) = found else {
                 break;
             };
             let line_ok = !whole_line || (ms == 0 && me == line.len());
-            let word_ok = !word || word_ok_at(line, ms, me, utf8);
+            let word_ok = !word || word_ok_at(line, ms, me, locale);
             if line_ok && word_ok {
                 let take = match best {
                     None => true,
@@ -1590,10 +2536,10 @@ fn find_match_in_line(
             if ms == line.len() {
                 break;
             }
-            s = ms + 1;
+            s = ms + mb_char_len(line, ms, locale).max(1);
         }
     }
-    best
+    Ok(best)
 }
 
 fn find_all_matches_in_line(
@@ -1602,13 +2548,13 @@ fn find_all_matches_in_line(
     icase: bool,
     word: bool,
     whole_line: bool,
-    utf8: bool,
-) -> Vec<(usize, usize)> {
+    locale: LocaleKind,
+) -> Result<Vec<(usize, usize)>, MatchError> {
     let mut spans = Vec::new();
     let mut pos = 0usize;
     while pos <= line.len() {
         let Some((ms, me)) =
-            find_match_in_line(patterns, line, pos, icase, word, whole_line, utf8)
+            find_match_in_line_checked(patterns, line, pos, icase, word, whole_line, locale)?
         else {
             break;
         };
@@ -1619,7 +2565,7 @@ fn find_all_matches_in_line(
             pos = ms + 1;
         }
     }
-    spans
+    Ok(spans)
 }
 
 fn parse_usize(s: &[u8]) -> Option<usize> {
@@ -1790,9 +2736,45 @@ impl ColorCfg {
     }
 }
 
-fn glob_matches(glob: &[u8], path: &[u8], base: &[u8]) -> bool {
+fn strip_trailing_slashes(p: &[u8]) -> &[u8] {
+    let mut end = p.len();
+    while end > 1 && p[end - 1] == b'/' {
+        end -= 1;
+    }
+    &p[..end]
+}
+
+fn filter_matches(glob: &[u8], path: &[u8], command_line: bool) -> bool {
+    if command_line {
+        if fnmatch_noflags(glob, path) {
+            return true;
+        }
+        for i in 0..path.len() {
+            if path[i] == b'/'
+                && i + 1 < path.len()
+                && path[i + 1] != b'/'
+                && fnmatch_noflags(glob, &path[i + 1..])
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    let base = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
     let target = if glob.contains(&b'/') { path } else { base };
     fnmatch_noflags(glob, target)
+}
+
+fn is_file_excluded(filters: &[(bool, Vec<u8>)], path: &[u8], command_line: bool) -> bool {
+    let Some((first_inc, _)) = filters.first() else {
+        return false;
+    };
+    for (is_inc, pat) in filters.iter().rev() {
+        if filter_matches(pat, path, command_line) {
+            return !is_inc;
+        }
+    }
+    *first_inc
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1800,10 +2782,9 @@ fn collect_recursive_files(
     sys: &dyn Sys,
     path: &[u8],
     is_root: bool,
-    strip_dot_prefix: bool,
+    omit_dot_slash: bool,
     follow_symlinks: bool,
-    includes: &[Vec<u8>],
-    excludes: &[Vec<u8>],
+    file_filters: &[(bool, Vec<u8>)],
     exclude_dirs: &[Vec<u8>],
     visited_dirs: &mut Vec<(u64, u64)>,
     out: &mut Vec<Vec<u8>>,
@@ -1823,8 +2804,12 @@ fn collect_recursive_files(
     };
     let kind = st.mode & 0o170000;
     if kind == 0o040000 {
-        let base = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
-        if !is_root && exclude_dirs.iter().any(|g| fnmatch_noflags(g, base)) {
+        let dir_check_path = strip_trailing_slashes(path);
+        if !(is_root && omit_dot_slash)
+            && exclude_dirs
+                .iter()
+                .any(|g| filter_matches(g, dir_check_path, is_root))
+        {
             return;
         }
         if follow_symlinks && (st.dev != 0 || st.ino != 0) {
@@ -1848,7 +2833,7 @@ fn collect_recursive_files(
             .collect();
         names.sort();
         for name in names {
-            let child = if strip_dot_prefix && path == b"." {
+            let child = if omit_dot_slash && path == b"." {
                 name
             } else {
                 let mut c = path.to_vec();
@@ -1864,8 +2849,7 @@ fn collect_recursive_files(
                 false,
                 false,
                 follow_symlinks,
-                includes,
-                excludes,
+                file_filters,
                 exclude_dirs,
                 visited_dirs,
                 out,
@@ -1873,11 +2857,7 @@ fn collect_recursive_files(
             );
         }
     } else {
-        let base = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
-        if !includes.is_empty() && !includes.iter().any(|g| glob_matches(g, path, base)) {
-            return;
-        }
-        if excludes.iter().any(|g| glob_matches(g, path, base)) {
+        if is_file_excluded(file_filters, path, is_root) {
             return;
         }
         out.push(path.to_vec());
@@ -2091,7 +3071,7 @@ struct OutputOpts {
     icase: bool,
     word: bool,
     whole_line: bool,
-    utf8: bool,
+    locale: LocaleKind,
     color: ColorCfg,
 }
 
@@ -2152,6 +3132,24 @@ fn emit_line_head(
     }
 }
 
+fn maybe_emit_sep(
+    out: &mut Vec<u8>,
+    context_set: bool,
+    prev_group_emitted: &mut bool,
+    gap_since_group: &mut bool,
+    sep_line: &Option<Vec<u8>>,
+) {
+    if context_set && *prev_group_emitted && *gap_since_group {
+        if let Some(sep) = sep_line {
+            out.extend_from_slice(sep);
+            out.push(b'\n');
+        }
+    }
+    *gap_since_group = false;
+    *prev_group_emitted = true;
+}
+
+#[allow(clippy::too_many_arguments)]
 fn emit_line_with_color(
     out: &mut Vec<u8>,
     patterns: &[Pattern],
@@ -2161,7 +3159,11 @@ fn emit_line_with_color(
     line: &[u8],
     selected: bool,
     opts: OutputOpts,
-) {
+    context_set: bool,
+    prev_group_emitted: &mut bool,
+    gap_since_group: &mut bool,
+    sep_line: &Option<Vec<u8>>,
+) -> Result<(), MatchError> {
     let sep_ch = if selected { b':' } else { b'-' };
     let line_color = if selected ^ opts.color.rv {
         &opts.color.sl_c[..opts.color.sl_len]
@@ -2181,8 +3183,17 @@ fn emit_line_with_color(
             opts.icase,
             opts.word,
             opts.whole_line,
-            opts.utf8,
-        );
+            opts.locale,
+        )?;
+        if !spans.is_empty() {
+            maybe_emit_sep(
+                out,
+                context_set,
+                prev_group_emitted,
+                gap_since_group,
+                sep_line,
+            );
+        }
         for (ms, me) in spans {
             emit_line_head(out, label, line_no, line_start_off + ms, sep_ch, me - ms, opts);
             opts.color.sgr_start(out, match_color);
@@ -2190,9 +3201,16 @@ fn emit_line_with_color(
             opts.color.sgr_end(out, match_color);
             out.push(opts.delim);
         }
-        return;
+        return Ok(());
     }
 
+    maybe_emit_sep(
+        out,
+        context_set,
+        prev_group_emitted,
+        gap_since_group,
+        sep_line,
+    );
     emit_line_head(out, label, line_no, line_start_off, sep_ch, line.len(), opts);
     if opts.color.enabled && (!opts.invert || !selected) {
         let spans = find_all_matches_in_line(
@@ -2201,8 +3219,8 @@ fn emit_line_with_color(
             opts.icase,
             opts.word,
             opts.whole_line,
-            opts.utf8,
-        );
+            opts.locale,
+        )?;
         if spans.is_empty() {
             opts.color.sgr_start(out, line_color);
             out.extend_from_slice(line);
@@ -2232,6 +3250,17 @@ fn emit_line_with_color(
         opts.color.sgr_end(out, line_color);
     }
     out.push(opts.delim);
+    Ok(())
+}
+
+fn emit_backtrack_limit(sys: &mut dyn Sys, prog: &[u8], label: &[u8]) -> i32 {
+    let mut msg = Vec::new();
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b": ");
+    msg.extend_from_slice(label);
+    msg.extend_from_slice(b": exceeded PCRE's backtracking limit\n");
+    emit_stderr(sys, &msg);
+    2
 }
 
 fn calc_offset_width(size: Option<i64>, initial_tab: bool, line_number: bool) -> usize {
@@ -2279,8 +3308,7 @@ fn run_with_preset(
     let mut dir_mode = DirMode::Read;
     let mut devices_skip = false;
     let mut follow_symlinks = false;
-    let mut includes: Vec<Vec<u8>> = Vec::new();
-    let mut excludes: Vec<Vec<u8>> = Vec::new();
+    let mut file_filters: Vec<(bool, Vec<u8>)> = Vec::new();
     let mut exclude_dirs: Vec<Vec<u8>> = Vec::new();
     let mut files_without = false;
     let mut files_with = false;
@@ -2399,10 +3427,10 @@ fn run_with_preset(
             OptEvent::Option { val, arg: Some(a) } if val == b'D' as i32 => {
                 devices_skip = a == b"skip";
             }
-            OptEvent::Option { val: 260, arg: Some(g) } => includes.push(g.to_vec()),
-            OptEvent::Option { val: 261, arg: Some(g) } => excludes.push(g.to_vec()),
+            OptEvent::Option { val: 260, arg: Some(g) } => file_filters.push((true, g.to_vec())),
+            OptEvent::Option { val: 261, arg: Some(g) } => file_filters.push((false, g.to_vec())),
             OptEvent::Option { val: 262, arg: Some(g) } => {
-                let clean = g.strip_suffix(b"/").unwrap_or(g);
+                let clean = strip_trailing_slashes(g);
                 exclude_dirs.push(clean.to_vec());
             }
             OptEvent::Option { val: 266, arg: Some(p) } => {
@@ -2420,7 +3448,7 @@ fn run_with_preset(
                 for line in data.split(|&b| b == b'\n') {
                     let clean = line.strip_suffix(b"\r").unwrap_or(line);
                     if !clean.is_empty() {
-                        excludes.push(clean.to_vec());
+                        file_filters.push((false, clean.to_vec()));
                     }
                 }
             }
@@ -2494,6 +3522,14 @@ fn run_with_preset(
         file_ops = rest;
     }
 
+    if mode == MatchMode::Perl && locale == LocaleKind::EucJp {
+        let mut msg = Vec::new();
+        msg.extend_from_slice(program_name);
+        msg.extend_from_slice(b": -P supports only unibyte and UTF-8 locales\n");
+        emit_stderr(sys, &msg);
+        return 2;
+    }
+
     let color_enabled = match color_when {
         ColorWhen::Always => true,
         ColorWhen::Never => false,
@@ -2501,9 +3537,17 @@ fn run_with_preset(
     };
     let color_cfg = ColorCfg::from_env(sys, program_name, color_enabled);
 
-    let mut compiled = Vec::with_capacity(raw_pats.len());
-    let mut compile_err = false;
+    let mut dedup_pats: Vec<(Vec<u8>, Option<(Vec<u8>, usize)>)> = Vec::with_capacity(raw_pats.len());
+    let mut seen_pats = alloc::collections::BTreeSet::new();
     for (raw, loc) in raw_pats {
+        if seen_pats.insert(raw.clone()) {
+            dedup_pats.push((raw, loc));
+        }
+    }
+
+    let mut compiled = Vec::with_capacity(dedup_pats.len());
+    let mut compile_err = false;
+    for (raw, loc) in dedup_pats {
         match mode {
             MatchMode::Fixed => compiled.push(Pattern::Fixed(raw)),
             MatchMode::Basic | MatchMode::Extended | MatchMode::Perl => {
@@ -2518,8 +3562,8 @@ fn run_with_preset(
                     CompileOpts {
                         syntax: syn,
                         icase,
-                        utf8,
-                        dot_newline: delim == 0,
+                        locale,
+                        dot_newline: delim == 0 && !matches!(syn, Syntax::Perl),
                     },
                 ) {
                     Ok(re) => compiled.push(Pattern::Regex(re)),
@@ -2527,6 +3571,12 @@ fn run_with_preset(
                         let mut msg = Vec::new();
                         msg.extend_from_slice(program_name);
                         msg.extend_from_slice(b": ");
+                        if err == b"stack overflow" {
+                            msg.extend_from_slice(&err);
+                            msg.push(b'\n');
+                            emit_stderr(sys, &msg);
+                            return 2;
+                        }
                         if let Some((ref fname, lineno)) = loc {
                             msg.extend_from_slice(fname);
                             msg.extend_from_slice(format!(":{lineno}: ").as_bytes());
@@ -2558,8 +3608,7 @@ fn run_with_preset(
                 true,
                 true,
                 follow_symlinks,
-                &includes,
-                &excludes,
+                &file_filters,
                 &exclude_dirs,
                 &mut visited,
                 &mut rec_files,
@@ -2589,8 +3638,7 @@ fn run_with_preset(
                     true,
                     false,
                     follow_symlinks,
-                    &includes,
-                    &excludes,
+                    &file_filters,
                     &exclude_dirs,
                     &mut visited,
                     &mut rec_files,
@@ -2610,10 +3658,7 @@ fn run_with_preset(
             if op == b"-" {
                 targets.push(None);
             } else {
-                let base = op.rsplit(|&b| b == b'/').next().unwrap_or(op);
-                if (!includes.is_empty() && !includes.iter().any(|g| glob_matches(g, op, base)))
-                    || excludes.iter().any(|g| glob_matches(g, op, base))
-                {
+                if is_file_excluded(&file_filters, op, true) {
                     continue;
                 }
                 targets.push(Some(op.to_vec()));
@@ -2621,7 +3666,7 @@ fn run_with_preset(
         }
     }
 
-    let show_fname = show_filename.unwrap_or_else(|| targets.len() > 1 || recursive);
+    let show_fname = show_filename.unwrap_or_else(|| file_ops.len() > 1 || recursive);
     let mut stdout_buf = Vec::new();
     let mut any_selected = false;
 
@@ -2632,9 +3677,10 @@ fn run_with_preset(
     let skip_all_reads = max_count == Some(0)
         || compiled.is_empty()
         || (invert
-            && compiled
-                .iter()
-                .any(|p| matches!(p, Pattern::Fixed(f) if f.is_empty())));
+            && compiled.iter().any(|p| match p {
+                Pattern::Fixed(f) => f.is_empty(),
+                Pattern::Regex(re) => re.matches_empty_always(),
+            }));
 
     for t in &targets {
         let label: &[u8] = match t {
@@ -2687,16 +3733,24 @@ fn run_with_preset(
             {
                 continue;
             }
-            if !quiet && !files_with && !files_without {
+            if !quiet
+                && !files_with
+                && !files_without
+                && max_count.map_or(true, |mc| mc > 1)
+                && kind == 0o100000
+            {
                 if let Some(ost) = out_stat {
                     if (st.dev != 0 || st.ino != 0) && st.dev == ost.dev && st.ino == ost.ino {
-                        let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": ");
-                        msg.extend_from_slice(label);
-                        msg.extend_from_slice(b": input file is also the output\n");
-                        emit_stderr(sys, &msg);
-                        return 2;
+                        if !no_messages {
+                            let mut msg = Vec::new();
+                            msg.extend_from_slice(program_name);
+                            msg.extend_from_slice(b": ");
+                            msg.extend_from_slice(label);
+                            msg.extend_from_slice(b": input file is also the output\n");
+                            emit_stderr(sys, &msg);
+                        }
+                        err_occurred = true;
+                        continue;
                     }
                 }
             }
@@ -2720,7 +3774,7 @@ fn run_with_preset(
             icase,
             word,
             whole_line,
-            utf8,
+            locale,
             color: color_cfg,
         };
 
@@ -2743,17 +3797,15 @@ fn run_with_preset(
         };
 
         if let Some(data) = data_opt {
-            // Fast path when no context, no count/files_with/files_without, or standard streaming
             let mut selected_count = 0usize;
             let mut file_matched = false;
             let mut saw_binary = false;
             let mut saw_encoding_err = false;
             let mut prev_group_emitted = false;
-            let mut prev_emitted_idx: Option<usize> = None;
+            let mut gap_since_group = false;
 
-            // Context ring buffer when before_ctx > 0 || after_ctx > 0
             let has_ctx = before_ctx > 0 || after_ctx > 0;
-            let mut ctx_ring: Vec<(usize, usize, Vec<u8>, bool)> = Vec::new();
+            let mut ctx_ring: Vec<(usize, usize, Vec<u8>)> = Vec::new();
             let mut after_remaining = 0usize;
             let mut last_selected_end_offset = 0usize;
             let mut hit_max_count = false;
@@ -2786,7 +3838,7 @@ fn run_with_preset(
                     saw_binary = true;
                 }
 
-                // Fast check: in -F !invert when chunk has no match for any needle at all, skip splitting lines!
+                // Fast check: in -F !invert when chunk has no matching line candidate at all, skip splitting lines!
                 let can_skip_chunk = !invert
                     && !has_ctx
                     && after_remaining == 0
@@ -2794,7 +3846,10 @@ fn run_with_preset(
                     && !compiled.is_empty()
                     && compiled.iter().all(|p| match p {
                         Pattern::Fixed(f) => {
-                            !f.is_empty() && find_fixed(chunk, f, 0, icase).is_none()
+                            !f.is_empty()
+                                && !chunk_has_fixed_candidate(
+                                    chunk, f, icase, word, whole_line, delim, locale,
+                                )
                         }
                         Pattern::Regex(_) => false,
                     });
@@ -2830,8 +3885,14 @@ fn run_with_preset(
                     } else if reached_max {
                         false
                     } else {
-                        find_match_in_line(&compiled, line, 0, icase, word, whole_line, utf8)
-                            .is_some()
+                        match find_match_in_line_checked(
+                            &compiled, line, 0, icase, word, whole_line, locale,
+                        ) {
+                            Ok(m) => m.is_some(),
+                            Err(MatchError::BacktrackLimit) => {
+                                return emit_backtrack_limit(sys, program_name, label);
+                            }
+                        }
                     };
                     let sel = !reached_max && if invert { !matched } else { matched };
 
@@ -2846,7 +3907,7 @@ fn run_with_preset(
                         if quiet && !saw_binary {
                             return 0;
                         }
-                        if saw_binary {
+                        if saw_binary && !count_only {
                             break 'chunk_loop;
                         }
                         if utf8
@@ -2864,20 +3925,26 @@ fn run_with_preset(
                             continue;
                         }
                         if !files_with && !files_without && !count_only {
-                            if (!only_matching || invert) && !ctx_ring.is_empty() {
-                                let first_ctx_idx = ctx_ring[0].0;
-                                if (context_set)
-                                    && prev_group_emitted
-                                    && prev_emitted_idx.is_some_and(|p| p + 1 != first_ctx_idx)
-                                {
-                                    if let Some(ref sep) = sep_line {
-                                        stdout_buf.extend_from_slice(sep);
-                                        stdout_buf.push(b'\n');
-                                    }
-                                }
-                                for (ci, coff, cline, _) in ctx_ring.drain(..) {
-                                    if !(only_matching && invert) || find_match_in_line(&compiled, &cline, 0, icase, word, whole_line, utf8).is_some() {
-                                        emit_line_with_color(
+                            if !only_matching || invert {
+                                for (ci, coff, cline) in ctx_ring.drain(..) {
+                                    let emit_ctx = if only_matching && invert {
+                                        match find_match_in_line_checked(
+                                            &compiled, &cline, 0, icase, word, whole_line, locale,
+                                        ) {
+                                            Ok(m) => m.is_some(),
+                                            Err(MatchError::BacktrackLimit) => {
+                                                return emit_backtrack_limit(
+                                                    sys,
+                                                    program_name,
+                                                    label,
+                                                );
+                                            }
+                                        }
+                                    } else {
+                                        true
+                                    };
+                                    if emit_ctx
+                                        && emit_line_with_color(
                                             &mut stdout_buf,
                                             &compiled,
                                             label,
@@ -2886,25 +3953,21 @@ fn run_with_preset(
                                             &cline,
                                             false,
                                             out_opts,
-                                        );
-                                        prev_emitted_idx = Some(ci);
-                                        prev_group_emitted = true;
+                                            context_set,
+                                            &mut prev_group_emitted,
+                                            &mut gap_since_group,
+                                            &sep_line,
+                                        )
+                                        .is_err()
+                                    {
+                                        return emit_backtrack_limit(sys, program_name, label);
                                     }
                                 }
                             } else {
                                 ctx_ring.clear();
                             }
-                            if !(only_matching && invert) {
-                                if context_set
-                                    && prev_group_emitted
-                                    && prev_emitted_idx.is_some_and(|p| p + 1 != line_idx)
-                                {
-                                    if let Some(ref sep) = sep_line {
-                                        stdout_buf.extend_from_slice(sep);
-                                        stdout_buf.push(b'\n');
-                                    }
-                                }
-                                emit_line_with_color(
+                            if !(only_matching && invert)
+                                && emit_line_with_color(
                                     &mut stdout_buf,
                                     &compiled,
                                     label,
@@ -2913,9 +3976,14 @@ fn run_with_preset(
                                     line,
                                     true,
                                     out_opts,
-                                );
-                                prev_emitted_idx = Some(line_idx);
-                                prev_group_emitted = true;
+                                    context_set,
+                                    &mut prev_group_emitted,
+                                    &mut gap_since_group,
+                                    &sep_line,
+                                )
+                                .is_err()
+                            {
+                                return emit_backtrack_limit(sys, program_name, label);
                             }
                             after_remaining = after_ctx;
                         }
@@ -2926,32 +3994,20 @@ fn run_with_preset(
                         after_remaining -= 1;
                         if !files_with && !files_without && !count_only && !saw_binary {
                             if !only_matching || invert {
-                                if only_matching && invert {
-                                    if find_match_in_line(&compiled, line, 0, icase, word, whole_line, utf8).is_some() {
-                                        if context_set
-                                            && prev_group_emitted
-                                            && prev_emitted_idx.is_some_and(|p| p + 1 != line_idx)
-                                        {
-                                            if let Some(ref sep) = sep_line {
-                                                stdout_buf.extend_from_slice(sep);
-                                                stdout_buf.push(b'\n');
-                                            }
+                                let emit_ctx = if only_matching && invert {
+                                    match find_match_in_line_checked(
+                                        &compiled, line, 0, icase, word, whole_line, locale,
+                                    ) {
+                                        Ok(m) => m.is_some(),
+                                        Err(MatchError::BacktrackLimit) => {
+                                            return emit_backtrack_limit(sys, program_name, label);
                                         }
-                                        emit_line_with_color(
-                                            &mut stdout_buf,
-                                            &compiled,
-                                            label,
-                                            cur_line_no,
-                                            line_start_off,
-                                            line,
-                                            false,
-                                            out_opts,
-                                        );
-                                        prev_emitted_idx = Some(line_idx);
-                                        prev_group_emitted = true;
                                     }
                                 } else {
-                                    emit_line_with_color(
+                                    true
+                                };
+                                if emit_ctx
+                                    && emit_line_with_color(
                                         &mut stdout_buf,
                                         &compiled,
                                         label,
@@ -2960,9 +4016,14 @@ fn run_with_preset(
                                         line,
                                         false,
                                         out_opts,
-                                    );
-                                    prev_emitted_idx = Some(line_idx);
-                                    prev_group_emitted = true;
+                                        context_set,
+                                        &mut prev_group_emitted,
+                                        &mut gap_since_group,
+                                        &sep_line,
+                                    )
+                                    .is_err()
+                                {
+                                    return emit_backtrack_limit(sys, program_name, label);
                                 }
                             }
                         }
@@ -2972,8 +4033,11 @@ fn run_with_preset(
                     } else if before_ctx > 0 && !files_with && !files_without && !count_only {
                         if ctx_ring.len() == before_ctx {
                             ctx_ring.remove(0);
+                            gap_since_group = true;
                         }
-                        ctx_ring.push((line_idx, line_start_off, line.to_vec(), matched));
+                        ctx_ring.push((line_idx, line_start_off, line.to_vec()));
+                    } else {
+                        gap_since_group = true;
                     }
 
                     line_idx += 1;
@@ -3049,7 +4113,7 @@ fn run_with_preset(
             let mut byte_pos = 0usize;
             let mut ctx_ring: Vec<(usize, usize, Vec<u8>)> = Vec::new();
             let mut prev_group_emitted = false;
-            let mut prev_emitted_idx: Option<usize> = None;
+            let mut gap_since_group = false;
 
             while let Some((line, has_eol)) = read_one_line_stdin(sys, delim) {
                 let line_len = line.len() + usize::from(has_eol);
@@ -3057,9 +4121,14 @@ fn run_with_preset(
                     if binary_mode == BinaryMode::WithoutMatch {
                         break;
                     }
-                    let matched =
-                        find_match_in_line(&compiled, &line, 0, icase, word, whole_line, utf8)
-                            .is_some();
+                    let matched = match find_match_in_line_checked(
+                        &compiled, &line, 0, icase, word, whole_line, locale,
+                    ) {
+                        Ok(m) => m.is_some(),
+                        Err(MatchError::BacktrackLimit) => {
+                            return emit_backtrack_limit(sys, program_name, label);
+                        }
+                    };
                     if if invert { !matched } else { matched } {
                         file_matched = true;
                         any_selected = true;
@@ -3077,9 +4146,14 @@ fn run_with_preset(
                     byte_pos += line_len;
                     continue;
                 }
-                let matched =
-                    find_match_in_line(&compiled, &line, 0, icase, word, whole_line, utf8)
-                        .is_some();
+                let matched = match find_match_in_line_checked(
+                    &compiled, &line, 0, icase, word, whole_line, locale,
+                ) {
+                    Ok(m) => m.is_some(),
+                    Err(MatchError::BacktrackLimit) => {
+                        return emit_backtrack_limit(sys, program_name, label);
+                    }
+                };
                 let sel = if invert { !matched } else { matched };
                 if sel {
                     file_matched = true;
@@ -3091,33 +4165,43 @@ fn run_with_preset(
                     if !files_with && !files_without && !count_only {
                         if !only_matching || invert {
                             for (ci, coff, cline) in ctx_ring.drain(..) {
-                                emit_line_with_color(
-                                    &mut stdout_buf,
-                                    &compiled,
-                                    label,
-                                    ci + 1,
-                                    coff,
-                                    &cline,
-                                    false,
-                                    out_opts,
-                                );
-                                prev_emitted_idx = Some(ci);
-                                prev_group_emitted = true;
-                            }
-                            if context_set
-                                && prev_group_emitted
-                                && prev_emitted_idx.is_some_and(|p| p + 1 != line_idx)
-                            {
-                                if let Some(ref sep) = sep_line {
-                                    stdout_buf.extend_from_slice(sep);
-                                    stdout_buf.push(b'\n');
+                                let emit_ctx = if only_matching && invert {
+                                    match find_match_in_line_checked(
+                                        &compiled, &cline, 0, icase, word, whole_line, locale,
+                                    ) {
+                                        Ok(m) => m.is_some(),
+                                        Err(MatchError::BacktrackLimit) => {
+                                            return emit_backtrack_limit(sys, program_name, label);
+                                        }
+                                    }
+                                } else {
+                                    true
+                                };
+                                if emit_ctx
+                                    && emit_line_with_color(
+                                        &mut stdout_buf,
+                                        &compiled,
+                                        label,
+                                        ci + 1,
+                                        coff,
+                                        &cline,
+                                        false,
+                                        out_opts,
+                                        context_set,
+                                        &mut prev_group_emitted,
+                                        &mut gap_since_group,
+                                        &sep_line,
+                                    )
+                                    .is_err()
+                                {
+                                    return emit_backtrack_limit(sys, program_name, label);
                                 }
                             }
                         } else {
                             ctx_ring.clear();
                         }
-                        if !(only_matching && invert) {
-                            emit_line_with_color(
+                        if !(only_matching && invert)
+                            && emit_line_with_color(
                                 &mut stdout_buf,
                                 &compiled,
                                 label,
@@ -3126,9 +4210,14 @@ fn run_with_preset(
                                 &line,
                                 true,
                                 out_opts,
-                            );
-                            prev_emitted_idx = Some(line_idx);
-                            prev_group_emitted = true;
+                                context_set,
+                                &mut prev_group_emitted,
+                                &mut gap_since_group,
+                                &sep_line,
+                            )
+                            .is_err()
+                        {
+                            return emit_backtrack_limit(sys, program_name, label);
                         }
                     }
                     if max_count.is_some_and(|mc| selected_count >= mc) {
@@ -3137,8 +4226,11 @@ fn run_with_preset(
                 } else if before_ctx > 0 && !files_with && !files_without && !count_only {
                     if ctx_ring.len() == before_ctx {
                         ctx_ring.remove(0);
+                        gap_since_group = true;
                     }
                     ctx_ring.push((line_idx, byte_pos, line));
+                } else {
+                    gap_since_group = true;
                 }
                 line_idx += 1;
                 byte_pos += line_len;
@@ -3308,7 +4400,7 @@ mod tests {
             b"[A01 no ]\n[B02 no ]\n[C03 yes]\n[D04 yes]\n[F06 no ]\n[G07 no ]\n[H08 yes]\n",
         );
         assert_eq!(cy, 0);
-        assert_eq!(outy, b"3:25:yes\n4:35:yes\n--\n7:65:yes\n");
+        assert_eq!(outy, b"3:25:yes\n4:35:yes\n7:65:yes\n");
     }
 
     #[test]
@@ -3349,5 +4441,646 @@ mod tests {
             0
         );
         assert_eq!(sys2.stdout, b"x/a:aaa\nx/b:bbb\n");
+    }
+
+    #[test]
+    fn case_fold_titlecase_utf8() {
+        let triples: [(&str, &str, &str); 25] = [
+            ("\u{00b5}", "\u{039c}", "\u{03bc}"),
+            ("I", "i", "\u{0130}"),
+            ("I", "i", "\u{0131}"),
+            ("S", "s", "\u{017f}"),
+            ("\u{01c4}", "\u{01c5}", "\u{01c6}"),
+            ("\u{01c7}", "\u{01c8}", "\u{01c9}"),
+            ("\u{01ca}", "\u{01cb}", "\u{01cc}"),
+            ("\u{01f1}", "\u{01f2}", "\u{01f3}"),
+            ("\u{0345}", "\u{0399}", "\u{03b9}"),
+            ("\u{03a3}", "\u{03c2}", "\u{03c3}"),
+            ("\u{0392}", "\u{03b2}", "\u{03d0}"),
+            ("\u{0398}", "\u{03b8}", "\u{03d1}"),
+            ("\u{03a6}", "\u{03c6}", "\u{03d5}"),
+            ("\u{03a0}", "\u{03c0}", "\u{03d6}"),
+            ("\u{039a}", "\u{03ba}", "\u{03f0}"),
+            ("\u{03a1}", "\u{03c1}", "\u{03f1}"),
+            ("\u{0398}", "\u{03b8}", "\u{03f4}"),
+            ("\u{0395}", "\u{03b5}", "\u{03f5}"),
+            ("\u{1e60}", "\u{1e61}", "\u{1e9b}"),
+            ("\u{00df}", "\u{00df}", "\u{1e9e}"),
+            ("\u{0399}", "\u{03b9}", "\u{1fbe}"),
+            ("\u{03a9}", "\u{03c9}", "\u{2126}"),
+            ("K", "k", "\u{212a}"),
+            ("\u{00c5}", "\u{00e5}", "\u{212b}"),
+            ("\u{03a3}", "\u{03c3}", "\u{03f2}"),
+        ];
+        for (a, b, c) in triples {
+            let input = format!("{a}\n{b}\n{c}\n");
+            for pat in [a, b, c] {
+                let re_pat = format!("\\(\\)\\1{pat}");
+                let mut s1 = MockSys::default();
+                s1.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s1.stdin = input.as_bytes().to_vec();
+                assert_eq!(run_grep(b"grep", &[b"-i", re_pat.as_bytes()], &mut s1), 0);
+
+                let mut s2 = MockSys::default();
+                s2.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s2.stdin = input.as_bytes().to_vec();
+                assert_eq!(run_grep(b"grep", &[b"-i", pat.as_bytes()], &mut s2), 0);
+                assert_eq!(s1.stdout, s2.stdout);
+
+                let mut s3 = MockSys::default();
+                s3.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s3.stdin = input.as_bytes().to_vec();
+                assert_eq!(run_grep(b"grep", &[b"-iF", pat.as_bytes()], &mut s3), 0);
+                assert_eq!(s1.stdout, s3.stdout);
+            }
+        }
+        // Verify specific cross-folding works for K / K and µ / Μ / μ and S / ſ
+        let mut sk = MockSys::default();
+        sk.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sk.stdin = "K\nk\n\u{212a}\n".as_bytes().to_vec();
+        assert_eq!(run_grep(b"grep", &[b"-iF", b"k"], &mut sk), 0);
+        assert_eq!(sk.stdout, "K\nk\n\u{212a}\n".as_bytes());
+    }
+
+    #[test]
+    fn equiv_classes_utf8_and_c() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys.stdin = "\u{00e0}\n".as_bytes().to_vec();
+        assert_eq!(run_grep(b"grep", &[b"[[=a=]]"], &mut sys), 0);
+        assert_eq!(sys.stdout, "\u{00e0}\n".as_bytes());
+
+        let (c, out, _) = run_grep_stdin(&[b"[[=a=]]"], b"a\n");
+        assert_eq!(c, 0);
+        assert_eq!(out, b"a\n");
+    }
+
+    #[test]
+    fn euc_mb_locale_and_pcre_error() {
+        let make = |s: &[u8]| -> Vec<u8> {
+            s.iter()
+                .map(|&b| match b {
+                    b'A' => 0o244,
+                    b'B' => 0o263,
+                    other => other,
+                })
+                .collect()
+        };
+        let pat_ab = make(b"AB");
+        let mut s1 = MockSys::default();
+        s1.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
+        s1.stdin = make(b"BABA\n");
+        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s1), 1);
+
+        let mut s2 = MockSys::default();
+        s2.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
+        s2.stdin = make(b"BABAAB\n");
+        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s2), 0);
+        assert_eq!(s2.stdout, make(b"BABAAB\n"));
+
+        let mut s3 = MockSys::default();
+        s3.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
+        s3.stdin = make(b"BABABA\n");
+        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s3), 1);
+
+        let mut pat_alt = b"^x\\|".to_vec();
+        pat_alt.extend_from_slice(&pat_ab);
+        let mut s4 = MockSys::default();
+        s4.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
+        s4.stdin = make(b"BABABA\n");
+        assert_eq!(run_grep(b"grep", &[&pat_alt], &mut s4), 1);
+
+        let mut s5 = MockSys::default();
+        s5.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
+        s5.files.insert(b"/dev/null".to_vec(), Vec::new());
+        assert_eq!(run_grep(b"grep", &[b"-P", b"x", b"/dev/null"], &mut s5), 2);
+        assert!(!s5.stderr.is_empty());
+    }
+
+    #[test]
+    fn ere_spencer_edge_cases() {
+        assert_eq!(run_grep_stdin(&[b"-E", b"a{}"], b"BADBR\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:alpha,:]"], b"ECTYPE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:]:]]b"], b"ECTYPE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:-:]]b"], b"ECTYPE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:alph:]]"], b"ECTYPE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:alphabet:]]"], b"ECTYPE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:"], b"EBRACK\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a[[:alpha"], b"EBRACK\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b"b{1000000000}"], b"ESIZE\n").0, 2);
+        assert_eq!(run_grep_stdin(&[b"-E", b")"], b")\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-E", b")"], b"x\n").0, 1);
+        assert_eq!(run_grep_stdin(&[b"-E", b"{1"], b"{1\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a{1"], b"a{1\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a{1a}"], b"a{1a}\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a{,2}"], b"a{,2}\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-E", b"a+a+a"], b"aa\n").0, 1);
+    }
+
+    #[test]
+    fn filename_lineno_perl_parens_and_backtracking() {
+        let (c1, _, e1) = run_grep_stdin(&[b"-P", b")"], b"");
+        assert_eq!(c1, 2);
+        assert_eq!(e1, b"grep: unmatched closing parenthesis\n");
+
+        let (c2, _, e2) = run_grep_stdin(&[b"-P", b"a.*)"], b"");
+        assert_eq!(c2, 2);
+        assert_eq!(e2, b"grep: unmatched closing parenthesis\n");
+
+        let mut sys = MockSys::default();
+        let mut fdata = vec![b'a'; 20];
+        fdata.push(b'b');
+        fdata.push(b'\n');
+        sys.files.insert(b"f".to_vec(), fdata);
+        assert_eq!(run_grep(b"grep", &[b"-P", b"((a+)*)+$", b"f"], &mut sys), 2);
+        assert_eq!(sys.stderr, b"grep: f: exceeded PCRE's backtracking limit\n");
+    }
+
+    #[test]
+    fn in_eq_out_infloop_behavior() {
+        let make_sys = || {
+            let mut sys = MockSys::default();
+            let mut line = vec![b'0'; 63];
+            line.push(b'\n');
+            let mut data = Vec::new();
+            for _ in 0..16 {
+                data.extend_from_slice(&line);
+            }
+            sys.stdin = data.clone();
+            sys.files.insert(b"out".to_vec(), data.clone());
+            sys.stats.insert(
+                b"out".to_vec(),
+                rustbox_sys::FileStat {
+                    dev: 1,
+                    ino: 42,
+                    mode: 0o100644,
+                    size: data.len() as i64,
+                    ..Default::default()
+                },
+            );
+            sys.open_fds.insert(
+                0,
+                rustbox_sys::mock::MockFdState {
+                    path: b"out".to_vec(),
+                    readable: true,
+                    ..Default::default()
+                },
+            );
+            sys.open_fds.insert(
+                1,
+                rustbox_sys::mock::MockFdState {
+                    path: b"out".to_vec(),
+                    writable: true,
+                    ..Default::default()
+                },
+            );
+            sys
+        };
+
+        for arg in [Some(&b"out"[..]), Some(&b"-"[..]), None] {
+            let mut args_norm: Vec<&[u8]> = vec![b"0"];
+            if let Some(a) = arg {
+                args_norm.push(a);
+            }
+            let mut s1 = make_sys();
+            assert_eq!(run_grep(b"grep", &args_norm, &mut s1), 2);
+            assert!(
+                s1.stderr
+                    .ends_with(b": input file is also the output\n")
+            );
+
+            for opt in [&b"-q"[..], &b"-m1"[..], &b"-l"[..], &b"-L"[..]] {
+                let mut args_ok: Vec<&[u8]> = vec![opt, b"0"];
+                if let Some(a) = arg {
+                    args_ok.push(a);
+                }
+                let mut s_ok = make_sys();
+                let st = run_grep(b"grep", &args_ok, &mut s_ok);
+                assert_ne!(st, 2);
+            }
+
+            let mut args_ctx: Vec<&[u8]> = vec![b"-2", b"0"];
+            if let Some(a) = arg {
+                args_ctx.push(a);
+            }
+            let mut s_ctx = make_sys();
+            assert_eq!(run_grep(b"grep", &args_ctx, &mut s_ctx), 2);
+        }
+    }
+
+    #[test]
+    fn include_exclude_order_and_dirs() {
+        let make_tree = || {
+            let mut sys = MockSys::default();
+            sys.dirs.push(b"x".to_vec());
+            sys.dirs.push(b"x/dir".to_vec());
+            sys.dirs.push(b"./x".to_vec());
+            sys.dirs.push(b"./x/dir".to_vec());
+            sys.files.insert(b"x/a".to_vec(), b"aaa\n".to_vec());
+            sys.files.insert(b"x/b".to_vec(), b"bbb\n".to_vec());
+            sys.files.insert(b"x/dir/d".to_vec(), b"ddd\n".to_vec());
+            sys.files.insert(b"./x/a".to_vec(), b"aaa\n".to_vec());
+            sys.files.insert(b"./x/b".to_vec(), b"bbb\n".to_vec());
+            sys.files.insert(b"./x/dir/d".to_vec(), b"ddd\n".to_vec());
+            sys
+        };
+
+        let mut s1 = make_tree();
+        assert_eq!(
+            run_grep(
+                b"grep",
+                &[
+                    b"-r",
+                    b"--exclude=Rumpelstiltskin",
+                    b"--include=a*",
+                    b"--exclude=a*",
+                    b".",
+                    b"x"
+                ],
+                &mut s1
+            ),
+            0
+        );
+        assert_eq!(s1.stdout, b"x/b:bbb\nx/dir/d:ddd\n");
+
+        let mut s2 = make_tree();
+        assert_eq!(
+            run_grep(
+                b"grep",
+                &[
+                    b"--directories=skip",
+                    b"--include=x/a",
+                    b"--exclude-dir=dir",
+                    b"^aaa$",
+                    b"x/a",
+                    b"x/b",
+                    b"x/dir"
+                ],
+                &mut s2
+            ),
+            0
+        );
+        assert_eq!(s2.stdout, b"x/a:aaa\n");
+
+        let mut s3 = MockSys::default();
+        s3.stdin = b"aaa\n".to_vec();
+        assert_eq!(
+            run_grep(b"grep", &[b"--exclude=-", b"^aaa$", b"-"], &mut s3),
+            0
+        );
+        assert_eq!(s3.stdout, b"aaa\n");
+
+        for excl in [&b"x"[..], &b"x*"[..]] {
+            let mut s4 = make_tree();
+            let flag = format!("--exclude-dir={}", core::str::from_utf8(excl).unwrap());
+            assert_eq!(
+                run_grep(b"grep", &[b"-rl", flag.as_bytes(), b".", b"x"], &mut s4),
+                1
+            );
+            assert!(s4.stdout.is_empty());
+        }
+
+        for excl in [&b"x"[..], &b"x*"[..], &b"./x"[..], &b"./x*"[..]] {
+            let mut s5 = make_tree();
+            let flag = format!("--exclude-dir={}", core::str::from_utf8(excl).unwrap());
+            assert_eq!(
+                run_grep(b"grep", &[b"-rl", flag.as_bytes(), b".", b"./x"], &mut s5),
+                1
+            );
+            assert!(s5.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    fn pcre_pcre_context_pcre_count_and_pcre_abort() {
+        assert_eq!(run_grep_stdin(&[b"-P", b"\\s*$"], b"\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-zP", b"\\s$"], b"\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-Pwx", b"ab"], b".ab\n").0, 1);
+        assert_eq!(run_grep_stdin(&[b"-Pz", b"[^a]"], b"x\n").0, 0);
+        assert_eq!(run_grep_stdin(&[b"-zP", b"x$"], b"x\n\0").0, 1);
+        assert_eq!(run_grep_stdin(&[b"-zxP", b"a"], b"a\nb\0").0, 1);
+
+        let (cc1, outc1, _) = run_grep_stdin(
+            &[b"-Po", b"(?<=aaa).*"],
+            b"b0\nab1\naab2\naaab3\naaaab4\n",
+        );
+        assert_eq!(cc1, 0);
+        assert_eq!(outc1, b"b3\nab4\n");
+
+        let (cc2, outc2, _) = run_grep_stdin(
+            &[b"-Pzo", b"(?<=\\n\\n\\n).*"],
+            b"NUL preceded by 0 empty lines.\0\nNUL preceded by 1 empty line.\0\n\nNUL preceded by 2 empty lines.\0\n\n\nNUL preceded by 3 empty lines.\0\n\n\n\nNUL preceded by 4 empty lines.\0\n",
+        );
+        assert_eq!(cc2, 0);
+        assert_eq!(
+            outc2,
+            b"NUL preceded by 3 empty lines.\0NUL preceded by 4 empty lines.\0"
+        );
+
+        let mut bin_in = Vec::new();
+        bin_in.extend_from_slice(b"a\n");
+        bin_in.extend_from_slice(&vec![b'0'; 32768]);
+        bin_in.extend_from_slice(b"\nb\0\n");
+        bin_in.extend_from_slice(&vec![b'0'; 32768]);
+        bin_in.extend_from_slice(b"\na\n");
+
+        let (cp1, outp1, _) = run_grep_stdin(&[b"-P", b"a"], &bin_in);
+        assert_eq!(cp1, 0);
+        assert!(outp1 == b"a\n" || outp1.is_empty());
+
+        let (cp2, outp2, _) = run_grep_stdin(&[b"-Pc", b"a"], &bin_in);
+        assert_eq!(cp2, 0);
+        assert_eq!(outp2, b"2\n");
+
+        let mut abort_in = vec![b'a'; 32];
+        abort_in.extend_from_slice(b"b\n");
+        let (ca, outa, _) = run_grep_stdin(&[b"-P", b"((a+)*)+$"], &abort_in);
+        assert_eq!(ca, 2);
+        assert!(outa.is_empty());
+    }
+
+    #[test]
+    fn skip_read_all_matchers() {
+        for opts in [
+            vec![&b"-m0"[..], &b"y"[..]],
+            vec![&b"-f"[..], &b"/dev/null"[..]],
+            vec![&b"-v"[..], &b""[..]],
+        ] {
+            for matcher in [None, Some(&b"-E"[..]), Some(&b"-F"[..])] {
+                let mut a1: Vec<&[u8]> = Vec::new();
+                if let Some(m) = matcher {
+                    a1.push(m);
+                }
+                a1.extend_from_slice(&opts);
+                a1.push(b"no-such-file");
+                let mut s1 = MockSys::default();
+                s1.files.insert(b"/dev/null".to_vec(), Vec::new());
+                assert_eq!(run_grep(b"grep", &a1, &mut s1), 1);
+                assert!(s1.stdout.is_empty());
+                assert!(s1.stderr.is_empty());
+
+                let mut a2: Vec<&[u8]> = vec![b"-l"];
+                if let Some(m) = matcher {
+                    a2.push(m);
+                }
+                a2.extend_from_slice(&opts);
+                a2.push(b"/dev/null");
+                let mut s2 = MockSys::default();
+                s2.files.insert(b"/dev/null".to_vec(), Vec::new());
+                assert_eq!(run_grep(b"grep", &a2, &mut s2), 1);
+                assert!(s2.stdout.is_empty());
+
+                let mut a3: Vec<&[u8]> = vec![b"-L"];
+                if let Some(m) = matcher {
+                    a3.push(m);
+                }
+                a3.extend_from_slice(&opts);
+                a3.push(b"/dev/null");
+                let mut s3 = MockSys::default();
+                s3.files.insert(b"/dev/null".to_vec(), Vec::new());
+                assert_eq!(run_grep(b"grep", &a3, &mut s3), 1);
+                assert_eq!(s3.stdout, b"/dev/null\n");
+            }
+        }
+    }
+
+    #[test]
+    fn prefix_of_multibyte_utf8() {
+        let enc = |s: &[u8]| -> Vec<u8> {
+            let mut out = Vec::new();
+            for &b in s {
+                match b {
+                    b'A' => out.push(0xef),
+                    b'B' => out.push(0xbc),
+                    b'C' => out.push(0xa1),
+                    other => out.push(other),
+                }
+            }
+            out
+        };
+        let files = [
+            enc(b"ABC\n"),
+            enc(b"aABC\n"),
+            enc(b"ABCABC\n"),
+            enc(b"_____________________ABCABC___\n"),
+        ];
+        for pat in [&b"A"[..], &b"aA"[..], &b"BCA"[..]] {
+            let epat = enc(pat);
+            let mut rpat = b"\\(\\)\\1".to_vec();
+            rpat.extend_from_slice(&epat);
+            for data in &files {
+                let mut s_re = MockSys::default();
+                s_re.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s_re.stdin = data.clone();
+                let c_re = run_grep(b"grep", &[&rpat], &mut s_re);
+                assert_eq!(c_re, 1);
+
+                let mut s_dfa = MockSys::default();
+                s_dfa.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s_dfa.stdin = data.clone();
+                let c_dfa = run_grep(b"grep", &[&epat], &mut s_dfa);
+                assert_eq!(c_dfa, c_re);
+
+                let mut s_fg = MockSys::default();
+                s_fg.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+                s_fg.stdin = data.clone();
+                let c_fg = run_grep(b"grep", &[b"-F", &epat], &mut s_fg);
+                assert_eq!(c_fg, c_re);
+            }
+        }
+    }
+
+    #[test]
+    fn stack_overflow_deep_parens() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"in".to_vec(), vec![b'('; 10000]);
+        assert_eq!(run_grep(b"grep", &[b"-E", b"-f", b"in"], &mut sys), 2);
+        assert!(sys.stdout.is_empty());
+        assert_eq!(sys.stderr, b"grep: stack overflow\n");
+    }
+
+    #[test]
+    fn z_anchor_newline_behavior() {
+        for pat in [
+            &b"^[a-b]*$"[..],
+            &b"a[a-b]*$"[..],
+            &b"^[a-b]*b"[..],
+            &b"^[ab]*$"[..],
+            &b"a[ab]*$"[..],
+            &b"^[ab]*b"[..],
+        ] {
+            let mut sys = MockSys::default();
+            sys.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+            sys.stdin = b"a\nb\0".to_vec();
+            assert_eq!(run_grep(b"grep", &[b"-z", pat], &mut sys), 1);
+        }
+    }
+
+    #[test]
+    fn yesno_all_cases() {
+        let yn = b"\
+[A01 no ]\n\
+[B02 no ]\n\
+[C03 yes]\n\
+[D04 yes]\n\
+[E05 yes]\n\
+[F06 no ]\n\
+[G07 no ]\n\
+[H08 yes]\n\
+[I09 yes]\n\
+[J10 no ]\n\
+[K11 no ]\n\
+[L12 no ]\n\
+[M13 yes]\n\
+[N14 yes]\n";
+
+        let a = "1:0:[A01 no ]/";
+        let b = "2:10:[B02 no ]/";
+        let c = "3:20:[C03 yes]/";
+        let d = "4:30:[D04 yes]/";
+        let e = "5:40:[E05 yes]/";
+        let f = "6:50:[F06 no ]/";
+        let g = "7:60:[G07 no ]/";
+        let h = "8:70:[H08 yes]/";
+        let i = "9:80:[I09 yes]/";
+        let j = "10:90:[J10 no ]/";
+        let k = "11:100:[K11 no ]/";
+        let l = "12:110:[L12 no ]/";
+        let m = "13:120:[M13 yes]/";
+        let n = "14:130:[N14 yes]/";
+        let rb = "2-10-[B02 no ]/";
+        let rc = "3-20-[C03 yes]/";
+        let re = "5-40-[E05 yes]/";
+        let rf = "6-50-[F06 no ]/";
+        let rg = "7-60-[G07 no ]/";
+        let rh = "8-70-[H08 yes]/";
+        let ri = "9-80-[I09 yes]/";
+        let rj = "10-90-[J10 no ]/";
+        let rl = "12-110-[L12 no ]/";
+        let rm = "13-120-[M13 yes]/";
+        let rn = "14-130-[N14 yes]/";
+        let mc = "3:25:yes/";
+        let md = "4:35:yes/";
+        let me = "5:45:yes/";
+        let mh = "8:75:yes/";
+        let mi = "9:85:yes/";
+        let mm = "13:125:yes/";
+        let mn = "14:135:yes/";
+        let rmc = "3-25-yes/";
+        let rme = "5-45-yes/";
+        let rmh = "8-75-yes/";
+        let rmi = "9-85-yes/";
+        let rmm = "13-125-yes/";
+        let xb = "X[B02 no ]/";
+        let xc = "X[C03 yes]/";
+        let xd = "X[D04 yes]/";
+        let xe = "X[E05 yes]/";
+        let xf = "X[F06 no ]/";
+        let xg = "X[G07 no ]/";
+        let xh = "X[H08 yes]/";
+        let xi = "X[I09 yes]/";
+        let xj = "X[J10 no ]/";
+        let xk = "X[K11 no ]/";
+        let xl = "X[L12 no ]/";
+        let xm = "X[M13 yes]/";
+        let xn = "X[N14 yes]/";
+        let s = "--/";
+        let s_xyz = "XYZ/";
+        let z0 = "?0/";
+
+        let cases: &[(&[&[u8]], alloc::string::String)] = &[
+            (&[], format!("{c}{d}{e}{h}{i}{m}{n}{z0}")),
+            (&[b"-o"], format!("{mc}{md}{me}{mh}{mi}{mm}{mn}{z0}")),
+            (&[b"-C", b"1"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{s}{rl}{m}{n}{z0}")),
+            (&[b"-C", b"1", b"-o"], format!("{mc}{md}{me}{mh}{mi}{s}{mm}{mn}{z0}")),
+            (&[b"-C", b"1", b"-o", b"--group=XYZ"], format!("{mc}{md}{me}{mh}{mi}{s_xyz}{mm}{mn}{z0}")),
+            (&[b"-C", b"1", b"-o", b"--no-gr"], format!("{mc}{md}{me}{mh}{mi}{mm}{mn}{z0}")),
+            (&[b"-C", b"4", b"-1"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{s}{rl}{m}{n}{z0}")),
+            (&[b"-C", b"1", b"--group=XYZ"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{s_xyz}{rl}{m}{n}{z0}")),
+            (&[b"-C", b"1", b"--no-gr"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{rl}{m}{n}{z0}")),
+            (&[b"-m", b"4"], format!("{c}{d}{e}{h}{z0}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"4", b"-o"], format!("{mc}{md}{me}{mh}{z0}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"4", b"-C", b"1"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{ri}{z0}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"4", b"-C", b"1", b"-o"], format!("{mc}{md}{me}{mh}{z0}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"5"], format!("{c}{d}{e}{h}{i}{z0}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"5", b"-o"], format!("{mc}{md}{me}{mh}{mi}{z0}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"5", b"-C", b"1", b"-o"], format!("{mc}{md}{me}{mh}{mi}{z0}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"6"], format!("{c}{d}{e}{h}{i}{m}{z0}{xn}")),
+            (&[b"-m", b"6", b"-o"], format!("{mc}{md}{me}{mh}{mi}{mm}{z0}{xn}")),
+            (&[b"-m", b"6", b"-C", b"1"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{s}{rl}{m}{rn}{z0}{xn}")),
+            (&[b"-m", b"6", b"-C", b"1", b"-o"], format!("{mc}{md}{me}{mh}{mi}{s}{mm}{z0}{xn}")),
+            (&[b"-v"], format!("{a}{b}{f}{g}{j}{k}{l}{z0}")),
+            (&[b"-v", b"-o"], format!("{z0}")),
+            (&[b"-v", b"-C", b"1"], format!("{a}{b}{rc}{s}{re}{f}{g}{rh}{ri}{j}{k}{l}{rm}{z0}")),
+            (&[b"-v", b"-C", b"1", b"-o"], format!("{rmc}{s}{rme}{rmh}{rmi}{rmm}{z0}")),
+            (&[b"-v", b"-C", b"1", b"--group=XYZ"], format!("{a}{b}{rc}{s_xyz}{re}{f}{g}{rh}{ri}{j}{k}{l}{rm}{z0}")),
+            (&[b"-v", b"-C", b"1", b"--no-gr"], format!("{a}{b}{rc}{re}{f}{g}{rh}{ri}{j}{k}{l}{rm}{z0}")),
+            (&[b"-4", b"-1"], format!("{rb}{c}{d}{e}{rf}{rg}{h}{i}{rj}{s}{rl}{m}{n}{z0}")),
+            (&[b"-4", b"-v", b"-1"], format!("{a}{b}{rc}{s}{re}{f}{g}{rh}{ri}{j}{k}{l}{rm}{z0}")),
+            (&[b"-m", b"1", b"-v"], format!("{a}{z0}{xb}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"1", b"-v", b"-o"], format!("{z0}{xb}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"1", b"-v", b"-C", b"1"], format!("{a}{rb}{z0}{xb}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"1", b"-v", b"-C", b"1", b"-o"], format!("{z0}{xb}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"2", b"-v"], format!("{a}{b}{z0}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"2", b"-v", b"-o"], format!("{z0}{xc}{xd}{xe}{xf}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"3", b"-v"], format!("{a}{b}{f}{z0}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"3", b"-v", b"-o"], format!("{z0}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"3", b"-v", b"-C", b"1"], format!("{a}{b}{rc}{s}{re}{f}{rg}{z0}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+            (&[b"-m", b"3", b"-v", b"-C", b"1", b"-o"], format!("{rmc}{s}{rme}{z0}{xg}{xh}{xi}{xj}{xk}{xl}{xm}{xn}")),
+        ];
+
+        for (idx, (opts, expect)) in cases.iter().enumerate() {
+            let mut sys = MockSys::default();
+            sys.stdin = yn.to_vec();
+            let mut full_args: Vec<&[u8]> = vec![b"-F", b"-n", b"-b"];
+            full_args.extend_from_slice(opts);
+            full_args.push(b"yes");
+            let code = run_grep(b"grep", &full_args, &mut sys);
+            let mut combined = alloc::string::String::from_utf8_lossy(&sys.stdout).replace('\n', "/");
+            combined.push_str(&format!("?{code}/"));
+            let mut rest = Vec::new();
+            let mut buf = [0u8; 256];
+            while let Ok(nr) = sys.read_stdin(&mut buf) {
+                if nr == 0 {
+                    break;
+                }
+                rest.extend_from_slice(&buf[..nr]);
+            }
+            for rline in rest.split(|&ch| ch == b'\n').filter(|l| !l.is_empty()) {
+                combined.push('X');
+                combined.push_str(&alloc::string::String::from_utf8_lossy(rline));
+                combined.push('/');
+            }
+            assert_eq!(combined, *expect, "yesno case #{idx} failed for {:?}", opts);
+        }
+    }
+
+    #[test]
+    fn xpass_glibc_infloop_and_triple_backref() {
+        let mut s1 = MockSys::default();
+        s1.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        s1.stdin = b"a\n".to_vec();
+        assert_eq!(run_grep(b"grep", &[b"-E", b"-w", b"((()|a)|())*"], &mut s1), 0);
+        assert_eq!(s1.stdout, b"a\n");
+
+        let (c2, out2, _) = run_grep_stdin(&[b"-E", b"(.?)(.?)(.?)\\3\\2\\1"], b"a\n");
+        assert_eq!(c2, 0);
+        assert_eq!(out2, b"a\n");
+
+        // Duplicate invalid pattern across -f files deduplicates before compile diagnostics
+        let mut sdup = MockSys::default();
+        sdup.files.insert(b"g".to_vec(), b"1[[\n".to_vec());
+        sdup.files.insert(b"h".to_vec(), b"1[[\n".to_vec());
+        assert_eq!(run_grep(b"grep", &[b"-f", b"g", b"-f", b"h"], &mut sdup), 2);
+        let serr = alloc::string::String::from_utf8_lossy(&sdup.stderr);
+        assert!(serr.contains("g:1:"), "serr={serr}");
+        assert!(!serr.contains("h:1:"), "serr={serr}");
+
+        // Fast EUC-JP -Fw ASCII boundary check on non-matching input
+        let mut seuc = MockSys::default();
+        seuc.env.push((b"LC_ALL".to_vec(), b"ja_JP.eucJP".to_vec()));
+        seuc.stdin = b"00\n0\n\xa4\xa200\n\xa4\xa20\n".to_vec();
+        assert_eq!(run_grep(b"grep", &[b"-Fw", b"0"], &mut seuc), 0);
+        assert_eq!(seuc.stdout, b"0\n\xa4\xa20\n");
     }
 }

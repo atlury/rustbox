@@ -36,7 +36,6 @@ pub unsafe extern "C" fn rustbox_freestanding_entry(sp: *const usize) -> ! {
     unsafe {
         rustbox_sys::freestanding::init_boot_envp(envp);
     }
-    rustbox_sys::reset_sigpipe();
 
     let mut raw_args = Vec::with_capacity(argc);
     for i in 0..argc {

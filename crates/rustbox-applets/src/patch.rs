@@ -555,7 +555,7 @@ fn parse_usize_prefix(s: &[u8]) -> Option<(usize, usize)> {
 fn parse_ctx_range(s: &[u8]) -> Option<(usize, usize, bool)> {
     let mut trimmed = s;
     while let Some(&last) = trimmed.last() {
-        if last == b'*' || last == b'-' || last == b' ' || last == b'\t' {
+        if last == b'*' || last == b'-' || last == b' ' || last == b'\t' || last == b'\r' {
             trimmed = &trimmed[..trimmed.len() - 1];
         } else {
             break;
@@ -1461,7 +1461,10 @@ fn parse_patches(
                         i += 1;
                     }
                 }
-                if cmd == b'c' && i < lines.len() && lines[i] == b"---" {
+                if cmd == b'c'
+                    && i < lines.len()
+                    && lines[i].strip_suffix(b"\r").unwrap_or(lines[i]) == b"---"
+                {
                     raw_lines.push(lines[i].to_vec());
                     i += 1;
                 }
@@ -1575,6 +1578,7 @@ fn parse_patches(
 }
 
 fn parse_normal_header(line: &[u8]) -> Option<(usize, usize, u8, usize, usize)> {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
     let (a1, p1) = parse_usize_prefix(line)?;
     let mut pos = p1;
     let a2 = if pos < line.len() && line[pos] == b',' {
@@ -1964,6 +1968,210 @@ fn format_linerange(from: usize, to: usize) -> String {
     }
 }
 
+fn bestmatch_merge(
+    old_lines: &[Vec<u8>],
+    orig_lines: &[Vec<u8>],
+    yoff_in: usize,
+    min_matched_in: usize,
+    min_y_abs: usize,
+    max_in: usize,
+    ignore_ws: bool,
+) -> Option<(usize, usize)> {
+    let xoff = 0isize;
+    let xlim = old_lines.len() as isize;
+    let yoff = yoff_in as isize;
+    let ylim = orig_lines.len() as isize;
+    let max = max_in as isize;
+    let min_matched = (min_matched_in as isize).min(xlim);
+    let min_y = min_y_abs as isize;
+    if min_y > ylim {
+        return None;
+    }
+
+    let dmin = xoff - ylim;
+    let dmax = xlim - yoff;
+    let fmid = xoff - yoff;
+    let mut fmin = fmid;
+    let mut fmax = fmid;
+
+    let fmid_plus_2_min = if min_matched > 0 {
+        fmid + 2 * min_matched
+    } else {
+        0
+    };
+
+    let mut x = xoff;
+    let mut y = yoff;
+    while x < xlim
+        && y < ylim
+        && lines_match(&old_lines[x as usize], &orig_lines[y as usize], ignore_ws)
+    {
+        x += 1;
+        y += 1;
+    }
+    if x == xlim && y >= min_y && (min_matched == 0 || x + y >= fmid_plus_2_min) {
+        return Some((0, y as usize));
+    }
+
+    let mut fd = alloc::vec![-1isize; (2 * max + 3) as usize];
+    let fd_idx = |d: isize| -> usize { (d - fmid + max + 1) as usize };
+    fd[fd_idx(fmid)] = x;
+
+    let mut ymax = -1isize;
+    for step in 1..=max {
+        if fmin > dmin {
+            fmin -= 1;
+            fd[fd_idx(fmin - 1)] = -1;
+        } else {
+            fmin += 1;
+        }
+        if fmax < dmax {
+            fmax += 1;
+            fd[fd_idx(fmax + 1)] = -1;
+        } else {
+            fmax -= 1;
+        }
+        let mut d = fmax;
+        while d >= fmin {
+            let mut cur_x = if fd[fd_idx(d - 1)] < fd[fd_idx(d + 1)] {
+                fd[fd_idx(d + 1)]
+            } else {
+                fd[fd_idx(d - 1)] + 1
+            };
+            let mut cur_y = cur_x - d;
+            while cur_x >= 0
+                && cur_y >= 0
+                && cur_x < xlim
+                && cur_y < ylim
+                && lines_match(
+                    &old_lines[cur_x as usize],
+                    &orig_lines[cur_y as usize],
+                    ignore_ws,
+                )
+            {
+                cur_x += 1;
+                cur_y += 1;
+            }
+            fd[fd_idx(d)] = cur_x;
+            if cur_x == xlim
+                && cur_y >= min_y
+                && (min_matched == 0 || cur_x + cur_y - step >= fmid_plus_2_min)
+            {
+                if ymax < cur_y {
+                    ymax = cur_y;
+                }
+                if cur_y == ylim {
+                    return Some((step as usize, ymax as usize));
+                }
+            }
+            d -= 2;
+        }
+        if ymax != -1 {
+            return Some((step as usize, ymax as usize));
+        }
+    }
+    None
+}
+
+fn locate_merge(
+    old_lines: &[Vec<u8>],
+    orig_lines: &[Vec<u8>],
+    hunk: &Hunk,
+    in_offset: isize,
+    last_frozen_line: usize,
+    ignore_ws: bool,
+) -> (usize, usize) {
+    let first_guess = hunk.old_start as isize + in_offset;
+    let pat_lines = old_lines.len();
+    let context_lines = hunk.ctx_before + hunk.ctx_after;
+    let min_where = last_frozen_line + 1;
+    let max_where = orig_lines.len() as isize - pat_lines as isize + context_lines as isize + 1;
+    let mut max_pos_offset = max_where - first_guess;
+    let mut max_neg_offset = first_guess - min_where as isize;
+    let max_offset = max_pos_offset.max(max_neg_offset);
+    let mut where_1 = first_guess;
+    let mut max_matched = 0usize;
+
+    if context_lines > 0 && pat_lines > 0 && max_offset >= 0 {
+        let mut max_chg = 2 * context_lines;
+        let mut min_m = pat_lines.saturating_sub(context_lines);
+        let ctx_diff = hunk.ctx_after as isize - hunk.ctx_before as isize;
+        if ctx_diff > 0 && hunk.old_start <= 1 {
+            max_pos_offset = 0;
+        }
+        let match_until_eof = ctx_diff < 0;
+        if first_guess <= max_neg_offset {
+            max_neg_offset = first_guess - 1;
+        }
+
+        for off in 0..=max_offset {
+            if off <= max_pos_offset {
+                let guess = first_guess + off;
+                if guess >= 1 && guess <= orig_lines.len() as isize + 1 {
+                    let yoff = (guess - 1) as usize;
+                    let req_min_y = if match_until_eof {
+                        orig_lines.len()
+                    } else {
+                        yoff + min_m
+                    };
+                    if let Some((changes, last)) = bestmatch_merge(
+                        old_lines,
+                        orig_lines,
+                        yoff,
+                        min_m,
+                        req_min_y,
+                        max_chg,
+                        ignore_ws,
+                    ) {
+                        if changes <= max_chg && max_matched < last.saturating_sub(yoff) {
+                            max_matched = last - yoff;
+                            where_1 = guess;
+                            if changes == 0 {
+                                break;
+                            }
+                            min_m = max_matched;
+                            max_chg = changes - 1;
+                        }
+                    }
+                }
+            }
+            if 0 < off && off <= max_neg_offset {
+                let guess = first_guess - off;
+                if guess >= 1 && guess <= orig_lines.len() as isize + 1 {
+                    let yoff = (guess - 1) as usize;
+                    let req_min_y = if match_until_eof {
+                        orig_lines.len()
+                    } else {
+                        yoff + min_m
+                    };
+                    if let Some((changes, last)) = bestmatch_merge(
+                        old_lines,
+                        orig_lines,
+                        yoff,
+                        min_m,
+                        req_min_y,
+                        max_chg,
+                        ignore_ws,
+                    ) {
+                        if changes <= max_chg && max_matched < last.saturating_sub(yoff) {
+                            max_matched = last - yoff;
+                            where_1 = guess;
+                            if changes == 0 {
+                                break;
+                            }
+                            min_m = max_matched;
+                            max_chg = changes - 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let final_w = where_1.max(min_where as isize).min(orig_lines.len() as isize + 1) as usize;
+    (final_w, max_matched)
+}
+
 fn merge_hunk_lines(
     hunk_num: usize,
     old_lines: &[Vec<u8>],
@@ -1985,75 +2193,7 @@ fn merge_hunk_lines(
     let (mut where_1, matched) = if let Some(w) = clean_where {
         (w, old_lines.len())
     } else {
-        let pat_len = old_lines.len();
-        let context_lines = hunk.ctx_before + hunk.ctx_after;
-        let min_where = last_frozen_line + 1;
-        let first_guess = (hunk.old_start as isize + in_offset)
-            .max(min_where as isize)
-            .min(orig_lines.len() as isize + 1) as usize;
-        if context_lines == 0 || pat_len == 0 {
-            (first_guess, 0)
-        } else {
-            let max_changes = 2 * context_lines;
-            let mut min_matched = pat_len.saturating_sub(context_lines);
-            let max_where = orig_lines.len() + context_lines + 1 - pat_len.min(orig_lines.len() + context_lines);
-            let max_pos = max_where as isize - first_guess as isize;
-            let max_neg = first_guess as isize - min_where as isize;
-            let max_off = max_pos.max(max_neg).max(0);
-            let mut best_w = first_guess;
-            let mut best_m = 0usize;
-            let mut best_c = usize::MAX;
-            let mut off = 0isize;
-            'search: while off <= max_off {
-                for sign in [1isize, -1isize] {
-                    if off == 0 && sign == -1 {
-                        continue;
-                    }
-                    let cand = first_guess as isize + sign * off;
-                    if cand < min_where as isize || cand > max_where as isize {
-                        continue;
-                    }
-                    let g = cand as usize;
-                    let avail = orig_lines.len().saturating_sub(g - 1);
-                    let take = pat_len.min(avail);
-                    if take < min_matched {
-                        continue;
-                    }
-                    let ops = diff_by(old_lines, &orig_lines[g - 1..g - 1 + take], |a, b| {
-                        lines_match(a, b, ignore_ws)
-                    });
-                    let eq_cnt: usize = ops
-                        .iter()
-                        .map(|op| match op {
-                            DiffOp::Equal(_, _) => 1,
-                            _ => 0,
-                        })
-                        .sum();
-                    let chg_cnt: usize = ops
-                        .iter()
-                        .map(|op| match op {
-                            DiffOp::Equal(_, _) => 0,
-                            _ => 1,
-                        })
-                        .sum();
-                    if chg_cnt <= max_changes && eq_cnt > best_m {
-                        best_m = take;
-                        best_w = g;
-                        best_c = chg_cnt;
-                        min_matched = eq_cnt;
-                        if chg_cnt == 0 {
-                            break 'search;
-                        }
-                    }
-                }
-                off += 1;
-            }
-            if best_c == usize::MAX {
-                (first_guess, 0)
-            } else {
-                (best_w, best_m)
-            }
-        }
+        locate_merge(old_lines, orig_lines, hunk, in_offset, last_frozen_line, ignore_ws)
     };
 
     // Copy input lines before where_1
@@ -2141,30 +2281,43 @@ fn merge_hunk_lines(
         }
 
         // Check non-conflicting cases first:
-        // Case 1: Only patch modifies at p (no local change spanning this range)
+        // Case 1: Only patch modifies at p (no local change spanning or touching this range)
         if (patch_wants_ins || patch_wants_del) && !local_has_ins && !local_has_del {
-            let mut old_span = 0usize;
-            let mut ins_lines_list: Vec<Vec<u8>> = Vec::new();
-            for &ni in &new_ins_before[p] {
-                ins_lines_list.push(new_lines[ni].clone());
-            }
+            let mut ins_lines_list: Vec<Vec<u8>> = new_ins_before[p]
+                .iter()
+                .map(|&ni| new_lines[ni].clone())
+                .collect();
             let mut conflict_here = false;
             let mut q = p;
+            let mut consumed_ins_at_q = !patch_wants_del;
             while q < old_lines.len() && old_del_new[q] {
-                if old_del_in[q] || !in_ins_before[q + 1].is_empty() && q + 1 < old_lines.len() && old_del_new[q + 1] {
+                if old_del_in[q] || !in_ins_before[q].is_empty() {
                     conflict_here = true;
                     break;
                 }
-                old_span += 1;
                 q += 1;
-                if q <= old_lines.len() && !new_ins_before[q].is_empty() && !old_del_new.get(q).copied().unwrap_or(false) && !old_del_in.get(q).copied().unwrap_or(false) && in_ins_before[q].is_empty() {
+                if q <= old_lines.len()
+                    && !new_ins_before[q].is_empty()
+                    && !old_del_new.get(q).copied().unwrap_or(false)
+                {
+                    if (q < old_lines.len() && old_del_in[q]) || !in_ins_before[q].is_empty() {
+                        conflict_here = true;
+                        break;
+                    }
                     for &ni in &new_ins_before[q] {
                         ins_lines_list.push(new_lines[ni].clone());
                     }
+                    consumed_ins_at_q = true;
                     break;
                 }
             }
+            if !conflict_here
+                && ((q < old_lines.len() && old_del_in[q]) || !in_ins_before[q].is_empty())
+            {
+                conflict_here = true;
+            }
             if !conflict_here {
+                let old_span = q - p;
                 let rep_from = (where_1 as isize + *out_offset) as usize;
                 let rep_to = rep_from + ins_lines_list.len().saturating_sub(1);
                 if verbose || (!quiet && !applies_cleanly) {
@@ -2176,43 +2329,75 @@ fn merge_hunk_lines(
                 *next_orig_idx += old_span;
                 where_1 += old_span;
                 *out_offset += ins_lines_list.len() as isize - old_span as isize;
-                p = q;
-                if p == old_lines.len() && old_span == 0 {
-                    break;
-                }
-                if old_span == 0 {
-                    // Also emit kept line p if p < old_lines.len()
-                    if p < old_lines.len() {
-                        out_lines.push(orig_at(*next_orig_idx, p));
-                        *next_orig_idx += 1;
-                        where_1 += 1;
+                if consumed_ins_at_q {
+                    if q >= old_lines.len() {
+                        break;
                     }
-                    p += 1;
+                    out_lines.push(orig_at(*next_orig_idx, q));
+                    *next_orig_idx += 1;
+                    where_1 += 1;
+                    p = q + 1;
+                } else {
+                    p = q;
                 }
                 continue;
             }
         }
 
-        // Case 2: Only local modifies at p (patch keeps context)
+        // Case 2: Only local modifies at p (patch keeps context and doesn't touch this range)
         if !patch_wants_ins && !patch_wants_del && (local_has_ins || local_has_del) {
-            if local_has_ins {
-                for &li in &in_ins_before[p] {
-                    out_lines.push(in_slice[li].clone());
+            let mut local_ins_list: Vec<Vec<u8>> = in_ins_before[p]
+                .iter()
+                .map(|&li| in_slice[li].clone())
+                .collect();
+            let mut conflict_here = false;
+            let mut q = p;
+            let mut consumed_ins_at_q = !local_has_del;
+            while q < old_lines.len() && old_del_in[q] {
+                if old_del_new[q] || !new_ins_before[q].is_empty() {
+                    conflict_here = true;
+                    break;
+                }
+                q += 1;
+                if q <= old_lines.len()
+                    && !in_ins_before[q].is_empty()
+                    && !old_del_in.get(q).copied().unwrap_or(false)
+                {
+                    if (q < old_lines.len() && old_del_new[q]) || !new_ins_before[q].is_empty() {
+                        conflict_here = true;
+                        break;
+                    }
+                    for &li in &in_ins_before[q] {
+                        local_ins_list.push(in_slice[li].clone());
+                    }
+                    consumed_ins_at_q = true;
+                    break;
+                }
+            }
+            if !conflict_here
+                && ((q < old_lines.len() && old_del_new[q]) || !new_ins_before[q].is_empty())
+            {
+                conflict_here = true;
+            }
+            if !conflict_here {
+                for l in local_ins_list {
+                    out_lines.push(l);
                     *next_orig_idx += 1;
                     where_1 += 1;
                 }
-            }
-            if local_has_del {
-                p += 1;
+                if consumed_ins_at_q {
+                    if q >= old_lines.len() {
+                        break;
+                    }
+                    out_lines.push(orig_at(*next_orig_idx, q));
+                    *next_orig_idx += 1;
+                    where_1 += 1;
+                    p = q + 1;
+                } else {
+                    p = q;
+                }
                 continue;
             }
-            if p < old_lines.len() && !old_del_new[p] {
-                out_lines.push(orig_at(*next_orig_idx, p));
-                *next_orig_idx += 1;
-                where_1 += 1;
-            }
-            p += 1;
-            continue;
         }
 
         // Conflict or already-applied region! Expand to cover contiguous changes on either side.
@@ -2247,12 +2432,6 @@ fn merge_hunk_lines(
                     patch_seg.push(old_lines[end_p].clone());
                 }
                 end_p += 1;
-                if end_p <= old_lines.len()
-                    && (in_ins_before[end_p].is_empty() && new_ins_before[end_p].is_empty())
-                    && !(end_p < old_lines.len() && (old_del_new[end_p] || old_del_in[end_p]))
-                {
-                    break;
-                }
             } else {
                 break;
             }
@@ -2318,20 +2497,14 @@ fn merge_hunk_lines(
                 out_lines.push(l.clone());
             }
         }
-        if end_p == start_p {
-            if start_p >= old_lines.len() {
-                break;
-            }
-            out_lines.push(orig_at(*next_orig_idx, start_p));
-            *next_orig_idx += 1;
-            where_1 += 1;
-            p = start_p + 1;
-        } else {
-            p = end_p;
-            if p == old_lines.len() {
-                break;
-            }
+        let _ = start_p;
+        if end_p >= old_lines.len() {
+            break;
         }
+        out_lines.push(orig_at(*next_orig_idx, end_p));
+        *next_orig_idx += 1;
+        where_1 += 1;
+        p = end_p + 1;
     }
 
     let final_last_frozen = (in_start0 + matched).max(last_frozen_line);
@@ -4324,6 +4497,34 @@ mod tests {
         let rc_strip = run_patch_mock(&mut sys, &[b"c"], diff);
         assert_eq!(rc_strip, 0);
         assert_eq!(sys.files.get(b"c".as_slice()).unwrap(), b"1b\n");
+
+        // Normal diff with CRLF + --binary against LF file -> FAILED (different line endings)
+        let mut sys_n = MockSys::default();
+        sys_n.files.insert(b"c".to_vec(), b"1\n".to_vec());
+        let ndiff = b"1c1\r\n< 1\r\n---\r\n> 1b\r\n";
+        let rc_n_bin = run_patch_mock(&mut sys_n, &[b"--binary", b"c"], ndiff);
+        assert_eq!(rc_n_bin, 1);
+        let out_n = core::str::from_utf8(&sys_n.stdout).unwrap();
+        assert!(out_n.contains("Hunk #1 FAILED at 1 (different line endings)."), "out={out_n}");
+
+        // Normal diff with CRLF + --binary against CRLF file -> succeeds and preserves CRLF
+        sys_n.stdout.clear();
+        sys_n.files.insert(b"c".to_vec(), b"1\r\n".to_vec());
+        let rc_n_crlf = run_patch_mock(&mut sys_n, &[b"--binary", b"c"], ndiff);
+        assert_eq!(rc_n_crlf, 0);
+        assert_eq!(sys_n.files.get(b"c".as_slice()).unwrap(), b"1b\r\n");
+
+        // @@ context\r should not trigger CR stripping
+        let mut sys_ctx = MockSys::default();
+        sys_ctx.files.insert(b"c".to_vec(), b"1\n".to_vec());
+        let udiff = b"--- a\n+++ b\n@@ -1 +1 @@ context\r\n-1\n+2\n";
+        let rc_ctx = run_patch_mock(&mut sys_ctx, &[b"c"], udiff);
+        assert_eq!(rc_ctx, 0);
+        assert_eq!(
+            core::str::from_utf8(&sys_ctx.stdout).unwrap(),
+            "patching file c\n"
+        );
+        assert_eq!(sys_ctx.files.get(b"c".as_slice()).unwrap(), b"2\n");
     }
 
     #[test]
@@ -4354,5 +4555,60 @@ mod tests {
         assert_eq!(rc, 1);
         let merged = core::str::from_utf8(sys.files.get(b"c".as_slice()).unwrap()).unwrap();
         assert!(merged.contains("<<<<<<<") && merged.contains("local") && merged.contains("patch") && merged.contains("2\n"));
+    }
+
+    #[test]
+    fn test_merge_upstream_cases() {
+        // 2d -- 3d: adjacent deletions must conflict
+        let mut sys1 = MockSys::default();
+        sys1.files.insert(b"c".to_vec(), b"1\n2\n4\n".to_vec());
+        let diff_2d = b"--- a\n+++ b\n@@ -1,4 +1,3 @@\n 1\n-2\n 3\n 4\n";
+        assert_eq!(run_patch_mock(&mut sys1, &[b"--merge", b"-f", b"c"], diff_2d), 1);
+        assert_eq!(
+            core::str::from_utf8(sys1.files.get(b"c".as_slice()).unwrap()).unwrap(),
+            "1\n<<<<<<<\n2\n=======\n3\n>>>>>>>\n4\n"
+        );
+
+        // 3i\ b -- 2d: deletion adjacent to insertion must conflict
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"c".to_vec(), b"1\n3\n".to_vec());
+        let diff_3ib = b"--- a\n+++ b\n@@ -1,3 +1,4 @@\n 1\n 2\n+b\n 3\n";
+        assert_eq!(run_patch_mock(&mut sys2, &[b"--merge=diff3", b"-f", b"c"], diff_3ib), 1);
+        assert_eq!(
+            core::str::from_utf8(sys2.files.get(b"c".as_slice()).unwrap()).unwrap(),
+            "1\n<<<<<<<\n|||||||\n2\n=======\n2\nb\n>>>>>>>\n3\n"
+        );
+
+        // 3c\ 3c -- 2,4d: deletion spanning replacement must conflict as one block
+        let mut sys3 = MockSys::default();
+        sys3.files.insert(b"c".to_vec(), b"1\n5\n".to_vec());
+        let diff_3c = b"--- a\n+++ b\n@@ -1,5 +1,5 @@\n 1\n 2\n-3\n+3c\n 4\n 5\n";
+        assert_eq!(run_patch_mock(&mut sys3, &[b"--merge=diff3", b"-f", b"c"], diff_3c), 1);
+        assert_eq!(
+            core::str::from_utf8(sys3.files.get(b"c".as_slice()).unwrap()).unwrap(),
+            "1\n<<<<<<<\n|||||||\n2\n3\n4\n=======\n2\n3c\n4\n>>>>>>>\n5\n"
+        );
+
+        // 1i\ a 1i\ b -- 1i\ a 1i\ b: already applied at start of file
+        let mut sys4 = MockSys::default();
+        sys4.files.insert(b"c".to_vec(), b"a\nb\n1\n2\n".to_vec());
+        let diff_1i = b"--- a\n+++ b\n@@ -1,2 +1,4 @@\n+a\n+b\n 1\n 2\n";
+        assert_eq!(run_patch_mock(&mut sys4, &[b"--merge", b"-f", b"c"], diff_1i), 0);
+        assert_eq!(
+            core::str::from_utf8(sys4.files.get(b"c".as_slice()).unwrap()).unwrap(),
+            "a\nb\n1\n2\n"
+        );
+        assert!(core::str::from_utf8(&sys4.stdout).unwrap().contains("Hunk #1 already applied at 1-2.\n"));
+
+        // 2a\ a 2a\ b -- 2a\ a 2a\ b: already applied at end of file
+        let mut sys5 = MockSys::default();
+        sys5.files.insert(b"c".to_vec(), b"1\n2\na\nb\n".to_vec());
+        let diff_2a = b"--- a\n+++ b\n@@ -1,2 +1,4 @@\n 1\n 2\n+a\n+b\n";
+        assert_eq!(run_patch_mock(&mut sys5, &[b"--merge", b"-f", b"c"], diff_2a), 0);
+        assert_eq!(
+            core::str::from_utf8(sys5.files.get(b"c".as_slice()).unwrap()).unwrap(),
+            "1\n2\na\nb\n"
+        );
+        assert!(core::str::from_utf8(&sys5.stdout).unwrap().contains("Hunk #1 already applied at 3-4.\n"));
     }
 }

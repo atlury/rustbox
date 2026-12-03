@@ -24,6 +24,7 @@ pub struct MockSys {
     pub stderr: Vec<u8>,
     pub stdin: Vec<u8>,
     pub stdin_pos: usize,
+    pub stdin_seek_override: Cell<Option<usize>>,
     pub stdout_is_tty: bool,
     pub stdin_is_tty: bool,
     pub tty_name_result: Option<Result<Vec<u8>, i32>>,
@@ -82,6 +83,22 @@ impl MockSys {
     }
 
     fn seek_fd(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
+        if fd == 0 {
+            let cur = self.stdin_seek_override.get().unwrap_or(self.stdin_pos) as i64;
+            let len = self.stdin.len() as i64;
+            let base = match whence {
+                0 => 0i64,
+                1 => cur,
+                2 => len,
+                _ => return Err(22),
+            };
+            let target = base.checked_add(offset).ok_or(22)?;
+            if target < 0 {
+                return Err(22);
+            }
+            self.stdin_seek_override.set(Some(target as usize));
+            return Ok(target);
+        }
         let state = self.open_fds.get(&fd).ok_or(9)?;
         let len = self.files.get(&state.path).map(|v| v.len()).unwrap_or(0) as i64;
         let base = match whence {
@@ -301,6 +318,9 @@ impl Sys for MockSys {
     }
 
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        if let Some(p) = self.stdin_seek_override.take() {
+            self.stdin_pos = p;
+        }
         if self.stdin_pos >= self.stdin.len() {
             return Ok(0);
         }

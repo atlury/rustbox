@@ -1647,7 +1647,11 @@ fn parse_proc_net_dev(sys: &dyn Sys) -> BTreeMap<Vec<u8>, ProcNetDevStats> {
 fn parse_cidr_or_ipv4(s: &[u8]) -> Option<([u8; 4], Option<[u8; 4]>)> {
     if let Some(slash) = s.iter().position(|&b| b == b'/') {
         let ip = parse_ipv4(&s[..slash])?;
-        let pfx = parse_pos_u64(&s[slash + 1..])?;
+        let pfx_bytes = &s[slash + 1..];
+        if !pfx_bytes.iter().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let pfx = parse_pos_u64(pfx_bytes)?;
         if pfx > 32 {
             return None;
         }
@@ -1795,12 +1799,30 @@ fn applet_ifconfig(
             }
             b"A" | b"address" => {
                 if let Some(val) = v {
-                    let Some((ip, m)) = parse_cidr_or_ipv4(val) else {
-                        return simple_err(sys, prog, b"invalid IP address", 1);
-                    };
-                    set_ipv4 = Some(ip);
-                    if let Some(mask) = m {
-                        set_mask = Some(mask);
+                    if let Some(slash) = val.iter().position(|&b| b == b'/') {
+                        let Some(ip) = parse_ipv4(&val[..slash]) else {
+                            return simple_err(sys, prog, b"invalid IP address", 1);
+                        };
+                        let netlen = &val[slash + 1..];
+                        let pfx_ok = !netlen.is_empty()
+                            && netlen.iter().all(|b| b.is_ascii_digit())
+                            && parse_pos_u64(netlen).is_some_and(|p| p <= 32);
+                        if !pfx_ok {
+                            let msg = format!(
+                                "Wrong netmask length {}",
+                                String::from_utf8_lossy(netlen)
+                            );
+                            return simple_err(sys, prog, msg.as_bytes(), 1);
+                        }
+                        let pfx = parse_pos_u64(netlen).unwrap_or(32);
+                        let mask_u32 = if pfx == 0 { 0u32 } else { (!0u32) << (32 - pfx) };
+                        set_ipv4 = Some(ip);
+                        set_mask = Some(mask_u32.to_be_bytes());
+                    } else {
+                        let Some(ip) = parse_ipv4(val) else {
+                            return simple_err(sys, prog, b"invalid IP address", 1);
+                        };
+                        set_ipv4 = Some(ip);
                     }
                 }
             }
@@ -1832,17 +1854,43 @@ fn applet_ifconfig(
         }
     }
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum IfconfigFormat {
+        DefaultNetTools,
+        Netstat,
+        Gnu,
+        GnuOneEntry,
+        Unix,
+        Osf,
+        Check,
+    }
+
+    let mut out_fmt = if short_fmt {
+        IfconfigFormat::Netstat
+    } else {
+        IfconfigFormat::DefaultNetTools
+    };
     if let Some(ref fmt) = format_arg {
-        if fmt == b"help" {
-            write_stream(
-                sys,
-                false,
-                b"Known formats: default, gnu, gnu-one-entry, net-tools, netstat, unix, osf\n",
-            );
-            return 0;
-        }
-        if fmt == b"netstat" || fmt == b"net-tools" {
-            short_fmt = true;
+        match fmt.as_slice() {
+            b"help" => {
+                write_stream(
+                    sys,
+                    false,
+                    b"Known formats: check, check-existence, default, gnu, gnu-one-entry, net-tools, netstat, unix, osf\n",
+                );
+                return 0;
+            }
+            b"check" | b"check-existence" => out_fmt = IfconfigFormat::Check,
+            b"default" | b"net-tools" => out_fmt = IfconfigFormat::DefaultNetTools,
+            b"netstat" => out_fmt = IfconfigFormat::Netstat,
+            b"gnu" => out_fmt = IfconfigFormat::Gnu,
+            b"gnu-one-entry" => out_fmt = IfconfigFormat::GnuOneEntry,
+            b"unix" => out_fmt = IfconfigFormat::Unix,
+            b"osf" => out_fmt = IfconfigFormat::Osf,
+            other => {
+                let msg = format!("unknown output format `{}`", String::from_utf8_lossy(other));
+                return simple_err(sys, prog, msg.as_bytes(), 1);
+            }
         }
     }
 
@@ -1995,32 +2043,107 @@ fn applet_ifconfig(
         return 0;
     }
 
-    if short_fmt {
-        let mut out = String::from(
-            "Iface      MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg\n",
-        );
-        for iface in &ifaces {
-            let st = net_dev.get(&iface.name).cloned().unwrap_or_default();
-            let name = String::from_utf8_lossy(&iface.name);
-            let flg = format_iface_flags_short(iface.flags);
-            let _ = writeln!(
-                out,
-                "{:<8} {:5} {:8} {:6} {:6} {:6} {:8} {:6} {:6} {:6} {}",
-                name,
-                iface.mtu,
-                st.rx_packets,
-                st.rx_errs,
-                st.rx_drop,
-                st.rx_fifo,
-                st.tx_packets,
-                st.tx_errs,
-                st.tx_drop,
-                st.tx_fifo,
-                flg
-            );
+    match out_fmt {
+        IfconfigFormat::Check => {
+            return 0;
         }
-        write_stream(sys, false, out.as_bytes());
-        return 0;
+        IfconfigFormat::Netstat => {
+            let mut out = String::from(
+                "Iface      MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg\n",
+            );
+            for iface in &ifaces {
+                let st = net_dev.get(&iface.name).cloned().unwrap_or_default();
+                let name = String::from_utf8_lossy(&iface.name);
+                let flg = format_iface_flags_short(iface.flags);
+                let _ = writeln!(
+                    out,
+                    "{:<8} {:5} {:8} {:6} {:6} {:6} {:8} {:6} {:6} {:6} {}",
+                    name,
+                    iface.mtu,
+                    st.rx_packets,
+                    st.rx_errs,
+                    st.rx_drop,
+                    st.rx_fifo,
+                    st.tx_packets,
+                    st.tx_errs,
+                    st.tx_drop,
+                    st.tx_fifo,
+                    flg
+                );
+            }
+            write_stream(sys, false, out.as_bytes());
+            return 0;
+        }
+        IfconfigFormat::Gnu | IfconfigFormat::GnuOneEntry => {
+            let mut out = String::new();
+            for (idx, iface) in ifaces.iter().enumerate() {
+                if out_fmt == IfconfigFormat::Gnu && idx > 0 {
+                    out.push('\n');
+                }
+                let name = String::from_utf8_lossy(&iface.name);
+                let _ = writeln!(out, "{name} ({}):", iface.index);
+                if let Some(ip) = iface.ipv4 {
+                    let ip_s = String::from_utf8_lossy(&format_ipv4(ip)).into_owned();
+                    let _ = writeln!(out, "  inet address  {ip_s}");
+                }
+                if let Some(mask) = iface.netmask {
+                    let m_s = String::from_utf8_lossy(&format_ipv4(mask)).into_owned();
+                    let _ = writeln!(out, "  netmask       {m_s}");
+                }
+                if let Some(bcast) = iface.broadcast {
+                    let b_s = String::from_utf8_lossy(&format_ipv4(bcast)).into_owned();
+                    let _ = writeln!(out, "  broadcast     {b_s}");
+                }
+                let flg_s = format_iface_flags_long(iface.flags);
+                let _ = writeln!(out, "  flags         {flg_s}");
+                let _ = writeln!(out, "  mtu           {}", iface.mtu);
+            }
+            write_stream(sys, false, out.as_bytes());
+            return 0;
+        }
+        IfconfigFormat::Unix | IfconfigFormat::Osf => {
+            let mut out = String::new();
+            for iface in &ifaces {
+                let name = String::from_utf8_lossy(&iface.name);
+                let comma_flags = format_iface_flags_long(iface.flags).replace(' ', ",");
+                if out_fmt == IfconfigFormat::Unix {
+                    let _ = writeln!(
+                        out,
+                        "{name}: flags={:x}<{comma_flags}> mtu {}",
+                        iface.flags as u16, iface.mtu
+                    );
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "{name}: flags={:x}<{comma_flags}>",
+                        iface.flags as u16
+                    );
+                }
+                if let Some(ip) = iface.ipv4 {
+                    let ip_s = String::from_utf8_lossy(&format_ipv4(ip)).into_owned();
+                    let _ = write!(out, "\tinet {ip_s}");
+                    if let Some(mask) = iface.netmask {
+                        let m_hex = u32::from_be_bytes(mask);
+                        if out_fmt == IfconfigFormat::Unix {
+                            let _ = write!(out, " netmask 0x{m_hex:08x}");
+                        } else {
+                            let _ = write!(out, " netmask {m_hex:08x}");
+                        }
+                    }
+                    if let Some(bcast) = iface.broadcast {
+                        let b_s = String::from_utf8_lossy(&format_ipv4(bcast)).into_owned();
+                        let _ = write!(out, " broadcast {b_s}");
+                    }
+                    if out_fmt == IfconfigFormat::Osf {
+                        let _ = write!(out, " ipmtu {}", iface.mtu);
+                    }
+                    out.push('\n');
+                }
+            }
+            write_stream(sys, false, out.as_bytes());
+            return 0;
+        }
+        IfconfigFormat::DefaultNetTools => {}
     }
 
     let mut out = String::new();
@@ -9113,7 +9236,12 @@ mod tests {
             self.mock.uname()
         }
         fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
-            self.mock.sethostname(name)
+            if let Some(ref mut u) = self.mock.utsname {
+                u.nodename = name.to_vec();
+                Ok(())
+            } else {
+                self.mock.sethostname(name)
+            }
         }
         fn get_niceness(&self) -> Result<i32, i32> {
             self.mock.get_niceness()
@@ -10659,5 +10787,135 @@ mod tests {
 
         let mut tr_sys = MockSys::default();
         assert!(open_icmp_socket_raw_first(&mut tr_sys, false).is_err());
+    }
+
+    #[test]
+    fn test_ifconfig_upstream_formats_and_preflen_errors() {
+        let shared = SharedHub::new();
+        let make_sys = || {
+            let mut sys = LoopbackSys::new(Arc::clone(&shared));
+            sys.mock.ifaces.push(IfaceInfo {
+                name: b"lo".to_vec(),
+                index: 1,
+                flags: IFF_UP | IFF_LOOPBACK | IFF_RUNNING,
+                mtu: 65536,
+                hwaddr: [0; 6],
+                ipv4: Some([127, 0, 0, 1]),
+                netmask: Some([255, 0, 0, 0]),
+                broadcast: None,
+            });
+            sys
+        };
+
+        {
+            let mut sys = make_sys();
+            assert_eq!(run_ifconfig(b"ifconfig", &[b"-l"], &mut sys), 0);
+            assert_eq!(sys.mock.stdout, b"lo\n");
+        }
+
+        for fmt in [
+            b"gnu".as_slice(),
+            b"gnu-one-entry".as_slice(),
+            b"net-tools".as_slice(),
+            b"osf".as_slice(),
+            b"unix".as_slice(),
+        ] {
+            let mut sys = make_sys();
+            let fmt_arg = [b"--format=", fmt].concat();
+            assert_eq!(
+                run_ifconfig(b"ifconfig", &[&fmt_arg, b"-i", b"lo"], &mut sys),
+                0
+            );
+            let out = String::from_utf8_lossy(&sys.mock.stdout);
+            assert!(
+                out.contains("inet ") && out.contains("127.0.0.1"),
+                "fmt={} out={}",
+                String::from_utf8_lossy(fmt),
+                out
+            );
+        }
+
+        for fmt in [
+            b"check".as_slice(),
+            b"default".as_slice(),
+            b"netstat".as_slice(),
+        ] {
+            let mut sys = make_sys();
+            let fmt_arg = [b"--format=", fmt].concat();
+            assert_eq!(
+                run_ifconfig(b"ifconfig", &[&fmt_arg, b"-i", b"lo"], &mut sys),
+                0
+            );
+            if fmt == b"check" {
+                assert!(sys.mock.stdout.is_empty());
+            } else {
+                assert!(!sys.mock.stdout.is_empty());
+            }
+        }
+
+        for args in [
+            [b"--short".as_slice()].as_slice(),
+            [b"--all".as_slice()].as_slice(),
+            [b"lo".as_slice()].as_slice(),
+        ] {
+            let mut sys = make_sys();
+            assert_eq!(run_ifconfig(b"ifconfig", args, &mut sys), 0);
+            assert!(String::from_utf8_lossy(&sys.mock.stdout).contains("lo"));
+        }
+
+        for bad_pref in [
+            b"p".as_slice(),
+            b"33".as_slice(),
+            b"-1".as_slice(),
+            b"+3".as_slice(),
+            b"1212237832782387238723823782".as_slice(),
+            b"3k".as_slice(),
+            b"1.2".as_slice(),
+            b"".as_slice(),
+            b" ".as_slice(),
+        ] {
+            let mut sys = make_sys();
+            let addr_arg = [b"192.0.2.1/".as_slice(), bad_pref].concat();
+            let rc = run_ifconfig(b"ifconfig", &[b"-i", b"lo", b"-A", &addr_arg], &mut sys);
+            assert_ne!(rc, 0);
+            let err = String::from_utf8_lossy(&sys.mock.stderr);
+            assert!(
+                err.contains("Wrong netmask length"),
+                "pref={} err={}",
+                String::from_utf8_lossy(bad_pref),
+                err
+            );
+        }
+    }
+
+    #[test]
+    fn test_hostname_get_set_positional_and_file() {
+        let shared = SharedHub::new();
+        let mut sys = LoopbackSys::new(Arc::clone(&shared));
+        sys.mock.utsname = Some(UtsName {
+            sysname: b"Linux".to_vec(),
+            nodename: b"init-host".to_vec(),
+            release: b"6.0".to_vec(),
+            version: b"#1".to_vec(),
+            machine: b"x86_64".to_vec(),
+        });
+        assert_eq!(run_inetutils_hostname(b"hostname", &[], &mut sys), 0);
+        assert_eq!(sys.mock.stdout, b"init-host\n");
+
+        sys.mock.stdout.clear();
+        assert_eq!(run_inetutils_hostname(b"hostname", &[b"box-alpha"], &mut sys), 0);
+        assert_eq!(run_inetutils_hostname(b"hostname", &[], &mut sys), 0);
+        assert_eq!(sys.mock.stdout, b"box-alpha\n");
+
+        sys.mock
+            .files
+            .insert(b"/tmp/host.txt".to_vec(), b"# comment\nbox-beta.example.org\n".to_vec());
+        sys.mock.stdout.clear();
+        assert_eq!(
+            run_inetutils_hostname(b"hostname", &[b"-F", b"/tmp/host.txt"], &mut sys),
+            0
+        );
+        assert_eq!(run_inetutils_hostname(b"hostname", &[b"-s"], &mut sys), 0);
+        assert_eq!(sys.mock.stdout, b"box-beta\n");
     }
 }

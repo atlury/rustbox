@@ -265,6 +265,10 @@ fn parse_i64_ascii(b: &[u8]) -> Option<i64> {
 
 fn parse_hex_u64(b: &[u8]) -> Option<u64> {
     let t = trim_ascii(b);
+    let t = t
+        .strip_prefix(b"0x")
+        .or_else(|| t.strip_prefix(b"0X"))
+        .unwrap_or(t);
     if t.is_empty() {
         return None;
     }
@@ -1021,19 +1025,34 @@ fn switch_netns_by_name(sys: &mut dyn Sys, ns_name: &[u8]) -> Result<(), i32> {
     res
 }
 
-fn parse_batch_lines(data: &[u8]) -> Vec<Vec<Vec<u8>>> {
+fn parse_batch_lines_with_lineno(data: &[u8]) -> Vec<(usize, Vec<Vec<u8>>)> {
     let mut cmds = Vec::new();
     let mut line_buf = Vec::new();
     let mut i = 0usize;
+    let mut lineno = 0usize;
     while i < data.len() {
         if data[i] == b'\\' && i + 1 < data.len() && data[i + 1] == b'\n' {
+            lineno += 1;
             i += 2;
             continue;
         }
+        if data[i] == b'\\'
+            && i + 2 < data.len()
+            && data[i + 1] == b'\r'
+            && data[i + 2] == b'\n'
+        {
+            lineno += 1;
+            i += 3;
+            continue;
+        }
         if data[i] == b'\n' {
+            lineno += 1;
             let trimmed = trim_ascii(&line_buf);
             if !trimmed.is_empty() && !trimmed.starts_with(b"#") {
-                cmds.push(split_quoted_tokens(trimmed));
+                let toks = split_quoted_tokens(trimmed);
+                if !toks.is_empty() {
+                    cmds.push((lineno, toks));
+                }
             }
             line_buf.clear();
             i += 1;
@@ -1044,9 +1063,20 @@ fn parse_batch_lines(data: &[u8]) -> Vec<Vec<Vec<u8>>> {
     }
     let trimmed = trim_ascii(&line_buf);
     if !trimmed.is_empty() && !trimmed.starts_with(b"#") {
-        cmds.push(split_quoted_tokens(trimmed));
+        lineno += 1;
+        let toks = split_quoted_tokens(trimmed);
+        if !toks.is_empty() {
+            cmds.push((lineno, toks));
+        }
     }
     cmds
+}
+
+fn parse_batch_lines(data: &[u8]) -> Vec<Vec<Vec<u8>>> {
+    parse_batch_lines_with_lineno(data)
+        .into_iter()
+        .map(|(_, toks)| toks)
+        .collect()
 }
 
 fn split_quoted_tokens(line: &[u8]) -> Vec<Vec<u8>> {
@@ -3089,6 +3119,20 @@ fn render_routes_text(routes: &[NetlinkRoute], oneline: bool) -> String {
     out
 }
 
+#[derive(Clone)]
+enum InfoDataJson {
+    BareUdp {
+        dstport: u16,
+        ethertype: String,
+        srcportmin: Option<u16>,
+        multiproto: bool,
+    },
+    Xfrm {
+        if_id: Option<u32>,
+        external: bool,
+    },
+}
+
 #[derive(Clone, Default)]
 struct LinkEntry {
     index: i32,
@@ -3103,6 +3147,7 @@ struct LinkEntry {
     master: Option<i32>,
     kind: Vec<u8>,
     link_details: Option<String>,
+    info_data_json: Option<InfoDataJson>,
     slave_kind: Vec<u8>,
     slave_details: Option<String>,
     tx_packets: u64,
@@ -3253,11 +3298,13 @@ fn decode_single_link_nlmsg(p: &[u8], sys: &mut dyn Sys) -> Option<LinkEntry> {
             b"bareudp" => {
                 let mut port = 0u16;
                 let mut ethertype = 0u16;
+                let mut srcportmin: Option<u16> = None;
                 let mut multiproto = false;
                 for (dt, dv) in parse_nlattrs(id) {
                     match dt {
                         1 if dv.len() >= 2 => port = u16::from_be_bytes([dv[0], dv[1]]),
                         2 if dv.len() >= 2 => ethertype = u16::from_be_bytes([dv[0], dv[1]]),
+                        3 => srcportmin = attr_u16(dv),
                         4 => multiproto = true,
                         _ => {}
                     }
@@ -3267,14 +3314,29 @@ fn decode_single_link_nlmsg(p: &[u8], sys: &mut dyn Sys) -> Option<LinkEntry> {
                     0x8848 => String::from("mpls_mc"),
                     0x0800 => String::from("ip"),
                     0x86dd => String::from("ipv6"),
+                    0x6558 => String::from("teb"),
+                    0x8100 => String::from("802.1Q"),
+                    0x88a8 => String::from("802.1ad"),
                     other => format!("0x{other:04x}"),
                 };
                 let mp_s = if multiproto { "multiproto" } else { "nomultiproto" };
-                le.link_details = Some(format!("bareudp dstport {port} ethertype {et_s} {mp_s}"));
+                let mut s = format!("bareudp dstport {port} ethertype {et_s}");
+                if let Some(sp) = srcportmin {
+                    let _ = write!(s, " srcportmin {sp}");
+                }
+                let _ = write!(s, " {mp_s}");
+                le.link_details = Some(s);
+                le.info_data_json = Some(InfoDataJson::BareUdp {
+                    dstport: port,
+                    ethertype: et_s,
+                    srcportmin,
+                    multiproto,
+                });
             }
             b"xfrm" => {
                 let mut link_dev: Option<Vec<u8>> = None;
                 let mut if_id: Option<u32> = None;
+                let mut external = false;
                 for (dt, dv) in parse_nlattrs(id) {
                     match dt {
                         1 => {
@@ -3283,17 +3345,27 @@ fn decode_single_link_nlmsg(p: &[u8], sys: &mut dyn Sys) -> Option<LinkEntry> {
                             }
                         }
                         2 => if_id = attr_u32(dv),
+                        3 => external = true,
                         _ => {}
                     }
                 }
                 let mut s = String::from("xfrm");
-                if let Some(ref ld) = link_dev {
-                    let _ = write!(s, " dev {}", String::from_utf8_lossy(ld));
-                }
-                if let Some(id_val) = if_id {
-                    let _ = write!(s, " if_id 0x{id_val:x}");
+                if external {
+                    s.push_str(" external");
+                } else {
+                    if let Some(ref ld) = link_dev {
+                        let _ = write!(s, " dev {}", String::from_utf8_lossy(ld));
+                    }
+                    if let Some(id_val) = if_id {
+                        if id_val == 0 {
+                            s.push_str(" if_id 0");
+                        } else {
+                            let _ = write!(s, " if_id 0x{id_val:x}");
+                        }
+                    }
                 }
                 le.link_details = Some(s);
+                le.info_data_json = Some(InfoDataJson::Xfrm { if_id, external });
             }
             _ => {}
         }
@@ -3708,6 +3780,45 @@ fn render_ip_links(links: &[LinkEntry], addrs: &[AddrEntry], opts: &IpOpts, sys:
                     j.kv_bytes("master", &mn);
                 }
             }
+            if opts.details && !l.kind.is_empty() {
+                j.key("linkinfo");
+                j.start_object();
+                j.kv_bytes("info_kind", &l.kind);
+                if let Some(ref idj) = l.info_data_json {
+                    j.key("info_data");
+                    j.start_object();
+                    match idj {
+                        InfoDataJson::BareUdp {
+                            dstport,
+                            ethertype,
+                            srcportmin,
+                            multiproto,
+                        } => {
+                            j.kv_u64("dstport", *dstport as u64);
+                            j.kv_str("ethertype", ethertype);
+                            if let Some(sp) = srcportmin {
+                                j.kv_u64("srcportmin", *sp as u64);
+                            }
+                            j.kv_bool("multiproto", *multiproto);
+                        }
+                        InfoDataJson::Xfrm { if_id, external } => {
+                            if *external {
+                                j.kv_bool("external", true);
+                            } else if let Some(id_val) = if_id {
+                                if *id_val == 0 {
+                                    j.kv_str("if_id", "0");
+                                } else {
+                                    j.kv_str("if_id", &format!("0x{id_val:x}"));
+                                }
+                            }
+                        }
+                    }
+                    j.end_object();
+                    j.after_obj_val();
+                }
+                j.end_object();
+                j.after_obj_val();
+            }
             if !addrs.is_empty() {
                 j.key("addr_info");
                 j.start_array();
@@ -4077,12 +4188,16 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             let mut name: Option<&[u8]> = None;
             let mut kind: Option<&[u8]> = None;
             let mut link_dev: Option<&[u8]> = None;
+            let mut set_flags = 0u32;
+            let mut chg_flags = 0u32;
             let mut type_args: &[&[u8]] = &[];
             let mut i = 1;
             while i < args.len() {
                 match args[i] {
                     b"name" | b"dev" if i + 1 < args.len() => { name = Some(args[i + 1]); i += 2; }
                     b"link" if i + 1 < args.len() => { link_dev = Some(args[i + 1]); i += 2; }
+                    b"up" => { set_flags |= 0x1; chg_flags |= 0x1; i += 1; }
+                    b"down" => { set_flags &= !0x1; chg_flags |= 0x1; i += 1; }
                     b"type" if i + 1 < args.len() => {
                         kind = Some(args[i + 1]);
                         type_args = &args[i + 2..];
@@ -4109,8 +4224,8 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
             b.push_u8(0);
             b.push_u16(0);
             b.push_i32(idx);
-            b.push_u32(0);
-            b.push_u32(0);
+            b.push_u32(set_flags);
+            b.push_u32(chg_flags);
             b.push_attr_str(3, n);
             if let Some(ld) = link_dev {
                 if let Some(li) = ifname_to_index(sys, ld) {
@@ -4124,6 +4239,7 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                     match k {
                         b"bareudp" => {
                             let info_data = b.start_nested(2);
+                            let mut multiproto = false;
                             let mut j = 0;
                             while j < type_args.len() {
                                 match type_args[j] {
@@ -4139,23 +4255,33 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                                             b"mpls_mc" => 0x8848,
                                             b"ipv4" | b"ip" => u16::from_be_bytes([0x08, 0x00]),
                                             b"ipv6" => 0x86dd,
+                                            b"teb" => 0x6558,
+                                            b"802.1Q" | b"802.1q" => 0x8100,
+                                            b"802.1ad" | b"802.1AD" => 0x88a8,
                                             other => parse_hex_u32(other).or_else(|| parse_u64_ascii(other).map(|v| v as u32)).unwrap_or(0) as u16,
                                         };
                                         b.push_attr(2, &et.to_be_bytes());
                                         j += 2;
                                     }
-                                    b"srcport_min" if j + 1 < type_args.len() => {
+                                    b"srcportmin" | b"srcport_min" if j + 1 < type_args.len() => {
                                         if let Some(p) = parse_u64_ascii(type_args[j + 1]) {
-                                            b.push_attr(3, &(p as u16).to_be_bytes());
+                                            b.push_attr_u16(3, p as u16);
                                         }
                                         j += 2;
                                     }
                                     b"multiproto" => {
-                                        b.push_attr(4, &[]);
+                                        multiproto = true;
+                                        j += 1;
+                                    }
+                                    b"nomultiproto" => {
+                                        multiproto = false;
                                         j += 1;
                                     }
                                     _ => j += 1,
                                 }
+                            }
+                            if multiproto {
+                                b.push_attr(4, &[]);
                             }
                             b.end_nested(info_data);
                         }
@@ -4165,9 +4291,15 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                             while j < type_args.len() {
                                 match type_args[j] {
                                     b"dev" if j + 1 < type_args.len() => {
-                                        if let Some(li) = ifname_to_index(sys, type_args[j + 1]) {
-                                            b.push_attr_u32(1, li as u32);
-                                        }
+                                        let Some(li) = ifname_to_index(sys, type_args[j + 1]) else {
+                                            let msg = format!(
+                                                "Cannot find device \"{}\"\n",
+                                                String::from_utf8_lossy(type_args[j + 1])
+                                            );
+                                            write_err(sys, msg.as_bytes());
+                                            return 255;
+                                        };
+                                        b.push_attr_u32(1, li as u32);
                                         j += 2;
                                     }
                                     b"if_id" if j + 1 < type_args.len() => {
@@ -4176,8 +4308,18 @@ fn run_ip_link(args: &[&[u8]], opts: &IpOpts, sys: &mut dyn Sys) -> i32 {
                                         } else {
                                             parse_u64_ascii(type_args[j + 1]).map(|x| x as u32)
                                         };
-                                        if let Some(id_val) = v {
-                                            b.push_attr_u32(2, id_val);
+                                        match v {
+                                            Some(id_val) if id_val != 0 => {
+                                                b.push_attr_u32(2, id_val);
+                                            }
+                                            _ => {
+                                                let msg = format!(
+                                                    "Error: argument of \"if_id\" must be non-zero, not \"{}\"\n",
+                                                    String::from_utf8_lossy(type_args[j + 1])
+                                                );
+                                                write_err(sys, msg.as_bytes());
+                                                return 255;
+                                            }
                                         }
                                         j += 2;
                                     }
@@ -6342,8 +6484,7 @@ fn run_bridge_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 fn parse_tc_handle(s: &[u8]) -> Option<u32> {
     match s {
         b"root" => Some(0xFFFF_FFFF),
-        b"ingress" => Some(0xFFFF_FFF1),
-        b"clsact" => Some(0xFFFF_FFF2),
+        b"ingress" | b"clsact" => Some(0xFFFF_FFF1),
         b"none" => Some(0),
         _ => {
             if let Some(colon) = s.iter().position(|&b| b == b':') {
@@ -6400,7 +6541,7 @@ fn tc_parse_eth_proto(s: &[u8]) -> Option<u16> {
         b"ip" | b"ipv4" => Some(0x0800),
         b"ipv6" => Some(0x86dd),
         b"802.1Q" | b"802.1q" => Some(0x8100),
-        b"802.1ad" => Some(0x88a8),
+        b"802.1ad" | b"802.1AD" => Some(0x88a8),
         b"mpls_uc" => Some(0x8847),
         b"mpls_mc" => Some(0x8848),
         _ => parse_hex_u32(s)
@@ -6498,12 +6639,36 @@ fn tc_pack_pedit_key(
     Some((off, val_h, mask_h))
 }
 
-fn tc_push_gen(buf: &mut Vec<u8>, action: i32) {
-    buf.extend_from_slice(&0u32.to_ne_bytes()); // index
+fn tc_push_gen_idx(buf: &mut Vec<u8>, index: u32, action: i32) {
+    buf.extend_from_slice(&index.to_ne_bytes()); // index
     buf.extend_from_slice(&0u32.to_ne_bytes()); // capab
     buf.extend_from_slice(&action.to_ne_bytes());
     buf.extend_from_slice(&0i32.to_ne_bytes()); // refcnt
     buf.extend_from_slice(&0i32.to_ne_bytes()); // bindcnt
+}
+
+#[derive(Clone, Copy)]
+struct PeditPackedKey {
+    off: u32,
+    val: u32,
+    mask: u32,
+    at: u32,
+    offmask: u32,
+    shift: u32,
+    htype: u16,
+    cmd: u16,
+}
+
+fn tc_pedit_htype_name(htype: u16) -> &'static str {
+    match htype {
+        0 => "",
+        1 => "eth",
+        2 => "ipv4",
+        3 => "ipv6",
+        4 => "tcp",
+        5 => "udp",
+        _ => "unknown",
+    }
 }
 
 fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
@@ -6524,8 +6689,13 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                 b.push_attr_str(1, b"gact");
                 let opts_nest = b.start_nested(2);
                 let act = tc_parse_action_ctrl(kind).unwrap_or(0);
+                let mut index = 0u32;
+                if i + 1 < tokens.len() && tokens[i] == b"index" {
+                    index = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                    i += 2;
+                }
                 let mut parms = Vec::with_capacity(20);
-                tc_push_gen(&mut parms, act);
+                tc_push_gen_idx(&mut parms, index, act);
                 b.push_attr(2, &parms);
                 b.end_nested(opts_nest);
             }
@@ -6533,14 +6703,19 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                 b.push_attr_str(1, b"gact");
                 let opts_nest = b.start_nested(2);
                 let mut act = 0i32;
+                let mut index = 0u32;
                 if i < tokens.len() {
                     if let Some(c) = tc_parse_action_ctrl(tokens[i]) {
                         act = c;
                         i += 1;
                     }
                 }
+                if i + 1 < tokens.len() && tokens[i] == b"index" {
+                    index = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                    i += 2;
+                }
                 let mut parms = Vec::with_capacity(20);
-                tc_push_gen(&mut parms, act);
+                tc_push_gen_idx(&mut parms, index, act);
                 b.push_attr(2, &parms);
                 b.end_nested(opts_nest);
             }
@@ -6554,6 +6729,7 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                 let mut ttl_val: Option<u8> = None;
                 let mut bos_val: Option<u8> = None;
                 let mut ctrl = 3i32; // TC_ACT_PIPE
+                let mut index = 0u32;
                 while i < tokens.len() && tokens[i] != b"action" {
                     match tokens[i] {
                         b"pop" => { m_action = 1; i += 1; }
@@ -6581,6 +6757,10 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                             bos_val = tc_parse_u32_any(tokens[i + 1]).map(|v| v as u8);
                             i += 2;
                         }
+                        b"index" if i + 1 < tokens.len() => {
+                            index = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                            i += 2;
+                        }
                         other => {
                             if let Some(c) = tc_parse_action_ctrl(other) {
                                 ctrl = c;
@@ -6590,7 +6770,7 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                     }
                 }
                 let mut parms = Vec::with_capacity(24);
-                tc_push_gen(&mut parms, ctrl);
+                tc_push_gen_idx(&mut parms, index, ctrl);
                 parms.extend_from_slice(&m_action.to_ne_bytes());
                 b.push_attr(2, &parms); // TCA_MPLS_PARMS
                 if let Some(p) = proto { b.push_attr(4, &p.to_be_bytes()); }
@@ -6610,6 +6790,7 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                 let mut dst_mac: Option<[u8; 6]> = None;
                 let mut src_mac: Option<[u8; 6]> = None;
                 let mut ctrl = 3i32; // TC_ACT_PIPE
+                let mut index = 0u32;
                 while i < tokens.len() && tokens[i] != b"action" {
                     match tokens[i] {
                         b"pop" => { v_action = 1; i += 1; }
@@ -6637,6 +6818,10 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                             src_mac = parse_mac_str(tokens[i + 1]);
                             i += 2;
                         }
+                        b"index" if i + 1 < tokens.len() => {
+                            index = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                            i += 2;
+                        }
                         other => {
                             if let Some(c) = tc_parse_action_ctrl(other) {
                                 ctrl = c;
@@ -6646,7 +6831,7 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                     }
                 }
                 let mut parms = Vec::with_capacity(24);
-                tc_push_gen(&mut parms, ctrl);
+                tc_push_gen_idx(&mut parms, index, ctrl);
                 parms.extend_from_slice(&v_action.to_ne_bytes());
                 b.push_attr(2, &parms); // TCA_VLAN_PARMS
                 if let Some(v) = vid { b.push_attr_u16(3, v); }
@@ -6659,11 +6844,27 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
             b"pedit" => {
                 b.push_attr_str(1, b"pedit");
                 let opts_nest = b.start_nested(2);
-                let mut keys: Vec<(u32, u32, u32)> = Vec::new();
+                let mut keys: Vec<PeditPackedKey> = Vec::new();
+                let mut extended = false;
                 let mut ctrl = 0i32; // TC_ACT_OK
+                let mut index = 0u32;
+                if i < tokens.len() && tokens[i] == b"ex" {
+                    extended = true;
+                    i += 1;
+                }
                 while i < tokens.len() && tokens[i] != b"action" {
                     if tokens[i] == b"munge" {
                         i += 1;
+                        continue;
+                    }
+                    if tokens[i] == b"ex" {
+                        extended = true;
+                        i += 1;
+                        continue;
+                    }
+                    if tokens[i] == b"index" && i + 1 < tokens.len() {
+                        index = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                        i += 2;
                         continue;
                     }
                     if let Some(c) = tc_parse_action_ctrl(tokens[i]) {
@@ -6675,6 +6876,9 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                     let mut len = 4u8;
                     let mut retain = 0xFFFF_FFFFu32;
                     let mut is_ipv4 = false;
+                    let mut is_mac = false;
+                    let mut htype = 0u16; // TCA_PEDIT_KEY_EX_HDR_TYPE_NETWORK
+                    let mut allow_dec = false;
                     let mut valid = false;
                     if tokens[i] == b"offset" && i + 2 < tokens.len() {
                         if let Some(o) = tc_parse_u32_any(tokens[i + 1]) {
@@ -6689,16 +6893,28 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                         } else {
                             i += 1;
                         }
+                    } else if tokens[i] == b"eth" && i + 1 < tokens.len() {
+                        let fld = tokens[i + 1];
+                        i += 2;
+                        htype = 1; // TCA_PEDIT_KEY_EX_HDR_TYPE_ETH
+                        valid = true;
+                        match fld {
+                            b"dst" => { off = 0; len = 6; is_mac = true; }
+                            b"src" => { off = 6; len = 6; is_mac = true; }
+                            b"type" => { off = 12; len = 2; retain = 0xFFFF; }
+                            _ => { valid = false; }
+                        }
                     } else if tokens[i] == b"ip" && i + 1 < tokens.len() {
                         let fld = tokens[i + 1];
                         i += 2;
+                        htype = if extended { 2 } else { 0 };
                         valid = true;
                         match fld {
                             b"src" => { off = 12; len = 4; retain = 0xFFFF_FFFF; is_ipv4 = true; }
                             b"dst" => { off = 16; len = 4; retain = 0xFFFF_FFFF; is_ipv4 = true; }
-                            b"tos" | b"dsfield" => { off = 1; len = 1; retain = 0xFF; }
+                            b"tos" | b"dsfield" | b"precedence" => { off = 1; len = 1; retain = 0xFF; }
                             b"ihl" => { off = 0; len = 1; retain = 0x0F; }
-                            b"ttl" => { off = 8; len = 1; retain = 0xFF; }
+                            b"ttl" => { off = 8; len = 1; retain = 0xFF; allow_dec = true; }
                             b"protocol" => { off = 9; len = 1; retain = 0xFF; }
                             b"nofrag" => { off = 6; len = 1; retain = 0x3F; }
                             b"firstfrag" => { off = 6; len = 1; retain = 0x1F; }
@@ -6710,8 +6926,38 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                             b"icmp_type" | b"icmp_code" => { off = 20; len = 1; retain = 0xFF; }
                             _ => { valid = false; }
                         }
+                    } else if (tokens[i] == b"tcp" || tokens[i] == b"udp") && i + 1 < tokens.len() {
+                        htype = if tokens[i] == b"tcp" { 4 } else { 5 };
+                        let fld = tokens[i + 1];
+                        i += 2;
+                        valid = true;
+                        match fld {
+                            b"sport" => { off = 0; len = 2; retain = 0xFFFF; }
+                            b"dport" => { off = 2; len = 2; retain = 0xFFFF; }
+                            _ => { valid = false; }
+                        }
+                    } else if tokens[i] == b"ip6" && i + 1 < tokens.len() {
+                        htype = 3; // TCA_PEDIT_KEY_EX_HDR_TYPE_IP6
+                        let fld = tokens[i + 1];
+                        i += 2;
+                        valid = true;
+                        match fld {
+                            b"hoplimit" => { off = 7; len = 1; retain = 0xFF; allow_dec = true; }
+                            b"nexthdr" => { off = 6; len = 1; retain = 0xFF; }
+                            b"payload_len" => { off = 4; len = 2; retain = 0xFFFF; }
+                            _ => { valid = false; }
+                        }
                     } else {
                         i += 1;
+                    }
+                    let mut at_val = 0u32;
+                    let mut offmask = 0u32;
+                    let mut shift = 0u32;
+                    if valid && i + 5 < tokens.len() && tokens[i] == b"at" {
+                        at_val = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
+                        offmask = parse_hex_u32(tokens[i + 3]).unwrap_or(0);
+                        shift = tc_parse_u32_any(tokens[i + 5]).unwrap_or(0);
+                        i += 6;
                     }
                     if valid && i < tokens.len() {
                         let cmd_tok = tokens[i];
@@ -6722,9 +6968,18 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                         };
                         let mut val_in = 0u32;
                         let mut mask_in = 0u32;
+                        let mut mac_bytes = [0u8; 6];
+                        let mut cmd_ex = 0u16; // TCA_PEDIT_KEY_EX_CMD_SET
                         match cmd_tok {
-                            b"set" if i + 1 < tokens.len() => {
-                                if is_ipv4 {
+                            b"set" | b"add" if i + 1 < tokens.len() => {
+                                if cmd_tok == b"add" {
+                                    cmd_ex = 1; // TCA_PEDIT_KEY_EX_CMD_ADD
+                                }
+                                if is_mac {
+                                    if let Some(m) = parse_mac_str(tokens[i + 1]) {
+                                        mac_bytes = m;
+                                    }
+                                } else if is_ipv4 {
                                     if let Some(ip4) = parse_ipv4_str(tokens[i + 1]) {
                                         val_in = u32::from_be_bytes(ip4);
                                     }
@@ -6732,6 +6987,13 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                                     val_in = tc_parse_u32_any(tokens[i + 1]).unwrap_or(0);
                                 }
                                 i += 2;
+                            }
+                            b"decrement" => {
+                                if allow_dec {
+                                    cmd_ex = 1;
+                                    val_in = retain;
+                                }
+                                i += 1;
                             }
                             b"invert" => {
                                 val_in = o_mask;
@@ -6753,26 +7015,67 @@ fn tc_encode_actions(b: &mut NlBuilder, act_attr: u16, tokens: &[&[u8]]) {
                             }
                             i += 2;
                         }
-                        if let Some(packed) = tc_pack_pedit_key(len, retain, off, val_in, mask_in) {
-                            keys.push(packed);
+                        if is_mac {
+                            if (off & 3) == 0 {
+                                let w0 = u32::from_be_bytes([mac_bytes[0], mac_bytes[1], mac_bytes[2], mac_bytes[3]]);
+                                let w1 = u16::from_be_bytes([mac_bytes[4], mac_bytes[5]]) as u32;
+                                if let Some((k_off, k_val, k_mask)) = tc_pack_pedit_key(4, 0xFFFF_FFFF, off, w0, 0) {
+                                    keys.push(PeditPackedKey { off: k_off, val: k_val, mask: k_mask, at: at_val, offmask, shift, htype, cmd: cmd_ex });
+                                }
+                                if let Some((k_off, k_val, k_mask)) = tc_pack_pedit_key(2, 0xFFFF, off + 4, w1, 0) {
+                                    keys.push(PeditPackedKey { off: k_off, val: k_val, mask: k_mask, at: at_val, offmask, shift, htype, cmd: cmd_ex });
+                                }
+                            } else if (off & 1) == 0 {
+                                let w0 = u16::from_be_bytes([mac_bytes[0], mac_bytes[1]]) as u32;
+                                let w1 = u32::from_be_bytes([mac_bytes[2], mac_bytes[3], mac_bytes[4], mac_bytes[5]]);
+                                if let Some((k_off, k_val, k_mask)) = tc_pack_pedit_key(2, 0xFFFF, off, w0, 0) {
+                                    keys.push(PeditPackedKey { off: k_off, val: k_val, mask: k_mask, at: at_val, offmask, shift, htype, cmd: cmd_ex });
+                                }
+                                if let Some((k_off, k_val, k_mask)) = tc_pack_pedit_key(4, 0xFFFF_FFFF, off + 2, w1, 0) {
+                                    keys.push(PeditPackedKey { off: k_off, val: k_val, mask: k_mask, at: at_val, offmask, shift, htype, cmd: cmd_ex });
+                                }
+                            }
+                        } else if let Some((k_off, k_val, k_mask)) = tc_pack_pedit_key(len, retain, off, val_in, mask_in) {
+                            keys.push(PeditPackedKey {
+                                off: k_off,
+                                val: k_val,
+                                mask: k_mask,
+                                at: at_val,
+                                offmask,
+                                shift,
+                                htype,
+                                cmd: cmd_ex,
+                            });
                         }
                     }
                 }
                 let mut parms = Vec::with_capacity(24 + keys.len() * 24);
-                tc_push_gen(&mut parms, ctrl);
+                tc_push_gen_idx(&mut parms, index, ctrl);
                 parms.push(keys.len() as u8);
                 parms.push(0); // flags
                 parms.push(0); // pad
                 parms.push(0); // pad
-                for (k_off, k_val, k_mask) in &keys {
-                    parms.extend_from_slice(&k_mask.to_be_bytes());
-                    parms.extend_from_slice(&k_val.to_be_bytes());
-                    parms.extend_from_slice(&k_off.to_ne_bytes());
-                    parms.extend_from_slice(&0u32.to_ne_bytes()); // at
-                    parms.extend_from_slice(&0u32.to_ne_bytes()); // offmask
-                    parms.extend_from_slice(&0u32.to_ne_bytes()); // shift
+                for k in &keys {
+                    parms.extend_from_slice(&k.mask.to_be_bytes());
+                    parms.extend_from_slice(&k.val.to_be_bytes());
+                    parms.extend_from_slice(&k.off.to_ne_bytes());
+                    parms.extend_from_slice(&k.at.to_ne_bytes());
+                    parms.extend_from_slice(&k.offmask.to_ne_bytes());
+                    parms.extend_from_slice(&k.shift.to_ne_bytes());
                 }
-                b.push_attr(2, &parms); // TCA_PEDIT_PARMS
+                if extended {
+                    b.push_attr(4, &parms); // TCA_PEDIT_PARMS_EX
+                    let keys_ex = b.start_nested(5); // TCA_PEDIT_KEYS_EX
+                    for k in &keys {
+                        let key_ex = b.start_nested(6); // TCA_PEDIT_KEY_EX
+                        b.push_attr_u16(1, k.htype);
+                        b.push_attr_u16(2, k.cmd);
+                        b.end_nested(key_ex);
+                    }
+                    b.end_nested(keys_ex);
+                } else {
+                    b.push_attr(2, &parms); // TCA_PEDIT_PARMS
+                }
                 b.end_nested(opts_nest);
             }
             other => {
@@ -6905,18 +7208,47 @@ fn tc_decode_actions_text(av: &[u8], out: &mut String) {
                 let _ = write!(out, " {}", tc_action_ctrl_name(act));
             }
             b"pedit" => {
+                let mut parms_bytes: Option<&[u8]> = None;
+                let mut keys_ex: Vec<(u16, u16)> = Vec::new();
                 for (pt, pv) in parse_nlattrs(aopts) {
-                    if (pt == 2 || pt == 4) && pv.len() >= 24 {
-                        let act = i32::from_ne_bytes([pv[8], pv[9], pv[10], pv[11]]);
-                        let nkeys = pv[20] as usize;
-                        let _ = write!(out, "\n\taction order {slot}: pedit action {} keys {nkeys}", tc_action_ctrl_name(act));
-                        for kidx in 0..nkeys {
-                            let base = 24 + kidx * 24;
-                            if base + 24 > pv.len() { break; }
-                            let mask = u32::from_be_bytes([pv[base], pv[base + 1], pv[base + 2], pv[base + 3]]);
-                            let val = u32::from_be_bytes([pv[base + 4], pv[base + 5], pv[base + 6], pv[base + 7]]);
-                            let off = u32::from_ne_bytes([pv[base + 8], pv[base + 9], pv[base + 10], pv[base + 11]]);
-                            let _ = write!(out, "\n\t key #{kidx}  at {off}: val {val:08x} mask {mask:08x}");
+                    match pt {
+                        2 | 4 if pv.len() >= 24 => parms_bytes = Some(pv),
+                        5 => {
+                            for (kt, kv) in parse_nlattrs(pv) {
+                                if kt == 6 {
+                                    let mut htype = 0u16;
+                                    let mut cmd = 0u16;
+                                    for (et, ev) in parse_nlattrs(kv) {
+                                        match et {
+                                            1 => htype = attr_u16(ev).unwrap_or(0),
+                                            2 => cmd = attr_u16(ev).unwrap_or(0),
+                                            _ => {}
+                                        }
+                                    }
+                                    keys_ex.push((htype, cmd));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(pv) = parms_bytes {
+                    let act = i32::from_ne_bytes([pv[8], pv[9], pv[10], pv[11]]);
+                    let nkeys = pv[20] as usize;
+                    let _ = write!(out, "\n\taction order {slot}: pedit action {} keys {nkeys}", tc_action_ctrl_name(act));
+                    for kidx in 0..nkeys {
+                        let base = 24 + kidx * 24;
+                        if base + 24 > pv.len() { break; }
+                        let mask = u32::from_be_bytes([pv[base], pv[base + 1], pv[base + 2], pv[base + 3]]);
+                        let val = u32::from_be_bytes([pv[base + 4], pv[base + 5], pv[base + 6], pv[base + 7]]);
+                        let off = u32::from_ne_bytes([pv[base + 8], pv[base + 9], pv[base + 10], pv[base + 11]]);
+                        let (htype, cmd) = keys_ex.get(kidx).copied().unwrap_or((0, 0));
+                        let cmd_s = if cmd != 0 { "add" } else { "val" };
+                        if htype != 0 {
+                            let hname = tc_pedit_htype_name(htype);
+                            let _ = write!(out, "\n\t key #{kidx}  at {hname}{:+}: {cmd_s} {val:08x} mask {mask:08x}", off as i32);
+                        } else {
+                            let _ = write!(out, "\n\t key #{kidx}  at {off}: {cmd_s} {val:08x} mask {mask:08x}");
                         }
                     }
                 }
@@ -7021,14 +7353,14 @@ fn decode_tc_msgs(raw: &[u8]) -> Result<Vec<TcItem>, i32> {
                 }
                 b"matchall" => {
                     for (mt, mv) in parse_nlattrs(ob) {
-                        if mt == 3 {
+                        if mt == 2 {
                             tc_decode_actions_text(mv, &mut item.extra_text);
                         }
                     }
                 }
                 b"u32" => {
                     for (ut, uv) in parse_nlattrs(ob) {
-                        if ut == 6 {
+                        if ut == 7 {
                             tc_decode_actions_text(uv, &mut item.extra_text);
                         }
                     }
@@ -7068,7 +7400,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             b"-s" | b"-stats" | b"-statistics" => stats = true,
             b"-d" | b"-details" => details = true,
             b"-o" | b"-oneline" => oneline = true,
-            b"-force" | b"--force" => force = true,
+            b"-force" | b"-forc" | b"-for" | b"-fo" | b"-f" | b"--force" => force = true,
             b"-N" | b"-Numeric" | b"-r" | b"-raw" | b"-i" | b"-iec" | b"-g" | b"-graph" | b"-t" | b"-timestamp" => {}
             x if matches_ipr_color(x) => {}
             b"-n" | b"-net" | b"-netns" if i + 1 < args.len() => {
@@ -7079,7 +7411,11 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             }
-            b"-b" | b"-batch" | b"--batch" if i + 1 < args.len() => {
+            b"-b" | b"-ba" | b"-bat" | b"-batc" | b"-batch" | b"--batch" => {
+                if i + 1 >= args.len() {
+                    write_err(sys, b"Option \"-batch\" requires an argument.\n");
+                    return 255;
+                }
                 i += 1;
                 batch_file = Some(args[i]);
             }
@@ -7102,13 +7438,16 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
         let mut final_rc = 0;
-        for toks in parse_batch_lines(&data) {
+        let bf_disp = String::from_utf8_lossy(bf);
+        for (lineno, toks) in parse_batch_lines_with_lineno(&data) {
             let refs: Vec<&[u8]> = toks.iter().map(|v| v.as_slice()).collect();
             let rc = run_tc_cmd(&refs, sys);
             if rc != 0 {
-                final_rc = rc;
+                let msg = format!("Command failed {bf_disp}:{lineno}\n");
+                write_err(sys, msg.as_bytes());
+                final_rc = 1;
                 if !force {
-                    return rc;
+                    return 1;
                 }
             }
         }
@@ -7131,7 +7470,93 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     match norm_obj {
-        b"qdisc" | b"class" | b"filter" | b"action" => {
+        b"action" => {
+            if matches!(sub, b"add" | b"replace" | b"change" | b"del" | b"delete") {
+                let is_del = matches!(sub, b"del" | b"delete");
+                let flags = if is_del {
+                    NLM_F_REQUEST | NLM_F_ACK
+                } else if sub == b"replace" {
+                    NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_REPLACE
+                } else if sub == b"change" {
+                    NLM_F_REQUEST | NLM_F_ACK
+                } else {
+                    NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
+                };
+                let mut b = NlBuilder::new(if is_del { RTM_DELACTION } else { RTM_NEWACTION }, flags, 1);
+                b.push_u8(AF_UNSPEC);
+                b.push_u8(0);
+                b.push_u16(0);
+                tc_encode_actions(&mut b, 1 /* TCA_ACT_TAB */, &rest[1..]);
+                return match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
+                    Ok(_) => 0,
+                    Err(e) => {
+                        let msg = format!("RTNETLINK answers: {}\n", strerror_linux(e));
+                        write_err(sys, msg.as_bytes());
+                        2
+                    }
+                };
+            }
+            let mut action_kind: Option<&[u8]> = None;
+            let mut k = if matches!(sub, b"show" | b"list" | b"ls") { 1 } else { 0 };
+            while k < rest.len() {
+                if rest[k] == b"action" && k + 1 < rest.len() {
+                    action_kind = Some(rest[k + 1]);
+                    k += 2;
+                } else {
+                    if action_kind.is_none() && !rest[k].starts_with(b"-") {
+                        action_kind = Some(rest[k]);
+                    }
+                    k += 1;
+                }
+            }
+            let mut b = NlBuilder::new(RTM_GETACTION, NLM_F_REQUEST | NLM_F_DUMP, 1);
+            b.push_u8(AF_UNSPEC);
+            b.push_u8(0);
+            b.push_u16(0);
+            if let Some(ak) = action_kind {
+                let tab = b.start_nested(1); // TCA_ACT_TAB
+                let slot = b.start_nested(1);
+                b.push_attr_str(1, ak); // TCA_ACT_KIND
+                b.end_nested(slot);
+                b.end_nested(tab);
+            }
+            let raw = match nl_talk_parsed(sys, NETLINK_ROUTE, &b.finish()) {
+                Ok(r) => r,
+                Err(38) => Vec::new(),
+                Err(e) => {
+                    let msg = format!("RTNETLINK answers: {}\n", strerror_linux(e));
+                    write_err(sys, msg.as_bytes());
+                    return 2;
+                }
+            };
+            let msgs = match parse_nlmsgs(&raw) {
+                Ok(m) => m,
+                Err(e) => {
+                    let msg = format!("RTNETLINK answers: {}\n", strerror_linux(e));
+                    write_err(sys, msg.as_bytes());
+                    return 2;
+                }
+            };
+            let mut out = String::new();
+            for msg in msgs {
+                if msg.payload.len() < 4 {
+                    continue;
+                }
+                for (at, av) in parse_nlattrs(&msg.payload[4..]) {
+                    if at == 1 {
+                        let mut act_txt = String::new();
+                        tc_decode_actions_text(av, &mut act_txt);
+                        if !act_txt.is_empty() {
+                            out.push_str(act_txt.trim_start_matches('\n'));
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
+            write_out(sys, out.as_bytes());
+            0
+        }
+        b"qdisc" | b"class" | b"filter" => {
             let is_qdisc = norm_obj == b"qdisc";
             let is_filter = norm_obj == b"filter";
             if matches!(sub, b"add" | b"replace" | b"change" | b"del" | b"delete") {
@@ -7149,9 +7574,16 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b"dev" if k + 1 < rest.len() => { dev = Some(rest[k + 1]); k += 2; }
                         b"root" => { parent = 0xFFFF_FFFF; k += 1; }
                         b"ingress" => {
-                            parent = 0xFFFF_FFF1;
-                            if is_qdisc && kind.is_none() {
-                                kind = Some(b"ingress");
+                            if is_qdisc {
+                                parent = 0xFFFF_FFF1;
+                                if handle == 0 {
+                                    handle = 0xFFFF_0000;
+                                }
+                                if kind.is_none() {
+                                    kind = Some(b"ingress");
+                                }
+                            } else {
+                                parent = 0xFFFF_FFF2;
                             }
                             k += 1;
                         }
@@ -7160,9 +7592,14 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             k += 1;
                         }
                         b"clsact" => {
-                            parent = 0xFFFF_FFF2;
-                            if is_qdisc && kind.is_none() {
-                                kind = Some(b"clsact");
+                            parent = 0xFFFF_FFF1;
+                            if is_qdisc {
+                                if handle == 0 {
+                                    handle = 0xFFFF_0000;
+                                }
+                                if kind.is_none() {
+                                    kind = Some(b"clsact");
+                                }
                             }
                             k += 1;
                         }
@@ -7231,7 +7668,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             b"matchall" => {
                                 let opts_nest = b.start_nested(2); // TCA_OPTIONS
                                 if let Some(act_pos) = kind_args.iter().position(|&t| t == b"action") {
-                                    tc_encode_actions(&mut b, 3 /* TCA_MATCHALL_ACT */, &kind_args[act_pos..]);
+                                    tc_encode_actions(&mut b, 2 /* TCA_MATCHALL_ACT */, &kind_args[act_pos..]);
                                 }
                                 b.end_nested(opts_nest);
                             }
@@ -7260,7 +7697,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 sel.extend_from_slice(&0i32.to_ne_bytes());
                                 b.push_attr(5 /* TCA_U32_SEL */, &sel);
                                 if let Some(ap) = act_pos {
-                                    tc_encode_actions(&mut b, 6 /* TCA_U32_ACT */, &kind_args[ap..]);
+                                    tc_encode_actions(&mut b, 7 /* TCA_U32_ACT */, &kind_args[ap..]);
                                 }
                                 b.end_nested(opts_nest);
                             }
@@ -7382,7 +7819,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     show_parent = parse_tc_handle(rest[k + 1]).unwrap_or(0);
                     k += 2;
                 } else if rest[k] == b"ingress" {
-                    show_parent = 0xFFFF_FFF1;
+                    show_parent = 0xFFFF_FFF2;
                     k += 1;
                 } else if rest[k] == b"egress" {
                     show_parent = 0xFFFF_FFF3;
@@ -7477,7 +7914,7 @@ fn run_tc_cmd(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = write!(out, " dev {}", String::from_utf8_lossy(&dn));
                     }
                     if is_filter {
-                        if it.parent == 0xFFFF_FFF1 {
+                        if it.parent == 0xFFFF_FFF1 || it.parent == 0xFFFF_FFF2 {
                             out.push_str(" ingress");
                         } else if it.parent == 0xFFFF_FFF3 {
                             out.push_str(" egress");
@@ -10219,5 +10656,141 @@ mod tests {
         assert_eq!((o2, v2, m2), (0, 0x0400_0000, 0xF0FF_FFFF));
         let (o3, v3, m3) = tc_pack_pedit_key(1, 0x80, 6, 0xF3, 0).unwrap();
         assert_eq!((o3, v3, m3), (4, 0x0000_8000, 0xFFFF_7FFF));
+    }
+
+    #[test]
+    fn test_ip_bareudp_xfrm_json_and_tc_actions_batch() {
+        // 1. BareUDP add request + JSON/text dump
+        let mut sys = MockSys::default();
+        sys.ifaces.push(IfaceInfo {
+            name: b"lo".to_vec(),
+            index: 1,
+            flags: 1,
+            mtu: 65536,
+            hwaddr: [0; 6],
+            ..Default::default()
+        });
+        sys.netlink_replies.push(Vec::new());
+        let rc = run_ip(
+            b"ip",
+            &[
+                b"link", b"add", b"dev", b"bare1", b"type", b"bareudp",
+                b"dstport", b"6635", b"ethertype", b"ipv4", b"srcportmin", b"49152", b"multiproto",
+            ],
+            &mut sys,
+        );
+        assert_eq!(rc, 0);
+
+        // XFRM add with missing dev returns error
+        assert_ne!(
+            run_ip(b"ip", &[b"link", b"add", b"dev", b"xf1", b"type", b"xfrm", b"dev", b"no0", b"if_id", b"0xf"], &mut sys),
+            0
+        );
+        assert!(!sys.stderr.is_empty());
+        sys.stderr.clear();
+
+        // JSON -j -d dump for bareudp + xfrm
+        let mut b1 = NlBuilder::new(RTM_NEWLINK, NLM_F_MULTI, 1);
+        b1.push_u8(AF_UNSPEC); b1.push_u8(0); b1.push_u16(1); b1.push_i32(10); b1.push_u32(1); b1.push_u32(0);
+        b1.push_attr_str(3, b"bare1");
+        let li1 = b1.start_nested(18);
+        b1.push_attr_str(1, b"bareudp");
+        let ld1 = b1.start_nested(2);
+        b1.push_attr(1, &6635u16.to_be_bytes());
+        b1.push_attr(2, &0x0800u16.to_be_bytes());
+        b1.push_attr_u16(3, 49152);
+        b1.push_attr(4, &[]);
+        b1.end_nested(ld1);
+        b1.end_nested(li1);
+        let mut r1 = b1.finish();
+
+        let mut b2 = NlBuilder::new(RTM_NEWLINK, NLM_F_MULTI, 1);
+        b2.push_u8(AF_UNSPEC); b2.push_u8(0); b2.push_u16(1); b2.push_i32(11); b2.push_u32(1); b2.push_u32(0);
+        b2.push_attr_str(3, b"xfrm1");
+        let li2 = b2.start_nested(18);
+        b2.push_attr_str(1, b"xfrm");
+        let ld2 = b2.start_nested(2);
+        b2.push_attr_u32(1, 1);
+        b2.push_attr_u32(2, 0xf);
+        b2.end_nested(ld2);
+        b2.end_nested(li2);
+        r1.extend_from_slice(&b2.finish());
+        r1.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(r1);
+        sys.stdout.clear();
+        assert_eq!(run_ip(b"ip", &[b"-j", b"-d", b"link", b"show"], &mut sys), 0);
+        let jout = String::from_utf8_lossy(&sys.stdout);
+        assert!(jout.contains("\"info_kind\":\"bareudp\""), "jout={jout}");
+        assert!(jout.contains("\"dstport\":6635"), "jout={jout}");
+        assert!(jout.contains("\"ethertype\":\"ip\""), "jout={jout}");
+        assert!(jout.contains("\"srcportmin\":49152"), "jout={jout}");
+        assert!(jout.contains("\"multiproto\":true"), "jout={jout}");
+        assert!(jout.contains("\"info_kind\":\"xfrm\""), "jout={jout}");
+        assert!(jout.contains("\"if_id\":\"0xf\""), "jout={jout}");
+
+        // 2. tc clsact + ingress handles/parents + tc -b batch with continuations, comments, and error exit
+        assert_eq!(parse_tc_handle(b"clsact"), Some(0xFFFF_FFF1));
+        sys.netlink_replies.push(Vec::new());
+        assert_eq!(run_tc(b"tc", &[b"qdisc", b"add", b"dev", b"lo", b"clsact"], &mut sys), 0);
+
+        let batch_data = b"# comment\n\
+            filt add dev lo ingress \\\n\
+            pref 1000 matchall action pass\n\
+            filt add dev lo ingress pref 1000 matchall action pass\n";
+        sys.files.insert(b"/tmp/tc.batch".to_vec(), batch_data.to_vec());
+        sys.netlink_replies.push(Vec::new());
+        // Simulate EEXIST (-17) NLMSG_ERROR on second line
+        let mut err_nl = Vec::new();
+        err_nl.extend_from_slice(&36u32.to_ne_bytes());
+        err_nl.extend_from_slice(&NLMSG_ERROR.to_ne_bytes());
+        err_nl.extend_from_slice(&0u16.to_ne_bytes());
+        err_nl.extend_from_slice(&1u32.to_ne_bytes());
+        err_nl.extend_from_slice(&0u32.to_ne_bytes());
+        err_nl.extend_from_slice(&(-17i32).to_ne_bytes());
+        err_nl.resize(36, 0);
+        sys.netlink_replies.push(err_nl);
+        sys.stderr.clear();
+        assert_eq!(run_tc(b"tc", &[b"-b", b"/tmp/tc.batch"], &mut sys), 1);
+        let berr = String::from_utf8_lossy(&sys.stderr);
+        assert!(berr.contains("Command failed /tmp/tc.batch:4"), "berr={berr}");
+
+        // 3. tc filter mpls / vlan / pedit ex munge encode + decode + tc action show dump
+        let mut enc_b = NlBuilder::new(RTM_NEWFILTER, 0, 1);
+        enc_b.push_u8(AF_UNSPEC); enc_b.push_u8(0); enc_b.push_u16(0);
+        enc_b.push_i32(1); enc_b.push_u32(0); enc_b.push_u32(0xFFFF_FFF2); enc_b.push_u32(0);
+        enc_b.push_attr_str(1, b"matchall");
+        let onest = enc_b.start_nested(2);
+        tc_encode_actions(
+            &mut enc_b,
+            2,
+            &[
+                b"action", b"mpls", b"push", b"protocol", b"mpls_uc", b"label", b"20", b"tc", b"3", b"bos", b"1", b"ttl", b"64",
+                b"action", b"vlan", b"push", b"id", b"5", b"protocol", b"802.1ad", b"priority", b"2",
+                b"action", b"pedit", b"ex", b"munge", b"ip", b"ttl", b"decrement", b"pipe",
+            ],
+        );
+        enc_b.end_nested(onest);
+        let mut f_reply = enc_b.finish();
+        f_reply.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(f_reply);
+        sys.stdout.clear();
+        assert_eq!(run_tc(b"tc", &[b"filter", b"show", b"dev", b"lo", b"ingress"], &mut sys), 0);
+        let fout = String::from_utf8_lossy(&sys.stdout);
+        assert!(fout.contains("mpls  push protocol mpls_uc label 20 tc 3 bos 1 ttl 64 pipe"), "fout={fout}");
+        assert!(fout.contains("vlan  push id 5 protocol 802.1ad priority 2 pipe"), "fout={fout}");
+        assert!(fout.contains("pedit action pipe keys 1"), "fout={fout}");
+        assert!(fout.contains("at ipv4+8: add ff000000 mask 00ffffff"), "fout={fout}");
+
+        // tc action show dump via RTM_GETACTION
+        let mut act_rep = NlBuilder::new(RTM_NEWACTION, NLM_F_MULTI, 1);
+        act_rep.push_u8(AF_UNSPEC); act_rep.push_u8(0); act_rep.push_u16(0);
+        tc_encode_actions(&mut act_rep, 1, &[b"action", b"mpls", b"dec_ttl"]);
+        let mut ar = act_rep.finish();
+        ar.extend_from_slice(&make_nlmsg_done());
+        sys.netlink_replies.push(ar);
+        sys.stdout.clear();
+        assert_eq!(run_tc(b"tc", &[b"action", b"show", b"action", b"mpls"], &mut sys), 0);
+        let aout = String::from_utf8_lossy(&sys.stdout);
+        assert!(aout.contains("mpls  dec_ttl pipe"), "aout={aout}");
     }
 }

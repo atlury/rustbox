@@ -96,8 +96,8 @@ struct CtNode {
     dad_or_len: u16,
 }
 
-const fn build_crc32_tables() -> [[u32; 256]; 4] {
-    let mut tables = [[0u32; 256]; 4];
+const fn build_crc32_tables() -> [[u32; 256]; 8] {
+    let mut tables = [[0u32; 256]; 8];
     let mut i = 0usize;
     while i < 256 {
         let mut c = i as u32;
@@ -114,7 +114,7 @@ const fn build_crc32_tables() -> [[u32; 256]; 4] {
         i += 1;
     }
     let mut t = 1usize;
-    while t < 4 {
+    while t < 8 {
         let mut j = 0usize;
         while j < 256 {
             let prev = tables[t - 1][j];
@@ -126,18 +126,109 @@ const fn build_crc32_tables() -> [[u32; 256]; 4] {
     tables
 }
 
-const CRC32_TABLES: [[u32; 256]; 4] = build_crc32_tables();
+const fn gf2_apply_mat(mat: &[u32; 32], mut vec: u32) -> u32 {
+    let mut sum = 0u32;
+    let mut bit = 0usize;
+    while vec != 0 {
+        if (vec & 1) != 0 {
+            sum ^= mat[bit];
+        }
+        vec >>= 1;
+        bit += 1;
+    }
+    sum
+}
+
+const fn gf2_square_mat(mat: [u32; 32]) -> [u32; 32] {
+    let mut out = [0u32; 32];
+    let mut i = 0usize;
+    while i < 32 {
+        out[i] = gf2_apply_mat(&mat, mat[i]);
+        i += 1;
+    }
+    out
+}
+
+const fn build_crc32_zero_4096() -> [[u32; 256]; 4] {
+    let base_t0 = CRC32_TABLES[0];
+    let mut m = [0u32; 32];
+    let mut j = 0usize;
+    while j < 32 {
+        let v = 1u32 << j;
+        m[j] = (v >> 8) ^ base_t0[(v & 0xFF) as usize];
+        j += 1;
+    }
+    // 2^12 = 4096 zero bytes
+    let mut p = 0usize;
+    while p < 12 {
+        m = gf2_square_mat(m);
+        p += 1;
+    }
+    let mut tbl = [[0u32; 256]; 4];
+    let mut k = 0usize;
+    while k < 4 {
+        let shift = k * 8;
+        let mut b = 0usize;
+        while b < 256 {
+            tbl[k][b] = gf2_apply_mat(&m, (b as u32) << shift);
+            b += 1;
+        }
+        k += 1;
+    }
+    tbl
+}
+
+const CRC32_TABLES: [[u32; 256]; 8] = build_crc32_tables();
+const CRC32_ZERO_4096: [[u32; 256]; 4] = build_crc32_zero_4096();
+
+#[inline]
+fn is_all_zero_4096(block: &[u8]) -> bool {
+    let mut acc = 0u64;
+    for c in block.chunks_exact(8) {
+        acc |= u64::from_ne_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+    }
+    acc == 0
+}
 
 fn crc32_fast_update(mut crc: u32, data: &[u8]) -> u32 {
     crc = !crc;
     let mut i = 0usize;
-    while i + 4 <= data.len() {
-        let c = crc ^ u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
-        crc = CRC32_TABLES[3][(c & 0xFF) as usize]
-            ^ CRC32_TABLES[2][((c >> 8) & 0xFF) as usize]
-            ^ CRC32_TABLES[1][((c >> 16) & 0xFF) as usize]
-            ^ CRC32_TABLES[0][((c >> 24) & 0xFF) as usize];
-        i += 4;
+    while i + 4096 <= data.len() {
+        if is_all_zero_4096(&data[i..i + 4096]) {
+            crc = CRC32_ZERO_4096[0][(crc & 0xFF) as usize]
+                ^ CRC32_ZERO_4096[1][((crc >> 8) & 0xFF) as usize]
+                ^ CRC32_ZERO_4096[2][((crc >> 16) & 0xFF) as usize]
+                ^ CRC32_ZERO_4096[3][((crc >> 24) & 0xFF) as usize];
+            i += 4096;
+            continue;
+        }
+        let blk_end = i + 4096;
+        while i + 8 <= blk_end {
+            let lo = crc ^ u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+            let hi = u32::from_le_bytes([data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
+            crc = CRC32_TABLES[7][(lo & 0xFF) as usize]
+                ^ CRC32_TABLES[6][((lo >> 8) & 0xFF) as usize]
+                ^ CRC32_TABLES[5][((lo >> 16) & 0xFF) as usize]
+                ^ CRC32_TABLES[4][((lo >> 24) & 0xFF) as usize]
+                ^ CRC32_TABLES[3][(hi & 0xFF) as usize]
+                ^ CRC32_TABLES[2][((hi >> 8) & 0xFF) as usize]
+                ^ CRC32_TABLES[1][((hi >> 16) & 0xFF) as usize]
+                ^ CRC32_TABLES[0][((hi >> 24) & 0xFF) as usize];
+            i += 8;
+        }
+    }
+    while i + 8 <= data.len() {
+        let lo = crc ^ u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+        let hi = u32::from_le_bytes([data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
+        crc = CRC32_TABLES[7][(lo & 0xFF) as usize]
+            ^ CRC32_TABLES[6][((lo >> 8) & 0xFF) as usize]
+            ^ CRC32_TABLES[5][((lo >> 16) & 0xFF) as usize]
+            ^ CRC32_TABLES[4][((lo >> 24) & 0xFF) as usize]
+            ^ CRC32_TABLES[3][(hi & 0xFF) as usize]
+            ^ CRC32_TABLES[2][((hi >> 8) & 0xFF) as usize]
+            ^ CRC32_TABLES[1][((hi >> 16) & 0xFF) as usize]
+            ^ CRC32_TABLES[0][((hi >> 24) & 0xFF) as usize];
+        i += 8;
     }
     while i < data.len() {
         crc = (crc >> 8) ^ CRC32_TABLES[0][((crc ^ (data[i] as u32)) & 0xFF) as usize];
@@ -169,6 +260,7 @@ struct GzipDeflater {
     window: Vec<u8>,
     prev: Vec<u16>,
     head: Vec<u16>,
+    idle_slides: u8,
     block_start: isize,
     ins_h: usize,
     prev_length: usize,
@@ -227,6 +319,7 @@ impl GzipDeflater {
             window: vec![0u8; WINDOW_SIZE],
             prev: vec![0u16; WSIZE],
             head: vec![0u16; HASH_SIZE],
+            idle_slides: 2,
             block_start: 0,
             ins_h: 0,
             prev_length: MIN_MATCH - 1,
@@ -1004,6 +1097,7 @@ impl GzipDeflater {
 
     #[inline]
     fn insert_string(&mut self, s: usize) -> usize {
+        self.idle_slides = 0;
         self.update_hash(self.window[s + MIN_MATCH - 1]);
         let match_head = self.head[self.ins_h];
         self.prev[s & WMASK] = match_head;
@@ -1044,13 +1138,21 @@ impl GzipDeflater {
             }
             self.block_start -= WSIZE as isize;
 
-            for m in self.head.iter_mut() {
-                let v = *m as usize;
-                *m = if v >= WSIZE { (v - WSIZE) as u16 } else { NIL };
-            }
-            for m in self.prev.iter_mut() {
-                let v = *m as usize;
-                *m = if v >= WSIZE { (v - WSIZE) as u16 } else { NIL };
+            if self.idle_slides < 2 {
+                let ws = WSIZE as u16;
+                for c in self.head.chunks_exact_mut(4) {
+                    c[0] = c[0].saturating_sub(ws);
+                    c[1] = c[1].saturating_sub(ws);
+                    c[2] = c[2].saturating_sub(ws);
+                    c[3] = c[3].saturating_sub(ws);
+                }
+                for c in self.prev.chunks_exact_mut(4) {
+                    c[0] = c[0].saturating_sub(ws);
+                    c[1] = c[1].saturating_sub(ws);
+                    c[2] = c[2].saturating_sub(ws);
+                    c[3] = c[3].saturating_sub(ws);
+                }
+                self.idle_slides += 1;
             }
             more += WSIZE;
         }
@@ -1115,26 +1217,14 @@ impl GzipDeflater {
             {
                 let mut len = 2usize;
                 while len + 8 <= MAX_MATCH {
-                    let a = u64::from_ne_bytes([
-                        self.window[scan_base + len],
-                        self.window[scan_base + len + 1],
-                        self.window[scan_base + len + 2],
-                        self.window[scan_base + len + 3],
-                        self.window[scan_base + len + 4],
-                        self.window[scan_base + len + 5],
-                        self.window[scan_base + len + 6],
-                        self.window[scan_base + len + 7],
-                    ]);
-                    let b = u64::from_ne_bytes([
-                        self.window[cur_match + len],
-                        self.window[cur_match + len + 1],
-                        self.window[cur_match + len + 2],
-                        self.window[cur_match + len + 3],
-                        self.window[cur_match + len + 4],
-                        self.window[cur_match + len + 5],
-                        self.window[cur_match + len + 6],
-                        self.window[cur_match + len + 7],
-                    ]);
+                    let s_slice: [u8; 8] = self.window[scan_base + len..scan_base + len + 8]
+                        .try_into()
+                        .unwrap();
+                    let m_slice: [u8; 8] = self.window[cur_match + len..cur_match + len + 8]
+                        .try_into()
+                        .unwrap();
+                    let a = u64::from_ne_bytes(s_slice);
+                    let b = u64::from_ne_bytes(m_slice);
                     let diff = a ^ b;
                     if diff != 0 {
                         let extra = if cfg!(target_endian = "little") {
@@ -1173,6 +1263,17 @@ impl GzipDeflater {
         best_len
     }
 
+    #[inline]
+    fn match_rle_258(&self, s: usize, b: u8) -> bool {
+        let pat = u64::from_ne_bytes([b; 8]);
+        for c in self.window[s..s + 256].chunks_exact(8) {
+            if u64::from_ne_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) != pat {
+                return false;
+            }
+        }
+        self.window[s + 256] == b && self.window[s + 257] == b
+    }
+
     fn deflate_fast(
         &mut self,
         read_chunk: &mut dyn FnMut(&mut [u8]) -> Result<usize, i32>,
@@ -1181,6 +1282,40 @@ impl GzipDeflater {
         let mut match_length = 0usize;
         self.prev_length = MIN_MATCH - 1;
         while self.lookahead != 0 {
+            if !self.rsync
+                && self.strstart > 0
+                && self.lookahead >= MAX_MATCH + 2
+                && self.strstart <= WINDOW_SIZE - MIN_LOOKAHEAD
+            {
+                let rle_b = self.window[self.strstart - 1];
+                if self.match_rle_258(self.strstart, rle_b) {
+                    loop {
+                        let flush = self.ct_tally(1, MAX_MATCH - MIN_MATCH);
+                        self.lookahead -= MAX_MATCH;
+                        self.strstart += MAX_MATCH;
+                        if flush {
+                            self.flush_block(false, false, write_chunk)?;
+                            self.block_start = self.strstart as isize;
+                        }
+                        while self.lookahead < MIN_LOOKAHEAD && !self.eofile {
+                            self.fill_window(read_chunk)?;
+                        }
+                        if !(self.lookahead >= MAX_MATCH + 2
+                            && self.strstart <= WINDOW_SIZE - MIN_LOOKAHEAD
+                            && self.match_rle_258(self.strstart, rle_b))
+                        {
+                            break;
+                        }
+                    }
+                    self.ins_h = self.window[self.strstart] as usize;
+                    let b1 = self.window[self.strstart + 1];
+                    self.update_hash(b1);
+                    match_length = 0;
+                    if self.lookahead == 0 {
+                        break;
+                    }
+                }
+            }
             let hash_head = self.insert_string(self.strstart);
             if hash_head != NIL as usize
                 && self.strstart - hash_head <= MAX_DIST
@@ -5569,10 +5704,33 @@ mod tests {
         assert_eq!(run_gunzip(b"gunzip", &[], &mut sys), 1);
 
         let mut sys2 = MockSys::default();
-        sys2.stdin = gz_a;
-        sys2.files.insert(b"b.gz".to_vec(), gz_b);
+        sys2.stdin = gz_a.clone();
+        sys2.files.insert(b"b.gz".to_vec(), gz_b.clone());
         sys2.stdout_err = Some(32);
         assert_eq!(run_zgrep(b"zgrep", &[b"a"], &mut sys2), 2);
+
+        for (name, args, runner) in [
+            (b"gunzip".as_slice(), [].as_slice(), run_gunzip as fn(&[u8], &[&[u8]], &mut dyn Sys) -> i32),
+            (b"gunzip".as_slice(), [b"-q".as_slice()].as_slice(), run_gunzip),
+            (b"gzip".as_slice(), [b"-d".as_slice()].as_slice(), run_gzip),
+            (b"gzip".as_slice(), [b"-dq".as_slice()].as_slice(), run_gzip),
+            (b"zcat".as_slice(), [].as_slice(), run_zcat),
+            (b"zcmp".as_slice(), [b"-".as_slice(), b"b.gz".as_slice()].as_slice(), run_zcmp),
+            (b"zdiff".as_slice(), [b"-".as_slice(), b"b.gz".as_slice()].as_slice(), run_zdiff),
+            (b"zgrep".as_slice(), [b"a".as_slice()].as_slice(), run_zgrep),
+        ] {
+            let mut s = MockSys::default();
+            s.stdin = gz_a.clone();
+            s.files.insert(b"b.gz".to_vec(), gz_b.clone());
+            s.stdout_err = Some(32);
+            let rc = runner(name, args, &mut s);
+            assert!(
+                rc > 0 && rc < 128,
+                "cmd={:?} args={:?} rc={rc}",
+                core::str::from_utf8(name),
+                args.iter().map(|a| core::str::from_utf8(a).unwrap_or("")).collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]
@@ -5631,5 +5789,59 @@ mod tests {
         let out_s = core::str::from_utf8(&sys.stdout).unwrap();
         assert!(out_s.contains(" 4294967296 "), "output was: {out_s}");
         assert!(out_s.ends_with(" big\n"), "output was: {out_s}");
+
+        // Exercise real level-1 compression + gzip -l on 16 MiB sparse zero stream (no huge Vec allocation)
+        let target_len: u64 = 16 * 1024 * 1024;
+        let mut rem = target_len;
+        let mut comp_out = Vec::new();
+        let (tot_in, tot_out, _hdr) = gzip_compress_rw(
+            1,
+            0,
+            Some(b"big"),
+            false,
+            &mut |dst| {
+                let n = (rem.min(dst.len() as u64)) as usize;
+                dst[..n].fill(0);
+                rem -= n as u64;
+                Ok(n)
+            },
+            &mut |chunk| {
+                comp_out.extend_from_slice(chunk);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(tot_in, target_len);
+        assert_eq!(tot_out as usize, comp_out.len());
+
+        let mut list_sys = MockSys::default();
+        list_sys.files.insert(b"big.gz".to_vec(), comp_out);
+        assert_eq!(run_gzip(b"gzip", &[b"-l", b"big.gz"], &mut list_sys), 0);
+        let list_s = core::str::from_utf8(&list_sys.stdout).unwrap();
+        assert!(list_s.contains(" 16777216 "), "list_s={list_s}");
+        assert!(list_s.ends_with(" big\n"), "list_s={list_s}");
+
+        // Verify 4096-byte zero CRC32 step matches byte-by-byte CRC32 for arbitrary seeds
+        for &seed in &[0u32, 1, 0x1234_5678, 0xDEAD_BEEF, u32::MAX] {
+            let zeros = [0u8; 4096];
+            let expected = {
+                let mut c = !seed;
+                for &b in &zeros {
+                    c = (c >> 8) ^ CRC32_TABLES[0][((c ^ (b as u32)) & 0xFF) as usize];
+                }
+                !c
+            };
+            assert_eq!(crc32_fast_update(seed, &zeros), expected);
+        }
+
+        // Verify level-1 RLE path round-trips zeros + mixed trailer + zeros with exact CRC
+        let mut mixed = vec![0u8; 100_000];
+        mixed.extend_from_slice(b"middle-non-zero-payload-1234567890");
+        mixed.extend(core::iter::repeat_n(0u8, 100_000));
+        let gz1 = gzip_compress_bytes(&mixed, 1);
+        let mut dec_sys = MockSys::default();
+        dec_sys.files.insert(b"mix.gz".to_vec(), gz1);
+        assert_eq!(run_gzip(b"gzip", &[b"-dc", b"mix.gz"], &mut dec_sys), 0);
+        assert_eq!(dec_sys.stdout, mixed);
     }
 }

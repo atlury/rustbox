@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::append_strerror;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
+use rustbox_core::mcel::decode_utf8_char;
 use rustbox_core::text_diff::sed_step_match;
 use rustbox_sys::Sys;
 
@@ -109,6 +112,7 @@ mod sed_regex {
         pub posix: bool,
         pub icase: bool,
         pub multiline: bool,
+        pub delim: u8,
     }
 
     #[derive(Clone, Debug)]
@@ -153,14 +157,55 @@ mod sed_regex {
         num_groups: usize,
         ignore_case: bool,
         multiline: bool,
+        delim: u8,
         literal_fast: Option<Vec<u8>>,
         anchored_start: bool,
+        first_matcher: Option<CharMatcher>,
+        required_bytes: Vec<u8>,
     }
 
-    #[derive(Clone, PartialEq, Eq)]
+    fn collect_first_matcher(branches: &[Vec<Node>]) -> Option<CharMatcher> {
+        if branches.len() != 1 {
+            return None;
+        }
+        match branches[0].first() {
+            Some(Node::Match(cm)) => Some(cm.clone()),
+            Some(Node::Repeat { atom, min, .. }) if *min >= 1 => match atom.as_ref() {
+                Node::Match(cm) => Some(cm.clone()),
+                Node::Group { branches: inner, .. } => collect_first_matcher(inner),
+                _ => None,
+            },
+            Some(Node::Group { branches: inner, .. }) => collect_first_matcher(inner),
+            _ => None,
+        }
+    }
+
+    fn collect_required_bytes_seq(nodes: &[Node], out: &mut Vec<u8>) {
+        for n in nodes {
+            if out.len() >= 4 {
+                return;
+            }
+            match n {
+                Node::Match(CharMatcher::Literal(c)) => {
+                    if !out.contains(c) {
+                        out.push(*c);
+                    }
+                }
+                Node::Repeat { atom, min, .. } if *min >= 1 => {
+                    collect_required_bytes_seq(core::slice::from_ref(atom.as_ref()), out);
+                }
+                Node::Group { branches, .. } if branches.len() == 1 => {
+                    collect_required_bytes_seq(&branches[0], out);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
     struct MatchState {
         pos: usize,
-        caps: Vec<Option<(usize, usize)>>,
+        caps: [Option<(usize, usize)>; 9],
     }
 
     #[inline]
@@ -213,6 +258,7 @@ mod sed_regex {
         pat: &[u8],
         start: usize,
         ignore_case: bool,
+        multiline: bool,
     ) -> Result<(CharMatcher, usize), &'static [u8]> {
         let n = pat.len();
         let mut i = start;
@@ -238,6 +284,9 @@ mod sed_regex {
                             set_bitmap(&mut bitmap, up_b);
                         }
                     }
+                }
+                if multiline && negated {
+                    set_bitmap(&mut bitmap, b'\n');
                 }
                 return Ok((CharMatcher::Class { negated, bitmap }, i + 1));
             }
@@ -370,7 +419,7 @@ mod sed_regex {
         fn parse_seq(&mut self, in_group: bool) -> Result<Vec<Node>, &'static [u8]> {
             let mut nodes = Vec::new();
             let is_ere = self.opts.extended;
-            let dot_newline = self.opts.multiline;
+            let dot_newline = !self.opts.multiline;
 
             while self.pos < self.pat.len() {
                 if is_ere {
@@ -396,8 +445,12 @@ mod sed_regex {
 
                 let mut is_anchor = false;
                 let atom = if self.pat[self.pos] == b'[' {
-                    let (m, next_pos) =
-                        parse_bracket(self.pat, self.pos + 1, self.opts.icase)?;
+                    let (m, next_pos) = parse_bracket(
+                        self.pat,
+                        self.pos + 1,
+                        self.opts.icase,
+                        self.opts.multiline,
+                    )?;
                     self.pos = next_pos;
                     Node::Match(m)
                 } else if self.pat[self.pos] == b'.' {
@@ -688,13 +741,21 @@ mod sed_regex {
             && branches
                 .iter()
                 .all(|b| matches!(b.first(), Some(Node::AnchorStart)));
+        let first_matcher = collect_first_matcher(&branches);
+        let mut required_bytes = Vec::new();
+        if !opts.icase && branches.len() == 1 {
+            collect_required_bytes_seq(&branches[0], &mut required_bytes);
+        }
         Ok(SedRegex {
             branches,
             num_groups: parser.next_group,
             ignore_case: opts.icase,
             multiline: opts.multiline,
+            delim: opts.delim,
             literal_fast,
             anchored_start,
+            first_matcher,
+            required_bytes,
         })
     }
 
@@ -705,44 +766,24 @@ mod sed_regex {
         }
     }
 
-    fn match_seq_states(
-        nodes: &[Node],
-        hay: &[u8],
-        init: MatchState,
-        newline_anchor: bool,
-        ignore_case: bool,
-    ) -> Vec<MatchState> {
-        let mut states = vec![init];
-        for node in nodes {
-            let mut next = Vec::new();
-            for st in states {
-                match_node_states(node, hay, st, newline_anchor, ignore_case, &mut next);
-            }
-            if next.is_empty() {
-                return next;
-            }
-            states = next;
-        }
-        states
-    }
-
-    fn match_node_states(
+    fn eval_atom_states(
         node: &Node,
         hay: &[u8],
         st: MatchState,
         newline_anchor: bool,
+        delim: u8,
         ignore_case: bool,
         out: &mut Vec<MatchState>,
     ) {
         let pos = st.pos;
         match node {
             Node::AnchorStart => {
-                if pos == 0 || (newline_anchor && hay[pos - 1] == b'\n') {
+                if pos == 0 || (newline_anchor && hay[pos - 1] == delim) {
                     push_unique_state(out, st);
                 }
             }
             Node::AnchorEnd => {
-                if pos == hay.len() || (newline_anchor && hay[pos] == b'\n') {
+                if pos == hay.len() || (newline_anchor && hay[pos] == delim) {
                     push_unique_state(out, st);
                 }
             }
@@ -777,9 +818,19 @@ mod sed_regex {
             Node::Group { id, branches } => {
                 let gid = *id;
                 for br in branches {
-                    for mut ns in
-                        match_seq_states(br, hay, st.clone(), newline_anchor, ignore_case)
-                    {
+                    let mut cur = vec![st];
+                    for n in br {
+                        let mut next = Vec::new();
+                        for cst in cur {
+                            eval_atom_states(n, hay, cst, newline_anchor, delim, ignore_case, &mut next);
+                        }
+                        if next.is_empty() {
+                            cur = next;
+                            break;
+                        }
+                        cur = next;
+                    }
+                    for mut ns in cur {
                         if gid >= 1 && gid <= ns.caps.len() {
                             ns.caps[gid - 1] = Some((pos, ns.pos));
                         }
@@ -819,22 +870,21 @@ mod sed_regex {
                         }
                     }
                     let mut next = Vec::new();
-                    for cst in &cur {
-                        match_node_states(
-                            atom,
-                            hay,
-                            cst.clone(),
-                            newline_anchor,
-                            ignore_case,
-                            &mut next,
-                        );
+                    for &cst in &cur {
+                        eval_atom_states(atom, hay, cst, newline_anchor, delim, ignore_case, &mut next);
                     }
-                    if next.is_empty() || next == cur {
+                    if next.is_empty() {
                         break;
                     }
                     step += 1;
                     if step >= *min {
                         layers.push(next.clone());
+                    }
+                    if next == cur {
+                        if step < *min {
+                            layers.push(next);
+                        }
+                        break;
                     }
                     cur = next;
                 }
@@ -847,28 +897,402 @@ mod sed_regex {
         }
     }
 
+    enum Cont<'a> {
+        Done,
+        CloseGroup {
+            gid: usize,
+            group_start: usize,
+            prev_cap: Option<(usize, usize)>,
+            after_nodes: &'a [Node],
+            after_idx: usize,
+            prev: &'a Cont<'a>,
+        },
+    }
+
+    #[inline]
+    fn cont_is_done(nodes: &[Node], idx: usize, mut cont: &Cont<'_>) -> bool {
+        if idx < nodes.len() {
+            return false;
+        }
+        loop {
+            match cont {
+                Cont::Done => return true,
+                Cont::CloseGroup { after_nodes, after_idx, prev, .. } => {
+                    if *after_idx < after_nodes.len() {
+                        return false;
+                    }
+                    cont = prev;
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dfs_seq(
+        nodes: &[Node],
+        mut idx: usize,
+        hay: &[u8],
+        mut pos: usize,
+        caps: &mut [Option<(usize, usize)>; 9],
+        cont: &Cont<'_>,
+        newline_anchor: bool,
+        delim: u8,
+        ignore_case: bool,
+        best: &mut Option<MatchState>,
+    ) {
+        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+            return;
+        }
+        while idx >= nodes.len() {
+            match cont {
+                Cont::Done => {
+                    if best.is_none_or(|b| pos > b.pos) {
+                        *best = Some(MatchState { pos, caps: *caps });
+                    }
+                    return;
+                }
+                Cont::CloseGroup {
+                    gid,
+                    group_start,
+                    prev_cap,
+                    after_nodes,
+                    after_idx,
+                    prev,
+                } => {
+                    if *gid >= 1 && *gid <= caps.len() {
+                        caps[*gid - 1] = Some((*group_start, pos));
+                    }
+                    dfs_seq(
+                        after_nodes,
+                        *after_idx,
+                        hay,
+                        pos,
+                        caps,
+                        prev,
+                        newline_anchor,
+                        delim,
+                        ignore_case,
+                        best,
+                    );
+                    if *gid >= 1 && *gid <= caps.len() {
+                        caps[*gid - 1] = *prev_cap;
+                    }
+                    return;
+                }
+            }
+        }
+
+        loop {
+            if idx >= nodes.len() {
+                dfs_seq(nodes, idx, hay, pos, caps, cont, newline_anchor, delim, ignore_case, best);
+                return;
+            }
+            match &nodes[idx] {
+                Node::AnchorStart => {
+                    if pos == 0 || (newline_anchor && hay[pos - 1] == delim) {
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::AnchorEnd => {
+                    if pos == hay.len() || (newline_anchor && hay[pos] == delim) {
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::WordBoundary { want_boundary } => {
+                    let left = pos > 0 && is_word_byte(hay[pos - 1]);
+                    let right = pos < hay.len() && is_word_byte(hay[pos]);
+                    if (left != right) == *want_boundary {
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::WordStart => {
+                    let left = pos > 0 && is_word_byte(hay[pos - 1]);
+                    let right = pos < hay.len() && is_word_byte(hay[pos]);
+                    if !left && right {
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::WordEnd => {
+                    let left = pos > 0 && is_word_byte(hay[pos - 1]);
+                    let right = pos < hay.len() && is_word_byte(hay[pos]);
+                    if left && !right {
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::Match(cm) => {
+                    if pos < hay.len() && cm.matches(hay[pos]) {
+                        pos += 1;
+                        idx += 1;
+                    } else {
+                        return;
+                    }
+                }
+                Node::Backref(gid) => {
+                    if *gid >= 1 && *gid <= caps.len() {
+                        if let Some((s, e)) = caps[*gid - 1] {
+                            let sub = &hay[s..e];
+                            let ok = if ignore_case {
+                                hay.len() - pos >= sub.len()
+                                    && hay[pos..pos + sub.len()].eq_ignore_ascii_case(sub)
+                            } else {
+                                hay[pos..].starts_with(sub)
+                            };
+                            if ok {
+                                pos += sub.len();
+                                idx += 1;
+                                continue;
+                            }
+                        }
+                    }
+                    return;
+                }
+                Node::Group { id, branches } => {
+                    let gid = *id;
+                    let prev_cap = if gid >= 1 && gid <= caps.len() {
+                        caps[gid - 1]
+                    } else {
+                        None
+                    };
+                    if branches.len() == 1 && branches[0].len() == 1 {
+                        if let Node::Repeat { atom, min, max } = &branches[0][0] {
+                            if let Node::Match(cm) = atom.as_ref() {
+                                let mut rep_br = 0usize;
+                                while idx + 1 + rep_br < nodes.len()
+                                    && matches!(nodes[idx + 1 + rep_br], Node::Backref(bg) if bg == gid)
+                                {
+                                    rep_br += 1;
+                                }
+                                if rep_br > 0 {
+                                    let max_by_len = (hay.len() - pos) / (1 + rep_br);
+                                    let limit = max.map_or(max_by_len, |m| m.min(max_by_len));
+                                    let mut avail = 0usize;
+                                    while avail < limit && cm.matches(hay[pos + avail]) {
+                                        avail += 1;
+                                    }
+                                    for k in (*min..=avail).rev() {
+                                        let sub = &hay[pos..pos + k];
+                                        let mut ok = true;
+                                        for r in 0..rep_br {
+                                            let off = pos + k + r * k;
+                                            let slice = &hay[off..off + k];
+                                            let eq = if ignore_case {
+                                                slice.eq_ignore_ascii_case(sub)
+                                            } else {
+                                                slice == sub
+                                            };
+                                            if !eq {
+                                                ok = false;
+                                                break;
+                                            }
+                                        }
+                                        if ok {
+                                            if gid >= 1 && gid <= caps.len() {
+                                                caps[gid - 1] = Some((pos, pos + k));
+                                            }
+                                            dfs_seq(
+                                                nodes,
+                                                idx + 1 + rep_br,
+                                                hay,
+                                                pos + k * (1 + rep_br),
+                                                caps,
+                                                cont,
+                                                newline_anchor,
+                                                delim,
+                                                ignore_case,
+                                                best,
+                                            );
+                                            if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    if gid >= 1 && gid <= caps.len() {
+                                        caps[gid - 1] = prev_cap;
+                                    }
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    let next_cont = Cont::CloseGroup {
+                        gid,
+                        group_start: pos,
+                        prev_cap,
+                        after_nodes: nodes,
+                        after_idx: idx + 1,
+                        prev: cont,
+                    };
+                    for br in branches {
+                        dfs_seq(
+                            br,
+                            0,
+                            hay,
+                            pos,
+                            caps,
+                            &next_cont,
+                            newline_anchor,
+                            delim,
+                            ignore_case,
+                            best,
+                        );
+                        if gid >= 1 && gid <= caps.len() {
+                            caps[gid - 1] = prev_cap;
+                        }
+                        if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+                            return;
+                        }
+                    }
+                    return;
+                }
+                Node::Repeat { atom, min, max } => {
+                    if let Node::Match(cm) = atom.as_ref() {
+                        let max_steps = max.unwrap_or(hay.len() - pos);
+                        let mut max_k = 0usize;
+                        while max_k < max_steps
+                            && pos + max_k < hay.len()
+                            && cm.matches(hay[pos + max_k])
+                        {
+                            max_k += 1;
+                        }
+                        if max_k < *min {
+                            return;
+                        }
+                        if cont_is_done(nodes, idx + 1, cont) {
+                            pos += max_k;
+                            idx += 1;
+                            continue;
+                        }
+                        let next_match = match nodes.get(idx + 1) {
+                            Some(Node::Match(ncm)) => Some(ncm),
+                            _ => None,
+                        };
+                        for k in (*min..=max_k).rev() {
+                            if let Some(ncm) = next_match {
+                                if pos + k >= hay.len() || !ncm.matches(hay[pos + k]) {
+                                    continue;
+                                }
+                            }
+                            dfs_seq(
+                                nodes,
+                                idx + 1,
+                                hay,
+                                pos + k,
+                                caps,
+                                cont,
+                                newline_anchor,
+                                delim,
+                                ignore_case,
+                                best,
+                            );
+                            if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+                                return;
+                            }
+                        }
+                        return;
+                    }
+                    let init_st = MatchState { pos, caps: *caps };
+                    let mut layers: Vec<Vec<MatchState>> = Vec::new();
+                    let mut cur = vec![init_st];
+                    let mut step = 0usize;
+                    if *min == 0 {
+                        layers.push(cur.clone());
+                    }
+                    loop {
+                        if let Some(mx) = max {
+                            if step >= *mx {
+                                break;
+                            }
+                        }
+                        let mut next = Vec::new();
+                        for &cst in &cur {
+                            eval_atom_states(
+                                atom,
+                                hay,
+                                cst,
+                                newline_anchor,
+                                delim,
+                                ignore_case,
+                                &mut next,
+                            );
+                        }
+                        if next.is_empty() {
+                            break;
+                        }
+                        step += 1;
+                        if step >= *min {
+                            layers.push(next.clone());
+                        }
+                        if next == cur {
+                            if step < *min {
+                                layers.push(next);
+                            }
+                            break;
+                        }
+                        cur = next;
+                    }
+                    let saved = *caps;
+                    for layer in layers.into_iter().rev() {
+                        for ns in layer {
+                            *caps = ns.caps;
+                            dfs_seq(
+                                nodes,
+                                idx + 1,
+                                hay,
+                                ns.pos,
+                                caps,
+                                cont,
+                                newline_anchor,
+                                delim,
+                                ignore_case,
+                                best,
+                            );
+                            if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+                                return;
+                            }
+                        }
+                    }
+                    *caps = saved;
+                    return;
+                }
+            }
+        }
+    }
+
     fn match_branches(
         branches: &[Vec<Node>],
         hay: &[u8],
         pos: usize,
         newline_anchor: bool,
-        num_groups: usize,
+        delim: u8,
         ignore_case: bool,
     ) -> Option<MatchState> {
-        let init = MatchState {
-            pos,
-            caps: vec![None; num_groups],
-        };
         let mut best: Option<MatchState> = None;
         for branch in branches {
-            for st in match_seq_states(branch, hay, init.clone(), newline_anchor, ignore_case) {
-                let take = match &best {
-                    None => true,
-                    Some(b) => st.pos > b.pos,
-                };
-                if take {
-                    best = Some(st);
-                }
+            let mut caps = [None; 9];
+            dfs_seq(
+                branch,
+                0,
+                hay,
+                pos,
+                &mut caps,
+                &Cont::Done,
+                newline_anchor,
+                delim,
+                ignore_case,
+                &mut best,
+            );
+            if best.as_ref().is_some_and(|b| b.pos == hay.len()) {
+                break;
             }
         }
         best
@@ -883,7 +1307,7 @@ mod sed_regex {
             &self,
             hay: &[u8],
             start_from: usize,
-        ) -> Option<(usize, usize, Vec<Option<(usize, usize)>>)> {
+        ) -> Option<(usize, usize, [Option<(usize, usize)>; 9])> {
             if let Some(ref lit) = self.literal_fast {
                 if start_from + lit.len() > hay.len() {
                     return None;
@@ -895,7 +1319,7 @@ mod sed_regex {
                     if let Some(rel) = hay[i..=end_limit].iter().position(|&b| b == first) {
                         let p = i + rel;
                         if &hay[p..p + lit.len()] == lit.as_slice() {
-                            return Some((p, p + lit.len(), Vec::new()));
+                            return Some((p, p + lit.len(), [None; 9]));
                         }
                         i = p + 1;
                     } else {
@@ -904,16 +1328,24 @@ mod sed_regex {
                 }
                 return None;
             }
+            if !self.required_bytes.is_empty() {
+                let tail = &hay[start_from.min(hay.len())..];
+                for &rb in &self.required_bytes {
+                    if !tail.contains(&rb) {
+                        return None;
+                    }
+                }
+            }
             let mut start = start_from;
             if self.anchored_start {
                 while start <= hay.len() {
-                    if start == 0 || (self.multiline && hay[start - 1] == b'\n') {
+                    if start == 0 || (self.multiline && hay[start - 1] == self.delim) {
                         if let Some(st) = match_branches(
                             &self.branches,
                             hay,
                             start,
                             self.multiline,
-                            self.num_groups,
+                            self.delim,
                             self.ignore_case,
                         ) {
                             return Some((start, st.pos, st.caps));
@@ -925,11 +1357,31 @@ mod sed_regex {
                     if start >= hay.len() {
                         break;
                     }
-                    if let Some(rel) = hay[start..].iter().position(|&b| b == b'\n') {
+                    if let Some(rel) = hay[start..].iter().position(|&b| b == self.delim) {
                         start = start + rel + 1;
                     } else {
                         break;
                     }
+                }
+                return None;
+            }
+            if let Some(ref fm) = self.first_matcher {
+                while start < hay.len() {
+                    if !fm.matches(hay[start]) {
+                        start += 1;
+                        continue;
+                    }
+                    if let Some(st) = match_branches(
+                        &self.branches,
+                        hay,
+                        start,
+                        self.multiline,
+                        self.delim,
+                        self.ignore_case,
+                    ) {
+                        return Some((start, st.pos, st.caps));
+                    }
+                    start += 1;
                 }
                 return None;
             }
@@ -939,7 +1391,7 @@ mod sed_regex {
                     hay,
                     start,
                     self.multiline,
-                    self.num_groups,
+                    self.delim,
                     self.ignore_case,
                 ) {
                     return Some((start, st.pos, st.caps));
@@ -958,7 +1410,7 @@ enum AddrSpec {
     Line(u64),
     Step(u64, u64),
     Last,
-    Regex(Option<SedRegex>),
+    Regex(Option<Rc<SedRegex>>),
 }
 
 #[derive(Clone)]
@@ -967,6 +1419,14 @@ enum AddrRange {
     One(AddrSpec),
     Two(AddrSpec, AddrSpec),
     Plus(AddrSpec, u64),
+    StepMod(AddrSpec, u64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RangeState {
+    Inactive,
+    Active,
+    Closed,
 }
 
 #[derive(Clone, Copy)]
@@ -997,9 +1457,9 @@ enum SedCmdKind {
     NextAppend,
     LineNumber,
     List(Option<usize>),
-    AppendText(Vec<u8>),
-    InsertText(Vec<u8>),
-    ChangeText(Vec<u8>),
+    AppendText(Option<Vec<u8>>),
+    InsertText(Option<Vec<u8>>),
+    ChangeText(Option<Vec<u8>>),
     ReadFile(Vec<u8>),
     ReadLine(Vec<u8>),
     WriteFile(Vec<u8>),
@@ -1008,11 +1468,11 @@ enum SedCmdKind {
     Filename,
     Zap,
     Label(Vec<u8>),
-    Branch(Option<Vec<u8>>),
-    BranchSub(Option<Vec<u8>>, bool),
+    Branch(Option<usize>),
+    BranchSub(Option<usize>, bool),
     Quit { code: i32, silent: bool },
     Subst {
-        regex: Option<SedRegex>,
+        regex: Option<Rc<SedRegex>>,
         repl: Vec<ReplPart>,
         global: bool,
         nth: Option<usize>,
@@ -1021,20 +1481,18 @@ enum SedCmdKind {
         eval_before_print: bool,
         write_file: Option<Vec<u8>>,
     },
-    Translit {
-        from: Vec<u8>,
-        to: Vec<u8>,
-    },
-    Block(Vec<usize>),
+    Translit([u8; 256]),
+    TranslitMb(Vec<(Vec<u8>, Vec<u8>)>),
+    OpenBlock { end_pc: usize },
+    CloseBlock,
 }
 
 #[derive(Clone)]
-struct SedCmd {
+struct CmdAddrState {
     range: AddrRange,
     negated: bool,
-    active: bool,
-    plus_remaining: u64,
-    kind: SedCmdKind,
+    state: RangeState,
+    end_line: u64,
 }
 
 #[derive(Clone)]
@@ -1134,7 +1592,7 @@ fn skip_sed_ws(s: &[u8], pos: &mut usize, include_semi: bool) {
         if b == b' ' || b == b'\t' || b == b'\n' || (include_semi && b == b';') || is_crlf(s, *pos)
         {
             *pos += 1;
-        } else if b == b'#' {
+        } else if include_semi && b == b'#' {
             while *pos < s.len() && s[*pos] != b'\n' {
                 *pos += 1;
             }
@@ -1204,11 +1662,22 @@ fn decode_ctrl_escape(
     Ok(Some(ch.to_ascii_uppercase() ^ 0x40))
 }
 
+#[inline]
+fn is_invalid_mb_delim(delim: u8, is_utf8: bool) -> bool {
+    is_utf8 && (delim == 0 || (0xC2..=0xF4).contains(&delim))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn scan_delimited_raw(
     s: &[u8],
     pos: &mut usize,
     delim: u8,
     is_regex: bool,
+    is_s_cmd: bool,
+    posix: bool,
+    posix_warn: bool,
+    prog: &[u8],
+    warnings: &mut Vec<u8>,
     err_msg: &'static [u8],
 ) -> Result<(Vec<u8>, bool), (usize, &'static [u8])> {
     let mut raw = Vec::new();
@@ -1218,6 +1687,10 @@ fn scan_delimited_raw(
     while *pos < s.len() {
         let b = s[*pos];
         *pos += 1;
+        if b == b'\n' {
+            *pos -= 1;
+            return Err((*pos, err_msg));
+        }
         if b == delim && !in_bracket {
             return Ok((raw, ended_with_ctrl_c));
         }
@@ -1241,6 +1714,9 @@ fn scan_delimited_raw(
                 let mut closed = false;
                 while *pos < s.len() {
                     let cb = s[*pos];
+                    if cb == b'\n' {
+                        return Err((*pos, err_msg));
+                    }
                     *pos += 1;
                     raw.push(cb);
                     if cb == kind && *pos < s.len() && s[*pos] == b']' {
@@ -1271,24 +1747,41 @@ fn scan_delimited_raw(
             }
             let nxt = s[*pos];
             *pos += 1;
-            if nxt == b'c' && *pos < s.len() && s[*pos] == delim && !in_bracket {
+            if is_s_cmd
+                && posix_warn
+                && nxt != b'&'
+                && nxt != b'\\'
+                && !nxt.is_ascii_digit()
+                && nxt != b'\n'
+                && nxt != delim
+            {
+                warnings.extend_from_slice(prog);
+                warnings.extend_from_slice(b": warning: using \"\\");
+                warnings.push(nxt);
+                warnings.extend_from_slice(b"\" in the 's' command is not portable\n");
+            }
+            if is_regex && !posix && nxt == b'c' {
+                raw.push(b'\\');
+                raw.push(b'c');
+                if *pos >= s.len() {
+                    return Err((*pos, err_msg));
+                }
+                let next_c = s[*pos];
+                if next_c == b'\n' {
+                    return Err((*pos, err_msg));
+                }
+                *pos += 1;
+                raw.push(next_c);
+                continue;
+            }
+            if nxt == b'c' && *pos < s.len() && s[*pos] == delim {
                 ended_with_ctrl_c = true;
                 raw.push(b'\\');
                 raw.push(b'c');
                 continue;
             }
-            if nxt == delim {
-                if is_regex {
-                    raw.push(b'\\');
-                    raw.push(delim);
-                } else {
-                    raw.push(b'\\');
-                    raw.push(delim);
-                }
-            } else {
-                raw.push(b'\\');
-                raw.push(nxt);
-            }
+            raw.push(b'\\');
+            raw.push(nxt);
             continue;
         }
         raw.push(b);
@@ -1507,11 +2000,7 @@ fn normalize_y_bytes(raw: &[u8], delim: u8) -> Result<Vec<u8>, (usize, &'static 
 
 fn parse_subst_repl(
     raw: &[u8],
-    delim: u8,
     posix: bool,
-    posix_warn: bool,
-    prog: &[u8],
-    warnings: &mut Vec<u8>,
     ended_with_ctrl_c: bool,
 ) -> Result<Vec<ReplPart>, (usize, &'static [u8])> {
     let mut out = Vec::with_capacity(raw.len());
@@ -1526,18 +2015,6 @@ fn parse_subst_repl(
         if b == b'\\' && i + 1 < raw.len() {
             let nxt = raw[i + 1];
             i += 2;
-            if posix_warn
-                && nxt != b'&'
-                && nxt != b'\\'
-                && !nxt.is_ascii_digit()
-                && nxt != b'\n'
-                && nxt != delim
-            {
-                warnings.extend_from_slice(prog);
-                warnings.extend_from_slice(b": warning: using \"\\");
-                warnings.push(nxt);
-                warnings.extend_from_slice(b"\" in the 's' command is not portable\n");
-            }
             match nxt {
                 b'&' => out.push(ReplPart::Literal(b'&')),
                 b'\\' => out.push(ReplPart::Literal(b'\\')),
@@ -1595,23 +2072,35 @@ fn parse_subst_repl(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_addr(
     s: &[u8],
     pos: &mut usize,
     ere: bool,
     posix: bool,
-    last_compiled_regex: &mut Option<SedRegex>,
+    posix_warn: bool,
+    is_utf8: bool,
+    delim: u8,
+    prog: &[u8],
+    warnings: &mut Vec<u8>,
+    last_compiled_regex: &mut Option<Rc<SedRegex>>,
 ) -> Result<Option<(AddrSpec, bool)>, (usize, &'static [u8])> {
     skip_sed_ws(s, pos, false);
     if *pos >= s.len() {
         return Ok(None);
     }
     if s[*pos] == b'+' || s[*pos] == b'~' {
-        return Err((*pos + 1, b"invalid usage of +N or ~N as first address"));
+        if posix {
+            return Ok(None);
+        }
+        *pos += 1;
+        skip_hspace(s, pos);
+        let _ = parse_u64_prefix(s, pos);
+        return Err((*pos, b"invalid usage of +N or ~N as first address"));
     }
     if s[*pos].is_ascii_digit() {
         let n = parse_u64_prefix(s, pos).unwrap();
-        if *pos < s.len() && s[*pos] == b'~' {
+        if !posix && *pos < s.len() && s[*pos] == b'~' {
             *pos += 1;
             let step = parse_u64_prefix(s, pos).unwrap_or(0);
             return Ok(Some((AddrSpec::Step(n, step), false)));
@@ -1622,21 +2111,36 @@ fn parse_addr(
         *pos += 1;
         return Ok(Some((AddrSpec::Last, false)));
     }
-    let delim = if s[*pos] == b'/' {
+    let re_delim = if s[*pos] == b'/' {
         *pos += 1;
         b'/'
     } else if s[*pos] == b'\\' && *pos + 1 < s.len() {
         *pos += 2;
-        s[*pos - 1]
+        let d = s[*pos - 1];
+        if is_invalid_mb_delim(d, is_utf8) {
+            return Err((*pos, b"delimiter character is not a single-byte character"));
+        }
+        d
     } else if s[*pos] == b'\\' {
         return Err((*pos + 1, b"unterminated address regex"));
     } else {
         return Ok(None);
     };
-    let (raw_pat, _) = scan_delimited_raw(s, pos, delim, true, b"unterminated address regex")?;
+    let (raw_pat, _) = scan_delimited_raw(
+        s,
+        pos,
+        re_delim,
+        true,
+        false,
+        posix,
+        posix_warn,
+        prog,
+        warnings,
+        b"unterminated address regex",
+    )?;
     let mut icase = false;
     let mut multiline = false;
-    while *pos < s.len() && matches!(s[*pos], b'I' | b'M') {
+    while !posix && *pos < s.len() && matches!(s[*pos], b'I' | b'M') {
         if raw_pat.is_empty() {
             return Err((*pos + 1, b"cannot specify modifiers on empty regexp"));
         }
@@ -1650,57 +2154,47 @@ fn parse_addr(
     if raw_pat.is_empty() {
         return Ok(Some((AddrSpec::Regex(None), true)));
     }
-    let norm_pat = normalize_regex_bytes(&raw_pat, delim, posix).map_err(|(_, m)| (*pos, m))?;
-    let re = sed_regex::compile(
-        &norm_pat,
-        RegexOpts {
-            extended: ere,
-            posix,
-            icase,
-            multiline,
-        },
-    )
-    .map_err(|m| (*pos, m))?;
-    *last_compiled_regex = Some(re.clone());
+    let norm_pat = normalize_regex_bytes(&raw_pat, re_delim, posix).map_err(|(_, m)| (*pos, m))?;
+    let re = Rc::new(
+        sed_regex::compile(
+            &norm_pat,
+            RegexOpts {
+                extended: ere,
+                posix,
+                icase,
+                multiline,
+                delim,
+            },
+        )
+        .map_err(|m| (*pos, m))?,
+    );
+    *last_compiled_regex = Some(Rc::clone(&re));
     Ok(Some((AddrSpec::Regex(Some(re)), false)))
 }
 
 fn parse_inline_text(
     s: &[u8],
     pos: &mut usize,
-    cmd_pos: usize,
     posix: bool,
-) -> Result<Vec<u8>, (usize, &'static [u8])> {
+) -> Result<Option<Vec<u8>>, (usize, &'static [u8])> {
+    skip_hspace(s, pos);
     if *pos >= s.len() {
-        return Err((cmd_pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
+        return Err((*pos, b"expected \\ after 'a', 'c' or 'i'"));
     }
-    if posix {
-        while *pos < s.len() && matches!(s[*pos], b' ' | b'\t') {
-            *pos += 1;
-        }
-        if *pos >= s.len() || s[*pos] != b'\\' {
-            return Err((cmd_pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
-        }
+    if s[*pos] == b'\\' {
         *pos += 1;
         if *pos >= s.len() {
-            return Err((cmd_pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
+            return Ok(None);
         }
         if s[*pos] == b'\n' {
             *pos += 1;
         } else if is_crlf(s, *pos) {
             *pos += 2;
-        } else {
-            return Err((cmd_pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
+        } else if posix {
+            return Err((*pos, b"expected \\ after 'a', 'c' or 'i'"));
         }
-    } else if s[*pos] == b'\\' {
-        *pos += 1;
-        if *pos < s.len() && s[*pos] == b'\n' {
-            *pos += 1;
-        } else if is_crlf(s, *pos) {
-            *pos += 2;
-        }
-    } else {
-        skip_hspace(s, pos);
+    } else if posix {
+        return Err((*pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
     }
 
     let mut out = Vec::new();
@@ -1731,7 +2225,7 @@ fn parse_inline_text(
         }
         out.push(b);
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
 fn parse_word_arg(s: &[u8], pos: &mut usize) -> Vec<u8> {
@@ -1761,8 +2255,36 @@ fn parse_file_arg(s: &[u8], pos: &mut usize) -> Vec<u8> {
 }
 
 struct CompiledScript {
-    cmds: Vec<SedCmd>,
-    top: Vec<usize>,
+    ranges: Vec<CmdAddrState>,
+    kinds: Rc<Vec<SedCmdKind>>,
+}
+
+fn tokenize_utf8_bytes(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let len = decode_utf8_char(&bytes[i..]).map_or(1, |(_, l)| l);
+        tokens.push(bytes[i..i + len].to_vec());
+        i += len;
+    }
+    tokens
+}
+
+struct CompileCtx<'a> {
+    ere: bool,
+    sandbox: bool,
+    posix: bool,
+    posix_warn: bool,
+    is_utf8: bool,
+    delim: u8,
+    prog: &'a [u8],
+    warnings: &'a mut Vec<u8>,
+    ranges: Vec<CmdAddrState>,
+    kinds: Vec<SedCmdKind>,
+    last_compiled_regex: Option<Rc<SedRegex>>,
+    expr_boundaries: &'a [usize],
+    labels: Vec<(Vec<u8>, usize)>,
+    pending_jumps: Vec<(usize, Vec<u8>)>,
 }
 
 fn parse_version_ok(arg: &[u8]) -> bool {
@@ -1785,38 +2307,39 @@ fn parse_version_ok(arg: &[u8]) -> bool {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_script_block(
     s: &[u8],
     pos: &mut usize,
-    ere: bool,
-    sandbox: bool,
-    posix: bool,
-    posix_warn: bool,
-    prog: &[u8],
-    warnings: &mut Vec<u8>,
-    cmds: &mut Vec<SedCmd>,
+    ctx: &mut CompileCtx<'_>,
     in_block: bool,
-    last_compiled_regex: &mut Option<SedRegex>,
-    expr_boundaries: &[usize],
-) -> Result<Vec<usize>, (usize, &'static [u8])> {
-    let mut seq = Vec::new();
+) -> Result<(), (usize, &'static [u8])> {
     loop {
         skip_sed_ws(s, pos, true);
         if *pos >= s.len() {
             if in_block {
-                return Err((0, b"unmatched `{'"));
+                return Err((0, b"unmatched '{'"));
             }
             break;
         }
         if s[*pos] == b'}' {
             if !in_block {
-                return Err((*pos + 1, b"unexpected `}'"));
+                return Err((*pos + 1, b"unexpected '}'"));
             }
             *pos += 1;
             break;
         }
-        let a1_res = parse_addr(s, pos, ere, posix, last_compiled_regex)?;
+        let a1_res = parse_addr(
+            s,
+            pos,
+            ctx.ere,
+            ctx.posix,
+            ctx.posix_warn,
+            ctx.is_utf8,
+            ctx.delim,
+            ctx.prog,
+            ctx.warnings,
+            &mut ctx.last_compiled_regex,
+        )?;
         let mut addr_count = 0usize;
         let mut first_is_zero = false;
         let range = if let Some((addr1, _)) = a1_res {
@@ -1824,30 +2347,37 @@ fn parse_script_block(
             first_is_zero = matches!(addr1, AddrSpec::Line(0));
             skip_sed_ws(s, pos, false);
             if *pos < s.len() && s[*pos] == b',' {
-                let comma_pos = *pos + 1;
                 *pos += 1;
                 skip_sed_ws(s, pos, false);
                 addr_count = 2;
-                if *pos < s.len() && s[*pos] == b'+' {
-                    if posix {
-                        return Err((comma_pos, b"unexpected `,'"));
-                    }
+                if *pos < s.len() && (s[*pos] == b'+' || s[*pos] == b'~') {
+                    let sep = s[*pos];
                     *pos += 1;
+                    if ctx.posix {
+                        return Err((*pos, b"unexpected ','"));
+                    }
+                    skip_hspace(s, pos);
                     let cnt = parse_u64_prefix(s, pos).unwrap_or(0);
-                    AddrRange::Plus(addr1, cnt)
+                    if sep == b'+' {
+                        AddrRange::Plus(addr1, cnt)
+                    } else {
+                        AddrRange::StepMod(addr1, cnt)
+                    }
                 } else {
-                    if first_is_zero && posix {
-                        return Err((comma_pos, b"invalid usage of line address 0"));
-                    }
-                    let a2 = parse_addr(s, pos, ere, posix, last_compiled_regex)?
-                        .ok_or((*pos + 1, b"missing second address" as &[u8]))?
-                        .0;
-                    if posix && matches!(a2, AddrSpec::Step(_, _)) {
-                        return Err((comma_pos, b"unexpected `,'"));
-                    }
-                    if first_is_zero && matches!(a2, AddrSpec::Line(_)) {
-                        return Err((*pos, b"invalid usage of line address 0"));
-                    }
+                    let a2 = parse_addr(
+                        s,
+                        pos,
+                        ctx.ere,
+                        ctx.posix,
+                        ctx.posix_warn,
+                        ctx.is_utf8,
+                        ctx.delim,
+                        ctx.prog,
+                        ctx.warnings,
+                        &mut ctx.last_compiled_regex,
+                    )?
+                    .ok_or((*pos + 1, b"missing second address" as &[u8]))?
+                    .0;
                     AddrRange::Two(addr1, a2)
                 }
             } else {
@@ -1864,7 +2394,7 @@ fn parse_script_block(
             if *pos < s.len() && s[*pos] == b'!' {
                 bang_count += 1;
                 if bang_count > 1 {
-                    return Err((*pos + 1, b"multiple `!'s"));
+                    return Err((*pos + 1, b"multiple '!'s"));
                 }
                 negated = !negated;
                 *pos += 1;
@@ -1873,36 +2403,43 @@ fn parse_script_block(
             }
         }
         if *pos >= s.len() {
+            if first_is_zero {
+                return Err((*pos, b"invalid usage of line address 0"));
+            }
             return Err((*pos, b"missing command"));
         }
         let cmd_pos = *pos + 1;
         let cmd_ch = s[*pos];
         *pos += 1;
 
-        if posix && matches!(cmd_ch, b'e' | b'F' | b'v' | b'z' | b'Q' | b'T' | b'R' | b'W') {
+        if first_is_zero {
+            let valid_zero = match &range {
+                AddrRange::One(_) => !ctx.posix && cmd_ch == b'r',
+                AddrRange::Two(_, a2) => !ctx.posix && matches!(a2, AddrSpec::Regex(_)),
+                _ => false,
+            };
+            if !valid_zero {
+                return Err((cmd_pos, b"invalid usage of line address 0"));
+            }
+        }
+
+        if ctx.posix && matches!(cmd_ch, b'e' | b'F' | b'v' | b'z' | b'Q' | b'T' | b'R' | b'W') {
             return Err((cmd_pos, match cmd_ch {
-                b'e' => b"unknown command: `e'",
-                b'F' => b"unknown command: `F'",
-                b'v' => b"unknown command: `v'",
-                b'z' => b"unknown command: `z'",
-                b'Q' => b"unknown command: `Q'",
-                b'T' => b"unknown command: `T'",
-                b'R' => b"unknown command: `R'",
-                b'W' => b"unknown command: `W'",
+                b'e' => b"unknown command: 'e'",
+                b'F' => b"unknown command: 'F'",
+                b'v' => b"unknown command: 'v'",
+                b'z' => b"unknown command: 'z'",
+                b'Q' => b"unknown command: 'Q'",
+                b'T' => b"unknown command: 'T'",
+                b'R' => b"unknown command: 'R'",
+                b'W' => b"unknown command: 'W'",
                 _ => b"unknown command",
             }));
         }
 
-        if first_is_zero
-            && matches!(range, AddrRange::One(_))
-            && (posix || !matches!(cmd_ch, b'r'))
-        {
-            return Err((cmd_pos, b"invalid usage of line address 0"));
-        }
-
         if addr_count == 2
             && (matches!(cmd_ch, b'q' | b'Q')
-                || (posix && matches!(cmd_ch, b'a' | b'i' | b'l' | b'=' | b'r')))
+                || (ctx.posix && matches!(cmd_ch, b'a' | b'i' | b'l' | b'=' | b'r')))
         {
             return Err((cmd_pos, b"command only uses one address"));
         }
@@ -1915,30 +2452,39 @@ fn parse_script_block(
             Ok(())
         };
 
+        if cmd_ch == b'{' {
+            let open_pc = ctx.kinds.len();
+            ctx.ranges.push(CmdAddrState {
+                range,
+                negated,
+                state: RangeState::Inactive,
+                end_line: 0,
+            });
+            ctx.kinds.push(SedCmdKind::OpenBlock { end_pc: 0 });
+            parse_script_block(s, pos, ctx, true)?;
+            check_no_extra(s, pos)?;
+            let close_pc = ctx.kinds.len();
+            ctx.ranges.push(CmdAddrState {
+                range: AddrRange::All,
+                negated: false,
+                state: RangeState::Inactive,
+                end_line: 0,
+            });
+            ctx.kinds.push(SedCmdKind::CloseBlock);
+            ctx.kinds[open_pc] = SedCmdKind::OpenBlock { end_pc: close_pc };
+            continue;
+        }
+
+        let cmd_pc = ctx.kinds.len();
         let kind = match cmd_ch {
-            b'{' => {
-                let inner = parse_script_block(
-                    s,
-                    pos,
-                    ere,
-                    sandbox,
-                    posix,
-                    posix_warn,
-                    prog,
-                    warnings,
-                    cmds,
-                    true,
-                    last_compiled_regex,
-                    expr_boundaries,
-                )?;
-                check_no_extra(s, pos)?;
-                SedCmdKind::Block(inner)
-            }
             b'}' => {
-                if addr_count > 0 {
-                    return Err((cmd_pos, b"} doesn't want any addresses"));
+                if !in_block {
+                    return Err((cmd_pos, b"unexpected '}'"));
                 }
-                return Err((cmd_pos, b"unexpected `}'"));
+                if addr_count > 0 {
+                    return Err((cmd_pos, b"'}' doesn't want any addresses"));
+                }
+                return Err((cmd_pos, b"unexpected '}'"));
             }
             b':' => {
                 if addr_count > 0 {
@@ -1948,19 +2494,29 @@ fn parse_script_block(
                 if lbl.is_empty() {
                     return Err((cmd_pos, b"\":\" lacks a label"));
                 }
+                ctx.labels.push((lbl.clone(), cmd_pc));
                 SedCmdKind::Label(lbl)
             }
             b'b' => {
                 let w = parse_word_arg(s, pos);
-                SedCmdKind::Branch(if w.is_empty() { None } else { Some(w) })
+                if !w.is_empty() {
+                    ctx.pending_jumps.push((cmd_pc, w));
+                }
+                SedCmdKind::Branch(None)
             }
             b't' => {
                 let w = parse_word_arg(s, pos);
-                SedCmdKind::BranchSub(if w.is_empty() { None } else { Some(w) }, true)
+                if !w.is_empty() {
+                    ctx.pending_jumps.push((cmd_pc, w));
+                }
+                SedCmdKind::BranchSub(None, true)
             }
             b'T' => {
                 let w = parse_word_arg(s, pos);
-                SedCmdKind::BranchSub(if w.is_empty() { None } else { Some(w) }, false)
+                if !w.is_empty() {
+                    ctx.pending_jumps.push((cmd_pc, w));
+                }
+                SedCmdKind::BranchSub(None, false)
             }
             b'd' => {
                 check_no_extra(s, pos)?;
@@ -2021,8 +2577,8 @@ fn parse_script_block(
             b'l' => {
                 skip_hspace(s, pos);
                 let width = if *pos < s.len() && s[*pos].is_ascii_digit() {
-                    if posix {
-                        return Err((*pos, b"extra characters after command"));
+                    if ctx.posix {
+                        return Err((*pos + 1, b"extra characters after command"));
                     }
                     let v = parse_u64_prefix(s, pos).unwrap() as usize;
                     Some(v)
@@ -2040,13 +2596,16 @@ fn parse_script_block(
                 SedCmdKind::Noop
             }
             b'a' | b'i' | b'c' => {
-                if posix && *pos < s.len() && s[*pos] == b'\\' {
+                if ctx.posix && *pos < s.len() && s[*pos] == b'\\' {
                     let after_slash = *pos + 1;
-                    if expr_boundaries.contains(&after_slash) {
+                    if ctx.expr_boundaries.contains(&after_slash) {
                         return Err((cmd_pos + 1, b"incomplete command"));
                     }
                 }
-                let txt = parse_inline_text(s, pos, cmd_pos, posix)?;
+                let txt = parse_inline_text(s, pos, ctx.posix)?;
+                if ctx.posix && txt.is_none() {
+                    return Err((cmd_pos + 1, b"incomplete command"));
+                }
                 match cmd_ch {
                     b'a' => SedCmdKind::AppendText(txt),
                     b'i' => SedCmdKind::InsertText(txt),
@@ -2054,7 +2613,7 @@ fn parse_script_block(
                 }
             }
             b'r' | b'R' | b'w' | b'W' => {
-                if sandbox {
+                if ctx.sandbox {
                     return Err((cmd_pos, b"e/r/w commands disabled in sandbox mode"));
                 }
                 let f = parse_file_arg(s, pos);
@@ -2069,7 +2628,7 @@ fn parse_script_block(
                 }
             }
             b'e' => {
-                if sandbox {
+                if ctx.sandbox {
                     return Err((cmd_pos, b"e/r/w commands disabled in sandbox mode"));
                 }
                 let cmd_arg = parse_file_arg(s, pos);
@@ -2083,7 +2642,7 @@ fn parse_script_block(
                 let silent = cmd_ch == b'Q';
                 skip_hspace(s, pos);
                 let code = if *pos < s.len() && s[*pos].is_ascii_digit() {
-                    if posix {
+                    if ctx.posix {
                         return Err((*pos + 1, b"extra characters after command"));
                     }
                     parse_u64_prefix(s, pos).unwrap() as i32
@@ -2095,17 +2654,40 @@ fn parse_script_block(
             }
             b's' => {
                 if *pos >= s.len() {
-                    return Err((*pos, b"unterminated `s' command"));
+                    return Err((*pos, b"unterminated 's' command"));
                 }
-                let delim = s[*pos];
-                if delim == b'\n' || delim == b'\\' {
+                let re_delim = s[*pos];
+                *pos += 1;
+                if re_delim == b'\n' || re_delim == b'\\' {
+                    return Err((*pos - 1, b"delimiter character is not a single-byte character"));
+                }
+                if is_invalid_mb_delim(re_delim, ctx.is_utf8) {
                     return Err((*pos, b"delimiter character is not a single-byte character"));
                 }
-                *pos += 1;
-                let (raw_pat, _) =
-                    scan_delimited_raw(s, pos, delim, true, b"unterminated `s' command")?;
-                let (raw_repl, ended_ctrl_c) =
-                    scan_delimited_raw(s, pos, delim, false, b"unterminated `s' command")?;
+                let (raw_pat, _) = scan_delimited_raw(
+                    s,
+                    pos,
+                    re_delim,
+                    true,
+                    true,
+                    ctx.posix,
+                    ctx.posix_warn,
+                    ctx.prog,
+                    ctx.warnings,
+                    b"unterminated 's' command",
+                )?;
+                let (raw_repl, ended_ctrl_c) = scan_delimited_raw(
+                    s,
+                    pos,
+                    re_delim,
+                    false,
+                    true,
+                    ctx.posix,
+                    ctx.posix_warn,
+                    ctx.prog,
+                    ctx.warnings,
+                    b"unterminated 's' command",
+                )?;
                 let mut global = false;
                 let mut print = false;
                 let mut icase = false;
@@ -2123,13 +2705,13 @@ fn parse_script_block(
                     match fb {
                         b'g' => {
                             if global {
-                                return Err((*pos, b"multiple `g' options to `s' command"));
+                                return Err((*pos, b"multiple 'g' options to 's' command"));
                             }
                             global = true;
                         }
                         b'p' => {
                             if print {
-                                return Err((*pos, b"multiple `p' options to `s' command"));
+                                return Err((*pos, b"multiple 'p' options to 's' command"));
                             }
                             print = true;
                             if eval {
@@ -2137,32 +2719,32 @@ fn parse_script_block(
                             }
                         }
                         b'i' | b'I' => {
-                            if posix {
-                                return Err((*pos, b"unknown option to `s'"));
+                            if ctx.posix {
+                                return Err((*pos, b"unknown option to 's'"));
                             }
                             icase = true;
                         }
                         b'm' | b'M' => {
-                            if posix {
-                                return Err((*pos, b"unknown option to `s'"));
+                            if ctx.posix {
+                                return Err((*pos, b"unknown option to 's'"));
                             }
                             multiline = true;
                         }
                         b'e' => {
-                            if posix {
-                                return Err((*pos, b"unknown option to `s'"));
+                            if ctx.posix {
+                                return Err((*pos, b"unknown option to 's'"));
                             }
-                            if sandbox {
+                            if ctx.sandbox {
                                 return Err((*pos, b"e/r/w commands disabled in sandbox mode"));
                             }
                             eval = true;
                         }
                         b'0' => {
-                            return Err((*pos, b"number option to `s' command may not be zero"));
+                            return Err((*pos, b"number option to 's' command may not be zero"));
                         }
                         b'1'..=b'9' => {
                             if nth.is_some() {
-                                return Err((*pos, b"multiple number options to `s' command"));
+                                return Err((*pos, b"multiple number options to 's' command"));
                             }
                             let mut val = usize::from(fb - b'0');
                             while *pos < s.len() && s[*pos].is_ascii_digit() {
@@ -2172,7 +2754,7 @@ fn parse_script_block(
                             nth = Some(val);
                         }
                         b'w' => {
-                            if sandbox {
+                            if ctx.sandbox {
                                 return Err((*pos, b"e/r/w commands disabled in sandbox mode"));
                             }
                             let f = parse_file_arg(s, pos);
@@ -2183,58 +2765,52 @@ fn parse_script_block(
                             break;
                         }
                         b' ' | b'\t' => {}
-                        _ => return Err((*pos, b"unknown option to `s'")),
+                        _ => return Err((*pos, b"unknown option to 's'")),
                     }
                 }
                 let regex = if raw_pat.is_empty() {
-                    if last_compiled_regex.is_none() {
+                    if ctx.last_compiled_regex.is_none() {
                         return Err((0, b"no previous regular expression"));
                     }
                     None
                 } else {
-                    let norm_pat =
-                        normalize_regex_bytes(&raw_pat, delim, posix).map_err(|(_, m)| (*pos, m))?;
-                    let compiled = sed_regex::compile(
-                        &norm_pat,
-                        RegexOpts {
-                            extended: ere,
-                            posix,
-                            icase,
-                            multiline,
-                        },
-                    )
-                    .map_err(|m| (*pos, m))?;
-                    *last_compiled_regex = Some(compiled.clone());
+                    let norm_pat = normalize_regex_bytes(&raw_pat, re_delim, ctx.posix)
+                        .map_err(|(_, m)| (*pos, m))?;
+                    let compiled = Rc::new(
+                        sed_regex::compile(
+                            &norm_pat,
+                            RegexOpts {
+                                extended: ctx.ere,
+                                posix: ctx.posix,
+                                icase,
+                                multiline,
+                                delim: ctx.delim,
+                            },
+                        )
+                        .map_err(|m| (*pos, m))?,
+                    );
+                    ctx.last_compiled_regex = Some(Rc::clone(&compiled));
                     Some(compiled)
                 };
-                let repl = parse_subst_repl(
-                    &raw_repl,
-                    delim,
-                    posix,
-                    posix_warn,
-                    prog,
-                    warnings,
-                    ended_ctrl_c,
-                )
-                .map_err(|(_, m)| (*pos, m))?;
-                let check_re = regex.as_ref().or(last_compiled_regex.as_ref());
-                if !posix {
-                    if let Some(re) = check_re {
+                let repl = parse_subst_repl(&raw_repl, ctx.posix, ended_ctrl_c)
+                    .map_err(|(_, m)| (*pos, m))?;
+                if !ctx.posix {
+                    if let Some(re) = regex.as_ref() {
                         for part in &repl {
                             if let ReplPart::Group(g) = *part {
                                 if g > re.num_groups() {
                                     return Err((
                                         *pos,
                                         match g {
-                                            1 => b"invalid reference \\1 on `s' command's RHS",
-                                            2 => b"invalid reference \\2 on `s' command's RHS",
-                                            3 => b"invalid reference \\3 on `s' command's RHS",
-                                            4 => b"invalid reference \\4 on `s' command's RHS",
-                                            5 => b"invalid reference \\5 on `s' command's RHS",
-                                            6 => b"invalid reference \\6 on `s' command's RHS",
-                                            7 => b"invalid reference \\7 on `s' command's RHS",
-                                            8 => b"invalid reference \\8 on `s' command's RHS",
-                                            _ => b"invalid reference \\9 on `s' command's RHS",
+                                            1 => b"invalid reference \\1 on 's' command's RHS",
+                                            2 => b"invalid reference \\2 on 's' command's RHS",
+                                            3 => b"invalid reference \\3 on 's' command's RHS",
+                                            4 => b"invalid reference \\4 on 's' command's RHS",
+                                            5 => b"invalid reference \\5 on 's' command's RHS",
+                                            6 => b"invalid reference \\6 on 's' command's RHS",
+                                            7 => b"invalid reference \\7 on 's' command's RHS",
+                                            8 => b"invalid reference \\8 on 's' command's RHS",
+                                            _ => b"invalid reference \\9 on 's' command's RHS",
                                         },
                                     ));
                                 }
@@ -2255,21 +2831,65 @@ fn parse_script_block(
             }
             b'y' => {
                 if *pos >= s.len() {
-                    return Err((*pos, b"unterminated `y' command"));
+                    return Err((*pos, b"unterminated 'y' command"));
                 }
-                let delim = s[*pos];
+                let y_delim = s[*pos];
                 *pos += 1;
-                let (raw_from, _) =
-                    scan_delimited_raw(s, pos, delim, false, b"unterminated `y' command")?;
-                let (raw_to, _) =
-                    scan_delimited_raw(s, pos, delim, false, b"unterminated `y' command")?;
-                let from = normalize_y_bytes(&raw_from, delim)?;
-                let to = normalize_y_bytes(&raw_to, delim)?;
-                if from.len() != to.len() {
-                    return Err((*pos, b"`y' command strings have different lengths"));
+                if y_delim == b'\n' || y_delim == b'\\' {
+                    return Err((*pos - 1, b"delimiter character is not a single-byte character"));
                 }
+                if is_invalid_mb_delim(y_delim, ctx.is_utf8) {
+                    return Err((*pos, b"delimiter character is not a single-byte character"));
+                }
+                let (raw_from, _) = scan_delimited_raw(
+                    s,
+                    pos,
+                    y_delim,
+                    false,
+                    false,
+                    ctx.posix,
+                    ctx.posix_warn,
+                    ctx.prog,
+                    ctx.warnings,
+                    b"unterminated 'y' command",
+                )?;
+                let (raw_to, _) = scan_delimited_raw(
+                    s,
+                    pos,
+                    y_delim,
+                    false,
+                    false,
+                    ctx.posix,
+                    ctx.posix_warn,
+                    ctx.prog,
+                    ctx.warnings,
+                    b"unterminated 'y' command",
+                )?;
+                let from = normalize_y_bytes(&raw_from, y_delim)?;
+                let to = normalize_y_bytes(&raw_to, y_delim)?;
+                let cmd_kind = if ctx.is_utf8 {
+                    let from_toks = tokenize_utf8_bytes(&from);
+                    let to_toks = tokenize_utf8_bytes(&to);
+                    if from_toks.len() != to_toks.len() {
+                        return Err((*pos, b"'y' command strings have different lengths"));
+                    }
+                    let pairs = from_toks.into_iter().zip(to_toks).collect();
+                    SedCmdKind::TranslitMb(pairs)
+                } else {
+                    if from.len() != to.len() {
+                        return Err((*pos, b"'y' command strings have different lengths"));
+                    }
+                    let mut map = [0u8; 256];
+                    for (idx, slot) in map.iter_mut().enumerate() {
+                        *slot = idx as u8;
+                    }
+                    for (&f, &t) in from.iter().zip(to.iter()) {
+                        map[f as usize] = t;
+                    }
+                    SedCmdKind::Translit(map)
+                };
                 check_no_extra(s, pos)?;
-                SedCmdKind::Translit { from, to }
+                cmd_kind
             }
             b'#' => {
                 if addr_count > 0 {
@@ -2287,17 +2907,15 @@ fn parse_script_block(
             }
             _ => return Err((cmd_pos, b"unknown command")),
         };
-        let idx = cmds.len();
-        cmds.push(SedCmd {
+        ctx.ranges.push(CmdAddrState {
             range,
             negated,
-            active: false,
-            plus_remaining: 0,
-            kind,
+            state: RangeState::Inactive,
+            end_line: 0,
         });
-        seq.push(idx);
+        ctx.kinds.push(kind);
     }
-    Ok(seq)
+    Ok(())
 }
 
 fn addr_matches(
@@ -2305,7 +2923,7 @@ fn addr_matches(
     line: u64,
     is_last: bool,
     pat: &[u8],
-    last_regex: &mut Option<SedRegex>,
+    last_regex: &mut Option<Rc<SedRegex>>,
 ) -> bool {
     match spec {
         AddrSpec::Line(n) => line == *n,
@@ -2314,11 +2932,11 @@ fn addr_matches(
         AddrSpec::Regex(opt_re) => {
             let re = match opt_re {
                 Some(r) => {
-                    *last_regex = Some(r.clone());
-                    r.clone()
+                    *last_regex = Some(Rc::clone(r));
+                    Rc::clone(r)
                 }
                 None => match last_regex {
-                    Some(r) => r.clone(),
+                    Some(r) => Rc::clone(r),
                     None => return false,
                 },
             };
@@ -2328,63 +2946,119 @@ fn addr_matches(
 }
 
 fn eval_addr_range(
-    cmd: &mut SedCmd,
+    cmd: &mut CmdAddrState,
     line: u64,
     is_last: bool,
     pat: &[u8],
-    last_regex: &mut Option<SedRegex>,
+    last_regex: &mut Option<Rc<SedRegex>>,
 ) -> bool {
     let matched = match &cmd.range {
         AddrRange::All => true,
         AddrRange::One(a) => addr_matches(a, line, is_last, pat, last_regex),
         AddrRange::Two(a1, a2) => {
-            if !cmd.active {
+            if cmd.state != RangeState::Active {
                 if matches!(a1, AddrSpec::Line(0)) {
-                    if addr_matches(a2, line, is_last, pat, last_regex) {
-                        cmd.active = false;
+                    if cmd.state == RangeState::Closed {
+                        false
                     } else {
-                        cmd.active = true;
-                    }
-                    true
-                } else if addr_matches(a1, line, is_last, pat, last_regex) {
-                    let end_immediately = match a2 {
-                        AddrSpec::Line(n2) => line >= *n2,
-                        AddrSpec::Step(f, step) => {
-                            *step > 0 && line > *f && sed_step_match(*f as u32, *step as u32, line as u32)
+                        if addr_matches(a2, line, is_last, pat, last_regex) {
+                            cmd.state = RangeState::Closed;
+                        } else {
+                            cmd.state = RangeState::Active;
                         }
-                        _ => false,
-                    };
-                    cmd.active = !end_immediately;
-                    true
+                        true
+                    }
                 } else {
-                    false
+                    let start_ok = if let AddrSpec::Line(n1) = a1 {
+                        if cmd.state == RangeState::Closed || line < *n1 {
+                            false
+                        } else if line > *n1 && matches!(a2, AddrSpec::Line(n2) if line > *n2) {
+                            cmd.state = RangeState::Closed;
+                            false
+                        } else {
+                            true
+                        }
+                    } else {
+                        addr_matches(a1, line, is_last, pat, last_regex)
+                    };
+                    if !start_ok {
+                        false
+                    } else {
+                        let end_immediately = match a2 {
+                            AddrSpec::Line(n2) => line >= *n2,
+                            AddrSpec::Step(f, step) => {
+                                *step > 0 && line > *f && sed_step_match(*f as u32, *step as u32, line as u32)
+                            }
+                            _ => false,
+                        };
+                        cmd.state = if end_immediately {
+                            RangeState::Closed
+                        } else {
+                            RangeState::Active
+                        };
+                        true
+                    }
                 }
-            } else if addr_matches(a2, line, is_last, pat, last_regex) {
-                cmd.active = false;
-                true
+            } else if let AddrSpec::Line(n2) = a2 {
+                if line >= *n2 {
+                    cmd.state = RangeState::Closed;
+                }
+                line <= *n2
             } else {
+                if addr_matches(a2, line, is_last, pat, last_regex) {
+                    cmd.state = RangeState::Closed;
+                }
                 true
             }
         }
         AddrRange::Plus(a1, n) => {
-            if !cmd.active {
-                if addr_matches(a1, line, is_last, pat, last_regex) {
-                    if *n > 0 {
-                        cmd.active = true;
-                        cmd.plus_remaining = *n;
+            if cmd.state != RangeState::Active {
+                let start_ok = if let AddrSpec::Line(n1) = a1 {
+                    cmd.state != RangeState::Closed && line >= *n1
+                } else {
+                    addr_matches(a1, line, is_last, pat, last_regex)
+                };
+                if start_ok {
+                    if *n == 0 {
+                        cmd.state = RangeState::Closed;
+                    } else {
+                        cmd.state = RangeState::Active;
+                        cmd.end_line = line.saturating_add(*n);
                     }
                     true
                 } else {
                     false
                 }
             } else {
-                if cmd.plus_remaining > 0 {
-                    cmd.plus_remaining -= 1;
-                    if cmd.plus_remaining == 0 {
-                        cmd.active = false;
-                    }
+                if line >= cmd.end_line {
+                    cmd.state = RangeState::Closed;
                 }
-                true
+                line <= cmd.end_line
+            }
+        }
+        AddrRange::StepMod(a1, step) => {
+            if cmd.state != RangeState::Active {
+                let start_ok = if let AddrSpec::Line(n1) = a1 {
+                    cmd.state != RangeState::Closed && line >= *n1
+                } else {
+                    addr_matches(a1, line, is_last, pat, last_regex)
+                };
+                if start_ok {
+                    if *step == 0 {
+                        cmd.state = RangeState::Closed;
+                    } else {
+                        cmd.state = RangeState::Active;
+                        cmd.end_line = line.saturating_add(*step - (line % *step));
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                if line >= cmd.end_line {
+                    cmd.state = RangeState::Closed;
+                }
+                line <= cmd.end_line
             }
         }
     };
@@ -2519,7 +3193,7 @@ fn apply_subst(
             let copy_end = advance.min(pat.len());
             out.extend_from_slice(&pat[pos..copy_end]);
             pos = advance;
-            last_was_nonempty_end = false;
+            last_was_nonempty_end = me > ms;
             if !global && occ > target {
                 break;
             }
@@ -2593,20 +3267,15 @@ struct SedVm<'a> {
     unbuffered: bool,
     delim: u8,
     default_l_width: usize,
-    cmds: Vec<SedCmd>,
-    top: Vec<usize>,
+    ranges: Vec<CmdAddrState>,
+    kinds: Rc<Vec<SedCmdKind>>,
     hold: Vec<u8>,
-    last_regex: Option<SedRegex>,
-    opened_writes: Vec<Vec<u8>>,
+    hold_has_eol: bool,
+    stdout_missing_newline: bool,
+    stderr_missing_newline: bool,
+    last_regex: Option<Rc<SedRegex>>,
+    opened_writes: Vec<(Vec<u8>, bool)>,
     read_cursors: Vec<ReadCursor>,
-}
-
-enum CycleControl {
-    Continue,
-    NextCycle,
-    Restart,
-    BranchTo(Option<Vec<u8>>),
-    Quit(i32),
 }
 
 enum InputStream {
@@ -2625,62 +3294,122 @@ enum InputStream {
     },
 }
 
-fn script_uses_last_addr(cmds: &[SedCmd]) -> bool {
-    cmds.iter().any(|c| match &c.range {
-        AddrRange::One(a) | AddrRange::Plus(a, _) => matches!(a, AddrSpec::Last),
+fn script_uses_last_addr(ranges: &[CmdAddrState]) -> bool {
+    ranges.iter().any(|c| match &c.range {
+        AddrRange::One(a) | AddrRange::Plus(a, _) | AddrRange::StepMod(a, _) => {
+            matches!(a, AddrSpec::Last)
+        }
         AddrRange::Two(a1, a2) => matches!(a1, AddrSpec::Last) || matches!(a2, AddrSpec::Last),
         AddrRange::All => false,
     })
 }
 
-fn read_one_record_stdin(sys: &mut dyn Sys, delim: u8) -> Option<(Vec<u8>, bool)> {
+fn report_stdin_read_error(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    errno: i32,
+    had_prior_data: bool,
+) -> i32 {
+    let mut msg = Vec::new();
+    msg.extend_from_slice(prog);
+    msg.extend_from_slice(b": read error on stdin");
+    if !had_prior_data {
+        msg.extend_from_slice(b": ");
+        append_strerror(&mut msg, errno);
+    }
+    msg.push(b'\n');
+    emit_stderr(sys, &msg);
+    4
+}
+
+fn read_one_record_stdin(
+    sys: &mut dyn Sys,
+    delim: u8,
+) -> Result<Option<(Vec<u8>, bool)>, (i32, bool)> {
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
     loop {
         match sys.read_stdin(&mut byte) {
             Ok(0) => {
-                return if buf.is_empty() {
+                return Ok(if buf.is_empty() {
                     None
                 } else {
                     Some((buf, false))
-                };
+                });
             }
             Ok(_) => {
                 if byte[0] == delim {
-                    return Some((buf, true));
+                    return Ok(Some((buf, true)));
                 }
                 buf.push(byte[0]);
             }
-            Err(_) => {
-                return if buf.is_empty() {
-                    None
-                } else {
-                    Some((buf, false))
-                };
-            }
+            Err(e) => return Err((e, !buf.is_empty())),
         }
     }
 }
 
 impl<'a> SedVm<'a> {
-    fn write_target(&mut self, path: &[u8], data: &[u8], out: &mut Vec<u8>) {
+    #[inline]
+    fn flush_stdout_missing_nl(&mut self, out: &mut Vec<u8>) {
+        if self.stdout_missing_newline {
+            out.push(self.delim);
+            self.stdout_missing_newline = false;
+        }
+    }
+
+    #[inline]
+    fn emit_stdout_line(&mut self, data: &[u8], has_eol: bool, out: &mut Vec<u8>) {
+        self.flush_stdout_missing_nl(out);
+        out.extend_from_slice(data);
+        if has_eol {
+            out.push(self.delim);
+        } else {
+            self.stdout_missing_newline = true;
+        }
+    }
+
+    fn write_target(&mut self, path: &[u8], data: &[u8], has_eol: bool, out: &mut Vec<u8>) {
         if !self.posix && path == b"/dev/stderr" {
-            let _ = self.sys.write_stderr(data);
+            let mut buf = Vec::with_capacity(data.len() + 2);
+            if self.stderr_missing_newline {
+                buf.push(self.delim);
+                self.stderr_missing_newline = false;
+            }
+            buf.extend_from_slice(data);
+            if has_eol {
+                buf.push(self.delim);
+            } else {
+                self.stderr_missing_newline = true;
+            }
+            let _ = self.sys.write_stderr(&buf);
             return;
         }
         if !self.posix && path == b"/dev/stdout" {
-            out.extend_from_slice(data);
+            self.emit_stdout_line(data, has_eol, out);
             return;
         }
-        let already_opened = self.opened_writes.iter().any(|p| p.as_slice() == path);
-        let res = if !already_opened {
-            self.opened_writes.push(path.to_vec());
-            self.sys.open_create_mode(path, 0o666, true, false)
-        } else {
-            self.sys.open_write_target(path, true)
+        let existing_idx = self.opened_writes.iter().position(|(p, _)| p.as_slice() == path);
+        let (idx, res) = match existing_idx {
+            Some(i) => (i, self.sys.open_write_target(path, true)),
+            None => {
+                self.opened_writes.push((path.to_vec(), false));
+                let i = self.opened_writes.len() - 1;
+                (i, self.sys.open_create_mode(path, 0o666, true, false))
+            }
         };
         if let Ok(fd) = res {
-            let _ = self.sys.write_fd(fd, data);
+            let mut buf = Vec::with_capacity(data.len() + 2);
+            if self.opened_writes[idx].1 {
+                buf.push(self.delim);
+                self.opened_writes[idx].1 = false;
+            }
+            buf.extend_from_slice(data);
+            if has_eol {
+                buf.push(self.delim);
+            } else {
+                self.opened_writes[idx].1 = true;
+            }
+            let _ = self.sys.write_fd(fd, &buf);
             let _ = self.sys.close_fd(fd);
         }
     }
@@ -2718,11 +3447,13 @@ impl<'a> SedVm<'a> {
     }
 
     fn run_pre_line_zero_reads(&mut self, out: &mut Vec<u8>) {
-        for cmd in &self.cmds {
-            if let AddrRange::One(AddrSpec::Line(0)) = cmd.range {
-                if let SedCmdKind::ReadFile(ref path) = cmd.kind {
-                    if let Ok(data) = self.sys.read_file(path) {
-                        out.extend_from_slice(&data);
+        for (i, cmd_addr) in self.ranges.iter().enumerate() {
+            if !cmd_addr.negated {
+                if let AddrRange::One(AddrSpec::Line(0)) = cmd_addr.range {
+                    if let SedCmdKind::ReadFile(ref path) = self.kinds[i] {
+                        if let Ok(data) = self.sys.read_file(path) {
+                            out.extend_from_slice(&data);
+                        }
                     }
                 }
             }
@@ -2731,7 +3462,7 @@ impl<'a> SedVm<'a> {
 
     fn run_stream(&mut self, mut stream: InputStream, out: &mut Vec<u8>) -> i32 {
         self.run_pre_line_zero_reads(out);
-        let mut line_counter = 0u64;
+        let mut had_any_stdin = false;
         loop {
             let fetched = match &mut stream {
                 InputStream::Buffered {
@@ -2762,18 +3493,55 @@ impl<'a> SedVm<'a> {
                     if *done {
                         None
                     } else if !*needs_last {
-                        if let Some((pat, eol)) = read_one_record_stdin(self.sys, self.delim) {
-                            *line_num += 1;
-                            Some((pat, eol, *line_num, false, b"-".to_vec()))
-                        } else {
-                            *done = true;
-                            None
+                        match read_one_record_stdin(self.sys, self.delim) {
+                            Ok(Some((pat, eol))) => {
+                                had_any_stdin = true;
+                                *line_num += 1;
+                                Some((pat, eol, *line_num, false, b"-".to_vec()))
+                            }
+                            Ok(None) => {
+                                *done = true;
+                                None
+                            }
+                            Err((e, cur_had)) => {
+                                return report_stdin_read_error(
+                                    self.sys,
+                                    self.prog,
+                                    e,
+                                    had_any_stdin || cur_had,
+                                );
+                            }
                         }
                     } else {
                         if cur.is_none() {
-                            *cur = read_one_record_stdin(self.sys, self.delim);
+                            match read_one_record_stdin(self.sys, self.delim) {
+                                Ok(v) => {
+                                    if v.is_some() {
+                                        had_any_stdin = true;
+                                    }
+                                    *cur = v;
+                                }
+                                Err((e, cur_had)) => {
+                                    return report_stdin_read_error(
+                                        self.sys,
+                                        self.prog,
+                                        e,
+                                        had_any_stdin || cur_had,
+                                    );
+                                }
+                            }
                             if cur.is_some() {
-                                *next = read_one_record_stdin(self.sys, self.delim);
+                                match read_one_record_stdin(self.sys, self.delim) {
+                                    Ok(v) => *next = v,
+                                    Err((e, cur_had)) => {
+                                        return report_stdin_read_error(
+                                            self.sys,
+                                            self.prog,
+                                            e,
+                                            had_any_stdin || cur_had,
+                                        );
+                                    }
+                                }
                             }
                         }
                         if let Some((pat, eol)) = cur.take() {
@@ -2781,7 +3549,17 @@ impl<'a> SedVm<'a> {
                             let is_last = next.is_none();
                             *cur = next.take();
                             if cur.is_some() {
-                                *next = read_one_record_stdin(self.sys, self.delim);
+                                match read_one_record_stdin(self.sys, self.delim) {
+                                    Ok(v) => *next = v,
+                                    Err((e, cur_had)) => {
+                                        return report_stdin_read_error(
+                                            self.sys,
+                                            self.prog,
+                                            e,
+                                            had_any_stdin || cur_had,
+                                        );
+                                    }
+                                }
                             } else {
                                 *done = true;
                             }
@@ -2797,61 +3575,361 @@ impl<'a> SedVm<'a> {
             else {
                 break;
             };
-            let _ = &mut line_counter;
             let mut append_queue: Vec<u8> = Vec::new();
             let mut sub_since_read = false;
             let mut suppressed = false;
             let mut quit_code: Option<i32> = None;
+            let kinds = Rc::clone(&self.kinds);
+            let mut pc = 0usize;
 
-            let seq = self.top.clone();
-            let mut target_label: Option<Vec<u8>> = None;
-            loop {
-                let mut seeking = target_label.clone();
-                let ctrl = self.exec_list(
-                    &seq,
-                    &mut pat,
-                    &mut has_eol,
-                    &mut cur_line,
-                    &mut cur_last,
-                    &mut cur_fname,
-                    &mut stream,
-                    &mut append_queue,
-                    &mut sub_since_read,
-                    &mut suppressed,
-                    out,
-                    &mut seeking,
+            while pc < kinds.len() {
+                let matches = eval_addr_range(
+                    &mut self.ranges[pc],
+                    cur_line,
+                    cur_last,
+                    &pat,
+                    &mut self.last_regex,
                 );
-                match ctrl {
-                    CycleControl::Continue => break,
-                    CycleControl::NextCycle => {
+                if !matches {
+                    if let SedCmdKind::OpenBlock { end_pc } = kinds[pc] {
+                        pc = end_pc + 1;
+                    } else {
+                        pc += 1;
+                    }
+                    continue;
+                }
+                match &kinds[pc] {
+                    SedCmdKind::Noop
+                    | SedCmdKind::Label(_)
+                    | SedCmdKind::OpenBlock { .. }
+                    | SedCmdKind::CloseBlock => {
+                        pc += 1;
+                    }
+                    SedCmdKind::Delete => {
                         suppressed = true;
                         break;
                     }
-                    CycleControl::Restart => {
-                        target_label = None;
-                        continue;
+                    SedCmdKind::DeleteFirstLine => {
+                        if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
+                            pat.drain(..=nl);
+                            pc = 0;
+                            continue;
+                        }
+                        suppressed = true;
+                        break;
                     }
-                    CycleControl::BranchTo(lbl) => {
-                        if let Some(name) = lbl {
-                            target_label = Some(name);
+                    SedCmdKind::Print => {
+                        self.emit_stdout_line(&pat, has_eol, out);
+                        pc += 1;
+                    }
+                    SedCmdKind::PrintFirstLine => {
+                        if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
+                            self.emit_stdout_line(&pat[..nl], true, out);
+                        } else {
+                            self.emit_stdout_line(&pat, has_eol, out);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::HoldCopy => {
+                        self.hold.clear();
+                        self.hold.extend_from_slice(&pat);
+                        self.hold_has_eol = has_eol;
+                        pc += 1;
+                    }
+                    SedCmdKind::HoldAppend => {
+                        self.hold.push(self.delim);
+                        self.hold.extend_from_slice(&pat);
+                        self.hold_has_eol = has_eol;
+                        pc += 1;
+                    }
+                    SedCmdKind::GetCopy => {
+                        pat.clear();
+                        pat.extend_from_slice(&self.hold);
+                        has_eol = self.hold_has_eol;
+                        pc += 1;
+                    }
+                    SedCmdKind::GetAppend => {
+                        pat.push(self.delim);
+                        pat.extend_from_slice(&self.hold);
+                        has_eol = self.hold_has_eol;
+                        pc += 1;
+                    }
+                    SedCmdKind::Exchange => {
+                        core::mem::swap(&mut pat, &mut self.hold);
+                        core::mem::swap(&mut has_eol, &mut self.hold_has_eol);
+                        pc += 1;
+                    }
+                    SedCmdKind::Next => {
+                        if !self.quiet {
+                            self.emit_stdout_line(&pat, has_eol, out);
+                        }
+                        if !append_queue.is_empty() {
+                            self.flush_stdout_missing_nl(out);
+                            out.extend_from_slice(&append_queue);
+                            append_queue.clear();
+                        }
+                        match self.fetch_next_record(&mut stream, &mut had_any_stdin) {
+                            Ok(Some((np, neol, nl, nlast, nf))) => {
+                                pat = np;
+                                has_eol = neol;
+                                cur_line = nl;
+                                cur_last = nlast;
+                                cur_fname = nf;
+                                sub_since_read = false;
+                                pc += 1;
+                            }
+                            Ok(None) => {
+                                suppressed = true;
+                                quit_code = Some(0);
+                                break;
+                            }
+                            Err(err_code) => return err_code,
+                        }
+                    }
+                    SedCmdKind::NextAppend => {
+                        if !append_queue.is_empty() {
+                            self.flush_stdout_missing_nl(out);
+                            out.extend_from_slice(&append_queue);
+                            append_queue.clear();
+                        }
+                        match self.fetch_next_record(&mut stream, &mut had_any_stdin) {
+                            Ok(Some((np, neol, nl, nlast, nf))) => {
+                                pat.push(self.delim);
+                                pat.extend_from_slice(&np);
+                                has_eol = neol;
+                                cur_line = nl;
+                                cur_last = nlast;
+                                cur_fname = nf;
+                                sub_since_read = false;
+                                pc += 1;
+                            }
+                            Ok(None) => {
+                                if self.posix || self.sys.env_var(b"POSIXLY_CORRECT").is_some() {
+                                    suppressed = true;
+                                }
+                                quit_code = Some(0);
+                                break;
+                            }
+                            Err(err_code) => return err_code,
+                        }
+                    }
+                    SedCmdKind::LineNumber => {
+                        self.flush_stdout_missing_nl(out);
+                        out.extend_from_slice(format!("{cur_line}").as_bytes());
+                        out.push(self.delim);
+                        pc += 1;
+                    }
+                    SedCmdKind::Filename => {
+                        self.flush_stdout_missing_nl(out);
+                        out.extend_from_slice(&cur_fname);
+                        out.push(self.delim);
+                        pc += 1;
+                    }
+                    SedCmdKind::Zap => {
+                        pat.clear();
+                        pc += 1;
+                    }
+                    SedCmdKind::List(w) => {
+                        self.flush_stdout_missing_nl(out);
+                        let width = w.unwrap_or(self.default_l_width);
+                        out.extend_from_slice(&format_sed_list(&pat, self.delim, width));
+                        pc += 1;
+                    }
+                    SedCmdKind::AppendText(opt_txt) => {
+                        if let Some(txt) = opt_txt {
+                            append_queue.extend_from_slice(txt);
+                            append_queue.push(self.delim);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::InsertText(opt_txt) => {
+                        if let Some(txt) = opt_txt {
+                            self.flush_stdout_missing_nl(out);
+                            out.extend_from_slice(txt);
+                            out.push(self.delim);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::ChangeText(opt_txt) => {
+                        let should_emit = match &self.ranges[pc].range {
+                            AddrRange::Two(_, _)
+                            | AddrRange::Plus(_, _)
+                            | AddrRange::StepMod(_, _) => self.ranges[pc].state != RangeState::Active,
+                            _ => true,
+                        };
+                        if should_emit {
+                            if let Some(txt) = opt_txt {
+                                self.flush_stdout_missing_nl(out);
+                                out.extend_from_slice(txt);
+                                out.push(self.delim);
+                            }
+                        }
+                        suppressed = true;
+                        break;
+                    }
+                    SedCmdKind::ReadFile(path) => {
+                        if let Ok(data) = self.sys.read_file(path) {
+                            append_queue.extend_from_slice(&data);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::ReadLine(path) => {
+                        if let Some(line) = self.read_one_line_from_file(path) {
+                            append_queue.extend_from_slice(&line);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::WriteFile(path) => {
+                        self.write_target(path, &pat, has_eol, out);
+                        pc += 1;
+                    }
+                    SedCmdKind::WriteFirstLine(path) => {
+                        if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
+                            self.write_target(path, &pat[..nl], true, out);
+                        } else {
+                            self.write_target(path, &pat, has_eol, out);
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::Execute(opt_cmd) => {
+                        if let Some(shell_cmd) = opt_cmd {
+                            if let Ok((_, captured)) = self.sys.fork_exec_capture(
+                                b"/bin/sh",
+                                &[b"/bin/sh", b"-c", shell_cmd],
+                                &[],
+                                true,
+                                false,
+                            ) {
+                                self.flush_stdout_missing_nl(out);
+                                out.extend_from_slice(&captured);
+                            }
+                        } else if let Ok((_, mut captured)) = self.sys.fork_exec_capture(
+                            b"/bin/sh",
+                            &[b"/bin/sh", b"-c", &pat],
+                            &[],
+                            true,
+                            false,
+                        ) {
+                            if captured.last() == Some(&self.delim) {
+                                captured.pop();
+                                has_eol = true;
+                            }
+                            pat = captured;
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::Branch(target) => {
+                        if let Some(tpc) = *target {
+                            pc = tpc;
                             continue;
                         }
                         break;
                     }
-                    CycleControl::Quit(code) => {
-                        quit_code = Some(code);
+                    SedCmdKind::BranchSub(target, on_true) => {
+                        let cond = sub_since_read == *on_true;
+                        sub_since_read = false;
+                        if cond {
+                            if let Some(tpc) = *target {
+                                pc = tpc;
+                                continue;
+                            }
+                            break;
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::Quit { code, silent } => {
+                        if *silent {
+                            suppressed = true;
+                        }
+                        quit_code = Some(*code);
                         break;
+                    }
+                    SedCmdKind::Subst {
+                        regex,
+                        repl,
+                        global,
+                        nth,
+                        print,
+                        eval,
+                        eval_before_print,
+                        write_file,
+                    } => {
+                        let re = match regex {
+                            Some(r) => {
+                                self.last_regex = Some(Rc::clone(r));
+                                Rc::clone(r)
+                            }
+                            None => match &self.last_regex {
+                                Some(r) => Rc::clone(r),
+                                None => {
+                                    emit_stderr(
+                                        self.sys,
+                                        &[self.prog, b": no previous regular expression\n"].concat(),
+                                    );
+                                    return 4;
+                                }
+                            },
+                        };
+                        if apply_subst(&re, repl, *global, *nth, &mut pat) {
+                            sub_since_read = true;
+                            if *print && *eval && !*eval_before_print {
+                                self.emit_stdout_line(&pat, has_eol, out);
+                            }
+                            if *eval {
+                                if let Ok((_, mut captured)) = self.sys.fork_exec_capture(
+                                    b"/bin/sh",
+                                    &[b"/bin/sh", b"-c", &pat],
+                                    &[],
+                                    true,
+                                    false,
+                                ) {
+                                    if captured.last() == Some(&self.delim) {
+                                        captured.pop();
+                                    }
+                                    pat = captured;
+                                }
+                            }
+                            if *print && (!*eval || *eval_before_print) {
+                                self.emit_stdout_line(&pat, has_eol, out);
+                            }
+                            if let Some(wpath) = write_file {
+                                self.write_target(wpath, &pat, has_eol, out);
+                            }
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::Translit(map) => {
+                        for b in pat.iter_mut() {
+                            *b = map[*b as usize];
+                        }
+                        pc += 1;
+                    }
+                    SedCmdKind::TranslitMb(pairs) => {
+                        let mut new_pat = Vec::with_capacity(pat.len());
+                        let mut i = 0usize;
+                        while i < pat.len() {
+                            let clen = decode_utf8_char(&pat[i..]).map_or(1, |(_, l)| l);
+                            let tok = &pat[i..i + clen];
+                            if let Some((_, dst)) = pairs.iter().find(|(src, _)| src.as_slice() == tok) {
+                                new_pat.extend_from_slice(dst);
+                            } else {
+                                new_pat.extend_from_slice(tok);
+                            }
+                            i += clen;
+                        }
+                        pat = new_pat;
+                        pc += 1;
                     }
                 }
             }
 
             if !suppressed && !self.quiet {
-                out.extend_from_slice(&pat);
-                if has_eol {
-                    out.push(self.delim);
-                }
+                self.emit_stdout_line(&pat, has_eol, out);
             }
-            out.extend_from_slice(&append_queue);
+            if !append_queue.is_empty() {
+                self.flush_stdout_missing_nl(out);
+                out.extend_from_slice(&append_queue);
+            }
             if self.unbuffered && !out.is_empty() {
                 if let Err(c) = write_stdout_checked(self.sys, self.prog, out, 4) {
                     return c;
@@ -2868,7 +3946,8 @@ impl<'a> SedVm<'a> {
     fn fetch_next_record(
         &mut self,
         stream: &mut InputStream,
-    ) -> Option<(Vec<u8>, bool, u64, bool, Vec<u8>)> {
+        had_any_stdin: &mut bool,
+    ) -> Result<Option<(Vec<u8>, bool, u64, bool, Vec<u8>)>, i32> {
         match stream {
             InputStream::Buffered {
                 records,
@@ -2877,7 +3956,7 @@ impl<'a> SedVm<'a> {
                 idx,
             } => {
                 if *idx >= records.len() {
-                    None
+                    Ok(None)
                 } else {
                     let line = (*idx + 1) as u64;
                     let is_last = *idx + 1 == records.len();
@@ -2885,7 +3964,7 @@ impl<'a> SedVm<'a> {
                     let eol = records[*idx].1;
                     let fname = names[rec_to_file[*idx]].clone();
                     *idx += 1;
-                    Some((pat, eol, line, is_last, fname))
+                    Ok(Some((pat, eol, line, is_last, fname)))
                 }
             }
             InputStream::UnbufferedStdin {
@@ -2896,366 +3975,52 @@ impl<'a> SedVm<'a> {
                 line_num,
             } => {
                 if *done {
-                    return None;
+                    return Ok(None);
                 }
                 if !*needs_last {
-                    if let Some((pat, eol)) = read_one_record_stdin(self.sys, self.delim) {
-                        *line_num += 1;
-                        Some((pat, eol, *line_num, false, b"-".to_vec()))
-                    } else {
-                        *done = true;
-                        None
+                    match read_one_record_stdin(self.sys, self.delim) {
+                        Ok(Some((pat, eol))) => {
+                            *had_any_stdin = true;
+                            *line_num += 1;
+                            Ok(Some((pat, eol, *line_num, false, b"-".to_vec())))
+                        }
+                        Ok(None) => {
+                            *done = true;
+                            Ok(None)
+                        }
+                        Err((e, cur_had)) => Err(report_stdin_read_error(
+                            self.sys,
+                            self.prog,
+                            e,
+                            *had_any_stdin || cur_had,
+                        )),
                     }
                 } else if let Some((pat, eol)) = cur.take() {
                     *line_num += 1;
                     let is_last = next.is_none();
                     *cur = next.take();
                     if cur.is_some() {
-                        *next = read_one_record_stdin(self.sys, self.delim);
+                        match read_one_record_stdin(self.sys, self.delim) {
+                            Ok(v) => *next = v,
+                            Err((e, cur_had)) => {
+                                return Err(report_stdin_read_error(
+                                    self.sys,
+                                    self.prog,
+                                    e,
+                                    *had_any_stdin || cur_had,
+                                ));
+                            }
+                        }
                     } else {
                         *done = true;
                     }
-                    Some((pat, eol, *line_num, is_last, b"-".to_vec()))
+                    Ok(Some((pat, eol, *line_num, is_last, b"-".to_vec())))
                 } else {
                     *done = true;
-                    None
+                    Ok(None)
                 }
             }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn exec_list(
-        &mut self,
-        list: &[usize],
-        pat: &mut Vec<u8>,
-        has_eol: &mut bool,
-        line_num: &mut u64,
-        is_last: &mut bool,
-        cur_fname: &mut Vec<u8>,
-        stream: &mut InputStream,
-        append_queue: &mut Vec<u8>,
-        sub_since_read: &mut bool,
-        suppressed: &mut bool,
-        out: &mut Vec<u8>,
-        seeking: &mut Option<Vec<u8>>,
-    ) -> CycleControl {
-        for &cid in list {
-            if let Some(ref target) = *seeking {
-                match &self.cmds[cid].kind {
-                    SedCmdKind::Label(lbl) if lbl == target => {
-                        *seeking = None;
-                        continue;
-                    }
-                    SedCmdKind::Block(inner) => {
-                        let inner = inner.clone();
-                        let res = self.exec_list(
-                            &inner,
-                            pat,
-                            has_eol,
-                            line_num,
-                            is_last,
-                            cur_fname,
-                            stream,
-                            append_queue,
-                            sub_since_read,
-                            suppressed,
-                            out,
-                            seeking,
-                        );
-                        if seeking.is_none() {
-                            if !matches!(res, CycleControl::Continue) {
-                                return res;
-                            }
-                            continue;
-                        }
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-
-            let mut cmd = self.cmds[cid].clone();
-            let matches = eval_addr_range(&mut cmd, *line_num, *is_last, pat, &mut self.last_regex);
-            self.cmds[cid].active = cmd.active;
-            self.cmds[cid].plus_remaining = cmd.plus_remaining;
-            if !matches {
-                continue;
-            }
-            match cmd.kind {
-                SedCmdKind::Noop | SedCmdKind::Label(_) => {}
-                SedCmdKind::Block(inner) => {
-                    let res = self.exec_list(
-                        &inner,
-                        pat,
-                        has_eol,
-                        line_num,
-                        is_last,
-                        cur_fname,
-                        stream,
-                        append_queue,
-                        sub_since_read,
-                        suppressed,
-                        out,
-                        seeking,
-                    );
-                    if !matches!(res, CycleControl::Continue) {
-                        return res;
-                    }
-                }
-                SedCmdKind::Delete => return CycleControl::NextCycle,
-                SedCmdKind::DeleteFirstLine => {
-                    if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
-                        pat.drain(..=nl);
-                        return CycleControl::Restart;
-                    }
-                    return CycleControl::NextCycle;
-                }
-                SedCmdKind::Print => {
-                    out.extend_from_slice(pat);
-                    if *has_eol {
-                        out.push(self.delim);
-                    }
-                }
-                SedCmdKind::PrintFirstLine => {
-                    if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
-                        out.extend_from_slice(&pat[..=nl]);
-                    } else {
-                        out.extend_from_slice(pat);
-                        if *has_eol {
-                            out.push(self.delim);
-                        }
-                    }
-                }
-                SedCmdKind::HoldCopy => {
-                    self.hold.clear();
-                    self.hold.extend_from_slice(pat);
-                }
-                SedCmdKind::HoldAppend => {
-                    self.hold.push(self.delim);
-                    self.hold.extend_from_slice(pat);
-                }
-                SedCmdKind::GetCopy => {
-                    pat.clear();
-                    pat.extend_from_slice(&self.hold);
-                }
-                SedCmdKind::GetAppend => {
-                    pat.push(self.delim);
-                    pat.extend_from_slice(&self.hold);
-                }
-                SedCmdKind::Exchange => core::mem::swap(pat, &mut self.hold),
-                SedCmdKind::Next => {
-                    if !self.quiet {
-                        out.extend_from_slice(pat);
-                        if *has_eol {
-                            out.push(self.delim);
-                        }
-                    }
-                    out.extend_from_slice(append_queue);
-                    append_queue.clear();
-                    let Some((np, neol, nl, nlast, nf)) = self.fetch_next_record(stream) else {
-                        *suppressed = true;
-                        return CycleControl::Quit(0);
-                    };
-                    *pat = np;
-                    *has_eol = neol;
-                    *line_num = nl;
-                    *is_last = nlast;
-                    *cur_fname = nf;
-                    *sub_since_read = false;
-                }
-                SedCmdKind::NextAppend => {
-                    out.extend_from_slice(append_queue);
-                    append_queue.clear();
-                    let Some((np, neol, nl, nlast, nf)) = self.fetch_next_record(stream) else {
-                        if self.posix || self.sys.env_var(b"POSIXLY_CORRECT").is_some() {
-                            *suppressed = true;
-                        }
-                        return CycleControl::Quit(0);
-                    };
-                    pat.push(self.delim);
-                    pat.extend_from_slice(&np);
-                    *has_eol = neol;
-                    *line_num = nl;
-                    *is_last = nlast;
-                    *cur_fname = nf;
-                    *sub_since_read = false;
-                }
-                SedCmdKind::LineNumber => {
-                    out.extend_from_slice(format!("{line_num}").as_bytes());
-                    out.push(self.delim);
-                }
-                SedCmdKind::Filename => {
-                    out.extend_from_slice(cur_fname);
-                    out.push(self.delim);
-                }
-                SedCmdKind::Zap => {
-                    pat.clear();
-                }
-                SedCmdKind::List(w) => {
-                    let width = w.unwrap_or(self.default_l_width);
-                    out.extend_from_slice(&format_sed_list(pat, self.delim, width));
-                }
-                SedCmdKind::AppendText(txt) => {
-                    append_queue.extend_from_slice(&txt);
-                    append_queue.push(self.delim);
-                }
-                SedCmdKind::InsertText(txt) => {
-                    out.extend_from_slice(&txt);
-                    out.push(self.delim);
-                }
-                SedCmdKind::ChangeText(txt) => {
-                    let should_emit = match &self.cmds[cid].range {
-                        AddrRange::Two(_, _) | AddrRange::Plus(_, _) => !self.cmds[cid].active,
-                        _ => true,
-                    };
-                    if should_emit {
-                        out.extend_from_slice(&txt);
-                        out.push(self.delim);
-                    }
-                    return CycleControl::NextCycle;
-                }
-                SedCmdKind::ReadFile(path) => {
-                    if let Ok(data) = self.sys.read_file(&path) {
-                        append_queue.extend_from_slice(&data);
-                    }
-                }
-                SedCmdKind::ReadLine(path) => {
-                    if let Some(line) = self.read_one_line_from_file(&path) {
-                        append_queue.extend_from_slice(&line);
-                    }
-                }
-                SedCmdKind::WriteFile(path) => {
-                    let mut buf = pat.clone();
-                    if *has_eol {
-                        buf.push(self.delim);
-                    }
-                    self.write_target(&path, &buf, out);
-                }
-                SedCmdKind::WriteFirstLine(path) => {
-                    let mut buf = Vec::new();
-                    if let Some(nl) = pat.iter().position(|&b| b == self.delim) {
-                        buf.extend_from_slice(&pat[..=nl]);
-                    } else {
-                        buf.extend_from_slice(pat);
-                        if *has_eol {
-                            buf.push(self.delim);
-                        }
-                    }
-                    self.write_target(&path, &buf, out);
-                }
-                SedCmdKind::Execute(opt_cmd) => {
-                    if let Some(shell_cmd) = opt_cmd {
-                        if let Ok((_, captured)) = self.sys.fork_exec_capture(
-                            b"/bin/sh",
-                            &[b"/bin/sh", b"-c", &shell_cmd],
-                            &[],
-                            true,
-                            false,
-                        ) {
-                            out.extend_from_slice(&captured);
-                        }
-                    } else if let Ok((_, mut captured)) = self.sys.fork_exec_capture(
-                        b"/bin/sh",
-                        &[b"/bin/sh", b"-c", pat],
-                        &[],
-                        true,
-                        false,
-                    ) {
-                        if captured.last() == Some(&self.delim) {
-                            captured.pop();
-                            *has_eol = true;
-                        }
-                        *pat = captured;
-                    }
-                }
-                SedCmdKind::Branch(lbl) => return CycleControl::BranchTo(lbl),
-                SedCmdKind::BranchSub(lbl, on_true) => {
-                    let cond = *sub_since_read == on_true;
-                    *sub_since_read = false;
-                    if cond {
-                        return CycleControl::BranchTo(lbl);
-                    }
-                }
-                SedCmdKind::Quit { code, silent } => {
-                    if silent {
-                        *suppressed = true;
-                    }
-                    return CycleControl::Quit(code);
-                }
-                SedCmdKind::Subst {
-                    regex,
-                    repl,
-                    global,
-                    nth,
-                    print,
-                    eval,
-                    eval_before_print,
-                    write_file,
-                } => {
-                    let re = match regex {
-                        Some(r) => {
-                            self.last_regex = Some(r.clone());
-                            r
-                        }
-                        None => match &self.last_regex {
-                            Some(r) => r.clone(),
-                            None => {
-                                emit_stderr(
-                                    self.sys,
-                                    &[self.prog, b": no previous regular expression\n"].concat(),
-                                );
-                                return CycleControl::Quit(4);
-                            }
-                        },
-                    };
-                    if apply_subst(&re, &repl, global, nth, pat) {
-                        *sub_since_read = true;
-                        let do_print = |out: &mut Vec<u8>, pat: &[u8], has_eol: bool, delim: u8| {
-                            out.extend_from_slice(pat);
-                            if has_eol {
-                                out.push(delim);
-                            }
-                        };
-                        if print && eval && !eval_before_print {
-                            do_print(out, pat, *has_eol, self.delim);
-                        }
-                        if eval {
-                            if let Ok((_, mut captured)) = self.sys.fork_exec_capture(
-                                b"/bin/sh",
-                                &[b"/bin/sh", b"-c", pat],
-                                &[],
-                                true,
-                                false,
-                            ) {
-                                if captured.last() == Some(&self.delim) {
-                                    captured.pop();
-                                }
-                                *pat = captured;
-                            }
-                        }
-                        if print && (!eval || eval_before_print) {
-                            do_print(out, pat, *has_eol, self.delim);
-                        }
-                        if let Some(wpath) = write_file {
-                            let mut buf = pat.clone();
-                            if *has_eol {
-                                buf.push(self.delim);
-                            }
-                            self.write_target(&wpath, &buf, out);
-                        }
-                    }
-                }
-                SedCmdKind::Translit { from, to } => {
-                    for b in pat.iter_mut() {
-                        if let Some(pos) = from.iter().position(|&f| f == *b) {
-                            *b = to[pos];
-                        }
-                    }
-                }
-            }
-        }
-        CycleControl::Continue
     }
 }
 
@@ -3274,16 +4039,16 @@ fn split_records(data: &[u8], delim: u8) -> Vec<(Vec<u8>, bool)> {
     records
 }
 
-fn read_all_stdin(sys: &mut dyn Sys) -> Vec<u8> {
+fn read_all_stdin(sys: &mut dyn Sys) -> Result<Vec<u8>, (i32, bool)> {
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
+    loop {
+        match sys.read_stdin(&mut buf) {
+            Ok(0) => return Ok(out),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) => return Err((e, !out.is_empty())),
         }
-        out.extend_from_slice(&buf[..n]);
     }
-    out
 }
 
 fn resolve_symlink_chain(sys: &dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
@@ -3325,28 +4090,37 @@ fn expand_backup_name(pattern: &[u8], path: &[u8]) -> Vec<u8> {
     out
 }
 
-fn debug_dump_program(cmds: &[SedCmd], list: &[usize], out: &mut Vec<u8>, indent: usize) {
-    for &cid in list {
-        for _ in 0..indent {
-            out.extend_from_slice(b"  ");
-        }
-        let cmd = &cmds[cid];
-        match &cmd.kind {
-            SedCmdKind::Label(lbl) => {
-                out.push(b':');
-                out.extend_from_slice(lbl);
-                out.push(b'\n');
-            }
-            SedCmdKind::Block(inner) => {
-                out.extend_from_slice(b"{\n");
-                debug_dump_program(cmds, inner, out, indent + 1);
+fn debug_dump_program(kinds: &[SedCmdKind], out: &mut Vec<u8>) {
+    let mut indent = 1usize;
+    for kind in kinds {
+        match kind {
+            SedCmdKind::CloseBlock => {
+                indent = indent.saturating_sub(1);
                 for _ in 0..indent {
                     out.extend_from_slice(b"  ");
                 }
                 out.extend_from_slice(b"}\n");
             }
+            SedCmdKind::OpenBlock { .. } => {
+                for _ in 0..indent {
+                    out.extend_from_slice(b"  ");
+                }
+                out.extend_from_slice(b"{\n");
+                indent += 1;
+            }
+            SedCmdKind::Label(lbl) => {
+                for _ in 0..indent {
+                    out.extend_from_slice(b"  ");
+                }
+                out.push(b':');
+                out.extend_from_slice(lbl);
+                out.push(b'\n');
+            }
             SedCmdKind::Noop => {}
             _ => {
+                for _ in 0..indent {
+                    out.extend_from_slice(b"  ");
+                }
                 out.extend_from_slice(b"<cmd>\n");
             }
         }
@@ -3407,7 +4181,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, arg: Some(p) } if val == b'f' as i32 => {
                 let data = if p == b"-" {
-                    read_all_stdin(sys)
+                    match read_all_stdin(sys) {
+                        Ok(d) => d,
+                        Err((e, had)) => {
+                            return report_stdin_read_error(sys, program_name, e, had);
+                        }
+                    }
                 } else {
                     match sys.read_file(p) {
                         Ok(d) => d,
@@ -3487,41 +4266,63 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let src_map = SourceMap { chunks };
 
-    let mut cmds = Vec::new();
     let mut pos = 0usize;
-    let mut last_compiled_regex = None;
     let mut warnings = Vec::new();
     let posix_warn = posix_flag || is_posixly_correct(sys);
-    let parse_res = parse_script_block(
-        &full_script,
-        &mut pos,
+    let is_utf8 = current_locale(sys) == LocaleKind::Utf8;
+    let mut ctx = CompileCtx {
         ere,
         sandbox,
-        posix_flag,
+        posix: posix_flag,
         posix_warn,
-        program_name,
-        &mut warnings,
-        &mut cmds,
-        false,
-        &mut last_compiled_regex,
-        &expr_boundaries,
-    );
+        is_utf8,
+        delim,
+        prog: program_name,
+        warnings: &mut warnings,
+        ranges: Vec::new(),
+        kinds: Vec::new(),
+        last_compiled_regex: None,
+        expr_boundaries: &expr_boundaries,
+        labels: Vec::new(),
+        pending_jumps: Vec::new(),
+    };
+    let parse_res = parse_script_block(&full_script, &mut pos, &mut ctx, false);
+    let ranges = ctx.ranges;
+    let mut kinds = ctx.kinds;
+    let labels = ctx.labels;
+    let pending_jumps = ctx.pending_jumps;
     if !warnings.is_empty() {
         emit_stderr(sys, &warnings);
     }
-    let top = match parse_res {
-        Ok(t) => t,
-        Err((cpos, msg)) => {
-            let formatted = src_map.format_error(&full_script, program_name, cpos, msg);
-            emit_stderr(sys, &formatted);
-            return 1;
+    if let Err((cpos, msg)) = parse_res {
+        let formatted = src_map.format_error(&full_script, program_name, cpos, msg);
+        emit_stderr(sys, &formatted);
+        return 1;
+    }
+    for (pc, lbl) in pending_jumps {
+        let Some(&(_, target_pc)) = labels.iter().rev().find(|(name, _)| name == &lbl) else {
+            let mut msg = Vec::new();
+            msg.extend_from_slice(program_name);
+            msg.extend_from_slice(b": can't find label for jump to '");
+            msg.extend_from_slice(&lbl);
+            msg.extend_from_slice(b"'\n");
+            emit_stderr(sys, &msg);
+            return 4;
+        };
+        match &mut kinds[pc] {
+            SedCmdKind::Branch(t) => *t = Some(target_pc),
+            SedCmdKind::BranchSub(t, _) => *t = Some(target_pc),
+            _ => {}
         }
+    }
+    let script = CompiledScript {
+        ranges,
+        kinds: Rc::new(kinds),
     };
-    let script = CompiledScript { cmds, top };
 
     if debug_mode {
         let mut dbg = Vec::from(b"SED PROGRAM:\n");
-        debug_dump_program(&script.cmds, &script.top, &mut dbg, 1);
+        debug_dump_program(&script.kinds, &mut dbg);
         if let Err(c) = write_stdout_checked(sys, program_name, &dbg, 4) {
             return c;
         }
@@ -3645,9 +4446,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 unbuffered: false,
                 delim,
                 default_l_width,
-                cmds: script.cmds.clone(),
-                top: script.top.clone(),
+                ranges: script.ranges.clone(),
+                kinds: Rc::clone(&script.kinds),
                 hold: Vec::new(),
+                hold_has_eol: true,
+                stdout_missing_newline: false,
+                stderr_missing_newline: false,
                 last_regex: None,
                 opened_writes: core::mem::take(&mut opened_writes),
                 read_cursors: core::mem::take(&mut read_cursors),
@@ -3718,16 +4522,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             unbuffered,
             delim,
             default_l_width,
-            cmds: script.cmds,
-            top: script.top,
+            ranges: script.ranges,
+            kinds: script.kinds,
             hold: Vec::new(),
+            hold_has_eol: true,
+            stdout_missing_newline: false,
+            stderr_missing_newline: false,
             last_regex: None,
             opened_writes: Vec::new(),
             read_cursors: Vec::new(),
         };
         for &orig_path in file_ops {
             let (effective_name, data) = if orig_path == b"-" {
-                (b"-".to_vec(), read_all_stdin(vm.sys))
+                match read_all_stdin(vm.sys) {
+                    Ok(d) => (b"-".to_vec(), d),
+                    Err((e, had)) => {
+                        return report_stdin_read_error(vm.sys, program_name, e, had);
+                    }
+                }
             } else {
                 let p = if follow_symlinks {
                     match resolve_symlink_chain(vm.sys, orig_path) {
@@ -3781,10 +4593,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 return qcode;
             }
-            for c in &mut vm.cmds {
-                c.active = false;
-                c.plus_remaining = 0;
+            for c in &mut vm.ranges {
+                c.state = RangeState::Inactive;
+                c.end_line = 0;
             }
+            vm.hold.clear();
+            vm.hold_has_eol = true;
         }
         if let Err(c) = write_stdout_checked(sys, program_name, &out, 4) {
             return c;
@@ -3793,7 +4607,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if unbuffered && (file_ops.is_empty() || (file_ops.len() == 1 && file_ops[0] == b"-")) {
-        let needs_last = script_uses_last_addr(&script.cmds);
+        let needs_last = script_uses_last_addr(&script.ranges);
         let mut out = Vec::new();
         let mut vm = SedVm {
             sys,
@@ -3803,9 +4617,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             unbuffered: true,
             delim,
             default_l_width,
-            cmds: script.cmds,
-            top: script.top,
+            ranges: script.ranges,
+            kinds: script.kinds,
             hold: Vec::new(),
+            hold_has_eol: true,
+            stdout_missing_newline: false,
+            stderr_missing_newline: false,
             last_regex: None,
             opened_writes: Vec::new(),
             read_cursors: Vec::new(),
@@ -3833,7 +4650,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut names = Vec::new();
     let mut read_err_code = 0;
     if file_ops.is_empty() {
-        let data = read_all_stdin(sys);
+        let data = match read_all_stdin(sys) {
+            Ok(d) => d,
+            Err((e, had)) => return report_stdin_read_error(sys, program_name, e, had),
+        };
         let recs = split_records(&data, delim);
         rec_to_file.resize(recs.len(), 0);
         names.push(b"-".to_vec());
@@ -3841,7 +4661,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     } else {
         for &orig_path in file_ops {
             let (effective_name, data) = if orig_path == b"-" {
-                (b"-".to_vec(), read_all_stdin(sys))
+                let d = match read_all_stdin(sys) {
+                    Ok(d) => d,
+                    Err((e, had)) => return report_stdin_read_error(sys, program_name, e, had),
+                };
+                (b"-".to_vec(), d)
             } else {
                 let p = if follow_symlinks {
                     match resolve_symlink_chain(sys, orig_path) {
@@ -3894,9 +4718,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         unbuffered,
         delim,
         default_l_width,
-        cmds: script.cmds,
-        top: script.top,
+        ranges: script.ranges,
+        kinds: script.kinds,
         hold: Vec::new(),
+        hold_has_eol: true,
+        stdout_missing_newline: false,
+        stderr_missing_newline: false,
         last_regex: None,
         opened_writes: Vec::new(),
         read_cursors: Vec::new(),
@@ -4018,7 +4845,7 @@ mod tests {
         assert_eq!(c2, 1);
         assert_eq!(
             e2,
-            b"sed: -e expression #1, char 10: invalid reference \\1 on `s' command's RHS\n"
+            b"sed: -e expression #1, char 10: invalid reference \\1 on 's' command's RHS\n"
         );
 
         let (c3, _, e3) = run_sed_stdin(&[b"--posix", b"s/abc/\\1/g"], b"");
@@ -4123,5 +4950,348 @@ mod tests {
         sys_pc.stdin = b"alpha\ngamma\n".to_vec();
         assert_eq!(run(b"sed", &[b"N;D"], &mut sys_pc), 0);
         assert_eq!(sys_pc.stdout, b"");
+    }
+
+    #[test]
+    fn upstream_bsd_missing_label_and_block_branch() {
+        let (c1, _, e1) = run_sed_stdin(&[b"b foo"], b"a\n");
+        assert_eq!(c1, 4);
+        assert_eq!(e1, b"sed: can't find label for jump to 'foo'\n");
+
+        let (c2, o2, e2) = run_sed_stdin(&[b"{\n:b\n}\ns/l/m/\ntb"], b"l1_1\nl1_2\n");
+        assert_eq!(c2, 0);
+        assert!(e2.is_empty());
+        assert_eq!(o2, b"m1_1\nm1_2\n");
+
+        let (c3, o3, _) = run_sed_stdin(
+            &[b"-n", b"2,3b inside\n1,3 {\ns/^/^/p\n:inside\ns/$/$/p\n}"],
+            b"1\n2\n3\n",
+        );
+        assert_eq!(c3, 0);
+        assert_eq!(o3, b"^1\n^1$\n2$\n3$\n");
+    }
+
+    #[test]
+    fn upstream_compile_errors_and_tests_parity() {
+        let cases: &[(&[&[u8]], &[u8])] = &[
+            (&[b"s/./x/pp"], b"sed: -e expression #1, char 8: multiple 'p' options to 's' command\n"),
+            (&[b"s/./x/gg"], b"sed: -e expression #1, char 8: multiple 'g' options to 's' command\n"),
+            (&[b"s/./x/0"], b"sed: -e expression #1, char 7: number option to 's' command may not be zero\n"),
+            (&[b"s/./x/2p3"], b"sed: -e expression #1, char 9: multiple number options to 's' command\n"),
+            (&[b"s/./x/Q"], b"sed: -e expression #1, char 7: unknown option to 's'\n"),
+            (&[b"~1d"], b"sed: -e expression #1, char 2: invalid usage of +N or ~N as first address\n"),
+            (&[b"+1d"], b"sed: -e expression #1, char 2: invalid usage of +N or ~N as first address\n"),
+            (&[b"1!!d"], b"sed: -e expression #1, char 3: multiple '!'s\n"),
+            (&[b"--posix", b"1e"], b"sed: -e expression #1, char 2: unknown command: 'e'\n"),
+            (&[b"1}"], b"sed: -e expression #1, char 2: unexpected '}'\n"),
+            (&[b"{1}"], b"sed: -e expression #1, char 3: '}' doesn't want any addresses\n"),
+            (&[b"1{"], b"sed: -e expression #1, char 0: unmatched '{'\n"),
+            (&[b"1a"], b"sed: -e expression #1, char 2: expected \\ after 'a', 'c' or 'i'\n"),
+            (&[b"--posix", b"afoo"], b"sed: -e expression #1, char 2: expected \\ after 'a', 'c' or 'i'\n"),
+            (&[b"y/a/a"], b"sed: -e expression #1, char 5: unterminated 'y' command\n"),
+            (&[b"y/a/bb/"], b"sed: -e expression #1, char 7: 'y' command strings have different lengths\n"),
+            (&[b"y/a/\\c/"], b"sed: -e expression #1, char 7: 'y' command strings have different lengths\n"),
+            (&[b"--posix", b"-n", b"l11"], b"sed: -e expression #1, char 2: extra characters after command\n"),
+            (&[b"0,4rin1"], b"sed: -e expression #1, char 4: invalid usage of line address 0\n"),
+            (&[b"/["], b"sed: -e expression #1, char 2: unterminated address regex\n"),
+            (&[b"s/[[.//"], b"sed: -e expression #1, char 7: unterminated 's' command\n"),
+            (&[b"s/[[:]]//"], b"sed: -e expression #1, char 9: unterminated 's' command\n"),
+            (&[b"/\\"], b"sed: -e expression #1, char 2: unterminated address regex\n"),
+        ];
+        for &(args, exp_err) in cases {
+            let (code, _, err) = run_sed_stdin(args, b"");
+            assert_eq!(code, 1, "expected exit 1 for {:?}", args);
+            assert_eq!(err, exp_err, "stderr mismatch for {:?}", args);
+        }
+
+        let mut sys_f = MockSys::default();
+        sys_f.files.insert(b"op-bracket-prog".to_vec(), b"/[\n".to_vec());
+        assert_eq!(run(b"sed", &[b"-f", b"op-bracket-prog"], &mut sys_f), 1);
+        assert_eq!(
+            sys_f.stderr,
+            b"sed: file op-bracket-prog line 1: unterminated address regex\n"
+        );
+
+        let (c_a, out_a, err_a) = run_sed_stdin(&[b"-e", b"a\\"], b"X\n");
+        assert_eq!(c_a, 0);
+        assert!(err_a.is_empty());
+        assert_eq!(out_a, b"X\n");
+    }
+
+    #[test]
+    fn upstream_posix_mode_addr_s_and_bug32082() {
+        let inp = b"A\nB\nA\nC\nD\nE\nF\nG\nH\nI\nJ\n";
+        let (c1, o1, _) = run_sed_stdin(&[b"-n", b"0,/A/p"], inp);
+        assert_eq!(c1, 0);
+        assert_eq!(o1, b"A\n");
+
+        let (c2, _, e2) = run_sed_stdin(&[b"--posix", b"-n", b"0,/A/p"], inp);
+        assert_eq!(c2, 1);
+        assert_eq!(e2, b"sed: -e expression #1, char 6: invalid usage of line address 0\n");
+
+        let (c3, o3, _) = run_sed_stdin(&[b"-n", b"5,~4p"], inp);
+        assert_eq!(c3, 0);
+        assert_eq!(o3, b"D\nE\nF\nG\n");
+
+        let (c4, _, e4) = run_sed_stdin(&[b"--posix", b"-n", b"2,+1p"], inp);
+        assert_eq!(c4, 1);
+        assert_eq!(e4, b"sed: -e expression #1, char 3: unexpected ','\n");
+
+        let (c5, _, e5) = run_sed_stdin(&[b"--posix", b"-n", b"5,~4p"], inp);
+        assert_eq!(c5, 1);
+        assert_eq!(e5, b"sed: -e expression #1, char 3: unexpected ','\n");
+
+        let (c6, _, e6) = run_sed_stdin(&[b"--posix", b"s/a/b/i"], b"");
+        assert_eq!(c6, 1);
+        assert_eq!(e6, b"sed: -e expression #1, char 7: unknown option to 's'\n");
+
+        let (c7, _, e7) = run_sed_stdin(&[b"--posix", b"s/./echo/e"], b"A\n");
+        assert_eq!(c7, 1);
+        assert_eq!(e7, b"sed: -e expression #1, char 10: unknown option to 's'\n");
+
+        let (c8, o8, e8) = run_sed_stdin(&[b"--posix", b"-e", b"/2/p ; 2s//\\9/"], b"1\n2\n");
+        assert_eq!(c8, 0);
+        assert!(e8.is_empty());
+        assert_eq!(o8, b"1\n2\n\n");
+
+        let (c9, o9, e9) = run_sed_stdin(&[b"-e", b"/^/s///p ; 2s//\\9/"], b"1\n2\n");
+        assert_eq!(c9, 0);
+        assert!(e9.is_empty());
+        assert_eq!(o9, b"1\n1\n2\n2\n");
+
+        let (c10, o10, e10) = run_sed_stdin(&[b"--posix", b"s/\\c[//"], b"x");
+        assert_eq!(c10, 1);
+        assert_eq!(o10, b"");
+        assert_eq!(
+            e10,
+            b"sed: warning: using \"\\c\" in the 's' command is not portable\nsed: -e expression #1, char 7: unterminated 's' command\n"
+        );
+    }
+
+    #[test]
+    fn upstream_multibyte_delim_and_y_translate() {
+        let mut sys1 = MockSys::default();
+        sys1.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys1.files.insert(b"prog1".to_vec(), b"s\xce\xa6a\xce\xa6b\xce\xa6".to_vec());
+        assert_eq!(run(b"sed", &[b"-f", b"prog1"], &mut sys1), 1);
+        assert_eq!(
+            sys1.stderr,
+            b"sed: file prog1 line 1: delimiter character is not a single-byte character\n"
+        );
+
+        let mut sys2 = MockSys::default();
+        sys2.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys2.files.insert(b"prog2".to_vec(), b"s\xcea\xceb\xce".to_vec());
+        assert_eq!(run(b"sed", &[b"-f", b"prog2"], &mut sys2), 1);
+        assert_eq!(
+            sys2.stderr,
+            b"sed: file prog2 line 1: delimiter character is not a single-byte character\n"
+        );
+
+        let mut sys3 = MockSys::default();
+        sys3.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys3.stdin = b"a\n".to_vec();
+        sys3.files.insert(b"prog3".to_vec(), b"s\xa6a\xa6b\xa6".to_vec());
+        assert_eq!(run(b"sed", &[b"-f", b"prog3"], &mut sys3), 0);
+        assert_eq!(sys3.stdout, b"b\n");
+
+        let mut sys4 = MockSys::default();
+        sys4.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys4.stdin = b"Xa\n".to_vec();
+        assert_eq!(run(b"sed", &[b"y/a/\xce\xa6/"], &mut sys4), 0);
+        assert_eq!(sys4.stdout, b"X\xce\xa6\n");
+
+        let mut sys5 = MockSys::default();
+        sys5.env.push((b"LC_ALL".to_vec(), b"C".to_vec()));
+        assert_eq!(run(b"sed", &[b"y/a/\xce\xa6/"], &mut sys5), 1);
+        assert_eq!(
+            sys5.stderr,
+            b"sed: -e expression #1, char 7: 'y' command strings have different lengths\n"
+        );
+
+        let mut sys6 = MockSys::default();
+        sys6.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys6.stdin = b"X\xce\xa6\n".to_vec();
+        assert_eq!(run(b"sed", &[b"y/\xce\xa6/a/"], &mut sys6), 0);
+        assert_eq!(sys6.stdout, b"Xa\n");
+
+        let mut sys7 = MockSys::default();
+        sys7.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        sys7.stdin = b"X\xce\n".to_vec();
+        assert_eq!(run(b"sed", &[b"y/\xce/a/"], &mut sys7), 0);
+        assert_eq!(sys7.stdout, b"Xa\n");
+    }
+
+    #[test]
+    fn upstream_misc_zero_anchor_noeolw_debug_and_binary_dc_patterns() {
+        let (cz, oz, ez) = run_sed_stdin(
+            &[b"-z", b"N;N;s/^/X/g;s/^/X/mg;s/$/Y/g;s/$/Y/mg"],
+            b"a\0b\0c\0",
+        );
+        assert_eq!(cz, 0);
+        assert!(ez.is_empty());
+        assert_eq!(oz, b"XXaY\0XbY\0XcYY\0");
+
+        let mut sys_noeol = MockSys::default();
+        let inp_noeol = b"This file is unique\nin that it does\nend in a newline.";
+        sys_noeol.files.insert(b"f1".to_vec(), inp_noeol.to_vec());
+        sys_noeol.files.insert(b"f2".to_vec(), inp_noeol.to_vec());
+        assert_eq!(
+            run(
+                b"sed",
+                &[
+                    b"-n",
+                    b"w noeolw.1out\n$ {\n x\n w noeolw.1out\n x\n}\nh\n1,3w noeolw.2out\np\np",
+                    b"f1",
+                    b"f2",
+                ],
+                &mut sys_noeol
+            ),
+            0
+        );
+        assert_eq!(
+            sys_noeol.stdout,
+            b"This file is unique\nThis file is unique\nin that it does\nin that it does\nend in a newline.\nend in a newline.\nThis file is unique\nThis file is unique\nin that it does\nin that it does\nend in a newline.\nend in a newline."
+        );
+        assert_eq!(
+            sys_noeol.read_file(b"noeolw.1out").unwrap(),
+            b"This file is unique\nin that it does\nend in a newline.\nThis file is unique\nin that it does\nend in a newline.\nin that it does\n"
+        );
+        assert_eq!(
+            sys_noeol.read_file(b"noeolw.2out").unwrap(),
+            b"This file is unique\nin that it does\nend in a newline."
+        );
+
+        let (cd1, _, ed1) = run_sed_stdin(&[b"--debug", b"1,~10="], b"1\n2\n");
+        assert_eq!(cd1, 0);
+        assert!(ed1.is_empty());
+
+        let (cd2, _, ed2) = run_sed_stdin(&[b"--debug", b"/foo/,~10="], b"1\n2\n");
+        assert_eq!(cd2, 0);
+        assert!(ed2.is_empty());
+
+        let (cdot, odot, _) = run_sed_stdin(&[b"N;s/\\(.*\\)b/X/"], b"a\nb\n");
+        assert_eq!(cdot, 0);
+        assert_eq!(odot, b"X\n");
+
+        let mut sys_err = MockSys::default();
+        assert_eq!(report_stdin_read_error(&mut sys_err, b"sed", 11, true), 4);
+        assert_eq!(sys_err.stderr, b"sed: read error on stdin\n");
+
+        // Core binary.sed decimal<->binary + bitwise NOT/OR/AND across pattern-space newlines
+        let binary_script = br#"
+1s/^/%%/
+:cmd
+s/\(.*%%\) *\([0-9][0-9]*\)/\2\
+\1/
+tcmd
+s/%% *#.*/%%/
+/%%$/ {
+  $b quit
+  N
+}
+/^.*%%D/ s/^[^\n]*\n/&&/
+/^.*%%P/ s/^[^\n]*\n//
+/^.*%%r/ s/^\([^\n]*\n\)\([^%]*\)/\2\1/
+/^.*%%R/ s/^\([^%]*\n\)\([^\n]*\n\)/\2\1/
+/^.*%%p/ P
+/^.*%%q/ {
+  :quit
+  /^%%/!P
+  d
+}
+/^.*%%b/ {
+  s/^\([^\n]*\)/-&;9876543210aaaaaaaaa/
+  :d2bloop1
+  s/\(a*\)-\(.\)\([^;]*;[0-9]*\2.\{9\}\(a*\)\)/\1\1\1\1\1\1\1\1\1\1\4-\3/
+  t d2bloop1
+  s/-;9876543210aaaaaaaaa/;a01!/
+  :d2bloop2
+  s/\(a*\)\1\(a\{0,1\}\)\(;\2.\(.\)[^!]*!\)/\1\3\4/
+  /^a/b d2bloop2
+  s/[^!]*!//
+}
+/^.*%%d/ {
+  s/^\([^\n]*\)/-&;10a/
+  :b2dloop1
+  s/\(a*\)-\(.\)\([^;]*;[0-9]*\2.\(a*\)\)/\1\1\4-\3/
+  t b2dloop1
+  s/-;10a/;aaaaaaaaa0123456789!/
+  :b2dloop2
+  s/\(a*\)\1\1\1\1\1\1\1\1\1\(a\{0,9\}\)\(;\2.\{9\}\(.\)[^!]*!\)/\1\3\4/
+  /^a/b b2dloop2
+  s/[^!]*!//
+}
+/^.*%%&/ {
+  s/\([^\n]*\)\n\([^\n]*\)/-\1-\2-111 01000/
+  :andloop
+  s/\([^-]*\)-\([^-]*\)\([^-]\)-\([^-]*\)\([^-]\)-\([01 ]*\3\5\([01]\)\)/\7\1-\2-\4-\6/
+  t andloop
+  s/^0*\([^-]*\)-[^\n]*/\1/
+  s/^\n/0&/
+}
+/^.*%%|/ {
+  s/\([^\n]*\)\n\([^\n]*\)/-\1-\2-000 10111/
+  :orloop
+  s/\([^-]*\)-\([^-]*\)\([^-]\)-\([^-]*\)\([^-]\)-\([01 ]*\3\5\([01]\)\)/\7\1-\2-\4-\6/
+  t orloop
+  s/\([^-]*\)-\([^-]*\)-\([^-]*\)-[^\n]*/\2\3\1/
+}
+/^.*%%~/ {
+  s/^\(.\)\([^\n]*\n\)/\1-010-\2/
+  :notloop
+  s/\(.\)-0\{0,1\}\1\(.\)0\{0,1\}-\([01\n]\)/\2\3-010-/
+  t notloop
+  s/0*\(1\{0,1\}\)\([^-]*\)-\(\1\(0\)\)\{0,1\}[^-]*-/\4\1\2/
+}
+/^.*%%</ {
+  s/^\([^\n]*\)/-&;9876543210aaaaaaaaa/
+  :lshloop1
+  s/\(a*\)-\(.\)\([^;]*;[0-9]*\2.\{9\}\(a*\)\)/\1\1\1\1\1\1\1\1\1\1\4-\3/
+  t lshloop1
+  s/^\(a*\)-;9876543210aaaaaaaaa\n\([^\n]*\)/\2\1/
+  s/a/0/g
+}
+/^.*%%>/ {
+  s/^\([^\n]*\)/-&;9876543210aaaaaaaaa/
+  :rshloop1
+  s/\(a*\)-\(.\)\([^;]*;[0-9]*\2.\{9\}\(a*\)\)/\1\1\1\1\1\1\1\1\1\1\4-\3/
+  t rshloop1
+  s/^\(a*\)-;9876543210aaaaaaaaa\n\([^\n]*\)/\2\1/
+  :rshloop2
+  s/.a//
+  s/^aa*/0/
+  /a\n/b rshloop2
+}
+s/%%./%%/
+tcmd
+"#;
+        let binary_inp = b"192.168.1.2 br b8<r b16<r b24< R|R|R| D\n255.255.255.0 br b8<r b16<r b24< R|R|R| D~r\n& DDD 24>dpP 16>11111111& dpP 8>11111111& dpP 11111111& dpP\n| DDD 24>dpP 16>11111111& dpP 8>11111111& dpP 11111111& dpP\n";
+        let (cb_sh, ob_sh, eb_sh) = run_sed_stdin(&[b"-n", binary_script], binary_inp);
+        assert_eq!(cb_sh, 0);
+        assert!(eb_sh.is_empty());
+        assert_eq!(ob_sh, b"192\n168\n1\n0\n192\n168\n1\n255\n");
+
+        // 1#foo diagnostic (char 2: comments don't accept any addresses)
+        let (cc_sharp, _, ec_sharp) = run_sed_stdin(&[b"1#foo"], b"");
+        assert_eq!(cc_sharp, 1);
+        assert_eq!(
+            ec_sharp,
+            b"sed: -e expression #1, char 2: comments don't accept any addresses\n"
+        );
+
+        // range-overlap: skipped 2,3 and 3,4 numeric ranges must not fire on line 5
+        let (cro, oro, ero) = run_sed_stdin(
+            &[b"2,4d;2,3s/^/x/;3,4s/^/y/"],
+            b"1\n2\n3\n4\n5\n6\n",
+        );
+        assert_eq!(cro, 0);
+        assert!(ero.is_empty());
+        assert_eq!(oro, b"1\n5\n6\n");
+
+        // misc.pl xbxcx3: nth substitution after non-empty match skips empty match at me
+        let (cx3, ox3, _) = run_sed_stdin(&[b"s/a*/x/3"], b"bac\nbaac\n");
+        assert_eq!(cx3, 0);
+        assert_eq!(ox3, b"bacx\nbaacx\n");
     }
 }

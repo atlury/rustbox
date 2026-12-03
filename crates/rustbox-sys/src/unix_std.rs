@@ -14,11 +14,13 @@ use crate::{
     SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
-pub struct UnixStdSys;
+pub struct UnixStdSys {
+    spawned: Vec<std::process::Child>,
+}
 
 impl UnixStdSys {
     pub fn new() -> Self {
-        Self
+        Self { spawned: Vec::new() }
     }
 }
 
@@ -1544,6 +1546,61 @@ impl Sys for UnixStdSys {
         _max_extents: usize,
     ) -> Result<Vec<FiemapExtent>, i32> {
         Err(38)
+    }
+
+    fn spawn_exec(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        stdin_devnull: bool,
+    ) -> Result<i32, i32> {
+        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        for a in argv.iter().skip(1) {
+            cmd.arg(OsStr::from_bytes(a));
+        }
+        if stdin_devnull {
+            cmd.stdin(std::process::Stdio::null());
+        }
+        let child = cmd.spawn().map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        let pid = child.id() as i32;
+        self.spawned.push(child);
+        Ok(pid)
+    }
+
+    fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> {
+        use std::os::unix::process::ExitStatusExt;
+        if self.spawned.is_empty() {
+            return Err(10);
+        }
+        loop {
+            for idx in 0..self.spawned.len() {
+                match self.spawned[idx].try_wait() {
+                    Ok(Some(st)) => {
+                        let pid = self.spawned[idx].id() as i32;
+                        self.spawned.swap_remove(idx);
+                        let outcome = if let Some(sig) = st.signal() {
+                            TimeoutOutcome::Signaled {
+                                timed_out: false,
+                                sig,
+                                coredump: false,
+                            }
+                        } else {
+                            TimeoutOutcome::Exited {
+                                timed_out: false,
+                                code: st.code().unwrap_or(1),
+                            }
+                        };
+                        return Ok(Some((pid, outcome)));
+                    }
+                    Ok(None) => {}
+                    Err(e) => return Err(e.raw_os_error().unwrap_or(10)),
+                }
+            }
+            if nohang {
+                return Ok(None);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 

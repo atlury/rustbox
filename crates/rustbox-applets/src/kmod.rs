@@ -725,7 +725,7 @@ fn parse_pkcs7_sig(raw: &[u8]) -> Option<(String, String, String, String)> {
     }
     // version
     let (_, _, s1) = read_der_tlv(si_body)?;
-    // sid: IssuerAndSerialNumber (0x30)
+    // sid: IssuerAndSerialNumber (0x30) or SubjectKeyIdentifier ([0] IMPLICIT 0x80)
     let (sid_tag, sid_body, s2) = read_der_tlv(s1)?;
     let (signer, key_id) = if sid_tag == 0x30 {
         let (itag, issuer_body, srest) = read_der_tlv(sid_body)?;
@@ -746,6 +746,8 @@ fn parse_pkcs7_sig(raw: &[u8]) -> Option<(String, String, String, String)> {
             _ => String::new(),
         };
         (signer, key_id)
+    } else if sid_tag == 0x80 {
+        (String::new(), format_hex_colon(sid_body))
     } else {
         (String::new(), String::new())
     };
@@ -3580,5 +3582,114 @@ mod tests {
         assert!(out_c.contains("options mod_a foo\n"));
         assert!(out_c.contains("options parport dyndbg=\"file a +p\"\n"));
         assert!(out_c.contains("weakdep mod_a mod-simple\n"));
+    }
+
+    #[test]
+    fn test_modprobe_show_exports_and_modinfo_sig_fields_pkcs7() {
+        let mut sys = make_sys("6.11.0");
+        let ko = build_test_ko(
+            &["license=GPL", "vermagic=6.11.0 SMP mod_unload "],
+            &["foo_sym", "bar_sym"],
+            &[],
+        );
+        add_mock_file(&mut sys, "/tmp/exp.ko", ko.clone());
+
+        let rc_exp = run(b"modprobe", &[b"--show-exports", b"/tmp/exp.ko"], &mut sys);
+        assert_eq!(rc_exp, 0);
+        let exp_out = String::from_utf8_lossy(&sys.stdout);
+        assert_eq!(exp_out, "0x12345678\tfoo_sym\n0x12345678\tbar_sym\n");
+
+        sys.stdout.clear();
+        sys.stderr.clear();
+        assert_eq!(
+            run(b"modprobe", &[b"--show-exports", b"/tmp/missing.ko"], &mut sys),
+            1
+        );
+
+        fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+            let mut out = vec![tag];
+            if body.len() < 128 {
+                out.push(body.len() as u8);
+            } else {
+                out.push(0x81);
+                out.push(body.len() as u8);
+            }
+            out.extend_from_slice(body);
+            out
+        }
+
+        let make_pkcs7_ko = |sid: Vec<u8>| {
+            let ver = tlv(0x02, &[1]);
+            let sha256_alg = tlv(
+                0x30,
+                &tlv(0x06, &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]),
+            );
+            let sig_alg = tlv(0x30, &tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01]));
+            let sig_oct = tlv(0x04, &[0xde, 0xad, 0xbe, 0xef]);
+            let mut si_body = Vec::new();
+            si_body.extend_from_slice(&ver);
+            si_body.extend_from_slice(&sid);
+            si_body.extend_from_slice(&sha256_alg);
+            si_body.extend_from_slice(&sig_alg);
+            si_body.extend_from_slice(&sig_oct);
+            let si_set = tlv(0x31, &tlv(0x30, &si_body));
+
+            let mut sd_body = Vec::new();
+            sd_body.extend_from_slice(&ver);
+            sd_body.extend_from_slice(&tlv(0x31, &sha256_alg));
+            sd_body.extend_from_slice(&tlv(0x30, &tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01])));
+            sd_body.extend_from_slice(&si_set);
+            let sd = tlv(0x30, &sd_body);
+
+            let mut ci_body = tlv(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]);
+            ci_body.extend_from_slice(&tlv(0xa0, &sd));
+            let pkcs7 = tlv(0x30, &ci_body);
+
+            let mut signed = ko.clone();
+            signed.extend_from_slice(&pkcs7);
+            signed.extend_from_slice(&[1, 4, 2, 0, 0, 0, 0, 0]);
+            signed.extend_from_slice(&(pkcs7.len() as u32).to_be_bytes());
+            signed.extend_from_slice(b"~Module signature appended~\n");
+            signed
+        };
+
+        // IssuerAndSerialNumber (0x30)
+        let cn_atv = tlv(
+            0x30,
+            &[tlv(0x06, &[0x55, 0x04, 0x03]), tlv(0x0c, b"Kernel Build Key")].concat(),
+        );
+        let issuer = tlv(0x30, &tlv(0x31, &cn_atv));
+        let mut sid1_body = issuer;
+        sid1_body.extend_from_slice(&tlv(0x02, &[0x00, 0x12, 0xab]));
+        add_mock_file(&mut sys, "/tmp/pkcs7-ias.ko", make_pkcs7_ko(tlv(0x30, &sid1_body)));
+
+        sys.stdout.clear();
+        assert_eq!(run(b"modinfo", &[b"-F", b"signer", b"/tmp/pkcs7-ias.ko"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"Kernel Build Key\n");
+        sys.stdout.clear();
+        assert_eq!(run(b"modinfo", &[b"-F", b"sig_key", b"/tmp/pkcs7-ias.ko"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"12:AB\n");
+        sys.stdout.clear();
+        assert_eq!(run(b"modinfo", &[b"-F", b"sig_hashalgo", b"/tmp/pkcs7-ias.ko"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"sha256\n");
+
+        // SubjectKeyIdentifier (0x80)
+        add_mock_file(
+            &mut sys,
+            "/tmp/pkcs7-ski.ko",
+            make_pkcs7_ko(tlv(0x80, &[0xaa, 0xbb, 0xcc, 0xdd])),
+        );
+        sys.stdout.clear();
+        assert_eq!(run(b"modinfo", &[b"-F", b"sig_key", b"/tmp/pkcs7-ski.ko"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"AA:BB:CC:DD\n");
+
+        // depmod -o DIR without trailing slash
+        sys.dirs.push(b"/lib/modules/6.11.0".to_vec());
+        sys.stats.insert(b"/lib/modules/6.11.0".to_vec(), dir_stat());
+        sys.dirs.push(b"/lib/modules/6.11.0/kernel".to_vec());
+        sys.stats.insert(b"/lib/modules/6.11.0/kernel".to_vec(), dir_stat());
+        add_mock_file(&mut sys, "/lib/modules/6.11.0/kernel/exp.ko", ko);
+        assert_eq!(run(b"depmod", &[b"-o", b"/out2"], &mut sys), 0);
+        assert!(sys.files.contains_key(b"/out2/lib/modules/6.11.0/modules.dep".as_slice()));
     }
 }

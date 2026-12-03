@@ -222,7 +222,6 @@ struct Chunk {
     orig_file: Vec<u8>,
     line: usize,
     pending_nl: bool,
-    dec_depth: bool,
 }
 
 fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) {
@@ -585,8 +584,16 @@ impl M4State {
         self.emit_bytes_at(out, bytes, &f, l);
     }
 
-    fn push_text_at(&mut self, bytes: Vec<u8>, file: Vec<u8>, line: usize, dec_depth: bool) {
+    fn push_text_at(&mut self, bytes: Vec<u8>, file: Vec<u8>, line: usize) {
         if !bytes.is_empty() {
+            // Tail-call optimization: drop already-consumed string chunks.
+            while let Some(top) = self.chunks.last() {
+                if top.file.is_none() && top.pos >= top.bytes.len() {
+                    self.chunks.pop();
+                } else {
+                    break;
+                }
+            }
             self.chunks.push(Chunk {
                 bytes,
                 pos: 0,
@@ -594,10 +601,7 @@ impl M4State {
                 orig_file: file,
                 line,
                 pending_nl: false,
-                dec_depth,
             });
-        } else if dec_depth {
-            self.depth = self.depth.saturating_sub(1);
         }
     }
 
@@ -619,7 +623,6 @@ impl M4State {
                 orig_file: file,
                 line: 1,
                 pending_nl: false,
-                dec_depth: false,
             });
         } else if (self.debug_flags & DBG_I) != 0 {
             let mut m = b"m4debug: ".to_vec();
@@ -639,9 +642,6 @@ impl M4State {
         while let Some(top) = self.chunks.last() {
             if top.pos >= top.bytes.len() {
                 if let Some(done) = self.chunks.pop() {
-                    if done.dec_depth {
-                        self.depth = self.depth.saturating_sub(1);
-                    }
                     if let Some(f) = done.file {
                         self.fallback_file = f;
                         self.fallback_line = done.line;
@@ -1560,6 +1560,9 @@ impl<'a> EvalParser<'a> {
     }
 
     fn parse_expr(&mut self, v1: &mut i32, mut er: EvalErr, min_prec: u8) -> EvalErr {
+        if er >= EvalErr::Syntax {
+            return er;
+        }
         let mut et = self.lex();
         while et.prec() >= min_prec {
             let op = et;
@@ -2977,6 +2980,23 @@ fn eval_builtin(
         }
         B_UNDIVERT => {
             let (cur_f, cur_l) = state.current_file_line();
+            let move_div = |st: &mut M4State, out_v: &mut Vec<u8>, k: i32| {
+                if let Some(d) = st.diversions.remove(&k) {
+                    if !d.is_empty() {
+                        st.output_current_line = -1;
+                        if st.cur_div > 0 {
+                            let target = st.diversions.entry(st.cur_div).or_default();
+                            if target.is_empty() {
+                                *target = d;
+                            } else {
+                                target.extend_from_slice(&d);
+                            }
+                        } else {
+                            st.emit_raw_bytes(out_v, &d);
+                        }
+                    }
+                }
+            };
             if args.is_empty() {
                 let keys: Vec<i32> = state
                     .diversions
@@ -2985,12 +3005,7 @@ fn eval_builtin(
                     .filter(|&k| k > 0 && k != state.cur_div)
                     .collect();
                 for k in keys {
-                    if let Some(d) = state.diversions.remove(&k) {
-                        if !d.is_empty() {
-                            state.output_current_line = -1;
-                            state.emit_raw_bytes(out, &d);
-                        }
-                    }
+                    move_div(state, out, k);
                 }
             } else {
                 for a in args {
@@ -2998,12 +3013,7 @@ fn eval_builtin(
                         continue;
                     } else if let Some(k) = parse_strict_dec_i32(&a.text) {
                         if k > 0 && k != state.cur_div {
-                            if let Some(d) = state.diversions.remove(&k) {
-                                if !d.is_empty() {
-                                    state.output_current_line = -1;
-                                    state.emit_raw_bytes(out, &d);
-                                }
-                            }
+                            move_div(state, out, k);
                         }
                     } else if state.traditional {
                         let msg = format!(
@@ -3615,7 +3625,6 @@ fn expand_macro_invocation(
     } else {
         None
     };
-    let mut pushed_expansion = false;
     match def {
         MacroDef::Builtin(id) => {
             if id == B_DNL {
@@ -3640,8 +3649,7 @@ fn expand_macro_invocation(
                         state.push_file(path, data);
                     }
                     if !rescan.is_empty() {
-                        pushed_expansion = true;
-                        state.push_text_at(rescan, loc_open_file, loc_open_line, true);
+                        state.push_text_at(rescan, loc_open_file, loc_open_line);
                     }
                 }
             }
@@ -3663,16 +3671,13 @@ fn expand_macro_invocation(
                 );
             }
             if !expanded.is_empty() && state.exit_requested.is_none() {
-                pushed_expansion = true;
-                state.push_text_at(expanded, loc_open_file, loc_open_line, true);
+                state.push_text_at(expanded, loc_open_file, loc_open_line);
             }
         }
     }
     state.call_file = saved_call.0;
     state.call_line = saved_call.1;
-    if !pushed_expansion {
-        state.depth = state.depth.saturating_sub(1);
-    }
+    state.depth = state.depth.saturating_sub(1);
 }
 
 fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
@@ -3827,7 +3832,6 @@ fn drain_m4_wraps(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
                     orig_file: wf,
                     line: wl,
                     pending_nl: false,
-                    dec_depth: false,
                 });
             }
         }
@@ -4740,5 +4744,150 @@ eval(`2 || 1 / 0') eval(`0 && (1 % 0)') eval(`0r1:0111')\n";
         assert_eq!(rc, 0);
         assert_eq!(out, b"foo-def\n");
         assert!(String::from_utf8_lossy(&err).contains("recommend using mkstemp instead"));
+    }
+
+    #[test]
+    fn test_m4_tail_recursion_trace_eval_and_stress() {
+        // 048.undefine
+        let (rc, out, err, _) = run_mock(
+            &[],
+            b"define(`a', `popdef(`a')1')pushdef(`a', `2$*')dnl\ndebugmode(`t')a(popdef(`a')a)\n",
+            &[],
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"21\n");
+        assert_eq!(
+            String::from_utf8_lossy(&err),
+            "m4trace: -2- popdef\nm4trace: -2- a\nm4trace: -2- popdef\nm4trace: -1- a\n"
+        );
+
+        // 101.trace
+        let (rc, out, err, _) = run_mock(
+            &[b"-de", b"--trace", b"ifelse"],
+            b"define(`e', `ifelse(`$1', `$2', `ifelse(`$1', `$2', `e(shift($@))')')')\ne(`1', `1')\n",
+            &[],
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"\n\n");
+        assert_eq!(
+            String::from_utf8_lossy(&err),
+            "m4trace: -1- ifelse -> ifelse(`1', `1', `e(shift(`1',`1'))')\n\
+             m4trace: -1- ifelse -> e(shift(`1',`1'))\n\
+             m4trace: -1- ifelse\n"
+        );
+
+        // 190.eval: (1 += 2) must not emit '=' equality warning
+        let (rc, _, err, _) = run_mock(
+            &[],
+            b"eval(`2 = 2')\neval(`++0')\neval(`0 |= 1')\neval(`(1 += 2)')\n",
+            &[],
+        );
+        assert_eq!(rc, 1);
+        assert_eq!(
+            String::from_utf8_lossy(&err),
+            "m4:stdin:1: Warning: recommend ==, not =, for equality operator\n\
+             m4:stdin:2: invalid operator in eval: ++0\n\
+             m4:stdin:3: invalid operator in eval: 0 |= 1\n\
+             m4:stdin:4: invalid operator in eval: (1 += 2)\n"
+        );
+
+        // 193.eval: 1000-iteration loop under default recursion limit 1024
+        let (rc, out, err, _) = run_mock(
+            &[],
+            b"eval(`3**2000000000')\n\
+              define(`loop', `ifelse(`$1', `1000', `pass', `loop(eval($1+!!(3**2000000000)))')')loop(0)\n\
+              define(`check', `ifelse(`$1', `100', `pass', `$2', eval(-3**$1), `check(incr($1), eval(-3*$2))', `oops')')check(0, 1)\n",
+            &[],
+        );
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(out, b"632360961\npass\npass\n");
+
+        // 222.improved_f: forloop2.m4 does not exceed -L9, forloop.m4 hits -L9 on line 12
+        let forloop2_m4 = b"divert(`-1')\n\
+define(`forloop', `ifelse(eval(`($2) <= ($3)'), `1', `pushdef(`$1')_$0(`$1', eval(`$2'), eval(`$3'), `$4')popdef(`$1')')')\n\
+define(`_forloop', `define(`$1', `$2')$4`'ifelse(`$2', `$3', `', `$0(`$1', incr(`$2'), `$3', `$4')')')\n\
+divert`'dnl\n";
+        let forloop_m4 = b"divert(`-1')\n\
+define(`forloop', `pushdef(`$1', `$2')_forloop($@)popdef(`$1')')\n\
+define(`_forloop', `$4`'ifelse($1, `$3', `', `define(`$1', incr($1))$0($@)')')\n\
+divert`'dnl\n";
+        let quote_m4 = b"divert(`-1')\ndefine(`dquote', ``$@'')\ndivert`'dnl\n";
+        let in_222 = b"define(`arg1', `$1')include(`forloop2.m4')include(`quote.m4')\n\
+define(`double', `define(`$1'`2', arg1(patsubst(dquote(defn(`$1')), `[`']', `\\&\\&')))')\n\
+double(`forloop')double(`_forloop')defn(`forloop2')\n\
+forloop(i, 1, 5, `ifelse(')forloop(i, 1, 5, `)')\n\
+changequote(`[', `]')changequote([``], [''])\n\
+forloop2(i, 1, 5, ``ifelse('')forloop2(i, 1, 5, ``)'')\n\
+changequote`'include(`forloop.m4')\n\
+double(`forloop')double(`_forloop')defn(`forloop2')\n\
+forloop(i, 1, 5, `ifelse(')forloop(i, 1, 5, `)')\n\
+changequote(`[', `]')changequote([``], [''])\n\
+forloop2(i, 1, 5, ``ifelse('')forloop2(i, 1, 5, ``)'')\n";
+        let (rc, out, err, _) = run_mock(
+            &[b"-L9", b"-I", b"/ex"],
+            in_222,
+            &[
+                (b"/ex/forloop2.m4", forloop2_m4),
+                (b"/ex/forloop.m4", forloop_m4),
+                (b"/ex/quote.m4", quote_m4),
+            ],
+        );
+        assert_eq!(rc, 1);
+        assert!(String::from_utf8_lossy(&out).contains("pushdef(``$1'', ``$2'')_forloop($@)popdef(``$1'')"));
+        assert!(String::from_utf8_lossy(&err).ends_with("m4:stdin:11: recursion limit of 9 exceeded, use -L<N> to change it\n"));
+
+        // 224.improved_f + 225.improved_f + 229.improved_f trace depths
+        let foreachq_m4 = b"include(`quote.m4')dnl\ndivert(`-1')\n\
+define(`foreachq', `pushdef(`$1')_foreachq($@)popdef(`$1')')\n\
+define(`_arg1', `$1')\n\
+define(`_foreachq', `ifelse(quote($2), `', `', `define(`$1', `_arg1($2)')$3`'$0(`$1', `shift($2)', `$3')')')\n\
+divert`'dnl\n";
+        let quote_full_m4 = b"divert(`-1')\n\
+define(`quote', `ifelse(`$#', `0', `', ``$*'')')\n\
+define(`dquote', ``$@'')\n\
+define(`dquote_elt', `ifelse(`$#', `0', `', `$#', `1', ```$1''', ```$1'',$0(shift($@))')')\n\
+divert`'dnl\n";
+        let (rc, out, err, _) = run_mock(
+            &[b"-I", b"/ex"],
+            b"include(`foreachq.m4')\ntraceon(`shift')debugmode(`aq')\nforeachq(`x', ``1', `2', `3', `4'', `x\n')dnl\n",
+            &[(b"/ex/foreachq.m4", foreachq_m4), (b"/ex/quote.m4", quote_full_m4)],
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"\n\n1\n2\n3\n4\n");
+        let err_s = String::from_utf8_lossy(&err);
+        assert!(err_s.starts_with("m4trace: -3- shift(`1', `2', `3', `4')\nm4trace: -2- shift(`1', `2', `3', `4')\n"));
+        assert!(err_s.contains("m4trace: -6- shift(`1', `2', `3', `4')\n"));
+
+        // 150.diversions & 236.improved_c: 2000-iteration diversion + stack_foreach_sep stress under default -L1024
+        let forloop3_m4 = b"divert(`-1')\n\
+define(`forloop', `ifelse(eval(`($2) <= ($3)'), `1', `pushdef(`$1')_forloop(eval(`$2'), eval(`$3'), `define(`$1',', `)$4')popdef(`$1')')')\n\
+define(`_forloop', `$3`$1'$4`'ifelse(`$1', `$2', `', `$0(incr(`$1'), `$2', `$3', `$4')')')\n\
+divert`'dnl\n";
+        let stack_sep_m4 = b"divert(`-1')\n\
+define(`stack_foreach_sep', `_stack_reverse_sep(`$1', `tmp-$1')'`_stack_reverse_sep(`tmp-$1', `$1', `$2`'defn(`$1')$3', `$4`'')')\n\
+define(`_stack_reverse_sep', `ifdef(`$1', `pushdef(`$2', defn(`$1'))$3`'popdef(`$1')$0(`$1', `$2', `$4$3')')')\n\
+divert`'dnl\n";
+        let (rc, out, err, _) = run_mock(
+            &[b"-I", b"/ex"],
+            b"include(`forloop3.m4')include(`stack_sep.m4')dnl\n\
+              forloop(`i', `1', `2000', `pushdef(`s', i)')\n\
+              define(`colon', `:')define(`dash', `-')\n\
+              len(stack_foreach_sep(`s', `dash', `', `colon'))\n",
+            &[(b"/ex/forloop3.m4", forloop3_m4), (b"/ex/stack_sep.m4", stack_sep_m4)],
+        );
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(out, b"\n\n10892\n");
+
+        // 150.diversions fast undivert move
+        let (rc, out, err, _) = run_mock(
+            &[b"-I", b"/ex"],
+            b"include(`forloop2.m4')dnl\n\
+              divert(`1')format(`%1000s', `')dnl\n\
+              forloop(`i', `1', `1500', `divert(incr(i))undivert(i)')dnl\n\
+              divert(`-1')undivert\n",
+            &[(b"/ex/forloop2.m4", forloop2_m4)],
+        );
+        assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
+        assert_eq!(out, b"");
     }
 }
