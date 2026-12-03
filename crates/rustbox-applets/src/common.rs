@@ -34,6 +34,12 @@ pub fn resolve_quoting_style(
     use_nuls: bool,
     force_quote_check: bool,
 ) -> Option<QuotingStyle> {
+    if use_nuls {
+        return None;
+    }
+    if !force_quote_check && !sys.is_tty(1) {
+        return None;
+    }
     let env_qs = match sys.env_var(b"QUOTING_STYLE") {
         Some(val) => match parse_quoting_style(&val) {
             Some(qs) => Some(qs),
@@ -46,12 +52,6 @@ pub fn resolve_quoting_style(
         },
         None => None,
     };
-    if use_nuls {
-        return None;
-    }
-    if !force_quote_check && !sys.is_tty(1) {
-        return None;
-    }
     let style = env_qs.unwrap_or(QuotingStyle::ShellEscape);
     if style == QuotingStyle::Literal {
         None

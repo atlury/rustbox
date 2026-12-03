@@ -398,7 +398,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let _ = sys.unlink(&dst_path);
             }
         }
-        if copy_reg_bytes(src, &dst_path, mode, false, program_name, locale, sys).is_err() {
+        if copy_reg_bytes(src, &dst_path, mode, false, false, program_name, locale, sys).is_err() {
             ok = false;
             continue;
         }

@@ -203,6 +203,7 @@ pub fn copy_reg_bytes(
     dst: &[u8],
     dst_mode: u32,
     sparse_always: bool,
+    force: bool,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
@@ -219,6 +220,25 @@ pub fn copy_reg_bytes(
     };
     let fd = match sys.open_create_mode(dst, dst_mode, true, false) {
         Ok(f) => f,
+        Err(errno) if force && errno != 2 => {
+            if let Err(uerr) = sys.unlink(dst) {
+                if uerr != 2 {
+                    let mut msg = Vec::from(&b"cannot remove "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(uerr), &msg));
+                    return Err(());
+                }
+            }
+            match sys.open_create_mode(dst, dst_mode, true, false) {
+                Ok(f) => f,
+                Err(errno2) => {
+                    let mut msg = Vec::from(&b"cannot create regular file "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno2), &msg));
+                    return Err(());
+                }
+            }
+        }
         Err(errno) => {
             let mut msg = Vec::from(&b"cannot create regular file "[..]);
             msg.extend_from_slice(&quote_shell_escape_always(dst, locale));

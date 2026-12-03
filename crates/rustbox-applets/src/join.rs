@@ -394,24 +394,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 match val {
                 1 => {
                     if let Some(op) = arg {
-                        let look_like_o = prev_was_o && (op.starts_with(b"0") || op.starts_with(b"1.") || op.starts_with(b"2."));
-                        if look_like_o {
-                            if let Err(c) = add_field_list(program_name, op, &mut outlist, locale, sys) {
+                        if operands.len() == 2 && might_be_o[0] {
+                            let shift = operands.remove(0);
+                            might_be_o.remove(0);
+                            if let Err(c) = add_field_list(program_name, shift, &mut outlist, locale, sys) {
                                 return c;
                             }
-                            next_is_o_arg = true;
-                        } else {
-                            if operands.len() == 2 && might_be_o[0] {
-                                let shift = operands.remove(0);
-                                might_be_o.remove(0);
-                                if let Err(c) = add_field_list(program_name, shift, &mut outlist, locale, sys) {
-                                    return c;
-                                }
-                            }
-                            operands.push(op);
-                            might_be_o.push(prev_was_o);
-                            next_is_o_arg = prev_was_o;
                         }
+                        operands.push(op);
+                        might_be_o.push(prev_was_o);
+                        next_is_o_arg = prev_was_o;
                     }
                 }
                 x if x == b'v' as i32 || x == b'a' as i32 => {
@@ -488,7 +480,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let new_tab = if raw.is_empty() {
                         TabSpec::WholeLine
                     } else if raw == b"\\0" {
-                        out_sep.clear();
+                        out_sep = b"\0".to_vec();
                         TabSpec::Nul
                     } else {
                         let g = scan_mcel(raw, locale);
@@ -631,24 +623,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Some(r1) => emit_field(out, Some(r1), jf1),
                 None => emit_field(out, l2, jf2),
             }
-            if let Some(r1) = l1 {
-                let nf = if autoformat { autocount1 } else { r1.fields.len() };
-                for fi in 0..nf {
-                    if fi != jf1 {
-                        out.extend_from_slice(&out_sep);
-                        emit_field(out, Some(r1), fi);
-                    }
+            let prfields = |out: &mut Vec<u8>, line: Option<&ParsedLine<'_>>, jf: usize, ac: usize| {
+                let nfields = if autoformat {
+                    ac
+                } else {
+                    line.map_or(0, |l| l.fields.len())
+                };
+                for fi in 0..jf.min(nfields) {
+                    out.extend_from_slice(&out_sep);
+                    emit_field(out, line, fi);
                 }
-            }
-            if let Some(r2) = l2 {
-                let nf = if autoformat { autocount2 } else { r2.fields.len() };
-                for fi in 0..nf {
-                    if fi != jf2 {
-                        out.extend_from_slice(&out_sep);
-                        emit_field(out, Some(r2), fi);
-                    }
+                for fi in jf.saturating_add(1)..nfields {
+                    out.extend_from_slice(&out_sep);
+                    emit_field(out, line, fi);
                 }
-            }
+            };
+            prfields(out, l1, jf1, autocount1);
+            prfields(out, l2, jf2, autocount2);
         }
         out.push(eol);
     };
@@ -701,23 +692,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let start1 = i1;
     let start2 = i2;
     while i1 < lines1.len() && i2 < lines2.len() {
-        if i1 > start1 {
-            if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
-                if !out.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &out, 1);
-                }
-                return c;
-            }
-        }
-        if i2 > start2 {
-            if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
-                if !out.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &out, 1);
-                }
-                return c;
-            }
-        }
-
         let k1 = line_key(&lines1[i1], jf1);
         let k2 = line_key(&lines2[i2], jf2);
         match cmp_fields(k1, k2, ignore_case) {
@@ -726,6 +700,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     emit_join(&mut out, Some(&lines1[i1]), None);
                 }
                 i1 += 1;
+                if i1 < lines1.len() && i1 > start1 {
+                    if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return c;
+                    }
+                }
                 seen_unpairable = true;
             }
             Ordering::Greater => {
@@ -733,16 +715,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     emit_join(&mut out, None, Some(&lines2[i2]));
                 }
                 i2 += 1;
+                if i2 < lines2.len() && i2 > start2 {
+                    if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
+                        if !out.is_empty() {
+                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                        }
+                        return c;
+                    }
+                }
                 seen_unpairable = true;
             }
             Ordering::Equal => {
                 let mut e1 = i1 + 1;
                 while e1 < lines1.len() {
-                    if let Err(c) = check_sorted(0, &lines1[e1 - 1], &lines1[e1], e1 + 1, seen_unpairable, &mut warned, sys) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                    if e1 > start1 {
+                        if let Err(c) = check_sorted(0, &lines1[e1 - 1], &lines1[e1], e1 + 1, seen_unpairable, &mut warned, sys) {
+                            if !out.is_empty() {
+                                let _ = write_stdout_checked(sys, program_name, &out, 1);
+                            }
+                            return c;
                         }
-                        return c;
                     }
                     if cmp_fields(line_key(&lines1[e1], jf1), k2, ignore_case) != Ordering::Equal {
                         break;
@@ -751,11 +743,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 let mut e2 = i2 + 1;
                 while e2 < lines2.len() {
-                    if let Err(c) = check_sorted(1, &lines2[e2 - 1], &lines2[e2], e2 + 1, seen_unpairable, &mut warned, sys) {
-                        if !out.is_empty() {
-                            let _ = write_stdout_checked(sys, program_name, &out, 1);
+                    if e2 > start2 {
+                        if let Err(c) = check_sorted(1, &lines2[e2 - 1], &lines2[e2], e2 + 1, seen_unpairable, &mut warned, sys) {
+                            if !out.is_empty() {
+                                let _ = write_stdout_checked(sys, program_name, &out, 1);
+                            }
+                            return c;
                         }
-                        return c;
                     }
                     if cmp_fields(k1, line_key(&lines2[e2], jf2), ignore_case) != Ordering::Equal {
                         break;
@@ -775,40 +769,45 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if i1 < lines1.len() && i2 >= lines2.len() && !lines2.is_empty() {
-        seen_unpairable = true;
-    }
-    while i1 < lines1.len() {
-        if i1 > start1 {
-            if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
-                if !out.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &out, 1);
+    let checktail = check_order != CheckOrder::Disabled && !(warned[0] && warned[1]);
+    if (print_unpair_1 || checktail) && i1 < lines1.len() {
+        while i1 < lines1.len() {
+            if i1 > start1 {
+                if let Err(c) = check_sorted(0, &lines1[i1 - 1], &lines1[i1], i1 + 1, seen_unpairable, &mut warned, sys) {
+                    if !out.is_empty() {
+                        let _ = write_stdout_checked(sys, program_name, &out, 1);
+                    }
+                    return c;
                 }
-                return c;
             }
+            if print_unpair_1 {
+                emit_join(&mut out, Some(&lines1[i1]), None);
+            }
+            if warned[0] && !print_unpair_1 {
+                break;
+            }
+            i1 += 1;
         }
-        if print_unpair_1 {
-            emit_join(&mut out, Some(&lines1[i1]), None);
-        }
-        i1 += 1;
     }
 
-    if i2 < lines2.len() && !lines1.is_empty() {
-        seen_unpairable = true;
-    }
-    while i2 < lines2.len() {
-        if i2 > start2 {
-            if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
-                if !out.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &out, 1);
+    if (print_unpair_2 || checktail) && i2 < lines2.len() {
+        while i2 < lines2.len() {
+            if i2 > start2 {
+                if let Err(c) = check_sorted(1, &lines2[i2 - 1], &lines2[i2], i2 + 1, seen_unpairable, &mut warned, sys) {
+                    if !out.is_empty() {
+                        let _ = write_stdout_checked(sys, program_name, &out, 1);
+                    }
+                    return c;
                 }
-                return c;
             }
+            if print_unpair_2 {
+                emit_join(&mut out, None, Some(&lines2[i2]));
+            }
+            if warned[1] && !print_unpair_2 {
+                break;
+            }
+            i2 += 1;
         }
-        if print_unpair_2 {
-            emit_join(&mut out, None, Some(&lines2[i2]));
-        }
-        i2 += 1;
     }
 
     if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {

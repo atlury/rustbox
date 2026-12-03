@@ -111,57 +111,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             i += 1;
             break;
         }
-        // Parse one option step using StopAtFirstNonOpt on &args[i..]
+        // Parse one option (including optional separate argument for `-n` / `--adjustment`).
+        let needs_next_arg = s == b"-n"
+            || (s.len() > 2
+                && s.starts_with(b"--")
+                && !s.contains(&b'=')
+                && b"adjustment".starts_with(&s[2..]));
+        let step_end = if needs_next_arg && i + 1 < args.len() {
+            i + 2
+        } else {
+            i + 1
+        };
         let parsed = match parse_getopt_long(
             program_name,
-            &args[i..i + 1],
+            &args[i..step_end],
             &SPECS,
             GetoptMode::StopAtFirstNonOpt,
             posix,
             locale,
         ) {
             Ok(p) => p,
-            Err(_) => {
-                // Might need next arg if `-n` or `--adjustment` at end without `=`
-                match parse_getopt_long(
-                    program_name,
-                    &args[i..],
-                    &SPECS,
-                    GetoptMode::StopAtFirstNonOpt,
-                    posix,
-                    locale,
-                ) {
-                    Ok(p2) => {
-                        for ev in &p2.events {
-                            match ev {
-                                OptEvent::Help => {
-                                    let text = help_text(program_name);
-                                    return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                                        Ok(()) => 0,
-                                        Err(c) => c,
-                                    };
-                                }
-                                OptEvent::Version => {
-                                    let text = format_version("nice", &["David MacKenzie"]);
-                                    return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                                        Ok(()) => 0,
-                                        Err(c) => c,
-                                    };
-                                }
-                                OptEvent::Option { val, arg } if *val == b'n' as i32 => {
-                                    adjustment_given = *arg;
-                                }
-                                _ => {}
-                            }
-                        }
-                        i = args.len() - p2.operands.len();
-                        break;
-                    }
-                    Err(err) => {
-                        emit_stderr(sys, &err.stderr);
-                        return EXIT_CANCELED;
-                    }
-                }
+            Err(err) => {
+                emit_stderr(sys, &err.stderr);
+                return EXIT_CANCELED;
             }
         };
 
@@ -190,7 +162,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         if handled_all {
-            i += 1;
+            i = step_end;
         } else {
             break;
         }
@@ -245,6 +217,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if sys.take_stderr_error() {
+        return EXIT_CANCELED;
+    }
     let cmd_argv = &args[i..];
     let err = sys.execvp(cmd_argv[0], cmd_argv);
     let status = if err == 2 { EXIT_ENOENT } else { EXIT_CANNOT_INVOKE };

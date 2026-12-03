@@ -212,6 +212,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         None
     };
 
+    if sys.take_stderr_error() {
+        return EXIT_CANCELED;
+    }
     match sys.run_with_timeout(
         command,
         cmd_argv,

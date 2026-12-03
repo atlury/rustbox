@@ -5,10 +5,10 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_missing_operand, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{OptEvent, parse_standard_options_only};
+use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -28,7 +28,12 @@ Call the unlink function to remove the specified FILE.\n\n",
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_standard_options_only(program_name, args, locale) {
+    let parsed = match parse_standard_options_scan_all(
+        program_name,
+        args,
+        is_posixly_correct(sys),
+        locale,
+    ) {
         Ok(p) => p,
         Err(err) => {
             emit_stderr(sys, &err.stderr);

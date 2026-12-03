@@ -411,6 +411,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         parsed.operands[1..].to_vec()
     };
 
+    if sys.take_stderr_error() {
+        return EXIT_CANCELED;
+    }
     let errno = sys.execvp(cmd_argv[0], &cmd_argv);
     let exit_status = if errno == 2 {
         EXIT_ENOENT

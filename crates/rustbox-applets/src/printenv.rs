@@ -88,11 +88,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, true);
         let vars = sys.env_vars();
         for (name, val) in &vars {
-            out.extend_from_slice(name);
-            out.push(b'=');
             if let Some(qs) = qstyle {
+                out.extend_from_slice(&quote_with_style(name, qs, locale));
+                out.push(b'=');
                 out.extend_from_slice(&quote_with_style(val, qs, locale));
             } else {
+                out.extend_from_slice(name);
+                out.push(b'=');
                 out.extend_from_slice(val);
             }
             out.push(term);

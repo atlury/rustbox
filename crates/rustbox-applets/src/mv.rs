@@ -130,7 +130,7 @@ fn copy_move_fallback(src: &[u8], dst: &[u8], st: &FileStat, program_name: &[u8]
             Ok(())
         }
         0o100000 => {
-            if copy_reg_bytes(src, dst, st.mode & 0o777, false, program_name, locale, sys).is_err() {
+            if copy_reg_bytes(src, dst, st.mode & 0o777, false, false, program_name, locale, sys).is_err() {
                 return Err(5);
             }
             let _ = sys.chmod_path(dst, st.mode & 0o7777);

@@ -48,6 +48,16 @@ pub fn parse_unsigned_with_suffix(
     valid_suffixes: &[u8],
     radix_zero_suffix: bool,
 ) -> Result<u128, SizeError> {
+    parse_unsigned_with_suffix_gnu(bytes, valid_suffixes, radix_zero_suffix, false)
+}
+
+/// Like `parse_unsigned_with_suffix`, optionally accepting GNU `xstrtol` bare-suffix shorthand (`K` -> `1K`).
+pub fn parse_unsigned_with_suffix_gnu(
+    bytes: &[u8],
+    valid_suffixes: &[u8],
+    radix_zero_suffix: bool,
+    allow_implicit_one: bool,
+) -> Result<u128, SizeError> {
     let mut i = 0usize;
     while i < bytes.len() && bytes[i].is_ascii_whitespace() {
         i += 1;
@@ -57,13 +67,19 @@ pub fn parse_unsigned_with_suffix(
         return Err(SizeError::Invalid);
     }
     let rest = rest.strip_prefix(b"+").unwrap_or(rest);
-    if rest.is_empty() || !rest[0].is_ascii_digit() {
+    if rest.is_empty() {
         return Err(SizeError::Invalid);
     }
 
     let mut idx = 0usize;
     let mut overflow = false;
     let mut val: u128 = 0;
+    if !rest[0].is_ascii_digit() {
+        if !(allow_implicit_one && valid_suffixes.contains(&rest[0]) && rest[0] != b'0') {
+            return Err(SizeError::Invalid);
+        }
+        val = 1;
+    }
     while idx < rest.len() && rest[idx].is_ascii_digit() {
         let d = u128::from(rest[idx] - b'0');
         match val.checked_mul(10).and_then(|v| v.checked_add(d)) {
@@ -127,9 +143,9 @@ pub fn parse_unsigned_with_suffix(
     val.checked_mul(factor).ok_or(SizeError::Overflow)
 }
 
-/// Parse `stdbuf` buffering size (`EGkKMPQRTYZ`, bounded to `usize::MAX`, matching `'0'` suffix rules).
+/// Parse `stdbuf` buffering size (`EGkKMPQRTYZ`, bounded to `usize::MAX`, matching `'0'` and implicit `1` suffix rules).
 pub fn parse_stdbuf_size(bytes: &[u8]) -> Result<usize, SizeError> {
-    let val = parse_unsigned_with_suffix(bytes, b"EGkKMPQRTYZ", true)?;
+    let val = parse_unsigned_with_suffix_gnu(bytes, b"EGkKMPQRTYZ", true, true)?;
     usize::try_from(val).map_err(|_| SizeError::Overflow)
 }
 
@@ -204,6 +220,8 @@ mod tests {
     #[test]
     fn parses_stdbuf_and_truncate_sizes() {
         assert_eq!(parse_stdbuf_size(b"0"), Ok(0));
+        assert_eq!(parse_stdbuf_size(b"K"), Ok(1024));
+        assert_eq!(parse_stdbuf_size(b"KB"), Ok(1000));
         assert_eq!(parse_stdbuf_size(b"4K"), Ok(4096));
         assert_eq!(parse_stdbuf_size(b"4k"), Ok(4096));
         assert_eq!(parse_stdbuf_size(b"2KB"), Ok(2000));

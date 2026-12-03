@@ -185,6 +185,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     sys.ignore_signal(1); // SIGHUP
+    if sys.take_stderr_error() {
+        return exit_internal_failure;
+    }
     let cmd = parsed.operands[0];
     let errno = sys.execvp(cmd, &parsed.operands);
     let mut msg = Vec::from(&b"failed to run command "[..]);

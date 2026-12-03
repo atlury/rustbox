@@ -6,11 +6,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
+use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, read_all_stdin, write_stdout_checked};
+use crate::common::{
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatusLevel {
@@ -119,23 +122,38 @@ fn parse_dd_num(raw: &[u8]) -> Result<u64, SizeError> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    if args.len() == 1 {
-        if args[0] == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+    let parsed = match parse_standard_options_scan_all(
+        program_name,
+        args,
+        is_posixly_correct(sys),
+        locale,
+    ) {
+        Ok(p) => p,
+        Err(err) => {
+            emit_stderr(sys, &err.stderr);
+            return 1;
         }
-        if args[0] == b"--version" {
-            let mut text = format_version("dd", &["Paul Rubin", "David MacKenzie", "Stuart Kemp"]);
-            if let Some(pos) = text.windows(b" (GNU coreutils)".len()).position(|w| w == b" (GNU coreutils)") {
-                text.drain(pos + 2..pos + 6);
+    };
+    for ev in &parsed.events {
+        match ev {
+            OptEvent::Help => {
+                let text = help_text(program_name);
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
             }
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            OptEvent::Version => {
+                let mut text = format_version("dd", &["Paul Rubin", "David MacKenzie", "Stuart Kemp"]);
+                if let Some(pos) = text.windows(b" (GNU coreutils)".len()).position(|w| w == b" (GNU coreutils)") {
+                    text.drain(pos + 2..pos + 6);
+                }
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
+            }
+            _ => {}
         }
     }
 
@@ -151,7 +169,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut conv = ConvFlags::default();
     let mut oflag_append = false;
 
-    for &op in args {
+    for &op in &parsed.operands {
         if let Some(eq) = op.iter().position(|&b| b == b'=') {
             let name = &op[..eq];
             let val = &op[eq + 1..];
@@ -307,32 +325,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         obs = bs;
     }
 
-    let in_data = if let Some(path) = input_file {
-        match sys.read_file(path) {
-            Ok(d) => d,
-            Err(errno) => {
-                let mut msg = Vec::from(&b"failed to open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                return 1;
-            }
-        }
-    } else {
-        match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(errno) => {
-                emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
-                return 1;
-            }
+    let in_path = input_file.unwrap_or(b"-");
+    let mut reader = match InputReader::open(in_path, sys) {
+        Ok(r) => r,
+        Err(errno) => {
+            let mut msg = Vec::from(&b"failed to open "[..]);
+            msg.extend_from_slice(&quote_shell_escape_always(in_path, locale));
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            return 1;
         }
     };
 
     let skip_bytes = if skip_opt.1 {
-        skip_opt.0 as usize
+        skip_opt.0
     } else {
-        (skip_opt.0 as usize).saturating_mul(ibs)
+        skip_opt.0.saturating_mul(ibs as u64)
     };
-    let mut pos = skip_bytes.min(in_data.len());
 
     let seek_bytes = if seek_opt.1 {
         seek_opt.0
@@ -346,6 +354,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let fd = match sys.open_dd_output(path, !conv.nocreat, conv.excl, trunc, oflag_append) {
             Ok(fd) => fd,
             Err(errno) => {
+                reader.close(sys);
                 let mut msg = Vec::from(&b"failed to open "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(path, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
@@ -354,6 +363,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         if seek_bytes > 0 {
             if let Err(errno) = sys.lseek_set(fd, seek_bytes as i64) {
+                reader.close(sys);
                 let _ = sys.close_fd(fd);
                 let mut msg = Vec::from(&b"cannot seek "[..]);
                 msg.extend_from_slice(&quote_shell_escape(path, locale));
@@ -367,6 +377,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out_fd = Some(fd);
     }
 
+    if skip_bytes > 0 {
+        let mut rem = skip_bytes;
+        let mut skip_buf = Vec::new();
+        skip_buf.resize(ibs.min(65536).max(1), 0);
+        while rem > 0 {
+            let ask = (rem as usize).min(skip_buf.len());
+            match reader.read_chunk(&mut skip_buf[..ask], sys) {
+                Ok(0) => break,
+                Ok(n) => rem -= n as u64,
+                Err(errno) => {
+                    reader.close(sys);
+                    if let Some(fd) = out_fd {
+                        let _ = sys.close_fd(fd);
+                    }
+                    emit_stderr(sys, &format_error(program_name, Some(errno), b"reading input"));
+                    return 1;
+                }
+            }
+        }
+    }
+
     let mut r_full = 0u64;
     let mut r_partial = 0u64;
     let mut w_full = 0u64;
@@ -374,7 +405,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut copied_bytes = 0u64;
     let mut leftover_swab: Option<u8> = None;
     let mut out_accum: Vec<u8> = Vec::new();
-    let mut stdout_buf: Vec<u8> = Vec::new();
+    let mut read_buf = Vec::new();
+    read_buf.resize(ibs, 0);
 
     loop {
         let mut to_read = ibs;
@@ -388,12 +420,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 break;
             }
         }
-        if pos >= in_data.len() {
-            break;
-        }
-        let end = (pos + to_read).min(in_data.len());
-        let mut blk = in_data[pos..end].to_vec();
-        pos = end;
+        let n = match reader.read_chunk(&mut read_buf[..to_read], sys) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(errno) => {
+                reader.close(sys);
+                if let Some(fd) = out_fd {
+                    let _ = sys.close_fd(fd);
+                }
+                emit_stderr(sys, &format_error(program_name, Some(errno), b"reading input"));
+                return 1;
+            }
+        };
+        let mut blk = read_buf[..n].to_vec();
         if blk.len() == ibs {
             r_full += 1;
         } else {
@@ -443,12 +482,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             copied_bytes += blk.len() as u64;
             if let Some(fd) = out_fd {
                 if let Err(errno) = sys.write_fd(fd, &blk) {
+                    reader.close(sys);
                     emit_stderr(sys, &format_error(program_name, Some(errno), b"writing output"));
                     let _ = sys.close_fd(fd);
                     return 1;
                 }
-            } else {
-                stdout_buf.extend_from_slice(&blk);
+            } else if let Err(code) = write_stdout_checked(sys, program_name, &blk, 1) {
+                reader.close(sys);
+                return code;
             }
         } else {
             out_accum.extend_from_slice(&blk);
@@ -458,16 +499,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 copied_bytes += chunk.len() as u64;
                 if let Some(fd) = out_fd {
                     if let Err(errno) = sys.write_fd(fd, &chunk) {
+                        reader.close(sys);
                         emit_stderr(sys, &format_error(program_name, Some(errno), b"writing output"));
                         let _ = sys.close_fd(fd);
                         return 1;
                     }
-                } else {
-                    stdout_buf.extend_from_slice(&chunk);
+                } else if let Err(code) = write_stdout_checked(sys, program_name, &chunk, 1) {
+                    reader.close(sys);
+                    return code;
                 }
             }
         }
     }
+    reader.close(sys);
 
     if let Some(rem) = leftover_swab {
         out_accum.push(rem);
@@ -487,8 +531,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let _ = sys.close_fd(fd);
                 return 1;
             }
-        } else {
-            stdout_buf.extend_from_slice(&chunk);
+        } else if let Err(code) = write_stdout_checked(sys, program_name, &chunk, 1) {
+            return code;
         }
     }
 
@@ -499,10 +543,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let _ = sys.fsync_fd(fd, false);
         }
         let _ = sys.close_fd(fd);
-    } else if !stdout_buf.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &stdout_buf, 1) {
-            return code;
-        }
     }
 
     if status != StatusLevel::None {

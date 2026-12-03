@@ -578,6 +578,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .iter()
         .map(|(k, v)| (k.as_slice(), v.as_slice()))
         .collect();
+    if sys.take_stderr_error() {
+        return ENV_CANCELED;
+    }
     let errno = sys.execvp_env_full(
         cmd,
         &exec_argv,

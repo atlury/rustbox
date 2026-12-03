@@ -157,7 +157,7 @@ pub fn scan_mcel(bytes: &[u8], locale: LocaleKind) -> Mcel {
         return Mcel {
             ch: Some(ch),
             len: 1,
-            width: 1,
+            width: if b0 == 0 { 0 } else { 1 },
             is_sep: b0 == b' ' || b0 == b'\t',
         };
     }

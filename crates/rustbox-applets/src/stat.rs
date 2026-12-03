@@ -293,6 +293,86 @@ fn apply_field_padding(val: &[u8], width: usize, left_align: bool, zero_pad: boo
     out
 }
 
+fn format_epoch_sec(
+    sec: i64,
+    nsec: i64,
+    width: usize,
+    precision: Option<usize>,
+    left_align: bool,
+    zero_pad: bool,
+    space_sign: bool,
+    plus_sign: bool,
+) -> Vec<u8> {
+    let prec_req = precision.unwrap_or(0);
+    let prec_clamped = prec_req.min(9);
+    let mut divisor = 1i64;
+    for _ in prec_clamped..9 {
+        divisor *= 10;
+    }
+    let ns = nsec.clamp(0, 999_999_999);
+    let mut frac = ns / divisor;
+    let mut sec_adj = sec;
+    let mut minus_zero = false;
+    if sec < 0 && ns != 0 {
+        let modulus = 1_000_000_000 / divisor;
+        frac = modulus - frac - i64::from(ns % divisor != 0);
+        if frac != 0 {
+            sec_adj += 1;
+        }
+        minus_zero = sec_adj == 0 && prec_req > 0;
+    }
+
+    let neg = minus_zero || sec_adj < 0;
+    let sign_bytes: &[u8] = if neg {
+        b"-"
+    } else if plus_sign {
+        b"+"
+    } else if space_sign {
+        b" "
+    } else {
+        b""
+    };
+    let mag_str = if minus_zero {
+        format!("0")
+    } else {
+        format!("{}", sec_adj.unsigned_abs())
+    };
+    let mut body = Vec::new();
+    body.extend_from_slice(mag_str.as_bytes());
+    if prec_req > 0 {
+        body.push(b'.');
+        let fstr = format!("{frac:0>w$}", w = prec_clamped);
+        body.extend_from_slice(fstr.as_bytes());
+        if prec_req > 9 {
+            body.resize(body.len() + (prec_req - 9), b'0');
+        }
+    }
+
+    let full_len = sign_bytes.len() + body.len();
+    if full_len >= width {
+        let mut out = Vec::with_capacity(full_len);
+        out.extend_from_slice(sign_bytes);
+        out.extend_from_slice(&body);
+        return out;
+    }
+    let pad = width - full_len;
+    let mut out = Vec::with_capacity(width);
+    if left_align {
+        out.extend_from_slice(sign_bytes);
+        out.extend_from_slice(&body);
+        out.resize(width, b' ');
+    } else if zero_pad {
+        out.extend_from_slice(sign_bytes);
+        out.resize(out.len() + pad, b'0');
+        out.extend_from_slice(&body);
+    } else {
+        out.resize(pad, b' ');
+        out.extend_from_slice(sign_bytes);
+        out.extend_from_slice(&body);
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn format_file_spec(
     fmt: &[u8],
@@ -321,12 +401,16 @@ fn format_file_spec(
         let mut zero_pad = false;
         let mut quoted_mod = false;
         let mut alt_hash = false;
+        let mut space_sign = false;
+        let mut plus_sign = false;
         while i < fmt.len() {
             match fmt[i] {
                 b'-' => left_align = true,
                 b'0' => zero_pad = true,
                 b'#' => alt_hash = true,
-                b' ' | b'+' | b'\'' => {}
+                b' ' => space_sign = true,
+                b'+' => plus_sign = true,
+                b'\'' | b'I' => {}
                 _ => break,
             }
             i += 1;
@@ -336,10 +420,18 @@ fn format_file_spec(
             width = width.saturating_mul(10).saturating_add(usize::from(fmt[i] - b'0'));
             i += 1;
         }
+        let mut precision: Option<usize> = None;
         if i < fmt.len() && fmt[i] == b'.' {
             i += 1;
-            while i < fmt.len() && fmt[i].is_ascii_digit() {
-                i += 1;
+            if i < fmt.len() && fmt[i].is_ascii_digit() {
+                let mut p = 0usize;
+                while i < fmt.len() && fmt[i].is_ascii_digit() {
+                    p = p.saturating_mul(10).saturating_add(usize::from(fmt[i] - b'0'));
+                    i += 1;
+                }
+                precision = Some(p);
+            } else {
+                precision = Some(9);
             }
         }
         if i < fmt.len() && fmt[i] == b'Q' {
@@ -358,6 +450,28 @@ fn format_file_spec(
         let spec = fmt[i];
         i += 1;
         let is_dev = matches!(st.mode & 0o170000, 0o020000 | 0o060000);
+        if mod_hl.is_none() && matches!(spec, b'W' | b'X' | b'Y' | b'Z') {
+            let (s, ns) = match spec {
+                b'W' => match st.btime_sec {
+                    Some(bs) if st.btime_nsec >= 0 => (bs, st.btime_nsec),
+                    _ => (0, 0),
+                },
+                b'X' => (st.atime_sec, st.atime_nsec),
+                b'Y' => (st.mtime_sec, st.mtime_nsec),
+                _ => (st.ctime_sec, st.ctime_nsec),
+            };
+            out.extend_from_slice(&format_epoch_sec(
+                s,
+                ns,
+                width,
+                precision,
+                left_align,
+                zero_pad,
+                space_sign,
+                plus_sign,
+            ));
+            continue;
+        }
         let raw: Vec<u8> = match (mod_hl, spec) {
             (Some(b'H'), b'd') => format!("{}", linux_major(st.dev)).into_bytes(),
             (Some(b'L'), b'd') => format!("{}", linux_minor(st.dev)).into_bytes(),
@@ -411,13 +525,9 @@ fn format_file_spec(
                 Some(bs) => format_human_time(bs, st.btime_nsec),
                 None => b"-".to_vec(),
             },
-            (None, b'W') => format!("{}", st.btime_sec.unwrap_or(0)).into_bytes(),
             (None, b'x') => format_human_time(st.atime_sec, st.atime_nsec),
-            (None, b'X') => format!("{}", st.atime_sec).into_bytes(),
             (None, b'y') => format_human_time(st.mtime_sec, st.mtime_nsec),
-            (None, b'Y') => format!("{}", st.mtime_sec).into_bytes(),
             (None, b'z') => format_human_time(st.ctime_sec, st.ctime_nsec),
-            (None, b'Z') => format!("{}", st.ctime_sec).into_bytes(),
             _ => {
                 out.push(b'%');
                 out.push(spec);

@@ -7,14 +7,20 @@ use rustbox_core::diag::{
     format_error, format_extra_operand, format_missing_operand, format_version,
 };
 use rustbox_core::extfloat80::{ExtFloat80, FloatConv, FloatFormatSpec, format_extfloat, parse_f80};
-use rustbox_core::getopt::{OptArgKind, OptSpec};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, locale_decimal_point, write_stdout_checked,
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
 };
+
+const SPECS: [OptSpec<'static>; 3] = [
+    OptSpec { long: "format", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
+    OptSpec { long: "separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
+    OptSpec { long: "equal-width", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
+];
 
 #[derive(Clone, Copy)]
 struct Operand {
@@ -338,107 +344,94 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let dec_pt = locale_decimal_point(sys);
 
-    // GNU seq stops option parsing at the first negative-number operand!
+    let posix = is_posixly_correct(sys);
     let mut format_opt: Option<&[u8]> = None;
     let mut separator: &[u8] = b"\n";
     let mut equal_width = false;
     let mut operands: Vec<&[u8]> = Vec::new();
     let mut idx = 0usize;
 
-    let _ = OptSpec { long: "format", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 };
-
     while idx < args.len() {
         let a = args[idx];
-        if a == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
-        }
-        if a == b"--version" {
-            let text = format_version("seq", &["Ulrich Drepper"]);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
-        }
         if a == b"--" {
             operands.extend_from_slice(&args[idx + 1..]);
             break;
         }
-        if a.starts_with(b"-") && a.len() >= 2 && (a[1].is_ascii_digit() || a[1] == b'.') {
+        if !a.starts_with(b"-")
+            || a == b"-"
+            || (a.len() >= 2 && (a[1].is_ascii_digit() || a[1] == b'.'))
+        {
             operands.extend_from_slice(&args[idx..]);
             break;
         }
-        if let Some(long) = a.strip_prefix(b"--") {
-            if long == b"equal-width" {
-                equal_width = true;
-            } else if let Some(val) = long.strip_prefix(b"format=") {
-                format_opt = Some(val);
-            } else if long == b"format" {
-                idx += 1;
-                if idx >= args.len() {
-                    emit_stderr(sys, &format_error(program_name, None, b"option '--format' requires an argument"));
-                    return 1;
+        let needs_next_arg = if a.starts_with(b"--") {
+            !a.contains(&b'=')
+                && a.len() > 2
+                && (b"format".starts_with(&a[2..]) || b"separator".starts_with(&a[2..]))
+        } else {
+            // Short option cluster without inline arg where `-f` or `-s` appears last (`-wf`, `-s`, `-f`)
+            let mut k = 1usize;
+            let mut takes_next = false;
+            while k < a.len() {
+                if a[k] == b'f' || a[k] == b's' {
+                    takes_next = k + 1 == a.len();
+                    break;
                 }
-                format_opt = Some(args[idx]);
-            } else if let Some(val) = long.strip_prefix(b"separator=") {
-                separator = val;
-            } else if long == b"separator" {
-                idx += 1;
-                if idx >= args.len() {
-                    emit_stderr(sys, &format_error(program_name, None, b"option '--separator' requires an argument"));
-                    return 1;
+                if a[k] != b'w' {
+                    break;
                 }
-                separator = args[idx];
-            } else {
-                emit_stderr(sys, &format_error(program_name, None, b"unrecognized option"));
+                k += 1;
+            }
+            takes_next
+        };
+        let step_end = if needs_next_arg && idx + 1 < args.len() {
+            idx + 2
+        } else {
+            idx + 1
+        };
+        let parsed = match parse_getopt_long(
+            program_name,
+            &args[idx..step_end],
+            &SPECS,
+            GetoptMode::StopAtFirstNonOpt,
+            posix,
+            locale,
+        ) {
+            Ok(p) => p,
+            Err(err) => {
+                emit_stderr(sys, &err.stderr);
                 return 1;
             }
-            idx += 1;
-        } else if a.starts_with(b"-") && a.len() > 1 {
-            let mut k = 1usize;
-            while k < a.len() {
-                match a[k] {
-                    b'w' => {
+        };
+        for ev in &parsed.events {
+            match *ev {
+                OptEvent::Help => {
+                    let text = help_text(program_name);
+                    return match write_stdout_checked(sys, program_name, &text, 1) {
+                        Ok(()) => 0,
+                        Err(code) => code,
+                    };
+                }
+                OptEvent::Version => {
+                    let text = format_version("seq", &["Ulrich Drepper"]);
+                    return match write_stdout_checked(sys, program_name, &text, 1) {
+                        Ok(()) => 0,
+                        Err(code) => code,
+                    };
+                }
+                OptEvent::Option { val, arg } => {
+                    if val == b'w' as i32 {
                         equal_width = true;
-                        k += 1;
-                    }
-                    b'f' | b's' => {
-                        let is_f = a[k] == b'f';
-                        let val = if k + 1 < a.len() {
-                            let v = &a[k + 1..];
-                            k = a.len();
-                            v
-                        } else {
-                            idx += 1;
-                            if idx >= args.len() {
-                                emit_stderr(sys, &format_error(program_name, None, b"option requires an argument"));
-                                return 1;
-                            }
-                            k = a.len();
-                            args[idx]
-                        };
-                        if is_f { format_opt = Some(val); } else { separator = val; }
-                    }
-                    other => {
-                        let mut full = format_error(
-                            program_name,
-                            None,
-                            format!("invalid option -- '{}'", char::from(other)).as_bytes(),
-                        );
-                        append_try_help(&mut full, program_name);
-                        emit_stderr(sys, &full);
-                        return 1;
+                    } else if val == b'f' as i32 {
+                        format_opt = arg;
+                    } else if val == b's' as i32 {
+                        separator = arg.unwrap_or(b"");
                     }
                 }
             }
-            idx += 1;
-        } else {
-            operands.extend_from_slice(&args[idx..]);
-            break;
         }
+        let _ = posix;
+        idx = step_end;
     }
 
     if operands.is_empty() {

@@ -201,13 +201,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         };
-        let mut buf = [0u8; 8196];
+        let mut buf = [0u8; 65540];
         let mut carry = 0usize;
         let mut eof = false;
         let mut col = 0usize;
         let mut last_width = 0usize;
         let mut line_out: Vec<u8> = Vec::new();
-        let mut out = Vec::with_capacity(8192);
+        let mut out = Vec::with_capacity(65536);
 
         while !eof || carry > 0 {
             if !eof && carry <= 4 {
@@ -227,6 +227,46 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let limit = if eof { carry } else { carry.saturating_sub(3) };
             let mut pos = 0usize;
             while pos < limit {
+                if !break_spaces && buf[pos] == b'\n' {
+                    let mut end = pos + 1;
+                    while end < limit && buf[end] == b'\n' {
+                        end += 1;
+                    }
+                    out.extend_from_slice(&buf[pos..end]);
+                    col = 0;
+                    last_width = 0;
+                    pos = end;
+                    if out.len() >= 65536 {
+                        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                            reader.close(sys);
+                            return code;
+                        }
+                        out.clear();
+                    }
+                    continue;
+                }
+                if !break_spaces && col < width && buf[pos] >= 0x20 && buf[pos] < 0x7f {
+                    let max_take = (limit - pos).min(width - col);
+                    let mut end = pos;
+                    while end < pos + max_take && buf[end] >= 0x20 && buf[end] < 0x7f {
+                        end += 1;
+                    }
+                    if end > pos {
+                        let count = end - pos;
+                        out.extend_from_slice(&buf[pos..end]);
+                        col += count;
+                        last_width = 1;
+                        pos = end;
+                        if out.len() >= 65536 {
+                            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                                reader.close(sys);
+                                return code;
+                            }
+                            out.clear();
+                        }
+                        continue;
+                    }
+                }
                 if buf[pos] == b'\n' {
                     if !line_out.is_empty() {
                         out.extend_from_slice(&line_out);
@@ -268,9 +308,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 continue;
                             }
                         }
-                        if !break_spaces && col > width && line_out.is_empty() && out.is_empty() {
-                            // If nothing buffered in current line yet and no line_out, don't emit empty \n
-                        }
                         if break_spaces {
                             if line_out.is_empty() {
                                 line_out.extend_from_slice(g_bytes);
@@ -297,7 +334,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     break;
                 }
-                if out.len() >= 8192 {
+                if out.len() >= 65536 {
                     if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                         reader.close(sys);
                         return code;
@@ -310,7 +347,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 buf.copy_within(pos..carry, 0);
             }
             carry = rem;
-            if out.len() >= 8192 {
+            if out.len() >= 65536 {
                 if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                     reader.close(sys);
                     return code;

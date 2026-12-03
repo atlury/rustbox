@@ -11,7 +11,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, read_input_or_stdin, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 6] = [
     OptSpec { long: "complement", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
@@ -487,47 +487,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         None
     };
 
-    let input = match read_input_or_stdin(b"-", sys) {
-        Ok(d) => d,
-        Err(errno) => {
-            emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
-            return 1;
-        }
-    };
+    enum TrAction {
+        SqueezeOnly([bool; 256]),
+        DeleteOnly([bool; 256]),
+        DeleteAndSqueeze([bool; 256], [bool; 256]),
+        Translate([u8; 256]),
+        TranslateAndSqueeze([u8; 256], [bool; 256]),
+    }
 
-    let mut out = Vec::with_capacity(input.len());
-    if squeeze && s2.is_none() && !delete {
-        let in_sq = expand_membership(&s1, complement, set_locale);
-        let mut prev: Option<u8> = None;
-        for &b in &input {
-            if prev == Some(b) && in_sq[usize::from(b)] {
-                continue;
-            }
-            out.push(b);
-            prev = Some(b);
-        }
+    let action = if squeeze && s2.is_none() && !delete {
+        TrAction::SqueezeOnly(expand_membership(&s1, complement, set_locale))
     } else if delete && s2.is_none() {
-        let in_del = expand_membership(&s1, complement, set_locale);
-        for &b in &input {
-            if !in_del[usize::from(b)] {
-                out.push(b);
-            }
-        }
+        TrAction::DeleteOnly(expand_membership(&s1, complement, set_locale))
     } else if delete && squeeze {
         let s2 = s2.as_ref().unwrap();
-        let in_del = expand_membership(&s1, complement, set_locale);
-        let in_sq = expand_membership(s2, false, set_locale);
-        let mut prev: Option<u8> = None;
-        for &b in &input {
-            if in_del[usize::from(b)] {
-                continue;
-            }
-            if prev == Some(b) && in_sq[usize::from(b)] {
-                continue;
-            }
-            out.push(b);
-            prev = Some(b);
-        }
+        TrAction::DeleteAndSqueeze(
+            expand_membership(&s1, complement, set_locale),
+            expand_membership(s2, false, set_locale),
+        )
     } else {
         let s2 = s2.as_ref().unwrap();
         let mut xlate = [0u8; 256];
@@ -576,28 +553,77 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 xlate[usize::from(src)] = dst;
             }
         }
-
         if squeeze {
-            let in_sq = expand_membership(s2, false, set_locale);
-            let mut prev: Option<u8> = None;
-            for &b in &input {
-                let xb = xlate[usize::from(b)];
-                if prev == Some(xb) && in_sq[usize::from(xb)] {
-                    continue;
-                }
-                out.push(xb);
-                prev = Some(xb);
-            }
+            TrAction::TranslateAndSqueeze(xlate, expand_membership(s2, false, set_locale))
         } else {
-            for &b in &input {
-                out.push(xlate[usize::from(b)]);
+            TrAction::Translate(xlate)
+        }
+    };
+
+    let mut in_buf = [0u8; 16384];
+    let mut out = Vec::with_capacity(16384);
+    let mut prev: Option<u8> = None;
+
+    loop {
+        let n = match sys.read_stdin(&mut in_buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
+                return 1;
+            }
+        };
+        out.clear();
+        let chunk = &in_buf[..n];
+        match &action {
+            TrAction::SqueezeOnly(in_sq) => {
+                for &b in chunk {
+                    if prev == Some(b) && in_sq[usize::from(b)] {
+                        continue;
+                    }
+                    out.push(b);
+                    prev = Some(b);
+                }
+            }
+            TrAction::DeleteOnly(in_del) => {
+                for &b in chunk {
+                    if !in_del[usize::from(b)] {
+                        out.push(b);
+                    }
+                }
+            }
+            TrAction::DeleteAndSqueeze(in_del, in_sq) => {
+                for &b in chunk {
+                    if in_del[usize::from(b)] {
+                        continue;
+                    }
+                    if prev == Some(b) && in_sq[usize::from(b)] {
+                        continue;
+                    }
+                    out.push(b);
+                    prev = Some(b);
+                }
+            }
+            TrAction::TranslateAndSqueeze(xlate, in_sq) => {
+                for &b in chunk {
+                    let xb = xlate[usize::from(b)];
+                    if prev == Some(xb) && in_sq[usize::from(xb)] {
+                        continue;
+                    }
+                    out.push(xb);
+                    prev = Some(xb);
+                }
+            }
+            TrAction::Translate(xlate) => {
+                for &b in chunk {
+                    out.push(xlate[usize::from(b)]);
+                }
             }
         }
-    }
-
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
+        if !out.is_empty() {
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                return code;
+            }
         }
     }
     0

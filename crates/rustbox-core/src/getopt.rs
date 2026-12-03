@@ -299,7 +299,7 @@ pub fn parse_getopt_long<'a>(
     Ok(ParsedArgs { events, operands })
 }
 
-/// Equivalent to GNU `parse_gnu_standard_options_only` (`+` mode, only `--help` & `--version`).
+/// Equivalent to GNU `parse_gnu_standard_options_only` with `scan_all = false` (`+` mode).
 pub fn parse_standard_options_only<'a>(
     program_name: &[u8],
     args: &[&'a [u8]],
@@ -311,6 +311,23 @@ pub fn parse_standard_options_only<'a>(
         &[],
         GetoptMode::StopAtFirstNonOpt,
         true,
+        locale,
+    )
+}
+
+/// Equivalent to GNU `parse_gnu_standard_options_only` with `scan_all = true` (`""` mode).
+pub fn parse_standard_options_scan_all<'a>(
+    program_name: &[u8],
+    args: &[&'a [u8]],
+    posixly_correct: bool,
+    locale: LocaleKind,
+) -> Result<ParsedArgs<'a>, OptError> {
+    parse_getopt_long(
+        program_name,
+        args,
+        &[],
+        GetoptMode::Permute,
+        posixly_correct,
         locale,
     )
 }

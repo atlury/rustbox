@@ -545,7 +545,15 @@ fn copy_one(
                     src_st.mode & 0o777
                 };
                 if opts.attributes_only {
-                    match sys.open_create_mode(dst, dst_mode, false, false) {
+                    let opened = match sys.open_create_mode(dst, dst_mode, false, false) {
+                        Ok(fd) => Ok(fd),
+                        Err(errno) if opts.force && errno != 2 => {
+                            let _ = sys.unlink(dst);
+                            sys.open_create_mode(dst, dst_mode, false, false)
+                        }
+                        Err(errno) => Err(errno),
+                    };
+                    match opened {
                         Ok(fd) => {
                             let _ = sys.close_fd(fd);
                         }
@@ -561,6 +569,7 @@ fn copy_one(
                     dst,
                     dst_mode,
                     opts.sparse == SparseMode::Always,
+                    opts.force,
                     program_name,
                     locale,
                     sys,

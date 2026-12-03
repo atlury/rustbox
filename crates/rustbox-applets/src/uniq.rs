@@ -14,7 +14,7 @@ use rustbox_core::quote::quote_shell_escape;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 
 const GROUP_VAL: i32 = 256;
@@ -479,104 +479,189 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let infile = files.first().copied().unwrap_or(b"-");
     let outfile = files.get(1).copied().unwrap_or(b"-");
 
-    let mut data = match read_input_or_stdin(infile, sys) {
-        Ok(d) => d,
+    let mut reader = match InputReader::open(infile, sys) {
+        Ok(r) => r,
         Err(errno) => {
             let q = quote_shell_escape(infile, locale);
             emit_stderr(sys, &format_error(program_name, Some(errno), &q));
             return 1;
         }
     };
-
-    if !data.is_empty() && data[data.len() - 1] != delimiter {
-        data.push(delimiter);
-    }
-
-    let lines: Vec<&[u8]> = if data.is_empty() {
-        Vec::new()
+    let out_fd = if outfile == b"-" {
+        None
     } else {
-        data.split_inclusive(|&b| b == delimiter).collect()
-    };
-
-    let mut out = Vec::new();
-    if output_unique && output_first_repeated && !count_occurrences {
-        let mut prev_field: Option<&[u8]> = None;
-        let mut first_group_printed = false;
-        for &line in &lines {
-            let this_field = find_field(line, skip_fields, skip_chars, check_chars, locale);
-            let new_group = match prev_field {
-                None => true,
-                Some(pf) => fields_differ(this_field, pf, ignore_case),
-            };
-            if new_group
-                && grouping != GroupingMethod::None
-                && (grouping == GroupingMethod::Prepend
-                    || grouping == GroupingMethod::Both
-                    || (first_group_printed
-                        && (grouping == GroupingMethod::Append
-                            || grouping == GroupingMethod::Separate)))
-            {
-                out.push(delimiter);
-            }
-            if new_group || grouping != GroupingMethod::None {
-                out.extend_from_slice(line);
-                prev_field = Some(this_field);
-                first_group_printed = true;
+        match sys.open_write_target(outfile, false) {
+            Ok(fd) => Some(fd),
+            Err(errno) => {
+                reader.close(sys);
+                let q = quote_shell_escape(outfile, locale);
+                emit_stderr(sys, &format_error(program_name, Some(errno), &q));
+                return 1;
             }
         }
+    };
+
+    let flush_immediately = matches!(
+        sys.env_var(b"_STDBUF_O").as_deref(),
+        Some(b"L") | Some(b"0")
+    ) || outfile == b"-";
+
+    let emit_chunk = |out: &mut Vec<u8>, sys: &mut dyn Sys| -> Result<(), i32> {
+        if out.is_empty() {
+            return Ok(());
+        }
+        if let Some(fd) = out_fd {
+            if let Err(errno) = sys.write_fd(fd, out) {
+                let q = quote_shell_escape(outfile, locale);
+                emit_stderr(sys, &format_error(program_name, Some(errno), &q));
+                return Err(1);
+            }
+        } else {
+            write_stdout_checked(sys, program_name, out, 1)?;
+        }
+        out.clear();
+        Ok(())
+    };
+
+    let simple_mode = output_unique && output_first_repeated && !count_occurrences;
+    let mut prev_line: Option<Vec<u8>> = None;
+    let mut prev_field: Option<Vec<u8>> = None;
+    let mut first_group_printed = false;
+    let mut match_count: u64 = 0;
+    let mut first_delimiter = true;
+
+    let mut out = Vec::new();
+    let mut carry = Vec::new();
+    let mut chunk_buf = [0u8; 8192];
+    let mut eof = false;
+
+    loop {
+        if !eof {
+            match reader.read_chunk(&mut chunk_buf, sys) {
+                Ok(0) => {
+                    eof = true;
+                    if !carry.is_empty() && carry[carry.len() - 1] != delimiter {
+                        carry.push(delimiter);
+                    }
+                }
+                Ok(n) => {
+                    carry.extend_from_slice(&chunk_buf[..n]);
+                }
+                Err(errno) => {
+                    if let Some(fd) = out_fd {
+                        let _ = sys.close_fd(fd);
+                    }
+                    reader.close(sys);
+                    let q = quote_shell_escape(infile, locale);
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &q));
+                    return 1;
+                }
+            }
+        }
+
+        let mut start = 0usize;
+        while let Some(rel) = carry[start..].iter().position(|&b| b == delimiter) {
+            let line = &carry[start..=start + rel];
+            start += rel + 1;
+            let this_field = find_field(line, skip_fields, skip_chars, check_chars, locale);
+
+            if simple_mode {
+                let new_group = match prev_field.as_deref() {
+                    None => true,
+                    Some(pf) => fields_differ(this_field, pf, ignore_case),
+                };
+                if new_group
+                    && grouping != GroupingMethod::None
+                    && (grouping == GroupingMethod::Prepend
+                        || grouping == GroupingMethod::Both
+                        || (first_group_printed
+                            && (grouping == GroupingMethod::Append
+                                || grouping == GroupingMethod::Separate)))
+                {
+                    out.push(delimiter);
+                }
+                if new_group || grouping != GroupingMethod::None {
+                    out.extend_from_slice(line);
+                    prev_field = Some(this_field.to_vec());
+                    first_group_printed = true;
+                }
+            } else {
+                match (&mut prev_line, &mut prev_field) {
+                    (None, _) => {
+                        prev_line = Some(line.to_vec());
+                        prev_field = Some(this_field.to_vec());
+                    }
+                    (Some(pl), Some(pf)) => {
+                        let is_match = !fields_differ(this_field, pf, ignore_case);
+                        if is_match {
+                            match_count += 1;
+                        }
+                        if delimit_groups != DelimitMethod::None {
+                            if !is_match {
+                                if match_count > 0 {
+                                    first_delimiter = false;
+                                }
+                            } else if match_count == 1
+                                && (delimit_groups == DelimitMethod::Prepend
+                                    || (delimit_groups == DelimitMethod::Separate
+                                        && !first_delimiter))
+                            {
+                                out.push(delimiter);
+                            }
+                        }
+                        if !is_match || output_later_repeated {
+                            push_line_with_count(
+                                &mut out,
+                                pl,
+                                is_match,
+                                match_count,
+                                output_unique,
+                                output_first_repeated,
+                                output_later_repeated,
+                                count_occurrences,
+                            );
+                            *pl = line.to_vec();
+                            *pf = this_field.to_vec();
+                            if !is_match {
+                                match_count = 0;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if start > 0 {
+            carry.drain(..start);
+        }
+
+        if flush_immediately || out.len() >= 65536 {
+            if let Err(code) = emit_chunk(&mut out, sys) {
+                if let Some(fd) = out_fd {
+                    let _ = sys.close_fd(fd);
+                }
+                reader.close(sys);
+                return code;
+            }
+        }
+
+        if eof && carry.is_empty() {
+            break;
+        }
+    }
+
+    reader.close(sys);
+
+    if simple_mode {
         if (grouping == GroupingMethod::Both || grouping == GroupingMethod::Append)
             && first_group_printed
         {
             out.push(delimiter);
         }
-    } else if !lines.is_empty() {
-        let mut prev_line = lines[0];
-        let mut prev_field = find_field(prev_line, skip_fields, skip_chars, check_chars, locale);
-        let mut match_count: u64 = 0;
-        let mut first_delimiter = true;
-
-        for &this_line in &lines[1..] {
-            let this_field = find_field(this_line, skip_fields, skip_chars, check_chars, locale);
-            let is_match = !fields_differ(this_field, prev_field, ignore_case);
-            if is_match {
-                match_count += 1;
-            }
-
-            if delimit_groups != DelimitMethod::None {
-                if !is_match {
-                    if match_count > 0 {
-                        first_delimiter = false;
-                    }
-                } else if match_count == 1
-                    && (delimit_groups == DelimitMethod::Prepend
-                        || (delimit_groups == DelimitMethod::Separate && !first_delimiter))
-                {
-                    out.push(delimiter);
-                }
-            }
-
-            if !is_match || output_later_repeated {
-                push_line_with_count(
-                    &mut out,
-                    prev_line,
-                    is_match,
-                    match_count,
-                    output_unique,
-                    output_first_repeated,
-                    output_later_repeated,
-                    count_occurrences,
-                );
-                prev_line = this_line;
-                prev_field = this_field;
-                if !is_match {
-                    match_count = 0;
-                }
-            }
-        }
-
+    } else if let Some(pl) = &prev_line {
         push_line_with_count(
             &mut out,
-            prev_line,
+            pl,
             false,
             match_count,
             output_unique,
@@ -586,27 +671,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         );
     }
 
-    if outfile == b"-" {
-        match write_stdout_checked(sys, program_name, &out, 1) {
-            Ok(()) => 0,
-            Err(code) => code,
-        }
-    } else {
-        let fd = match sys.open_write_target(outfile, false) {
-            Ok(fd) => fd,
-            Err(errno) => {
-                let q = quote_shell_escape(outfile, locale);
-                emit_stderr(sys, &format_error(program_name, Some(errno), &q));
-                return 1;
-            }
-        };
-        if let Err(errno) = sys.write_fd(fd, &out) {
+    if let Err(code) = emit_chunk(&mut out, sys) {
+        if let Some(fd) = out_fd {
             let _ = sys.close_fd(fd);
-            let q = quote_shell_escape(outfile, locale);
-            emit_stderr(sys, &format_error(program_name, Some(errno), &q));
-            return 1;
         }
-        let _ = sys.close_fd(fd);
-        0
+        return code;
     }
+    if let Some(fd) = out_fd {
+        let _ = sys.close_fd(fd);
+    }
+    0
 }

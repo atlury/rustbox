@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     format_extra_operand, format_version,
 };
 use rustbox_core::getopt::{
-    GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long, parse_standard_options_only,
+    GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long, parse_standard_options_scan_all,
 };
 use rustbox_sys::Sys;
 
@@ -80,7 +80,12 @@ fn uname_help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run_arch(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_standard_options_only(program_name, args, locale) {
+    let parsed = match parse_standard_options_scan_all(
+        program_name,
+        args,
+        is_posixly_correct(sys),
+        locale,
+    ) {
         Ok(p) => p,
         Err(err) => {
             emit_stderr(sys, &err.stderr);

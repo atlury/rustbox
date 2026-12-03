@@ -112,32 +112,62 @@ enum BufSpec {
     Size(usize),
 }
 
-fn resolve_program_dir(program_name: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
-    if program_name.contains(&b'/') {
-        return Some(dirname_bytes(program_name).to_vec());
+fn push_unique_dir(dirs: &mut Vec<Vec<u8>>, dir: &[u8]) {
+    let clean = if dir.is_empty() { b"." } else { dir };
+    if !dirs.iter().any(|d| d.as_slice() == clean) {
+        dirs.push(clean.to_vec());
     }
-    if let Ok(exe) = sys.readlink(b"/proc/self/exe") {
-        return Some(dirname_bytes(&exe).to_vec());
-    }
-    None
 }
 
 fn find_libstdbuf(program_name: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
     let mut dirs: Vec<Vec<u8>> = Vec::new();
-    if let Some(pdir) = resolve_program_dir(program_name, sys) {
-        dirs.push(pdir);
+    if program_name.contains(&b'/') {
+        push_unique_dir(&mut dirs, dirname_bytes(program_name));
+    } else if let Some(path_env) = sys.env_var(b"PATH") {
+        let base_name = program_name
+            .rsplit(|&b| b == b'/')
+            .next()
+            .unwrap_or(program_name);
+        for entry in path_env.split(|&b| b == b':') {
+            let dir = if entry.is_empty() { b"." } else { entry };
+            let mut exe_cand = dir.to_vec();
+            if !exe_cand.ends_with(b"/") {
+                exe_cand.push(b'/');
+            }
+            exe_cand.extend_from_slice(base_name);
+            if sys.stat(&exe_cand, true).is_ok() {
+                push_unique_dir(&mut dirs, dir);
+                if let Ok(resolved) = sys.readlink(&exe_cand) {
+                    if resolved.contains(&b'/') {
+                        push_unique_dir(&mut dirs, dirname_bytes(&resolved));
+                    }
+                }
+            }
+        }
     }
-    dirs.push(b"/usr/local/libexec/coreutils".to_vec());
+    if let Ok(exe) = sys.readlink(b"/proc/self/exe") {
+        push_unique_dir(&mut dirs, dirname_bytes(&exe));
+    }
 
+    let mut candidates: Vec<Vec<u8>> = Vec::new();
     for dir in dirs {
-        if dir.is_empty() {
-            continue;
+        for suffix in [
+            b"/libstdbuf.so".as_slice(),
+            b"/../libexec/coreutils/libstdbuf.so".as_slice(),
+            b"/../lib/coreutils/libstdbuf.so".as_slice(),
+        ] {
+            let mut p = dir.clone();
+            if p.ends_with(b"/") {
+                p.pop();
+            }
+            p.extend_from_slice(suffix);
+            candidates.push(p);
         }
-        let mut candidate = dir;
-        if !candidate.ends_with(b"/") {
-            candidate.push(b'/');
-        }
-        candidate.extend_from_slice(b"libstdbuf.so");
+    }
+    candidates.push(b"/usr/local/libexec/coreutils/libstdbuf.so".to_vec());
+    candidates.push(b"/usr/libexec/coreutils/libstdbuf.so".to_vec());
+
+    for candidate in candidates {
         if sys.stat(&candidate, true).is_ok() {
             return Some(candidate);
         }
@@ -302,6 +332,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .map(|(k, v)| (*k, v.as_slice()))
         .collect();
     let cmd = parsed.operands[0];
+    if sys.take_stderr_error() {
+        return EXIT_CANCELED;
+    }
     let errno = sys.execvp_with_env(cmd, &parsed.operands, &env_refs);
     let mut msg = Vec::from(&b"failed to run command "[..]);
     msg.extend_from_slice(&quote_locale(cmd, locale));

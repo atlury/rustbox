@@ -37,6 +37,7 @@ pub mod passwd;
 pub mod path;
 pub mod posixtm;
 pub mod procps_shadow;
+pub mod tz_datetime;
 pub mod quote;
 pub mod randint;
 pub mod regex_bre;

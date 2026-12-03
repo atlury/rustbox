@@ -657,26 +657,56 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
         }
         Invocation::Usage => {
             if invoked == b"coreutils" {
-                let first = raw_args.get(1).map(Vec::as_slice).unwrap_or(b"");
-                if first == b"--help" {
-                    let msg = b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nExecute the PROGRAM_NAME built-in program with the given PARAMETERS.\n\n      --help        display this help and exit\n      --version     output version information and exit\n";
-                    if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
+                let prog = raw_args.first().map(Vec::as_slice).unwrap_or(b"coreutils");
+                let tail: Vec<&[u8]> = raw_args
+                    .get(1..)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(Vec::as_slice)
+                    .collect();
+                let lc_all = sys.env_var(b"LC_ALL");
+                let lc_ctype = sys.env_var(b"LC_CTYPE");
+                let lang = sys.env_var(b"LANG");
+                let locale = rustbox_core::locale::detect_locale(
+                    lc_all.as_deref(),
+                    lc_ctype.as_deref(),
+                    lang.as_deref(),
+                );
+                let parsed = match rustbox_core::getopt::parse_getopt_long(
+                    prog,
+                    &tail,
+                    &[],
+                    rustbox_core::getopt::GetoptMode::StopAtFirstNonOpt,
+                    sys.env_var(b"POSIXLY_CORRECT").is_some(),
+                    locale,
+                ) {
+                    Ok(p) => p,
+                    Err(err) => {
+                        let _ = sys.write_stderr(&err.stderr);
                         return 1;
                     }
-                    return 0;
-                }
-                if first == b"--version" {
-                    let msg = b"coreutils (GNU coreutils) 9.12\n";
-                    if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
-                        return 1;
+                };
+                for ev in &parsed.events {
+                    match ev {
+                        rustbox_core::getopt::OptEvent::Help => {
+                            let msg = b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nExecute the PROGRAM_NAME built-in program with the given PARAMETERS.\n\n      --help        display this help and exit\n      --version     output version information and exit\n";
+                            if sys.write_stdout(msg).is_err() || sys.flush_stdout().is_err() {
+                                return 1;
+                            }
+                            return 0;
+                        }
+                        rustbox_core::getopt::OptEvent::Version => {
+                            let msg = rustbox_core::diag::format_version(
+                                "coreutils",
+                                &["Alex Deymo"],
+                            );
+                            if sys.write_stdout(&msg).is_err() || sys.flush_stdout().is_err() {
+                                return 1;
+                            }
+                            return 0;
+                        }
+                        rustbox_core::getopt::OptEvent::Option { .. } => {}
                     }
-                    return 0;
-                }
-                if first.starts_with(b"-") && first != b"--" && !first.is_empty() {
-                    let _ = sys.write_stderr(b"coreutils: unrecognized option '");
-                    let _ = sys.write_stderr(first);
-                    let _ = sys.write_stderr(b"'\nTry 'coreutils --help' for more information.\n");
-                    return 1;
                 }
                 let _ = sys.write_stderr(b"Usage: coreutils --coreutils-prog=PROGRAM_NAME [PARAMETERS]...\nTry 'coreutils --help' for more information.\n");
                 return 1;
