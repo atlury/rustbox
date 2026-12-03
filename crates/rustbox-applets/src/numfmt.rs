@@ -7,9 +7,12 @@ use rustbox_core::diag::{
     format_error, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
+use rustbox_core::mcel::scan_mcel;
 use rustbox_core::numfmt_scale::{
     InvalidMode, NumParseError, NumfmtConfig, NumericLocale, RoundMethod, ScaleKind,
-    format_one_number, parse_numfmt_format, parse_unit_size,
+    display_width, format_one_number, is_blank_or_nbsp, parse_numfmt_format, parse_unit_size,
+    skip_newline_or_blank,
 };
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
@@ -214,64 +217,224 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_field_ranges(raw: &[u8]) -> Option<Vec<(usize, usize)>> {
-    let mut ranges = Vec::new();
-    let parse_num = |s: &[u8]| -> Option<usize> {
-        if s.is_empty() || !s.iter().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let mut v = 0usize;
-        for &b in s {
-            v = v.checked_mul(10)?.checked_add(usize::from(b - b'0'))?;
-        }
-        if v == 0 { None } else { Some(v) }
-    };
-    for part in raw.split(|&b| b == b',' || b == b' ') {
-        if part.is_empty() {
-            continue;
-        }
-        if let Some(dash) = part.iter().position(|&b| b == b'-') {
-            let lo = if dash == 0 { 1 } else { parse_num(&part[..dash])? };
-            let hi = if dash + 1 == part.len() {
-                usize::MAX
-            } else {
-                parse_num(&part[dash + 1..])?
-            };
-            if lo > hi {
-                return None;
-            }
-            ranges.push((lo, hi));
-        } else {
-            let n = parse_num(part)?;
-            ranges.push((n, n));
-        }
-    }
-    if ranges.is_empty() { None } else { Some(ranges) }
+fn emit_numfmt_fatal(program_name: &[u8], msg: &[u8], sys: &mut dyn Sys) -> i32 {
+    let mut err = format_error(program_name, None, msg);
+    append_try_help(&mut err, program_name);
+    emit_stderr(sys, &err);
+    1
 }
 
-fn field_selected(idx_1based: usize, ranges: &[(usize, usize)]) -> bool {
+fn parse_field_ranges(
+    spec: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<Vec<(u64, u64)>, i32> {
+    let mut ranges = Vec::new();
+    let mut i = 0usize;
+    let mut dash_found = false;
+    let mut lhs_specified = false;
+    let mut rhs_specified = false;
+    let mut initial = 0u64;
+    let mut value = 0u64;
+    let mut num_start: Option<usize> = None;
+
+    loop {
+        if i < spec.len() && spec[i] == b'-' {
+            num_start = None;
+            if dash_found {
+                return Err(emit_numfmt_fatal(program_name, b"invalid field range", sys));
+            }
+            dash_found = true;
+            i += 1;
+            if lhs_specified && value == 0 {
+                return Err(emit_numfmt_fatal(
+                    program_name,
+                    b"fields are numbered from 1",
+                    sys,
+                ));
+            }
+            initial = if lhs_specified { value } else { 1 };
+            value = 0;
+        } else if i == spec.len() || spec[i] == b',' || spec[i].is_ascii_whitespace() {
+            num_start = None;
+            if dash_found {
+                dash_found = false;
+                if !lhs_specified && !rhs_specified {
+                    ranges.push((1, u64::MAX));
+                } else if !rhs_specified {
+                    ranges.push((initial, u64::MAX));
+                } else {
+                    if lhs_specified && value < initial {
+                        return Err(emit_numfmt_fatal(
+                            program_name,
+                            b"invalid decreasing range",
+                            sys,
+                        ));
+                    }
+                    if value == 0 {
+                        return Err(emit_numfmt_fatal(
+                            program_name,
+                            b"fields are numbered from 1",
+                            sys,
+                        ));
+                    }
+                    ranges.push((initial, value));
+                }
+                value = 0;
+            } else {
+                if value == 0 {
+                    return Err(emit_numfmt_fatal(
+                        program_name,
+                        b"fields are numbered from 1",
+                        sys,
+                    ));
+                }
+                ranges.push((value, value));
+                value = 0;
+            }
+            if i == spec.len() {
+                break;
+            }
+            i += 1;
+            lhs_specified = false;
+            rhs_specified = false;
+        } else if spec[i].is_ascii_digit() {
+            if num_start.is_none() {
+                num_start = Some(i);
+            }
+            if dash_found {
+                rhs_specified = true;
+            } else {
+                lhs_specified = true;
+            }
+            let d = u64::from(spec[i] - b'0');
+            match value.checked_mul(10).and_then(|v| v.checked_add(d)) {
+                Some(next) if next < u64::MAX => value = next,
+                _ => {
+                    let ns = num_start.unwrap_or(i);
+                    let mut ne = ns;
+                    while ne < spec.len() && spec[ne].is_ascii_digit() {
+                        ne += 1;
+                    }
+                    let mut msg = Vec::from(&b"field number "[..]);
+                    msg.extend_from_slice(&quote_locale(&spec[ns..ne], locale));
+                    msg.extend_from_slice(b" is too large");
+                    return Err(emit_numfmt_fatal(program_name, &msg, sys));
+                }
+            }
+            i += 1;
+        } else {
+            let mut msg = Vec::from(&b"invalid field value "[..]);
+            msg.extend_from_slice(&quote_locale(&spec[i..], locale));
+            return Err(emit_numfmt_fatal(program_name, &msg, sys));
+        }
+    }
+
+    if ranges.is_empty() {
+        return Err(emit_numfmt_fatal(
+            program_name,
+            b"fields are numbered from 1",
+            sys,
+        ));
+    }
+    Ok(ranges)
+}
+
+fn field_selected(idx_1based: u64, ranges: &[(u64, u64)]) -> bool {
     ranges.iter().any(|&(lo, hi)| idx_1based >= lo && idx_1based <= hi)
 }
 
-fn parse_signed_isize(raw: &[u8]) -> Option<isize> {
-    if raw.is_empty() {
+fn parse_header_u64(raw: &[u8]) -> Option<u64> {
+    let mut s = raw;
+    while let Some(&b) = s.first() {
+        if b.is_ascii_whitespace() {
+            s = &s[1..];
+        } else {
+            break;
+        }
+    }
+    if s.starts_with(b"+") {
+        s = &s[1..];
+    }
+    if s.is_empty() || !s.iter().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let (neg, rest) = if raw[0] == b'-' {
-        (true, &raw[1..])
-    } else if raw[0] == b'+' {
-        (false, &raw[1..])
+    let mut v = 0u64;
+    for &b in s {
+        v = v.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
+    }
+    (v > 0).then_some(v)
+}
+
+fn parse_padding_isize(raw: &[u8]) -> Option<isize> {
+    let mut s = raw;
+    while let Some(&b) = s.first() {
+        if b.is_ascii_whitespace() {
+            s = &s[1..];
+        } else {
+            break;
+        }
+    }
+    if s.is_empty() {
+        return None;
+    }
+    let (neg, rest) = if s[0] == b'-' {
+        (true, &s[1..])
+    } else if s[0] == b'+' {
+        (false, &s[1..])
     } else {
-        (false, raw)
+        (false, s)
     };
     if rest.is_empty() || !rest.iter().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let mut v: isize = 0;
+    let mut ovf = false;
     for &b in rest {
-        v = v.checked_mul(10)?.checked_add(isize::from(b - b'0'))?;
+        let d = isize::from(b - b'0');
+        match v.checked_mul(10).and_then(|x| x.checked_add(d)) {
+            Some(next) => v = next,
+            None => ovf = true,
+        }
     }
-    Some(if neg { -v } else { v })
+    let signed = if ovf {
+        if neg { isize::MIN } else { isize::MAX }
+    } else if neg {
+        -v
+    } else {
+        v
+    };
+    (signed != 0).then_some(signed)
+}
+
+fn strip_mbs_suffix<'a>(s: &'a [u8], suf: &[u8], locale: LocaleKind) -> Option<&'a [u8]> {
+    if suf.is_empty() {
+        return Some(s);
+    }
+    if !s.ends_with(suf) {
+        return None;
+    }
+    let target = s.len() - suf.len();
+    let mut idx = 0usize;
+    while idx < target {
+        idx += scan_mcel(&s[idx..], locale).len.max(1);
+    }
+    (idx == target).then_some(&s[..target])
+}
+
+fn find_delim(hay: &[u8], delim: &[u8], locale: LocaleKind) -> Option<usize> {
+    if delim.is_empty() {
+        return None;
+    }
+    let mut idx = 0usize;
+    while idx < hay.len() {
+        if hay[idx..].starts_with(delim) {
+            return Some(idx);
+        }
+        idx += scan_mcel(&hay[idx..], locale).len.max(1);
+    }
+    None
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -312,11 +475,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         invalid: InvalidMode::Abort,
         locale: num_locale,
     };
-    let mut fields: Vec<(usize, usize)> = alloc::vec![(1, 1)];
-    let mut delim: Option<u8> = None;
-    let mut header_lines: usize = 0;
+    let mut fields: Vec<(u64, u64)> = alloc::vec![(1, 1)];
+    let mut field_seen = false;
+    let mut delim: Option<Vec<u8>> = None;
+    let mut header_lines: u64 = 0;
     let mut eol: u8 = b'\n';
-    let mut _debug = false;
+    let mut debug = false;
+    let mut format_raw: Option<Vec<u8>> = None;
 
     for ev in &parsed.events {
         match *ev {
@@ -335,37 +500,44 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
             OptEvent::Option { val, arg } => match val {
-                DEBUG_VAL | DEV_DEBUG_VAL => _debug = true,
+                DEBUG_VAL | DEV_DEBUG_VAL => debug = true,
                 x if x == b'd' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    if raw.len() != 1 {
+                    if raw.is_empty() {
+                        delim = Some(Vec::new());
+                    } else {
+                        let g = scan_mcel(raw, locale);
+                        if g.len != raw.len() {
+                            emit_stderr(
+                                sys,
+                                &format_error(
+                                    program_name,
+                                    None,
+                                    b"the delimiter must be a single character",
+                                ),
+                            );
+                            return 1;
+                        }
+                        delim = Some(raw.to_vec());
+                    }
+                }
+                FIELD_VAL => {
+                    if field_seen {
                         emit_stderr(
                             sys,
-                            &format_error(program_name, None, b"the delimiter must be a single character"),
+                            &format_error(program_name, None, b"multiple field specifications"),
                         );
                         return 1;
                     }
-                    delim = Some(raw[0]);
-                }
-                FIELD_VAL => {
+                    field_seen = true;
                     let raw = arg.unwrap_or_default();
-                    let Some(r) = parse_field_ranges(raw) else {
-                        let mut msg = Vec::from(&b"invalid field value "[..]);
-                        msg.extend_from_slice(&quote_locale(raw, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &msg));
-                        return 1;
+                    fields = match parse_field_ranges(raw, program_name, locale, sys) {
+                        Ok(r) => r,
+                        Err(code) => return code,
                     };
-                    fields = r;
                 }
                 FORMAT_VAL => {
-                    let raw = arg.unwrap_or_default();
-                    match parse_numfmt_format(raw) {
-                        Ok(f) => cfg.format = Some(f),
-                        Err(e) => {
-                            emit_stderr(sys, &format_error(program_name, None, &e));
-                            return 1;
-                        }
-                    }
+                    format_raw = Some(arg.unwrap_or_default().to_vec());
                 }
                 FROM_VAL => {
                     let raw = arg.unwrap_or_default();
@@ -470,20 +642,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 GROUPING_VAL => cfg.grouping = true,
                 HEADER_VAL => {
                     if let Some(raw) = arg {
-                        let Some(v) = parse_signed_isize(raw).filter(|&x| x > 0) else {
+                        let Some(v) = parse_header_u64(raw) else {
                             let mut msg = Vec::from(&b"invalid header value "[..]);
                             msg.extend_from_slice(&quote_locale(raw, locale));
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             return 1;
                         };
-                        header_lines = v as usize;
+                        header_lines = v;
                     } else {
                         header_lines = 1;
                     }
                 }
                 PADDING_VAL => {
                     let raw = arg.unwrap_or_default();
-                    let Some(p) = parse_signed_isize(raw).filter(|&x| x != 0) else {
+                    let Some(p) = parse_padding_isize(raw) else {
                         let mut msg = Vec::from(&b"invalid padding value "[..]);
                         msg.extend_from_slice(&quote_locale(raw, locale));
                         emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -499,165 +671,280 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if cfg.format.is_some() && cfg.padding != 0 {
-        let _ = append_try_help;
+    if format_raw.is_some() && cfg.grouping {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"--grouping cannot be combined with --format",
+            ),
+        );
+        return 1;
     }
+
+    if debug
+        && cfg.from_scale == ScaleKind::None
+        && cfg.to_scale == ScaleKind::None
+        && !cfg.grouping
+        && cfg.padding == 0
+        && format_raw.is_none()
+    {
+        emit_stderr(
+            sys,
+            &format_error(program_name, None, b"no conversion option specified"),
+        );
+    }
+
+    if debug && cfg.unit_sep.is_some() && delim.is_none() {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"field delimiters have higher precedence than unit separators",
+            ),
+        );
+    }
+
+    if let Some(fraw) = format_raw {
+        match parse_numfmt_format(&fraw, locale) {
+            Ok(f) => {
+                if f.grouping {
+                    cfg.grouping = true;
+                }
+                if f.pad != 0 {
+                    if debug && cfg.padding != 0 && !(f.zero_pad && f.pad > 0) {
+                        emit_stderr(
+                            sys,
+                            &format_error(
+                                program_name,
+                                None,
+                                b"--format padding overriding --padding",
+                            ),
+                        );
+                    }
+                    if f.pad < 0 || !f.zero_pad {
+                        cfg.padding = isize::try_from(f.pad)
+                            .unwrap_or(if f.pad < 0 { isize::MIN } else { isize::MAX });
+                    }
+                }
+                cfg.format = Some(f);
+            }
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, None, &e));
+                return 1;
+            }
+        }
+    }
+
+    if cfg.grouping {
+        if cfg.to_scale != ScaleKind::None {
+            emit_stderr(
+                sys,
+                &format_error(program_name, None, b"grouping cannot be combined with --to"),
+            );
+            return 1;
+        }
+        if debug && cfg.locale.thousands_sep.is_empty() {
+            emit_stderr(
+                sys,
+                &format_error(program_name, None, b"grouping has no effect in this locale"),
+            );
+        }
+    }
+
+    let auto_padding = cfg.padding == 0 && delim.is_none();
 
     let diagnose_err = |sys: &mut dyn Sys, err: NumParseError, raw: &[u8]| {
         if cfg.invalid == InvalidMode::Ignore {
             return;
         }
-        let prefix: &[u8] = match err {
-            NumParseError::InvalidNumber => b"invalid number: ",
-            NumParseError::InvalidSuffix | NumParseError::ValidButForbiddenSuffix => {
-                b"invalid suffix in input: "
+        let mut msg = Vec::new();
+        match err {
+            NumParseError::InvalidNumber => {
+                msg.extend_from_slice(b"invalid number: ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
             }
-            NumParseError::MissingISuffix => b"missing 'i' suffix in input: ",
-            NumParseError::Overflow => b"value too large to be converted: ",
-        };
-        let mut msg = Vec::from(prefix);
-        msg.extend_from_slice(&quote_locale(raw, locale));
+            NumParseError::InvalidSuffix => {
+                msg.extend_from_slice(b"invalid suffix in input: ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
+            }
+            NumParseError::ValidButForbiddenSuffix => {
+                msg.extend_from_slice(b"rejecting suffix in input: ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
+                msg.extend_from_slice(b" (consider using --from)");
+            }
+            NumParseError::MissingISuffix => {
+                msg.extend_from_slice(b"missing 'i' suffix in input: ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
+                msg.extend_from_slice(b" (e.g Ki/Mi/Gi)");
+            }
+            NumParseError::TrailingSuffix(idx) => {
+                msg.extend_from_slice(b"invalid suffix in input ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
+                msg.extend_from_slice(b": ");
+                msg.extend_from_slice(&quote_locale(&raw[idx..], locale));
+            }
+            NumParseError::Overflow => {
+                msg.extend_from_slice(b"value too large to be converted: ");
+                msg.extend_from_slice(&quote_locale(raw, locale));
+            }
+        }
         emit_stderr(sys, &format_error(program_name, None, &msg));
     };
 
     let mut out = Vec::new();
-    let mut exit_code = 0i32;
+    let mut all_valid = true;
 
-    if !parsed.operands.is_empty() {
-        for &op in &parsed.operands {
-            match format_one_number(op.trim_ascii_start(), &cfg) {
-                Ok(fmt) => {
-                    out.extend_from_slice(&fmt);
-                    out.push(eol);
-                }
-                Err(e) => {
-                    diagnose_err(sys, e, op);
-                    match cfg.invalid {
-                        InvalidMode::Abort => {
-                            if !out.is_empty() {
-                                let _ = write_stdout_checked(sys, program_name, &out, 1);
-                            }
-                            return 2;
-                        }
-                        InvalidMode::Fail => {
-                            exit_code = 2;
-                            out.extend_from_slice(op);
-                            out.push(eol);
-                        }
-                        InvalidMode::Warn | InvalidMode::Ignore => {
-                            out.extend_from_slice(op);
-                            out.push(eol);
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        let data = match read_all_stdin(sys) {
-            Ok(d) => d,
+    let stdin_data = if parsed.operands.is_empty() {
+        match read_all_stdin(sys) {
+            Ok(d) => Some(d),
             Err(errno) => {
                 emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
                 return 1;
             }
-        };
-        let mut lines: Vec<&[u8]> = data.split(|&b| b == eol).collect();
-        if lines.last() == Some(&b"".as_slice()) {
-            lines.pop();
         }
-        for (lidx, line) in lines.into_iter().enumerate() {
-            if lidx < header_lines {
-                out.extend_from_slice(line);
-                out.push(eol);
+    } else {
+        if debug && header_lines > 0 {
+            emit_stderr(
+                sys,
+                &format_error(program_name, None, b"--header ignored with command-line input"),
+            );
+        }
+        None
+    };
+
+    let mut hdr_rem = header_lines;
+    let mut stdin_records: Vec<(&[u8], bool)> = Vec::new();
+    if let Some(data) = stdin_data.as_deref() {
+        let mut pos = 0usize;
+        while pos < data.len() {
+            let (raw_rec, has_eol, next_pos) = match data[pos..].iter().position(|&b| b == eol) {
+                Some(rel) => (&data[pos..pos + rel], true, pos + rel + 1),
+                None => (&data[pos..], false, data.len()),
+            };
+            pos = next_pos;
+            if hdr_rem > 0 {
+                hdr_rem -= 1;
+                if eol != 0 {
+                    if let Some(nul) = raw_rec.iter().position(|&b| b == 0) {
+                        out.extend_from_slice(&raw_rec[..nul]);
+                    } else {
+                        out.extend_from_slice(raw_rec);
+                        if has_eol {
+                            out.push(eol);
+                        }
+                    }
+                } else {
+                    out.extend_from_slice(raw_rec);
+                    if has_eol {
+                        out.push(eol);
+                    }
+                }
                 continue;
             }
-            if let Some(dch) = delim {
-                for (fidx, tok) in line.split(|&b| b == dch).enumerate() {
-                    if fidx > 0 {
-                        out.push(dch);
+            stdin_records.push((raw_rec, has_eol));
+        }
+    }
+
+    let mut process_line = |line: &[u8], has_eol: bool| -> Result<(), i32> {
+        let mut cur = if eol != 0 {
+            line.split(|&b| b == 0).next().unwrap_or(b"")
+        } else {
+            line
+        };
+        let mut field = 0u64;
+        loop {
+            field += 1;
+            let (field_slice, rest_opt): (&[u8], Option<(&[u8], &[u8])>) =
+                if let Some(d) = delim.as_deref() {
+                    if let Some(pos) = find_delim(cur, d, locale) {
+                        (&cur[..pos], Some((d, &cur[pos + d.len()..])))
+                    } else {
+                        (cur, None)
                     }
-                    if field_selected(fidx + 1, &fields) {
-                        match format_one_number(tok, &cfg) {
-                            Ok(fmt) => out.extend_from_slice(&fmt),
-                            Err(e) => {
-                                diagnose_err(sys, e, tok);
-                                match cfg.invalid {
-                                    InvalidMode::Abort => {
-                                        if !out.is_empty() {
-                                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                                        }
-                                        return 2;
-                                    }
-                                    InvalidMode::Fail => {
-                                        exit_code = 2;
-                                        out.extend_from_slice(tok);
-                                    }
-                                    InvalidMode::Warn | InvalidMode::Ignore => {
-                                        out.extend_from_slice(tok);
-                                    }
+                } else {
+                    let mut p = skip_newline_or_blank(cur, 0, locale);
+                    while p < cur.len() {
+                        if cur[p] == b'\n' || is_blank_or_nbsp(&cur[p..], locale).is_some() {
+                            break;
+                        }
+                        p += scan_mcel(&cur[p..], locale).len.max(1);
+                    }
+                    if p < cur.len() {
+                        let sep_len = if cur[p] == b'\n' {
+                            1
+                        } else {
+                            scan_mcel(&cur[p..], locale).len.max(1)
+                        };
+                        (&cur[..p], Some((&b" "[..], &cur[p + sep_len..])))
+                    } else {
+                        (cur, None)
+                    }
+                };
+
+            if field_selected(field, &fields) {
+                let trimmed_suf = if let Some(suf) = cfg.suffix.as_deref() {
+                    strip_mbs_suffix(field_slice, suf, locale).unwrap_or(field_slice)
+                } else {
+                    field_slice
+                };
+                let p_idx = skip_newline_or_blank(trimmed_suf, 0, locale);
+                let num_tok = &trimmed_suf[p_idx..];
+
+                let mut field_cfg = cfg.clone();
+                if auto_padding && (p_idx > 0 || field > 1) {
+                    let w = display_width(trimmed_suf, locale).unwrap_or(trimmed_suf.len());
+                    field_cfg.padding = isize::try_from(w).unwrap_or(isize::MAX);
+                }
+
+                match format_one_number(num_tok, &field_cfg) {
+                    Ok(fmt) => out.extend_from_slice(&fmt),
+                    Err(e) => {
+                        all_valid = false;
+                        diagnose_err(sys, e, num_tok);
+                        match cfg.invalid {
+                            InvalidMode::Abort => {
+                                if !out.is_empty() {
+                                    let _ = write_stdout_checked(sys, program_name, &out, 1);
                                 }
+                                return Err(2);
+                            }
+                            InvalidMode::Fail | InvalidMode::Warn | InvalidMode::Ignore => {
+                                out.extend_from_slice(field_slice);
                             }
                         }
-                    } else {
-                        out.extend_from_slice(tok);
                     }
                 }
-                out.push(eol);
             } else {
-                let mut i = 0usize;
-                let mut fnum = 0usize;
-                loop {
-                    let field_start = i;
-                    while i < line.len() && (line[i] == b' ' || line[i] == b'\t') {
-                        i += 1;
-                    }
-                    let ws_len = i - field_start;
-                    let tok_start = i;
-                    while i < line.len() && line[i] != b' ' && line[i] != b'\t' {
-                        i += 1;
-                    }
-                    let tok_end = i;
-                    fnum += 1;
-                    let raw_field = &line[field_start..tok_end];
-                    let tok = &line[tok_start..tok_end];
-                    if field_selected(fnum, &fields) {
-                        let mut field_cfg = cfg.clone();
-                        if field_cfg.padding == 0 && (ws_len > 0 || fnum > 1) {
-                            field_cfg.padding = isize::try_from(raw_field.len()).unwrap_or(0);
-                        }
-                        match format_one_number(tok, &field_cfg) {
-                            Ok(fmt) => out.extend_from_slice(&fmt),
-                            Err(e) => {
-                                diagnose_err(sys, e, tok);
-                                match cfg.invalid {
-                                    InvalidMode::Abort => {
-                                        if !out.is_empty() {
-                                            let _ = write_stdout_checked(sys, program_name, &out, 1);
-                                        }
-                                        return 2;
-                                    }
-                                    InvalidMode::Fail => {
-                                        exit_code = 2;
-                                        out.extend_from_slice(raw_field);
-                                    }
-                                    InvalidMode::Warn | InvalidMode::Ignore => {
-                                        out.extend_from_slice(raw_field);
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        out.extend_from_slice(raw_field);
-                    }
-                    if tok_end >= line.len() {
-                        break;
-                    }
-                    out.push(b' ');
-                    i = tok_end + 1;
-                    if i >= line.len() {
-                        break;
-                    }
-                }
-                out.push(eol);
+                out.extend_from_slice(field_slice);
+            }
+
+            if let Some((out_sep, next_cur)) = rest_opt {
+                out.extend_from_slice(out_sep);
+                cur = next_cur;
+            } else {
+                break;
+            }
+        }
+        if has_eol {
+            out.push(eol);
+        }
+        Ok(())
+    };
+
+    if !parsed.operands.is_empty() {
+        for &op in &parsed.operands {
+            let clean = op.split(|&b| b == 0).next().unwrap_or(b"");
+            if let Err(code) = process_line(clean, true) {
+                return code;
+            }
+        }
+    } else {
+        for (raw_rec, has_eol) in stdin_records {
+            if let Err(code) = process_line(raw_rec, has_eol) {
+                return code;
             }
         }
     }
@@ -667,5 +954,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return code;
         }
     }
-    exit_code
+
+    if debug && !all_valid {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"failed to convert some of the input numbers",
+            ),
+        );
+    }
+
+    if !all_valid && matches!(cfg.invalid, InvalidMode::Abort | InvalidMode::Fail) {
+        2
+    } else {
+        0
+    }
 }

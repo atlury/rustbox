@@ -3,10 +3,11 @@
 extern crate alloc;
 
 use alloc::format;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::locale::{LocaleKind, detect_locale};
+use crate::mcel::scan_mcel;
+use crate::quote::quote_locale;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScaleKind {
@@ -117,146 +118,224 @@ pub struct ParsedFormat {
     pub suffix: Vec<u8>,
     pub grouping: bool,
     pub zero_pad: bool,
-    pub left_align: bool,
-    pub width: usize,
+    pub pad: i64,
     pub precision: Option<usize>,
 }
 
-pub fn parse_numfmt_format(raw: &[u8]) -> Result<ParsedFormat, Vec<u8>> {
-    let mut prefix = Vec::new();
+fn fmt_quote_err(msg_pre: &[u8], raw: &[u8], msg_post: &[u8], locale: LocaleKind) -> Vec<u8> {
+    let mut out = Vec::from(msg_pre);
+    out.extend_from_slice(&quote_locale(raw, locale));
+    out.extend_from_slice(msg_post);
+    out
+}
+
+pub fn parse_numfmt_format(raw: &[u8], locale: LocaleKind) -> Result<ParsedFormat, Vec<u8>> {
     let mut i = 0usize;
-    while i < raw.len() {
-        if raw[i] == b'%' {
-            if i + 1 < raw.len() && raw[i + 1] == b'%' {
-                prefix.push(b'%');
-                i += 2;
-                continue;
-            }
-            break;
+    let mut prefix_len = 0usize;
+    while !(i < raw.len() && raw[i] == b'%' && raw.get(i + 1) != Some(&b'%')) {
+        if i >= raw.len() {
+            return Err(fmt_quote_err(b"format ", raw, b" has no % directive", locale));
         }
-        prefix.push(raw[i]);
-        i += 1;
+        i += if raw[i] == b'%' { 2 } else { 1 };
+        prefix_len += 1;
     }
-    if i >= raw.len() {
-        return Err(b"format has no % directive".to_vec());
-    }
+    let prefix = raw[..prefix_len].to_vec();
     i += 1; // skip '%'
 
     let mut grouping = false;
     let mut zero_pad = false;
-    let mut left_align = false;
-    let mut pad_char_seen = false;
-    while i < raw.len() {
-        match raw[i] {
-            b'\'' => grouping = true,
-            b'0' => zero_pad = true,
-            b'-' => left_align = true,
-            b' ' => {
-                if !pad_char_seen && prefix.is_empty() {
-                    pad_char_seen = true;
-                }
-            }
-            b'+' => {}
-            _ => break,
-        }
-        i += 1;
-    }
-
-    let mut width = 0usize;
-    while i < raw.len() && raw[i].is_ascii_digit() {
-        width = width.saturating_mul(10).saturating_add(usize::from(raw[i] - b'0'));
-        i += 1;
-    }
-    let mut precision: Option<usize> = None;
-    if i < raw.len() && raw[i] == b'.' {
-        i += 1;
-        let mut p = 0usize;
-        while i < raw.len() && raw[i].is_ascii_digit() {
-            p = p.saturating_mul(10).saturating_add(usize::from(raw[i] - b'0'));
+    loop {
+        let skip_start = i;
+        while i < raw.len() && raw[i] == b' ' {
             i += 1;
         }
-        precision = Some(p);
+        let skip = i - skip_start;
+        if i < raw.len() && raw[i] == b'\'' {
+            grouping = true;
+            i += 1;
+        } else if i < raw.len() && raw[i] == b'0' {
+            zero_pad = true;
+            i += 1;
+        } else if skip == 0 {
+            break;
+        }
     }
+
+    // strtoimax skips leading C whitespace and only consumes a sign if followed by a digit.
+    let pad = {
+        let mut p_idx = i;
+        while p_idx < raw.len() && raw[p_idx].is_ascii_whitespace() {
+            p_idx += 1;
+        }
+        let neg = if p_idx < raw.len() && (raw[p_idx] == b'-' || raw[p_idx] == b'+') {
+            let is_neg = raw[p_idx] == b'-';
+            p_idx += 1;
+            is_neg
+        } else {
+            false
+        };
+        if p_idx < raw.len() && raw[p_idx].is_ascii_digit() {
+            let mut acc: u64 = 0;
+            let limit = if neg { (i64::MAX as u64) + 1 } else { i64::MAX as u64 };
+            let mut ovf = false;
+            while p_idx < raw.len() && raw[p_idx].is_ascii_digit() {
+                let d = u64::from(raw[p_idx] - b'0');
+                match acc.checked_mul(10).and_then(|v| v.checked_add(d)) {
+                    Some(v) if v <= limit => acc = v,
+                    _ => ovf = true,
+                }
+                p_idx += 1;
+            }
+            i = p_idx;
+            if ovf {
+                if neg { i64::MIN } else { i64::MAX }
+            } else if neg {
+                if acc > i64::MAX as u64 { i64::MIN } else { -(acc as i64) }
+            } else {
+                acc as i64
+            }
+        } else {
+            0
+        }
+    };
+
+    if i >= raw.len() {
+        return Err(fmt_quote_err(b"format ", raw, b" ends in %", locale));
+    }
+
+    let mut precision: Option<usize> = None;
+    if raw[i] == b'.' {
+        i += 1;
+        if i < raw.len() && matches!(raw[i], b' ' | b'\t' | b'+' | b'-') {
+            return Err(fmt_quote_err(b"invalid precision in format ", raw, b"", locale));
+        }
+        let mut p: u64 = 0;
+        let mut ovf = false;
+        while i < raw.len() && raw[i].is_ascii_digit() {
+            let d = u64::from(raw[i] - b'0');
+            match p.checked_mul(10).and_then(|v| v.checked_add(d)) {
+                Some(v) if v <= isize::MAX as u64 => p = v,
+                _ => ovf = true,
+            }
+            i += 1;
+        }
+        if ovf {
+            return Err(fmt_quote_err(b"invalid precision in format ", raw, b"", locale));
+        }
+        precision = Some(p as usize);
+    }
+
     if i >= raw.len() || raw[i] != b'f' {
-        return Err(b"invalid format specification".to_vec());
+        return Err(fmt_quote_err(
+            b"invalid format ",
+            raw,
+            b", directive must be %[0]['][-][N][.][N]f",
+            locale,
+        ));
     }
     i += 1;
+    let suffix_pos = i;
 
-    let mut suffix = Vec::new();
-    while i < raw.len() {
-        if raw[i] == b'%' {
-            if i + 1 < raw.len() && raw[i + 1] == b'%' {
-                suffix.push(b'%');
-                i += 2;
-                continue;
+    let mut j = suffix_pos;
+    while j < raw.len() {
+        if raw[j] == b'%' {
+            if raw.get(j + 1) != Some(&b'%') {
+                return Err(fmt_quote_err(b"format ", raw, b" has too many % directives", locale));
             }
-            return Err(b"format has too many % directives".to_vec());
+            j += 2;
+        } else {
+            j += 1;
         }
-        suffix.push(raw[i]);
-        i += 1;
     }
+    let suffix = raw[suffix_pos..].to_vec();
 
     Ok(ParsedFormat {
         prefix,
         suffix,
         grouping,
-        zero_pad: zero_pad && !left_align,
-        left_align,
-        width,
+        zero_pad,
+        pad,
         precision,
     })
 }
 
 pub fn parse_unit_size(raw: &[u8]) -> Option<u128> {
-    if raw.is_empty() {
+    let mut s = raw;
+    while let Some(&b) = s.first() {
+        if b.is_ascii_whitespace() {
+            s = &s[1..];
+        } else {
+            break;
+        }
+    }
+    if s.starts_with(b"+") {
+        s = &s[1..];
+    }
+    if s.is_empty() {
         return None;
     }
-    let split = raw
+    let split = s
         .iter()
         .position(|&b| !b.is_ascii_digit())
-        .unwrap_or(raw.len());
-    let num_part = &raw[..split];
-    let suf_part = &raw[split..];
-    let n: u128 = if num_part.is_empty() {
+        .unwrap_or(s.len());
+    let num_part = &s[..split];
+    let suf_part = &s[split..];
+    let n: u64 = if num_part.is_empty() {
         1
     } else {
-        let mut acc = 0u128;
+        let mut acc = 0u64;
         for &b in num_part {
-            acc = acc.checked_mul(10)?.checked_add(u128::from(b - b'0'))?;
+            acc = acc.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
         }
         acc
     };
     if n == 0 {
         return None;
     }
-    let mult = if suf_part.is_empty() {
-        1u128
+    let mult: u64 = if suf_part.is_empty() {
+        1
     } else {
-        let (power, is_si) = match suf_part[0] {
-            b'k' => (1u32, suf_part.len() == 1 || suf_part == b"kB"),
-            b'K' => (1u32, suf_part == b"KB"),
-            b'M' => (2u32, suf_part == b"MB"),
-            b'G' => (3u32, suf_part == b"GB"),
-            b'T' => (4u32, suf_part == b"TB"),
-            b'P' => (5u32, suf_part == b"PB"),
-            b'E' => (6u32, suf_part == b"EB"),
-            b'Z' => (7u32, suf_part == b"ZB"),
-            b'Y' => (8u32, suf_part == b"YB"),
+        if num_part.is_empty() && suf_part == b"i" {
+            return None;
+        }
+        let (base, power) = match suf_part {
+            [c] => {
+                let p = match c {
+                    b'K' => 1u32,
+                    b'M' => 2u32,
+                    b'G' => 3u32,
+                    b'T' => 4u32,
+                    b'P' => 5u32,
+                    b'E' => 6u32,
+                    b'Z' => 7u32,
+                    b'Y' => 8u32,
+                    b'R' => 9u32,
+                    b'Q' => 10u32,
+                    _ => return None,
+                };
+                (1000u64, p)
+            }
+            [c, b'i'] => {
+                let p = match c {
+                    b'K' => 1u32,
+                    b'M' => 2u32,
+                    b'G' => 3u32,
+                    b'T' => 4u32,
+                    b'P' => 5u32,
+                    b'E' => 6u32,
+                    b'Z' => 7u32,
+                    b'Y' => 8u32,
+                    b'R' => 9u32,
+                    b'Q' => 10u32,
+                    _ => return None,
+                };
+                (1024u64, p)
+            }
             _ => return None,
         };
-        if !(suf_part.len() == 1 || suf_part == b"Ki" && suf_part.len() == 2 || suf_part.ends_with(b"i") || suf_part.ends_with(b"B")) {
-            return None;
-        }
-        if suf_part.len() == 2 && suf_part[1] != b'i' && suf_part[1] != b'B' {
-            return None;
-        }
-        if suf_part.len() > 2 {
-            return None;
-        }
-        let base: u128 = if is_si { 1000 } else { 1024 };
         base.checked_pow(power)?
     };
-    n.checked_mul(mult)
+    n.checked_mul(mult).map(u128::from)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,7 +344,34 @@ pub enum NumParseError {
     InvalidSuffix,
     MissingISuffix,
     ValidButForbiddenSuffix,
+    TrailingSuffix(usize),
     Overflow,
+}
+
+#[inline]
+pub fn is_blank_or_nbsp(s: &[u8], locale: LocaleKind) -> Option<usize> {
+    if s.is_empty() {
+        return None;
+    }
+    let g = scan_mcel(s, locale);
+    if g.is_sep || g.ch == Some('\u{00a0}') || (locale == LocaleKind::Iso88591 && s[0] == 0xa0) {
+        Some(g.len)
+    } else {
+        None
+    }
+}
+
+pub fn skip_newline_or_blank(s: &[u8], mut pos: usize, locale: LocaleKind) -> usize {
+    while pos < s.len() {
+        if s[pos] == b'\n' {
+            pos += 1;
+        } else if let Some(len) = is_blank_or_nbsp(&s[pos..], locale) {
+            pos += len.max(1);
+        } else {
+            break;
+        }
+    }
+    pos
 }
 
 fn suffix_power(ch: u8) -> Option<u32> {
@@ -295,26 +401,48 @@ fn pow_base(base: u128, power: u32) -> Option<u128> {
 #[derive(Clone, Copy, Debug)]
 struct ParsedValue {
     negative: bool,
-    /// Exact value = num / 10^dec_places (when in_power == 0, unit_mult == 1).
+    /// Exact value = (int_mag * 10^frac_digits + frac_mag) * scale_mult / 10^frac_digits.
     int_mag: u128,
     frac_mag: u128,
     frac_digits: usize,
+    output_prec: usize,
     scale_mult: u128,
 }
 
-fn parse_uint_with_locale(
+fn simple_strtod_int(
     s: &[u8],
     loc: &NumericLocale,
-) -> Result<(u128, usize, bool), NumParseError> {
+    cap_digits: Option<usize>,
+) -> Result<(u128, usize, bool, usize), NumParseError> {
+    if s.is_empty() {
+        return Err(NumParseError::InvalidNumber);
+    }
     let mut i = 0usize;
+    let negative = if s[0] == b'-' {
+        i = 1;
+        true
+    } else {
+        false
+    };
     let mut val = 0u128;
-    let mut found = false;
+    let mut digits = 0usize;
     while i < s.len() && s[i].is_ascii_digit() {
-        found = true;
-        val = val
-            .checked_mul(10)
-            .and_then(|v| v.checked_add(u128::from(s[i] - b'0')))
-            .ok_or(NumParseError::Overflow)?;
+        let d = u128::from(s[i] - b'0');
+        match cap_digits {
+            Some(max_d) => {
+                if digits < max_d {
+                    val = val * 10 + d;
+                    digits += 1;
+                }
+            }
+            None => {
+                val = val
+                    .checked_mul(10)
+                    .and_then(|v| v.checked_add(d))
+                    .ok_or(NumParseError::Overflow)?;
+                digits += 1;
+            }
+        }
         i += 1;
         if !loc.thousands_sep.is_empty()
             && s[i..].starts_with(loc.thousands_sep)
@@ -324,7 +452,10 @@ fn parse_uint_with_locale(
             i += loc.thousands_sep.len();
         }
     }
-    Ok((val, i, found))
+    if digits == 0 && !s[i..].starts_with(loc.decimal_point) {
+        return Err(NumParseError::InvalidNumber);
+    }
+    Ok((val, i, negative, digits))
 }
 
 fn parse_human_number(
@@ -337,88 +468,76 @@ fn parse_human_number(
     if raw.is_empty() {
         return Err(NumParseError::InvalidNumber);
     }
-    let (negative, rest) = if raw[0] == b'-' {
-        (true, &raw[1..])
-    } else {
-        (false, raw)
-    };
-
-    let (int_val, int_end, found_int) = parse_uint_with_locale(rest, loc)?;
-    let mut pos = int_end;
+    let (int_val, mut pos, negative, _int_digits) = simple_strtod_int(raw, loc, None)?;
     let mut frac_val = 0u128;
     let mut frac_digits = 0usize;
-    if rest[pos..].starts_with(loc.decimal_point) {
+    if raw[pos..].starts_with(loc.decimal_point) {
         pos += loc.decimal_point.len();
-        while pos < rest.len() && rest[pos].is_ascii_digit() {
-            if frac_digits < 18 {
-                frac_val = frac_val * 10 + u128::from(rest[pos] - b'0');
-                frac_digits += 1;
-            }
-            pos += 1;
-        }
-        if !found_int && frac_digits == 0 {
+        let (fv, f_end, neg_frac, fd) = simple_strtod_int(&raw[pos..], loc, Some(18))?;
+        if neg_frac {
             return Err(NumParseError::InvalidNumber);
         }
-    } else if !found_int {
-        return Err(NumParseError::InvalidNumber);
+        frac_val = fv;
+        frac_digits = fd;
+        pos += f_end;
     }
+    let mut output_prec = frac_digits;
 
-    let mut suf = &rest[pos..];
-    if let Some(sep) = unit_sep {
-        if !sep.is_empty() && suf.starts_with(sep) && suf.len() > sep.len() {
-            suf = &suf[sep.len()..];
-        } else if !suf.is_empty() && !sep.is_empty() {
-            // Optional separator: allow missing separator before valid suffix too.
+    let mut scale_mult = 1u128;
+    if pos < raw.len() {
+        let mut matched_unit_sep = false;
+        if let Some(sep) = unit_sep {
+            if raw[pos..].starts_with(sep) {
+                matched_unit_sep = true;
+                pos += sep.len();
+            }
+        }
+        if !matched_unit_sep {
+            if let Some(blen) = is_blank_or_nbsp(&raw[pos..], loc.kind) {
+                pos += blen;
+            }
+        }
+
+        if pos < raw.len() {
+            if let Some(power) = suffix_power(raw[pos]) {
+                if from_scale == ScaleKind::None {
+                    return Err(NumParseError::ValidButForbiddenSuffix);
+                }
+                pos += 1;
+                scale_mult = match from_scale {
+                    ScaleKind::Si => pow_base(1000, power).ok_or(NumParseError::Overflow)?,
+                    ScaleKind::Iec => pow_base(1024, power).ok_or(NumParseError::Overflow)?,
+                    ScaleKind::IecI => {
+                        if raw.get(pos) == Some(&b'i') {
+                            pos += 1;
+                            pow_base(1024, power).ok_or(NumParseError::Overflow)?
+                        } else {
+                            return Err(NumParseError::MissingISuffix);
+                        }
+                    }
+                    ScaleKind::Auto => {
+                        if raw.get(pos) == Some(&b'i') {
+                            pos += 1;
+                            pow_base(1024, power).ok_or(NumParseError::Overflow)?
+                        } else {
+                            pow_base(1000, power).ok_or(NumParseError::Overflow)?
+                        }
+                    }
+                    ScaleKind::None => unreachable!(),
+                };
+                output_prec = 0;
+                pos = skip_newline_or_blank(raw, pos, loc.kind);
+                if pos < raw.len() {
+                    return Err(NumParseError::TrailingSuffix(pos));
+                }
+            } else {
+                let end_ws = skip_newline_or_blank(raw, pos, loc.kind);
+                if end_ws < raw.len() {
+                    return Err(NumParseError::InvalidSuffix);
+                }
+            }
         }
     }
-
-    let scale_mult = if suf.is_empty() {
-        1u128
-    } else {
-        if from_scale == ScaleKind::None {
-            return Err(NumParseError::InvalidSuffix);
-        }
-        let Some(power) = suffix_power(suf[0]) else {
-            return Err(NumParseError::InvalidSuffix);
-        };
-        let rest_suf = &suf[1..];
-        match from_scale {
-            ScaleKind::Si => {
-                if !rest_suf.is_empty() {
-                    return Err(NumParseError::InvalidSuffix);
-                }
-                if suf[0] == b'k' && rest_suf.is_empty() {
-                    // Valid in SI
-                }
-                pow_base(1000, power).ok_or(NumParseError::Overflow)?
-            }
-            ScaleKind::Iec => {
-                if !rest_suf.is_empty() {
-                    return Err(NumParseError::InvalidSuffix);
-                }
-                pow_base(1024, power).ok_or(NumParseError::Overflow)?
-            }
-            ScaleKind::IecI => {
-                if rest_suf.is_empty() {
-                    return Err(NumParseError::MissingISuffix);
-                }
-                if rest_suf != b"i" {
-                    return Err(NumParseError::InvalidSuffix);
-                }
-                pow_base(1024, power).ok_or(NumParseError::Overflow)?
-            }
-            ScaleKind::Auto => {
-                if rest_suf.is_empty() {
-                    pow_base(1000, power).ok_or(NumParseError::Overflow)?
-                } else if rest_suf == b"i" {
-                    pow_base(1024, power).ok_or(NumParseError::Overflow)?
-                } else {
-                    return Err(NumParseError::InvalidSuffix);
-                }
-            }
-            ScaleKind::None => unreachable!(),
-        }
-    };
 
     let scale_total = scale_mult.checked_mul(from_unit).ok_or(NumParseError::Overflow)?;
     Ok(ParsedValue {
@@ -426,6 +545,7 @@ fn parse_human_number(
         int_mag: int_val,
         frac_mag: frac_val,
         frac_digits,
+        output_prec,
         scale_mult: scale_total,
     })
 }
@@ -537,18 +657,20 @@ pub struct NumfmtConfig {
     pub locale: NumericLocale,
 }
 
-pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumParseError> {
-    let mut token = raw;
-    if let Some(suf) = &cfg.suffix {
-        if let Some(stripped) = token.strip_suffix(suf.as_slice()) {
-            if !stripped.is_empty() {
-                token = stripped;
-            }
-        }
+pub fn display_width(s: &[u8], locale: LocaleKind) -> Option<usize> {
+    let mut i = 0usize;
+    let mut total = 0usize;
+    while i < s.len() {
+        let g = scan_mcel(&s[i..], locale);
+        total += g.width;
+        i += g.len.max(1);
     }
+    Some(total)
+}
 
+pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumParseError> {
     let pv = parse_human_number(
-        token,
+        raw,
         cfg.from_scale,
         cfg.from_unit,
         cfg.unit_sep.as_deref(),
@@ -559,8 +681,8 @@ pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumP
     let zero_pad_width = cfg
         .format
         .as_ref()
-        .filter(|f| f.zero_pad)
-        .map(|f| f.width)
+        .filter(|f| f.zero_pad && f.pad > 0)
+        .map(|f| usize::try_from(f.pad).unwrap_or(0).min(i32::MAX as usize))
         .unwrap_or(0);
     let use_grouping = cfg.grouping || cfg.format.as_ref().is_some_and(|f| f.grouping);
 
@@ -575,8 +697,8 @@ pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumP
         .ok_or(NumParseError::Overflow)?;
     let den0 = fpow.checked_mul(cfg.to_unit).ok_or(NumParseError::Overflow)?;
 
-    let mut formatted_num: Vec<u8> = if cfg.to_scale == ScaleKind::None {
-        let prec = user_prec.unwrap_or(pv.frac_digits);
+    let formatted_num: Vec<u8> = if cfg.to_scale == ScaleKind::None {
+        let prec = user_prec.unwrap_or(pv.output_prec);
         let mul10 = pow10(prec).ok_or(NumParseError::Overflow)?;
         let scaled = num0.checked_mul(mul10).ok_or(NumParseError::Overflow)?;
         let rounded = round_div_u128(scaled, den0, pv.negative, cfg.round);
@@ -625,73 +747,64 @@ pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumP
         let adj_mul = pow10(power_adjust).ok_or(NumParseError::Overflow)?;
         let scaled = num0.checked_mul(adj_mul).ok_or(NumParseError::Overflow)?;
         let mut rounded = round_div_u128(scaled, cur_den, pv.negative, cfg.round);
-        if rounded / adj_mul >= scale_base && power < 10 {
-            if let Some(next_den) = cur_den.checked_mul(scale_base) {
-                cur_den = next_den;
-                power += 1;
-                let int_tent2 = num0 / cur_den;
-                let pa2 = if let Some(up) = user_prec {
-                    (power as usize * 3).min(up)
-                } else if int_tent2 < 10 {
-                    1
+        let (final_power, final_rounded, final_adj_mul, final_power_adjust) =
+            if rounded / adj_mul >= scale_base && power < 10 {
+                if let Some(next_den) = cur_den.checked_mul(scale_base) {
+                    cur_den = next_den;
+                    power += 1;
+                    let int_tent2 = num0 / cur_den;
+                    let pa2 = if let Some(up) = user_prec {
+                        (power as usize * 3).min(up)
+                    } else if int_tent2 < 10 {
+                        1
+                    } else {
+                        0
+                    };
+                    let adj2 = pow10(pa2).ok_or(NumParseError::Overflow)?;
+                    let r2 = round_div_u128(
+                        num0.checked_mul(adj2).ok_or(NumParseError::Overflow)?,
+                        cur_den,
+                        pv.negative,
+                        cfg.round,
+                    );
+                    (power, r2, adj2, pa2)
                 } else {
-                    0
-                };
-                let adj2 = pow10(pa2).ok_or(NumParseError::Overflow)?;
-                rounded = round_div_u128(num0.checked_mul(adj2).ok_or(NumParseError::Overflow)?, cur_den, pv.negative, cfg.round);
-                let int_part = rounded / adj2;
-                let frac_part = rounded % adj2;
-                let show_dec = (rounded != 0) && (int_part < 10) && (power > 0);
-                let display_prec = user_prec.unwrap_or(usize::from(show_dec));
-                let mut out = format_scaled_decimal(
-                    int_part,
-                    frac_part * pow10(display_prec.saturating_sub(pa2)).unwrap_or(1),
-                    display_prec,
-                    pv.negative,
-                    use_grouping,
-                    0,
-                    &cfg.locale,
-                );
-                if power > 0 {
-                    if let Some(sep) = &cfg.unit_sep {
-                        out.extend_from_slice(sep);
-                    }
-                    if let Some(ch) = power_suffix_char(power, cfg.to_scale) {
-                        out.extend_from_slice(ch);
-                    }
-                    if cfg.to_scale == ScaleKind::IecI {
-                        out.push(b'i');
-                    }
+                    (power, rounded, adj_mul, power_adjust)
                 }
-                if let Some(suf) = &cfg.suffix {
-                    out.extend_from_slice(suf);
-                }
-                return apply_format_and_padding(out, cfg);
-            }
-        }
-        let int_part = rounded / adj_mul;
-        let frac_part = rounded % adj_mul;
-        let show_dec = (rounded != 0) && (int_part < 10) && (power > 0);
+            } else {
+                (power, rounded, adj_mul, power_adjust)
+            };
+        rounded = final_rounded;
+        let int_part = rounded / final_adj_mul;
+        let frac_part = rounded % final_adj_mul;
+        let show_dec = (rounded != 0) && (int_part < 10) && (final_power > 0);
         let display_prec = user_prec.unwrap_or(usize::from(show_dec));
-        let final_frac = if display_prec > power_adjust {
-            frac_part * pow10(display_prec - power_adjust).unwrap_or(1)
+        let final_frac = if display_prec > final_power_adjust {
+            frac_part * pow10(display_prec - final_power_adjust).unwrap_or(1)
         } else {
-            frac_part / pow10(power_adjust - display_prec).unwrap_or(1)
+            frac_part / pow10(final_power_adjust - display_prec).unwrap_or(1)
         };
+        let extra_len = if final_power > 0 {
+            cfg.unit_sep.as_ref().map_or(0, |s| s.len())
+                + power_suffix_char(final_power, cfg.to_scale).map_or(0, |s| s.len())
+                + usize::from(cfg.to_scale == ScaleKind::IecI)
+        } else {
+            0
+        } + cfg.suffix.as_ref().map_or(0, |s| s.len());
         let mut out = format_scaled_decimal(
             int_part,
             final_frac,
             display_prec,
             pv.negative,
             use_grouping,
-            0,
+            zero_pad_width.saturating_sub(extra_len),
             &cfg.locale,
         );
-        if power > 0 {
+        if final_power > 0 {
             if let Some(sep) = &cfg.unit_sep {
                 out.extend_from_slice(sep);
             }
-            if let Some(ch) = power_suffix_char(power, cfg.to_scale) {
+            if let Some(ch) = power_suffix_char(final_power, cfg.to_scale) {
                 out.extend_from_slice(ch);
             }
             if cfg.to_scale == ScaleKind::IecI {
@@ -704,56 +817,41 @@ pub fn format_one_number(raw: &[u8], cfg: &NumfmtConfig) -> Result<Vec<u8>, NumP
         out
     };
 
-    if cfg.format.is_some() {
-        formatted_num = apply_format_and_padding(formatted_num, cfg)?;
-        return Ok(formatted_num);
-    }
-    if cfg.padding != 0 {
-        let abs_pad = cfg.padding.unsigned_abs();
-        if formatted_num.len() < abs_pad {
-            let spaces = abs_pad - formatted_num.len();
-            if cfg.padding > 0 {
-                let mut padded = vec![b' '; spaces];
-                padded.extend_from_slice(&formatted_num);
-                return Ok(padded);
-            } else {
-                formatted_num.resize(abs_pad, b' ');
-            }
-        }
-    }
-    Ok(formatted_num)
+    apply_format_and_padding(formatted_num, cfg)
 }
 
 fn apply_format_and_padding(inner: Vec<u8>, cfg: &NumfmtConfig) -> Result<Vec<u8>, NumParseError> {
-    let Some(fmt) = &cfg.format else {
-        return Ok(inner);
-    };
-    let mut res = fmt.prefix.clone();
-    if !fmt.zero_pad && fmt.width > inner.len() {
-        let spaces = fmt.width - inner.len();
-        if fmt.left_align {
-            res.extend_from_slice(&inner);
-            res.resize(res.len() + spaces, b' ');
+    let width = display_width(&inner, cfg.locale.kind).unwrap_or(inner.len());
+    let pad = if let Some(fmt) = &cfg.format {
+        if fmt.pad != 0 && (fmt.pad < 0 || !fmt.zero_pad) {
+            isize::try_from(fmt.pad).unwrap_or(if fmt.pad < 0 { isize::MIN } else { isize::MAX })
         } else {
-            res.resize(res.len() + spaces, b' ');
-            res.extend_from_slice(&inner);
+            cfg.padding
+        }
+    } else {
+        cfg.padding
+    };
+    let mut res = Vec::new();
+    if let Some(fmt) = &cfg.format {
+        res.extend_from_slice(&fmt.prefix);
+    }
+    if pad > 0 {
+        let up = pad as usize;
+        if up > width {
+            res.resize(res.len() + (up - width), b' ');
+        }
+        res.extend_from_slice(&inner);
+    } else if pad < 0 {
+        let up = pad.unsigned_abs();
+        res.extend_from_slice(&inner);
+        if up > width {
+            res.resize(res.len() + (up - width), b' ');
         }
     } else {
         res.extend_from_slice(&inner);
     }
-    res.extend_from_slice(&fmt.suffix);
-    if cfg.padding != 0 {
-        let abs_pad = cfg.padding.unsigned_abs();
-        if res.len() < abs_pad {
-            let spaces = abs_pad - res.len();
-            if cfg.padding > 0 {
-                let mut padded = vec![b' '; spaces];
-                padded.extend_from_slice(&res);
-                return Ok(padded);
-            } else {
-                res.resize(abs_pad, b' ');
-            }
-        }
+    if let Some(fmt) = &cfg.format {
+        res.extend_from_slice(&fmt.suffix);
     }
     Ok(res)
 }
@@ -788,10 +886,19 @@ mod tests {
 
         let mut cfg_fmt = cfg.clone();
         cfg_fmt.to_scale = ScaleKind::None;
-        cfg_fmt.format = Some(parse_numfmt_format(b"prefix:%010.2f:suffix").unwrap());
+        cfg_fmt.format = Some(parse_numfmt_format(b"prefix:%010.2f:suffix", LocaleKind::Posix).unwrap());
         assert_eq!(
             format_one_number(b"1234.567", &cfg_fmt).unwrap(),
             b"prefix:0001234.57:suffix"
+        );
+
+        let mut cfg_frac = cfg.clone();
+        cfg_frac.from_scale = ScaleKind::Iec;
+        cfg_frac.from_unit = 959;
+        cfg_frac.to_scale = ScaleKind::None;
+        assert_eq!(
+            format_one_number(b"-615484.454", &cfg_frac).unwrap(),
+            b"-590249591.386"
         );
     }
 }
