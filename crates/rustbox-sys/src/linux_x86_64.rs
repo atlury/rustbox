@@ -1056,6 +1056,41 @@ fn parse_ascii_i32(bytes: &[u8]) -> Option<i32> {
     trimmed.parse::<i32>().ok()
 }
 
+fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let res = cvt(unsafe {
+            syscall3(
+                SYS_GETDENTS64,
+                fd as isize as usize,
+                buf.as_mut_ptr() as usize,
+                buf.len(),
+            )
+        });
+        let n = match res {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => return Err(e),
+        };
+        let mut off = 0usize;
+        while off + 19 <= n {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            if reclen < 19 || off + reclen > n {
+                break;
+            }
+            let d_type = buf[off + 18];
+            let name_slice = &buf[off + 19..off + reclen];
+            let name = cstr_field(name_slice);
+            if name != b"." && name != b".." {
+                out.push((name, d_type));
+            }
+            off += reclen;
+        }
+    }
+    Ok(out)
+}
+
 impl Sys for LinuxX86_64Sys {
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
         write_all_fd(1, data)
@@ -2129,42 +2164,9 @@ impl Sys for LinuxX86_64Sys {
                 0,
             )
         })? as i32;
-        let mut out = Vec::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let res = cvt(unsafe {
-                syscall3(
-                    SYS_GETDENTS64,
-                    fd as isize as usize,
-                    buf.as_mut_ptr() as usize,
-                    buf.len(),
-                )
-            });
-            let n = match res {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) => {
-                    let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
-                    return Err(e);
-                }
-            };
-            let mut off = 0usize;
-            while off + 19 <= n {
-                let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
-                if reclen < 19 || off + reclen > n {
-                    break;
-                }
-                let d_type = buf[off + 18];
-                let name_slice = &buf[off + 19..off + reclen];
-                let name = cstr_field(name_slice);
-                if name != b"." && name != b".." {
-                    out.push((name, d_type));
-                }
-                off += reclen;
-            }
-        }
+        let res = read_dir_from_raw_fd(fd);
         let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
-        Ok(out)
+        res
     }
 
     fn open_shred_write(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
@@ -2917,6 +2919,99 @@ impl Sys for LinuxX86_64Sys {
             )
         })?;
         Ok(move_fd_above_stdio(fd as i32))
+    }
+
+    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> {
+        let c_name = to_c_path(name)?;
+        let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | if nofollow { O_NOFOLLOW } else { 0 };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                flags,
+                0,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
+    }
+
+    fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        read_dir_from_raw_fd(fd)
+    }
+
+    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        let c_name = to_c_path(name)?;
+        let mut st = [0u8; 144];
+        let flags = if follow_symlinks {
+            0
+        } else {
+            AT_SYMLINK_NOFOLLOW
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_NEWFSTATAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                st.as_mut_ptr() as usize,
+                flags,
+            )
+        })?;
+        let mut out = decode_file_stat(&st);
+        fill_btime(&mut out, dirfd as isize, c_name.as_ptr() as usize, flags);
+        Ok(out)
+    }
+
+    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        let flags = if remove_dir { AT_REMOVEDIR } else { 0 };
+        cvt(unsafe {
+            syscall3(
+                SYS_UNLINKAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                flags,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        match cvt(unsafe {
+            syscall4(
+                SYS_FACCESSAT2,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                mode as usize,
+                AT_EACCESS,
+            )
+        }) {
+            Ok(_) => Ok(()),
+            Err(e) if e == ENOSYS || e == EPERM => cvt(unsafe {
+                syscall3(
+                    SYS_FACCESSAT,
+                    dirfd as isize as usize,
+                    c_name.as_ptr() as usize,
+                    mode as usize,
+                )
+            })
+            .map(|_| ()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_FCHMODAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(())
     }
 
     fn chown_path(

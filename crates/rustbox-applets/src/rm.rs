@@ -12,7 +12,7 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
-use rustbox_sys::Sys;
+use rustbox_sys::{AT_FDCWD, FileStat, Sys};
 
 use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, read_yesno, write_stdout_checked,
@@ -152,6 +152,23 @@ fn dot_or_dotdot(comp: &[u8]) -> bool {
     comp == b"." || comp == b".."
 }
 
+fn normalize_rm_arg(arg: &[u8]) -> Vec<u8> {
+    if !arg.ends_with(b"/") {
+        return arg.to_vec();
+    }
+    let mut end = arg.len();
+    while end > 0 && arg[end - 1] == b'/' {
+        end -= 1;
+    }
+    if end == 0 {
+        return b"/".to_vec();
+    }
+    let mut out = Vec::with_capacity(end + 1);
+    out.extend_from_slice(&arg[..end]);
+    out.push(b'/');
+    out
+}
+
 fn join_child(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(dir.len() + 1 + name.len());
     out.extend_from_slice(dir);
@@ -162,231 +179,383 @@ fn join_child(dir: &[u8], name: &[u8]) -> Vec<u8> {
     out
 }
 
+fn file_type_label(st: &FileStat) -> &'static [u8] {
+    match st.mode & 0o170000 {
+        0o100000 => {
+            if st.size == 0 {
+                b"regular empty file"
+            } else {
+                b"regular file"
+            }
+        }
+        0o040000 => b"directory",
+        0o120000 => b"symbolic link",
+        0o060000 => b"block special file",
+        0o020000 => b"character special file",
+        0o010000 => b"fifo",
+        0o140000 => b"socket",
+        _ => b"weird file",
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RmStatus {
+    Ok,
+    Declined,
+    Error,
+}
+
 fn prompt_remove(
     program_name: &[u8],
     path: &[u8],
     descend: bool,
     write_protected: bool,
+    ftype: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> bool {
     let mut msg = Vec::from(program_name);
-    msg.extend_from_slice(if descend {
-        if write_protected {
+    if descend {
+        msg.extend_from_slice(if write_protected {
             b": descend into write-protected directory ".as_slice()
         } else {
             b": descend into directory ".as_slice()
-        }
-    } else if write_protected {
-        b": remove write-protected entry ".as_slice()
+        });
     } else {
-        b": remove ".as_slice()
-    });
+        msg.extend_from_slice(if write_protected {
+            b": remove write-protected ".as_slice()
+        } else {
+            b": remove ".as_slice()
+        });
+        msg.extend_from_slice(ftype);
+        msg.push(b' ');
+    }
     msg.extend_from_slice(&quote_shell_escape_always(path, locale));
     msg.extend_from_slice(b"? ");
     emit_stderr(sys, &msg);
     read_yesno(sys)
 }
 
-fn remove_recursive(
+fn prompt_inaccessible_dir(
     program_name: &[u8],
     path: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> bool {
+    let mut msg = Vec::from(program_name);
+    msg.extend_from_slice(b": attempt removal of inaccessible directory ");
+    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+    msg.extend_from_slice(b"? ");
+    emit_stderr(sys, &msg);
+    read_yesno(sys)
+}
+
+fn emit_cannot_remove(
+    program_name: &[u8],
+    display_path: &[u8],
+    errno: i32,
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> RmStatus {
+    let mut msg = Vec::from(&b"cannot remove "[..]);
+    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+    RmStatus::Error
+}
+
+fn excise_entry(
+    program_name: &[u8],
+    dirfd: i32,
+    accname: &[u8],
+    display_path: &[u8],
+    is_dir: bool,
+    dnr_errno: Option<i32>,
+    opts: &RmOptions,
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> RmStatus {
+    match sys.unlink_at(dirfd, accname, is_dir) {
+        Ok(()) => {
+            if opts.verbose {
+                let mut line = Vec::from(if is_dir {
+                    &b"removed directory "[..]
+                } else {
+                    &b"removed "[..]
+                });
+                line.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+                line.push(b'\n');
+                let _ = write_stdout_checked(sys, program_name, &line, 1);
+            }
+            RmStatus::Ok
+        }
+        Err(errno) => {
+            if opts.ignore_missing_files && nonexistent_file_errno(errno) {
+                return RmStatus::Ok;
+            }
+            let report_errno = match dnr_errno {
+                Some(e) if matches!(errno, 39 | 21 | 20 | 17) => e,
+                _ => errno,
+            };
+            emit_cannot_remove(program_name, display_path, report_errno, locale, sys)
+        }
+    }
+}
+
+fn read_dir_entries(
+    dirfd: i32,
+    accname: &[u8],
+    display_path: &[u8],
+    sys: &mut dyn Sys,
+) -> Result<(Option<i32>, Vec<(Vec<u8>, u8)>), i32> {
+    match sys.open_dir_at(dirfd, accname, dirfd != AT_FDCWD) {
+        Ok(cfd) => match sys.read_dir_fd(cfd) {
+            Ok(entries) => Ok((Some(cfd), entries)),
+            Err(e) => {
+                let _ = sys.close_fd(cfd);
+                Err(e)
+            }
+        },
+        Err(38) => sys.read_dir(display_path).map(|entries| (None, entries)),
+        Err(e) => Err(e),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remove_recursive(
+    program_name: &[u8],
+    dirfd: i32,
+    accname: &[u8],
+    display_path: &[u8],
     is_root_arg: bool,
     root_arg_dev: Option<u64>,
     visited: &mut BTreeSet<(u64, u64)>,
     opts: &RmOptions,
     locale: LocaleKind,
     sys: &mut dyn Sys,
-) -> bool {
-    let st = match sys.stat(path, false) {
+) -> RmStatus {
+    let st = match sys.fstat_at(dirfd, accname, false) {
         Ok(s) => s,
         Err(errno) => {
             if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                return true;
+                return RmStatus::Ok;
             }
-            let mut msg = Vec::from(&b"cannot remove "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-            return false;
+            return emit_cannot_remove(program_name, display_path, errno, locale, sys);
         }
     };
 
     let is_dir = (st.mode & 0o170000) == 0o040000;
     let is_symlink = (st.mode & 0o170000) == 0o120000;
+    let ftype = file_type_label(&st);
 
     if is_root_arg && is_dir {
-        if dot_or_dotdot(base_name(path)) {
+        if dot_or_dotdot(base_name(display_path)) {
             let mut msg = Vec::from(&b"refusing to remove '.' or '..' directory: skipping "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+            msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
-            return false;
+            return RmStatus::Error;
         }
         if opts.recursive && opts.preserve_root {
             if let Some((rdev, rino)) = opts.root_dev_ino {
                 if st.dev == rdev && st.ino == rino {
                     let mut msg = Vec::from(&b"it is dangerous to operate recursively on "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     emit_stderr(
                         sys,
                         &format_error(program_name, None, b"use --no-preserve-root to override this failsafe"),
                     );
-                    return false;
+                    return RmStatus::Error;
                 }
             }
         }
         if opts.preserve_all_root {
-            let parent = join_child(path, b"..");
-            match sys.stat(&parent, false) {
+            let parent = join_child(accname, b"..");
+            match sys.fstat_at(dirfd, &parent, false) {
                 Ok(pst) if pst.dev == st.dev => {}
                 _ => {
                     let mut msg = Vec::from(&b"skipping "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
                     msg.extend_from_slice(b", since it's on a different device");
                     emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return false;
+                    return RmStatus::Error;
                 }
             }
         }
     }
 
-    if !is_dir {
-        let wp = !is_symlink
+    let check_wp = |sys: &mut dyn Sys| -> bool {
+        !is_symlink
             && !opts.ignore_missing_files
             && (opts.interactive == RmInteractive::Always || opts.stdin_tty)
-            && sys.euidaccess(path, 2).err() == Some(13);
+            && sys.euidaccess_at(dirfd, accname, 2).err() == Some(13)
+    };
+
+    if !is_dir {
+        let wp = check_wp(sys);
         if opts.interactive == RmInteractive::Always || wp {
-            if !prompt_remove(program_name, path, false, wp, locale, sys) {
-                return true;
+            if !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
+                return RmStatus::Declined;
             }
         }
-        match sys.unlink(path) {
-            Ok(()) => {
-                if opts.verbose {
-                    let mut line = Vec::from(&b"removed "[..]);
-                    line.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    line.push(b'\n');
-                    let _ = write_stdout_checked(sys, program_name, &line, 1);
-                }
-                true
-            }
-            Err(errno) => {
-                if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                    return true;
-                }
-                let mut msg = Vec::from(&b"cannot remove "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                false
-            }
+        return excise_entry(program_name, dirfd, accname, display_path, false, None, opts, locale, sys);
+    }
+
+    if !opts.recursive {
+        if !opts.remove_empty_directories {
+            return emit_cannot_remove(program_name, display_path, 21, locale, sys);
         }
-    } else if !opts.recursive {
-        if opts.remove_empty_directories {
-            if opts.interactive == RmInteractive::Always
-                && !prompt_remove(program_name, path, false, false, locale, sys)
-            {
-                return true;
-            }
-            match sys.rmdir(path) {
-                Ok(()) => {
-                    if opts.verbose {
-                        let mut line = Vec::from(&b"removed directory "[..]);
-                        line.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        line.push(b'\n');
-                        let _ = write_stdout_checked(sys, program_name, &line, 1);
+        let wp = check_wp(sys);
+        let need_prompt = opts.interactive == RmInteractive::Always || wp;
+        match read_dir_entries(dirfd, accname, display_path, sys) {
+            Ok((cfd_opt, entries)) => {
+                if let Some(cfd) = cfd_opt {
+                    let _ = sys.close_fd(cfd);
+                }
+                if need_prompt {
+                    if !entries.is_empty() {
+                        return emit_cannot_remove(program_name, display_path, 21, locale, sys);
                     }
-                    true
-                }
-                Err(errno) => {
-                    if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                        return true;
+                    if !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
+                        return RmStatus::Declined;
                     }
-                    let mut msg = Vec::from(&b"cannot remove "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    false
                 }
+                return excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys);
             }
-        } else {
-            let mut msg = Vec::from(&b"cannot remove "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-            emit_stderr(sys, &format_error(program_name, Some(21), &msg));
-            false
-        }
-    } else {
-        if !is_root_arg && opts.one_file_system {
-            if let Some(rdev) = root_arg_dev {
-                if st.dev != rdev {
-                    let mut msg = Vec::from(&b"skipping "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    msg.extend_from_slice(b", since it's on a different device");
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return false;
-                }
-            }
-        }
-        if !visited.insert((st.dev, st.ino)) {
-            let mut msg = Vec::from(&b"traversal failed: "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return false;
-        }
-        let entries = match sys.read_dir(path) {
-            Ok(e) => e,
-            Err(errno) => {
-                visited.remove(&(st.dev, st.ino));
-                let mut msg = Vec::from(&b"cannot remove "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                return false;
-            }
-        };
-        let mut ok = true;
-        if !entries.is_empty() && opts.interactive == RmInteractive::Always {
-            let wp = sys.euidaccess(path, 2).err() == Some(13);
-            if !prompt_remove(program_name, path, true, wp, locale, sys) {
-                visited.remove(&(st.dev, st.ino));
-                return true;
-            }
-        }
-        let base_dev = root_arg_dev.unwrap_or(st.dev);
-        for (name, _) in entries {
-            let child = join_child(path, &name);
-            if !remove_recursive(program_name, &child, false, Some(base_dev), visited, opts, locale, sys) {
-                ok = false;
-            }
-        }
-        visited.remove(&(st.dev, st.ino));
-        if ok {
-            if opts.interactive == RmInteractive::Always
-                && !prompt_remove(program_name, path, false, false, locale, sys)
-            {
-                return true;
-            }
-            match sys.rmdir(path) {
-                Ok(()) => {
-                    if opts.verbose {
-                        let mut line = Vec::from(&b"removed directory "[..]);
-                        line.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        line.push(b'\n');
-                        let _ = write_stdout_checked(sys, program_name, &line, 1);
+            Err(dir_errno) => {
+                if need_prompt {
+                    if dir_errno == 13 {
+                        if !prompt_inaccessible_dir(program_name, display_path, locale, sys) {
+                            return RmStatus::Declined;
+                        }
+                    } else {
+                        return emit_cannot_remove(program_name, display_path, dir_errno, locale, sys);
                     }
-                    true
                 }
-                Err(errno) => {
-                    if opts.ignore_missing_files && nonexistent_file_errno(errno) {
-                        return true;
-                    }
-                    let mut msg = Vec::from(&b"cannot remove "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    false
-                }
+                return excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys);
             }
-        } else {
-            false
         }
     }
+
+    if !is_root_arg && opts.one_file_system {
+        if let Some(rdev) = root_arg_dev {
+            if st.dev != rdev {
+                let mut msg = Vec::from(&b"skipping "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+                msg.extend_from_slice(b", since it's on a different device");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                return RmStatus::Error;
+            }
+        }
+    }
+
+    if !visited.insert((st.dev, st.ino)) {
+        let mut msg = Vec::from(&b"traversal failed: "[..]);
+        msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+        emit_stderr(sys, &format_error(program_name, None, &msg));
+        return RmStatus::Error;
+    }
+
+    let wp = check_wp(sys);
+    let need_prompt = opts.interactive == RmInteractive::Always || wp;
+
+    let (cfd_opt, entries) = match read_dir_entries(dirfd, accname, display_path, sys) {
+        Ok(res) => res,
+        Err(dir_errno) => {
+            visited.remove(&(st.dev, st.ino));
+            if need_prompt {
+                return emit_cannot_remove(program_name, display_path, dir_errno, locale, sys);
+            }
+            return excise_entry(
+                program_name,
+                dirfd,
+                accname,
+                display_path,
+                true,
+                Some(dir_errno),
+                opts,
+                locale,
+                sys,
+            );
+        }
+    };
+
+    if entries.is_empty() {
+        if let Some(cfd) = cfd_opt {
+            let _ = sys.close_fd(cfd);
+        }
+        visited.remove(&(st.dev, st.ino));
+        if need_prompt && !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
+            return RmStatus::Declined;
+        }
+        return excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys);
+    }
+
+    if need_prompt && !prompt_remove(program_name, display_path, true, wp, ftype, locale, sys) {
+        if let Some(cfd) = cfd_opt {
+            let _ = sys.close_fd(cfd);
+        }
+        visited.remove(&(st.dev, st.ino));
+        return RmStatus::Declined;
+    }
+
+    let mut overall = RmStatus::Ok;
+    let base_dev = root_arg_dev.unwrap_or(st.dev);
+    for (name, _) in entries {
+        let child_display = join_child(display_path, &name);
+        let child_status = if let Some(cfd) = cfd_opt {
+            remove_recursive(
+                program_name,
+                cfd,
+                &name,
+                &child_display,
+                false,
+                Some(base_dev),
+                visited,
+                opts,
+                locale,
+                sys,
+            )
+        } else {
+            remove_recursive(
+                program_name,
+                AT_FDCWD,
+                &child_display,
+                &child_display,
+                false,
+                Some(base_dev),
+                visited,
+                opts,
+                locale,
+                sys,
+            )
+        };
+        match child_status {
+            RmStatus::Ok => {}
+            RmStatus::Declined => {
+                if overall == RmStatus::Ok {
+                    overall = RmStatus::Declined;
+                }
+            }
+            RmStatus::Error => {
+                overall = RmStatus::Error;
+            }
+        }
+    }
+
+    if let Some(cfd) = cfd_opt {
+        let _ = sys.close_fd(cfd);
+    }
+    visited.remove(&(st.dev, st.ino));
+
+    if overall != RmStatus::Ok {
+        return overall;
+    }
+
+    if need_prompt && !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
+        return RmStatus::Declined;
+    }
+
+    excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -401,19 +570,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     ) {
         Ok(p) => p,
         Err(err) => {
-            emit_stderr(sys, &err.stderr);
+            let mut hint = Vec::new();
             for &arg in args {
                 if arg.len() >= 2 && arg[0] == b'-' && sys.stat(arg, false).is_ok() {
-                    let mut hint = Vec::from(&b"Try '"[..]);
+                    hint.extend_from_slice(b"Try '");
                     hint.extend_from_slice(program_name);
                     hint.extend_from_slice(b" ./");
                     hint.extend_from_slice(&quote_shell_escape(arg, locale));
                     hint.extend_from_slice(b"' to remove the file ");
                     hint.extend_from_slice(&quote_shell_escape_always(arg, locale));
                     hint.extend_from_slice(b".\n");
-                    emit_stderr(sys, &hint);
                     break;
                 }
+            }
+            if hint.is_empty() {
+                emit_stderr(sys, &err.stderr);
+            } else if let Some(try_pos) = err
+                .stderr
+                .windows(5)
+                .rposition(|w| w == b"Try '")
+                .filter(|&p| p == 0 || err.stderr[p - 1] == b'\n')
+            {
+                emit_stderr(sys, &err.stderr[..try_pos]);
+                emit_stderr(sys, &hint);
+                emit_stderr(sys, &err.stderr[try_pos..]);
+            } else {
+                emit_stderr(sys, &err.stderr);
+                emit_stderr(sys, &hint);
             }
             return 1;
         }
@@ -581,10 +764,48 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut all_ok = true;
     let mut visited = BTreeSet::new();
     for &op in &parsed.operands {
-        if !remove_recursive(program_name, op, true, None, &mut visited, &opts, locale, sys) {
+        let display_op = normalize_rm_arg(op);
+        if remove_recursive(
+            program_name,
+            AT_FDCWD,
+            &display_op,
+            &display_op,
+            true,
+            None,
+            &mut visited,
+            &opts,
+            locale,
+            sys,
+        ) == RmStatus::Error
+        {
             all_ok = false;
         }
     }
 
     if all_ok { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+    use alloc::string::String;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn dash_hint_appears_before_help_line_and_v_slash_collapses() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"-foo".to_vec(), b"x".to_vec());
+        assert_eq!(run(b"rm", &[b"-foo"], &mut sys), 1);
+        let stderr = String::from_utf8_lossy(&sys.stderr);
+        let hint_pos = stderr.find("Try 'rm ./-foo' to remove the file '-foo'.").unwrap();
+        let help_pos = stderr.find("Try 'rm --help' for more information.").unwrap();
+        assert!(hint_pos < help_pos);
+
+        let mut sys2 = MockSys::default();
+        sys2.dirs.push(b"a/".to_vec());
+        sys2.files.insert(b"a/x".to_vec(), b"1".to_vec());
+        let rc = run(b"rm", &[b"--no-preserve-root", b"-vr", b"a///"], &mut sys2);
+        assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&sys2.stderr));
+        assert_eq!(sys2.stdout, b"removed 'a/x'\nremoved directory 'a/'\n");
+    }
 }

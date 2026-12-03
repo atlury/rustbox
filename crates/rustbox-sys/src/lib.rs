@@ -956,7 +956,53 @@ pub trait Sys {
     fn open_tail_read(&mut self, path: &[u8], _nonblocking: bool) -> Result<i32, i32> {
         self.open_file_read(path)
     }
+
+    fn open_dir_at(&mut self, _dirfd: i32, _name: &[u8], _nofollow: bool) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn read_dir_fd(&mut self, _fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        Err(38)
+    }
+
+    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        if dirfd == AT_FDCWD {
+            self.stat(name, follow_symlinks)
+        } else {
+            Err(38)
+        }
+    }
+
+    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            if remove_dir {
+                self.rmdir(name)
+            } else {
+                self.unlink(name)
+            }
+        } else {
+            Err(38)
+        }
+    }
+
+    fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            self.euidaccess(name, mode)
+        } else {
+            Err(38)
+        }
+    }
+
+    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            self.chmod_path(name, mode)
+        } else {
+            Err(38)
+        }
+    }
 }
+
+pub const AT_FDCWD: i32 = -100;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub type OsSys = linux_x86_64::LinuxX86_64Sys;
