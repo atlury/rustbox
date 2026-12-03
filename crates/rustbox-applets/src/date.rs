@@ -574,6 +574,18 @@ pub(crate) fn format_date(sec: i64, ns: i64, fmt: &[u8], tz_abbr: &[u8]) -> Vec<
     format_date_full(sec, ns, fmt, 0, tz_abbr, DateLocaleCal::Gregorian, None)
 }
 
+pub(crate) fn format_timestamp_with_tz(sec: i64, ns: i64, fmt: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
+    let env_tz = if let Some(spec) = sys.env_var(b"TZ") {
+        load_tz_rule(&spec, &mut |p| sys.read_file(p).ok())
+    } else if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
+        TzRule::from_env_or_zoneinfo(b"localtime", Some(&bytes))
+    } else {
+        TzRule::utc()
+    };
+    let (off, _, abbr) = env_tz.resolve_utc(sec);
+    format_date_full(sec, ns, fmt, off, &abbr, DateLocaleCal::Gregorian, None)
+}
+
 fn format_date_full(
     sec: i64,
     ns: i64,

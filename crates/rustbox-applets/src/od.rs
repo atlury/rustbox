@@ -11,8 +11,7 @@ use rustbox_core::diag::{
 use rustbox_core::extfloat80::{ExtFloat80, bf16_to_f32, dtoastr, f16_to_f32, ftoastr, ldtoastr, od_pad_at};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
-use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
-use rustbox_core::size::parse_unsigned_with_suffix;
+use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
@@ -252,6 +251,7 @@ fn decode_type_string(
                         }
                         s = &s[k..];
                         match v {
+                            2 => (OutFmt::FloatF16, 2, 15),
                             4 => (OutFmt::FloatF32, 4, 15),
                             8 => (OutFmt::FloatF64, 8, 24),
                             16 => (OutFmt::FloatF80, 16, 29),
@@ -283,42 +283,62 @@ fn decode_type_string(
     true
 }
 
-fn parse_traditional_offset(raw: &[u8]) -> Option<u64> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TradOffset {
+    Ok(u64),
+    Overflow,
+    NotOffset,
+}
+
+fn parse_traditional_offset(raw: &[u8]) -> TradOffset {
     let mut s = raw.strip_prefix(b"+").unwrap_or(raw);
-    if s.is_empty() {
-        return None;
+    if s.is_empty() || !s[0].is_ascii_digit() {
+        return TradOffset::NotOffset;
     }
-    let mut mult = 1u64;
-    if let Some(rest) = s.strip_suffix(b"b") {
-        mult = 512;
-        s = rest;
+    let mut mult = 1u128;
+    if let Some(rest) = s.strip_suffix(b"b").or_else(|| s.strip_suffix(b"B")) {
+        // Check if it looks like hex `0x...b` vs suffix `b`:
+        if !(rest.starts_with(b"0x") || rest.starts_with(b"0X")) || rest.ends_with(b".") {
+            mult = 512;
+            s = rest;
+        }
     }
     let radix = if s.starts_with(b"0x") || s.starts_with(b"0X") {
         s = &s[2..];
-        16u64
+        16u128
     } else if s.ends_with(b".") {
         s = &s[..s.len() - 1];
-        10u64
+        10u128
     } else {
-        8u64
+        8u128
     };
     if s.is_empty() {
-        return None;
+        return TradOffset::NotOffset;
     }
-    let mut val = 0u64;
+    let mut overflow = false;
+    let mut val = 0u128;
     for &b in s {
         let d = match b {
-            b'0'..=b'9' => u64::from(b - b'0'),
-            b'a'..=b'f' => u64::from(b - b'a' + 10),
-            b'A'..=b'F' => u64::from(b - b'A' + 10),
-            _ => return None,
+            b'0'..=b'9' => u128::from(b - b'0'),
+            b'a'..=b'f' => u128::from(b - b'a' + 10),
+            b'A'..=b'F' => u128::from(b - b'A' + 10),
+            _ => return TradOffset::NotOffset,
         };
         if d >= radix {
-            return None;
+            return TradOffset::NotOffset;
         }
-        val = val.checked_mul(radix)?.checked_add(d)?;
+        match val.checked_mul(radix).and_then(|v| v.checked_add(d)) {
+            Some(next) if next <= i64::MAX as u128 => val = next,
+            _ => overflow = true,
+        }
     }
-    val.checked_mul(mult)
+    if overflow {
+        return TradOffset::Overflow;
+    }
+    match val.checked_mul(mult) {
+        Some(total) if total <= i64::MAX as u128 => TradOffset::Ok(total as u64),
+        _ => TradOffset::Overflow,
+    }
 }
 
 fn format_addr(out: &mut Vec<u8>, radix: AddressRadix, addr: u64) {
@@ -354,51 +374,152 @@ fn is_od_print(b: u8, locale: LocaleKind) -> bool {
     (0x20..=0x7e).contains(&b) || (locale == LocaleKind::Iso88591 && b >= 0xa0)
 }
 
-fn parse_od_size(raw: &[u8], allow_b: bool) -> Option<u64> {
-    if raw.starts_with(b"0x") || raw.starts_with(b"0X") {
-        let mut s = &raw[2..];
-        let mut mult = 1u128;
-        if allow_b && s.len() > 1 && s.ends_with(b"b") && s[..s.len() - 1].iter().all(|c| c.is_ascii_hexdigit()) {
-            // In GNU xstrtoumax base=0, trailing 'b' after hex is parsed as hex digit unless suffix isn't hex.
-            // No special override needed; hex digits include 'b'.
-            let _ = &mut mult;
-        }
-        if s.is_empty() || !s.iter().all(|c| c.is_ascii_hexdigit()) {
-            return None;
-        }
-        let mut val = 0u128;
-        for &b in s {
-            let d = match b {
-                b'0'..=b'9' => u128::from(b - b'0'),
-                b'a'..=b'f' => u128::from(b - b'a' + 10),
-                _ => u128::from(b - b'A' + 10),
-            };
-            val = val.checked_mul(16)?.checked_add(d)?;
-        }
-        let _ = &mut s;
-        return u64::try_from(val.checked_mul(mult)?).ok();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OdStrtolErr {
+    Invalid,
+    InvalidSuffix,
+    Overflow,
+}
+
+fn od_suffix_factor(tail: &[u8], valid_suffixes: &[u8]) -> Option<u128> {
+    if tail.is_empty() {
+        return Some(1);
     }
-    if raw.starts_with(b"0") && raw.len() > 1 && raw[1..].iter().all(|c| (b'0'..=b'7').contains(c)) {
-        let mut val = 0u64;
-        for &b in &raw[1..] {
-            val = val.checked_mul(8)?.checked_add(u64::from(b - b'0'))?;
-        }
-        return Some(val);
+    let sfx = tail[0];
+    if !valid_suffixes.contains(&sfx) || sfx == b'0' {
+        return None;
     }
-    if allow_b {
-        if let Some(stem) = raw.strip_suffix(b"b") {
-            if !stem.is_empty() && stem.iter().all(|c| c.is_ascii_digit()) {
-                let mut val = 0u64;
-                for &b in stem {
-                    val = val.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
-                }
-                return val.checked_mul(512);
-            }
-        }
+    if sfx == b'b' {
+        return if tail.len() == 1 { Some(512) } else { None };
     }
-    parse_unsigned_with_suffix(raw, b"EGkKMPQRTYZ", true)
-        .ok()
-        .and_then(|v| u64::try_from(v).ok())
+    let exp: u32 = match sfx {
+        b'K' | b'k' => 1,
+        b'M' | b'm' => 2,
+        b'G' => 3,
+        b'T' => 4,
+        b'P' => 5,
+        b'E' => 6,
+        b'Z' => 7,
+        b'Y' => 8,
+        b'R' => 9,
+        b'Q' => 10,
+        _ => return None,
+    };
+    let (base, ok_len): (u128, bool) = match tail.len() {
+        1 => (1024, true),
+        2 if tail[1] == b'B' || tail[1] == b'D' => (1000, true),
+        3 if tail[1] == b'i' && tail[2] == b'B' => (1024, true),
+        _ => (0, false),
+    };
+    if !ok_len {
+        return None;
+    }
+    base.checked_pow(exp)
+}
+
+fn parse_od_xstr2nonneg(
+    raw: &[u8],
+    radix_zero: bool,
+    valid_suffixes: &[u8],
+) -> Result<u64, OdStrtolErr> {
+    let mut i = 0usize;
+    while i < raw.len() && raw[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let rest = &raw[i..];
+    if rest.is_empty() || rest[0] == b'-' {
+        return Err(OdStrtolErr::Invalid);
+    }
+    let rest = rest.strip_prefix(b"+").unwrap_or(rest);
+    if rest.is_empty() {
+        return Err(OdStrtolErr::Invalid);
+    }
+
+    let (radix, digits_slice): (u128, &[u8]) = if radix_zero
+        && (rest.starts_with(b"0x") || rest.starts_with(b"0X"))
+        && rest.get(2).is_some_and(|b| b.is_ascii_hexdigit())
+    {
+        (16, &rest[2..])
+    } else if radix_zero && rest.starts_with(b"0") {
+        (8, &rest[1..])
+    } else {
+        (10, rest)
+    };
+
+    let digit_val = |b: u8| -> Option<u128> {
+        let v = match b {
+            b'0'..=b'9' => u128::from(b - b'0'),
+            b'a'..=b'f' => u128::from(b - b'a' + 10),
+            b'A'..=b'F' => u128::from(b - b'A' + 10),
+            _ => return None,
+        };
+        if v < radix { Some(v) } else { None }
+    };
+
+    let mut pos = 0usize;
+    let mut val = 0u128;
+    let mut overflow = false;
+    while pos < digits_slice.len() {
+        let Some(d) = digit_val(digits_slice[pos]) else {
+            break;
+        };
+        match val.checked_mul(radix).and_then(|v| v.checked_add(d)) {
+            Some(next) if next <= i64::MAX as u128 => val = next,
+            _ => overflow = true,
+        }
+        pos += 1;
+    }
+
+    let had_digits = pos > 0 || (radix == 8 && rest.starts_with(b"0"));
+    let tail = &digits_slice[pos..];
+    if !had_digits {
+        if tail.is_empty() || !valid_suffixes.contains(&b'0') || !valid_suffixes.contains(&tail[0]) || tail[0] == b'0' {
+            return Err(OdStrtolErr::Invalid);
+        }
+        val = 1;
+    }
+
+    let Some(factor) = od_suffix_factor(tail, valid_suffixes) else {
+        if overflow {
+            // Even when overflowed, gnulib reports InvalidSuffix if tail != '\0'.
+            return Err(OdStrtolErr::InvalidSuffix);
+        }
+        return Err(OdStrtolErr::InvalidSuffix);
+    };
+    if tail.len() == 1 && !had_digits {
+        // e.g. bare multiplier without digits like "b", already set val = 1 above
+    }
+    if overflow {
+        return Err(OdStrtolErr::Overflow);
+    }
+    match val.checked_mul(factor) {
+        Some(total) if total <= i64::MAX as u128 => Ok(total as u64),
+        _ => Err(OdStrtolErr::Overflow),
+    }
+}
+
+fn emit_od_xstrtol_fatal(
+    program_name: &[u8],
+    opt: u8,
+    raw: &[u8],
+    err: OdStrtolErr,
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> i32 {
+    let q = quote_locale(raw, locale);
+    let mut msg = match err {
+        OdStrtolErr::Invalid => format!("invalid -{} argument ", char::from(opt)).into_bytes(),
+        OdStrtolErr::InvalidSuffix => {
+            format!("invalid suffix in -{} argument ", char::from(opt)).into_bytes()
+        }
+        OdStrtolErr::Overflow => format!("-{} argument ", char::from(opt)).into_bytes(),
+    };
+    msg.extend_from_slice(&q);
+    if err == OdStrtolErr::Overflow {
+        msg.extend_from_slice(b" too large");
+    }
+    emit_stderr(sys, &format_error(program_name, None, &msg));
+    1
 }
 
 fn render_field(
@@ -584,23 +705,36 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 x if x == b'j' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    let Some(v) = parse_od_size(raw, true) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"invalid skip argument"));
-                        return 1;
-                    };
-                    skip_bytes = v;
+                    match parse_od_xstr2nonneg(raw, true, b"bEGKkMmPQRTYZ0") {
+                        Ok(v) => skip_bytes = v,
+                        Err(e) => return emit_od_xstrtol_fatal(program_name, b'j', raw, e, locale, sys),
+                    }
                 }
                 x if x == b'N' as i32 => {
                     let raw = arg.unwrap_or_default();
-                    let Some(v) = parse_od_size(raw, true) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"invalid read argument"));
-                        return 1;
-                    };
-                    read_limit = Some(v);
+                    match parse_od_xstr2nonneg(raw, true, b"bEGKkMmPQRTYZ0") {
+                        Ok(v) => read_limit = Some(v),
+                        Err(e) => return emit_od_xstrtol_fatal(program_name, b'N', raw, e, locale, sys),
+                    }
                 }
                 x if x == b'S' as i32 => {
                     let v = if let Some(raw) = arg {
-                        parse_od_size(raw, true).unwrap_or(3) as usize
+                        match parse_od_xstr2nonneg(raw, true, b"bEGKkMmPQRTYZ0") {
+                            Ok(n) if n < i64::MAX as u64 => n as usize,
+                            Ok(_) => {
+                                return emit_od_xstrtol_fatal(
+                                    program_name,
+                                    b'S',
+                                    raw,
+                                    OdStrtolErr::Overflow,
+                                    locale,
+                                    sys,
+                                );
+                            }
+                            Err(e) => {
+                                return emit_od_xstrtol_fatal(program_name, b'S', raw, e, locale, sys);
+                            }
+                        }
                     } else {
                         3
                     };
@@ -615,11 +749,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'v' as i32 => dup = true,
                 x if x == b'w' as i32 => {
                     let w = if let Some(raw) = arg {
-                        match parse_od_size(raw, false) {
-                            Some(n) if n > 0 => n as usize,
-                            _ => {
-                                emit_stderr(sys, &format_error(program_name, None, b"invalid width"));
-                                return 1;
+                        match parse_od_xstr2nonneg(raw, false, b"") {
+                            Ok(0) => {
+                                return emit_od_xstrtol_fatal(
+                                    program_name,
+                                    b'w',
+                                    raw,
+                                    OdStrtolErr::Invalid,
+                                    locale,
+                                    sys,
+                                );
+                            }
+                            Ok(n) => match usize::try_from(n) {
+                                Ok(u) => u,
+                                Err(_) => {
+                                    return emit_od_xstrtol_fatal(
+                                        program_name,
+                                        b'w',
+                                        raw,
+                                        OdStrtolErr::Overflow,
+                                        locale,
+                                        sys,
+                                    );
+                                }
+                            },
+                            Err(e) => {
+                                return emit_od_xstrtol_fatal(program_name, b'w', raw, e, locale, sys);
                             }
                         }
                     } else {
@@ -648,33 +803,63 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut files: Vec<&[u8]> = Vec::new();
     let mut pseudo_offset: Option<u64> = None;
     let ops = &parsed.operands;
-    if traditional || (!ops.is_empty() && (ops.last().unwrap().starts_with(b"+") || (ops.len() == 2 && ops[1].first().is_some_and(|b| b.is_ascii_digit())))) {
+    let parse_off_checked = |arg: &[u8], sys: &mut dyn Sys| -> Result<Option<u64>, i32> {
+        match parse_traditional_offset(arg) {
+            TradOffset::Ok(v) => Ok(Some(v)),
+            TradOffset::NotOffset => Ok(None),
+            TradOffset::Overflow => {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(34), &quote_shell_escape(arg, locale)),
+                );
+                Err(1)
+            }
+        }
+    };
+    let looks_traditional = traditional
+        || !parsed.events.iter().any(|ev| {
+            matches!(ev, OptEvent::Option { val, .. } if !matches!(*val, x if x == TRADITIONAL_VAL))
+        }) && !ops.is_empty()
+            && (ops.last().unwrap().starts_with(b"+")
+                || (ops.len() == 2 && ops[1].first().is_some_and(|b| b.is_ascii_digit())));
+    if looks_traditional {
         match ops.len() {
             0 => {}
-            1 => {
-                if let Some(off) = parse_traditional_offset(ops[0]) {
+            1 => match parse_off_checked(ops[0], sys) {
+                Ok(Some(off)) => skip_bytes = off,
+                Ok(None) => files.push(ops[0]),
+                Err(code) => return code,
+            },
+            2 => match parse_off_checked(ops[0], sys) {
+                Ok(Some(off)) => {
                     skip_bytes = off;
-                } else {
-                    files.push(ops[0]);
+                    match parse_off_checked(ops[1], sys) {
+                        Ok(Some(po)) => pseudo_offset = Some(po),
+                        Ok(None) => files.extend_from_slice(ops),
+                        Err(code) => return code,
+                    }
                 }
-            }
-            2 => {
-                if let Some(off) = parse_traditional_offset(ops[0]) {
-                    skip_bytes = off;
-                    pseudo_offset = parse_traditional_offset(ops[1]);
-                } else if let Some(off) = parse_traditional_offset(ops[1]) {
-                    files.push(ops[0]);
-                    skip_bytes = off;
-                } else {
-                    files.extend_from_slice(ops);
-                }
-            }
+                Ok(None) => match parse_off_checked(ops[1], sys) {
+                    Ok(Some(off)) => {
+                        files.push(ops[0]);
+                        skip_bytes = off;
+                    }
+                    Ok(None) => files.extend_from_slice(ops),
+                    Err(code) => return code,
+                },
+                Err(code) => return code,
+            },
             3 => {
                 files.push(ops[0]);
-                if let Some(off) = parse_traditional_offset(ops[1]) {
-                    skip_bytes = off;
+                match parse_off_checked(ops[1], sys) {
+                    Ok(Some(off)) => skip_bytes = off,
+                    Ok(None) => {}
+                    Err(code) => return code,
                 }
-                pseudo_offset = parse_traditional_offset(ops[2]);
+                match parse_off_checked(ops[2], sys) {
+                    Ok(po) => pseudo_offset = po,
+                    Err(code) => return code,
+                }
             }
             _ => files.extend_from_slice(ops),
         }
@@ -688,31 +873,136 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut input_data = Vec::new();
     let mut ok = true;
-    let read_od_stdin = |program_name: &[u8], sys: &mut dyn Sys, dst: &mut Vec<u8>, ok: &mut bool| {
+    let mut any_input_ok = false;
+    let mut skip_rem = skip_bytes;
+    let mut read_rem = read_limit;
+
+    let read_from_od_fd = |fd: i32,
+                           is_stdin: bool,
+                           name: &[u8],
+                           sys: &mut dyn Sys,
+                           dst: &mut Vec<u8>,
+                           skip_rem: &mut u64,
+                           read_rem: &mut Option<u64>,
+                           ok: &mut bool,
+                           any_ok: &mut bool| {
+        if *skip_rem > 0 {
+            if let (Ok(st), Ok(cur)) = (sys.fstat_fd(fd), sys.lseek_cur(fd)) {
+                let blksize = if st.blksize > 0 { st.blksize.max(512) } else { 512 };
+                if (st.mode & 0o170000) == 0o100000 && blksize < st.size && cur >= 0 {
+                    let avail = (st.size - cur).max(0) as u64;
+                    let adv = avail.min(*skip_rem);
+                    if adv > 0 && sys.lseek_set(fd, cur + adv as i64).is_ok() {
+                        *skip_rem -= adv;
+                        *any_ok = true;
+                    }
+                }
+            }
+        }
         let mut chunk = [0u8; 8192];
-        loop {
-            match sys.read_stdin(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => dst.extend_from_slice(&chunk[..n]),
+        while *skip_rem > 0 {
+            let want = usize::try_from(*skip_rem).unwrap_or(chunk.len()).min(chunk.len());
+            let r = if is_stdin {
+                sys.read_stdin(&mut chunk[..want])
+            } else {
+                sys.read_fd(fd, &mut chunk[..want])
+            };
+            match r {
+                Ok(0) => {
+                    *any_ok = true;
+                    return;
+                }
+                Ok(n) => {
+                    *any_ok = true;
+                    *skip_rem -= n as u64;
+                }
                 Err(errno) => {
-                    emit_stderr(sys, &format_error(program_name, Some(errno), b"standard input"));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(name, locale)));
+                    *ok = false;
+                    return;
+                }
+            }
+        }
+        loop {
+            if matches!(*read_rem, Some(0)) {
+                *any_ok = true;
+                break;
+            }
+            let want = read_rem
+                .map_or(chunk.len(), |r| usize::try_from(r).unwrap_or(chunk.len()).min(chunk.len()));
+            let r = if is_stdin {
+                sys.read_stdin(&mut chunk[..want])
+            } else {
+                sys.read_fd(fd, &mut chunk[..want])
+            };
+            match r {
+                Ok(0) => {
+                    *any_ok = true;
+                    break;
+                }
+                Ok(n) => {
+                    *any_ok = true;
+                    dst.extend_from_slice(&chunk[..n]);
+                    if let Some(ref mut rem) = *read_rem {
+                        *rem -= n as u64;
+                    }
+                }
+                Err(errno) => {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(name, locale)));
                     *ok = false;
                     break;
                 }
             }
         }
     };
+
     if files.is_empty() {
-        read_od_stdin(program_name, sys, &mut input_data, &mut ok);
+        read_from_od_fd(
+            0,
+            true,
+            b"standard input",
+            sys,
+            &mut input_data,
+            &mut skip_rem,
+            &mut read_rem,
+            &mut ok,
+            &mut any_input_ok,
+        );
     } else {
         for &f in &files {
             if f == b"-" {
-                read_od_stdin(program_name, sys, &mut input_data, &mut ok);
+                read_from_od_fd(
+                    0,
+                    true,
+                    b"standard input",
+                    sys,
+                    &mut input_data,
+                    &mut skip_rem,
+                    &mut read_rem,
+                    &mut ok,
+                    &mut any_input_ok,
+                );
             } else {
-                match sys.read_file(f) {
-                    Ok(d) => input_data.extend_from_slice(&d),
+                match sys.open_file_read(f) {
+                    Ok(fd) => {
+                        read_from_od_fd(
+                            fd,
+                            false,
+                            f,
+                            sys,
+                            &mut input_data,
+                            &mut skip_rem,
+                            &mut read_rem,
+                            &mut ok,
+                            &mut any_input_ok,
+                        );
+                        let _ = sys.close_fd(fd);
+                    }
                     Err(errno) => {
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape_always(f, locale)));
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), &quote_shell_escape(f, locale)),
+                        );
                         ok = false;
                     }
                 }
@@ -720,11 +1010,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let start = (skip_bytes as usize).min(input_data.len());
-    let slice = match read_limit {
-        Some(lim) => &input_data[start..(start.saturating_add(lim as usize)).min(input_data.len())],
-        None => &input_data[start..],
-    };
+    if !any_input_ok && input_data.is_empty() {
+        return 1;
+    }
+
+    let slice = &input_data[..];
+    let hit_limit = read_limit.is_some_and(|lim| input_data.len() as u64 >= lim);
 
     let mut out = Vec::new();
     let addr_base = pseudo_offset.unwrap_or(skip_bytes);
@@ -736,7 +1027,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             while i < slice.len() && is_od_print(slice[i], locale) {
                 i += 1;
             }
-            if i < slice.len() && slice[i] == 0 && (i - s_start) >= min_len {
+            let terminated_by_nul = i < slice.len() && slice[i] == 0;
+            let terminated_by_limit = hit_limit && i == slice.len();
+            if (terminated_by_nul || terminated_by_limit) && (i - s_start) >= min_len {
                 if addr_radix != AddressRadix::None {
                     format_addr(&mut out, addr_radix, addr_base + s_start as u64);
                     out.push(b' ');

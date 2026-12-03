@@ -749,35 +749,44 @@ pub fn parse_checksum_line(mut line: &[u8], expected_hex_bytes: Option<usize>) -
         return None;
     }
 
-    // Try tagged format: ALGO[-BITS] (FILENAME) = DIGEST
+    // Try tagged format: ALGO[-BITS] (FILENAME) = DIGEST or ALGO(FILENAME)= DIGEST
     if let Some(lp) = line.iter().position(|&b| b == b'(') {
-        if let Some(eq_off) = line.windows(4).rposition(|w| w == b") = ") {
-            let alg_part = line[..lp].strip_suffix(b" ").unwrap_or(&line[..lp]);
-            let (alg, len_bits) = if let Some(dash) = alg_part.iter().position(|&b| b == b'-') {
-                let b = parse_uint_ascii(&alg_part[dash + 1..])?;
-                (&alg_part[..dash], Some(b))
-            } else {
-                (alg_part, None)
-            };
-            let raw_name = &line[lp + 1..eq_off];
-            let filename = if escaped {
-                decode_escaped_filename(raw_name)?
-            } else {
-                raw_name.to_vec()
-            };
-            let dig_raw = &line[eq_off + 4..];
-            let digest = if let Some(h) = decode_hex(dig_raw) {
-                h
-            } else {
-                decode_base64_str(dig_raw)?
-            };
-            return Some(ParsedChecksumLine {
-                alg: Some(alg.to_vec()),
-                len_bits,
-                digest,
-                filename,
-                binary: true,
-            });
+        let after_paren = &line[lp + 1..];
+        if let Some(rp_off) = after_paren.iter().rposition(|&b| b == b')') {
+            let mut rest = &after_paren[rp_off + 1..];
+            while rest.first().is_some_and(|&b| b == b' ' || b == b'\t') {
+                rest = &rest[1..];
+            }
+            if let Some(mut dig_raw) = rest.strip_prefix(b"=") {
+                while dig_raw.first().is_some_and(|&b| b == b' ' || b == b'\t') {
+                    dig_raw = &dig_raw[1..];
+                }
+                let alg_part = line[..lp].strip_suffix(b" ").unwrap_or(&line[..lp]);
+                let (alg, len_bits) = if let Some(dash) = alg_part.iter().position(|&b| b == b'-') {
+                    let b = parse_uint_ascii(&alg_part[dash + 1..])?;
+                    (&alg_part[..dash], Some(b))
+                } else {
+                    (alg_part, None)
+                };
+                let raw_name = &after_paren[..rp_off];
+                let filename = if escaped {
+                    decode_escaped_filename(raw_name)?
+                } else {
+                    raw_name.to_vec()
+                };
+                let digest = if let Some(h) = decode_hex(dig_raw) {
+                    h
+                } else {
+                    decode_base64_str(dig_raw)?
+                };
+                return Some(ParsedChecksumLine {
+                    alg: Some(alg.to_vec()),
+                    len_bits,
+                    digest,
+                    filename,
+                    binary: true,
+                });
+            }
         }
     }
 

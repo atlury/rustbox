@@ -2,19 +2,18 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::argmatch::{argmatch, format_argmatch_error};
+use rustbox_core::argmatch::{ArgMatchError, format_argmatch_error};
 use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
 use rustbox_core::digest::{
     append_escaped_filename, append_hex_lower, blake2b, crc32_posix, crc32b_ieee,
-    encode_base64_std, md5, needs_filename_escape, parse_checksum_line, sha1, sha3, sha224,
-    sha256, sha384, sha512, sm3,
+    decode_escaped_filename, decode_hex, encode_base64_std, md5, needs_filename_escape, sha1,
+    sha3, sha224, sha256, sha384, sha512, sm3,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::quote::{quote_locale, quote_shell_escape};
-use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
+use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::sum::{bsd_sum, sysv_sum};
 use rustbox_sys::Sys;
 
@@ -273,24 +272,335 @@ fn tag_name(alg: DigestAlg) -> &'static [u8] {
     }
 }
 
-fn parse_tag_alg(name: &[u8], bits: Option<usize>) -> Option<(DigestAlg, usize)> {
-    match name {
-        b"BSD" => Some((DigestAlg::Bsd, 16)),
-        b"SYSV" => Some((DigestAlg::Sysv, 16)),
-        b"CRC" => Some((DigestAlg::Crc, 32)),
-        b"CRC32B" => Some((DigestAlg::Crc32b, 32)),
-        b"MD5" => Some((DigestAlg::Md5, 128)),
-        b"SHA1" => Some((DigestAlg::Sha1, 160)),
-        b"SHA224" => Some((DigestAlg::Sha224, 224)),
-        b"SHA256" => Some((DigestAlg::Sha256, 256)),
-        b"SHA384" => Some((DigestAlg::Sha384, 384)),
-        b"SHA512" => Some((DigestAlg::Sha512, 512)),
-        b"SHA2" => Some((DigestAlg::Sha2, bits?)),
-        b"SHA3" => Some((DigestAlg::Sha3, bits?)),
-        b"BLAKE2b" => Some((DigestAlg::Blake2b, bits.unwrap_or(512))),
-        b"SM3" => Some((DigestAlg::Sm3, 256)),
+fn algorithm_bits(alg: DigestAlg) -> usize {
+    match alg {
+        DigestAlg::Bsd | DigestAlg::Sysv => 16,
+        DigestAlg::Crc | DigestAlg::Crc32b => 32,
+        DigestAlg::Md5 => 128,
+        DigestAlg::Sha1 => 160,
+        DigestAlg::Sha224 => 224,
+        DigestAlg::Sha256 | DigestAlg::Sm3 => 256,
+        DigestAlg::Sha384 => 384,
+        DigestAlg::Sha512 | DigestAlg::Blake2b => 512,
+        DigestAlg::Sha2 | DigestAlg::Sha3 => 0,
+    }
+}
+
+fn algorithm_from_tag(s: &[u8]) -> Option<DigestAlg> {
+    const MAX_TAG_LEN: usize = 7;
+    let mut i = 0usize;
+    while i <= MAX_TAG_LEN && i < s.len() && !matches!(s[i], b' ' | b'\t' | b'-' | b'(') {
+        i += 1;
+    }
+    if i > MAX_TAG_LEN {
+        return None;
+    }
+    match &s[..i] {
+        b"BSD" => Some(DigestAlg::Bsd),
+        b"SYSV" => Some(DigestAlg::Sysv),
+        b"CRC" => Some(DigestAlg::Crc),
+        b"CRC32B" => Some(DigestAlg::Crc32b),
+        b"MD5" => Some(DigestAlg::Md5),
+        b"SHA1" => Some(DigestAlg::Sha1),
+        b"SHA224" => Some(DigestAlg::Sha224),
+        b"SHA256" => Some(DigestAlg::Sha256),
+        b"SHA384" => Some(DigestAlg::Sha384),
+        b"SHA512" => Some(DigestAlg::Sha512),
+        b"SHA2" => Some(DigestAlg::Sha2),
+        b"SHA3" => Some(DigestAlg::Sha3),
+        b"BLAKE2b" => Some(DigestAlg::Blake2b),
+        b"SM3" => Some(DigestAlg::Sm3),
         _ => None,
     }
+}
+
+#[inline]
+fn base64_length(bin_bytes: usize) -> usize {
+    bin_bytes.div_ceil(3) * 4
+}
+
+#[inline]
+fn is_base64_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'+' || b == b'/'
+}
+
+fn parse_length_num(raw: &[u8]) -> Option<usize> {
+    let trimmed = match raw.iter().position(|&b| !b.is_ascii_whitespace()) {
+        Some(idx) => &raw[idx..],
+        None => return None,
+    };
+    let digits = trimmed.strip_prefix(b"+").unwrap_or(trimmed);
+    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let max_idx = isize::MAX as usize;
+    let mut v = 0usize;
+    for &b in digits {
+        match v.checked_mul(10).and_then(|x| x.checked_add(usize::from(b - b'0'))) {
+            Some(next) if next <= max_idx => v = next,
+            _ => return Some(max_idx),
+        }
+    }
+    Some(v)
+}
+
+fn valid_digest_digits(dig: &[u8], len_bits: usize, allow_base64: bool) -> bool {
+    if len_bits == 0 || len_bits % 8 != 0 {
+        return false;
+    }
+    let bin_bytes = len_bits >> 3;
+    let hex_bytes = bin_bytes << 1;
+    if allow_base64 && dig.len() == base64_length(bin_bytes) {
+        let eq_needed = len_bits % 3;
+        let data_len = dig.len().saturating_sub(eq_needed);
+        return dig[..data_len].iter().all(|&b| is_base64_char(b))
+            && dig[data_len..].iter().all(|&b| b == b'=');
+    }
+    dig.len() == hex_bytes && dig.iter().all(|&b| b.is_ascii_hexdigit())
+}
+
+fn bsd_split_3(
+    s: &[u8],
+    len_bits: usize,
+    escaped_filename: bool,
+    allow_base64: bool,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    if s.is_empty() {
+        return None;
+    }
+    let rp = s.iter().rposition(|&b| b == b')')?;
+    let raw_name = &s[..rp];
+    let filename = if escaped_filename {
+        decode_escaped_filename(raw_name)?
+    } else {
+        raw_name.to_vec()
+    };
+    if filename.contains(&0) {
+        return None;
+    }
+    let mut i = rp + 1;
+    while i < s.len() && matches!(s[i], b' ' | b'\t') {
+        i += 1;
+    }
+    if s.get(i) != Some(&b'=') {
+        return None;
+    }
+    i += 1;
+    while i < s.len() && matches!(s[i], b' ' | b'\t') {
+        i += 1;
+    }
+    let dig = &s[i..];
+    if !valid_digest_digits(dig, len_bits, allow_base64) {
+        return None;
+    }
+    Some((dig.to_vec(), filename))
+}
+
+struct CheckLineState {
+    is_cksum: bool,
+    alg: DigestAlg,
+    alg_explicit: bool,
+    fixed_len_bits: usize,
+    bsd_reversed: Option<bool>,
+}
+
+struct ParsedLine {
+    alg: DigestAlg,
+    bits: usize,
+    digest_raw: Vec<u8>,
+    filename: Vec<u8>,
+}
+
+fn split_3_check_line(line: &[u8], st: &mut CheckLineState) -> Option<ParsedLine> {
+    let mut i = 0usize;
+    while i < line.len() && matches!(line[i], b' ' | b'\t') {
+        i += 1;
+    }
+    let mut escaped_filename = false;
+    if line.get(i) == Some(&b'\\') {
+        i += 1;
+        escaped_filename = true;
+    }
+
+    if st.is_cksum && (!st.alg_explicit || st.alg == DigestAlg::Sha2) {
+        let algo_tag = algorithm_from_tag(&line[i..]);
+        if !st.alg_explicit {
+            match algo_tag {
+                Some(t) if !matches!(t, DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b) => {
+                    st.alg = t;
+                }
+                _ => return None,
+            }
+        } else if st.alg == DigestAlg::Sha2 {
+            if let Some(t) = algo_tag {
+                if matches!(
+                    t,
+                    DigestAlg::Sha2 | DigestAlg::Sha224 | DigestAlg::Sha256 | DigestAlg::Sha384 | DigestAlg::Sha512
+                ) {
+                    st.alg = t;
+                }
+            }
+        }
+    }
+
+    let parse_offset = i;
+    let tname = tag_name(st.alg);
+    if line[i..].starts_with(tname) {
+        i += tname.len();
+        let mut tagged_bits = if st.is_cksum {
+            algorithm_bits(st.alg)
+        } else if st.alg == DigestAlg::Blake2b {
+            512
+        } else {
+            algorithm_bits(st.alg)
+        };
+        if (st.is_cksum || st.alg == DigestAlg::Blake2b) && line.get(i) == Some(&b'-') {
+            i += 1;
+            let num_start = i;
+            if !line.get(i).is_some_and(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            while i < line.len() && line[i].is_ascii_digit() {
+                i += 1;
+            }
+            let len_val = parse_length_num(&line[num_start..i])?;
+            if st.is_cksum && matches!(st.alg, DigestAlg::Sha2 | DigestAlg::Sha3) {
+                if !matches!(len_val, 224 | 256 | 384 | 512) {
+                    return None;
+                }
+            } else if !(0 < len_val && len_val <= 512 && len_val % 8 == 0) {
+                return None;
+            }
+            tagged_bits = len_val;
+        }
+        if line.get(i) == Some(&b' ') {
+            i += 1;
+        }
+        if line.get(i) == Some(&b'(') {
+            i += 1;
+            let (digest_raw, filename) = bsd_split_3(&line[i..], tagged_bits, escaped_filename, st.is_cksum)?;
+            return Some(ParsedLine {
+                alg: st.alg,
+                bits: tagged_bits,
+                digest_raw,
+                filename,
+            });
+        }
+        i = parse_offset;
+    }
+
+    if st.is_cksum && !st.alg_explicit {
+        return None;
+    }
+
+    let min_digest_line_len = if st.is_cksum || st.alg == DigestAlg::Blake2b {
+        3usize
+    } else {
+        (algorithm_bits(st.alg) >> 2) + 2
+    };
+    let has_bs = usize::from(line.get(i) == Some(&b'\\'));
+    if line.len().saturating_sub(i) < min_digest_line_len + has_bs {
+        return None;
+    }
+
+    let mut line_bits = st.fixed_len_bits;
+    if st.is_cksum || st.alg == DigestAlg::Blake2b {
+        if matches!(st.alg, DigestAlg::Blake2b | DigestAlg::Sha2 | DigestAlg::Sha3) {
+            let mut hp = i;
+            let mut hex_cnt = 0usize;
+            while hp < line.len() && line[hp].is_ascii_hexdigit() {
+                hp += 1;
+                hex_cnt += 1;
+            }
+            let mut b64_cnt = hex_cnt;
+            let mut trailing_eq = 0usize;
+            if st.is_cksum {
+                while hp < line.len() && is_base64_char(line[hp]) {
+                    hp += 1;
+                    b64_cnt += 1;
+                }
+                while hp < line.len() && line[hp] == b'=' {
+                    hp += 1;
+                    trailing_eq += 1;
+                }
+            }
+            if matches!(st.alg, DigestAlg::Sha2 | DigestAlg::Sha3)
+                && !matches!(hex_cnt >> 1, 28 | 32 | 48 | 64)
+            {
+                let tot = b64_cnt + trailing_eq;
+                if tot == base64_length(28) {
+                    hex_cnt = 28 * 2;
+                } else if tot == base64_length(32) {
+                    hex_cnt = 32 * 2;
+                } else if tot == base64_length(48) {
+                    hex_cnt = 48 * 2;
+                } else if tot == base64_length(64) {
+                    hex_cnt = 64 * 2;
+                } else {
+                    return None;
+                }
+            } else if st.alg == DigestAlg::Blake2b && hex_cnt < b64_cnt {
+                for j in (8..=512usize).step_by(8) {
+                    if base64_length(j / 8) == b64_cnt + trailing_eq && j % 3 == trailing_eq {
+                        hex_cnt = j / 4;
+                        break;
+                    }
+                }
+            }
+            if hex_cnt < 2 || hex_cnt % 2 != 0 || 128 < hex_cnt {
+                return None;
+            }
+            line_bits = hex_cnt * 4;
+        } else {
+            line_bits = algorithm_bits(st.alg);
+        }
+    }
+
+    let dig_start = i;
+    while i < line.len() && !matches!(line[i], b' ' | b'\t') {
+        i += 1;
+    }
+    if i == line.len() {
+        return None;
+    }
+    let dig_tok = &line[dig_start..i];
+    i += 1;
+    if !valid_digest_digits(dig_tok, line_bits, st.is_cksum) {
+        return None;
+    }
+
+    let after_sp = &line[i..];
+    let raw_name = if after_sp.len() == 1 || (!after_sp.is_empty() && after_sp[0] != b' ' && after_sp[0] != b'*') {
+        if st.bsd_reversed == Some(false) {
+            return None;
+        }
+        st.bsd_reversed = Some(true);
+        after_sp
+    } else if st.bsd_reversed != Some(true) {
+        if after_sp.is_empty() {
+            return None;
+        }
+        st.bsd_reversed = Some(false);
+        &after_sp[1..]
+    } else {
+        after_sp
+    };
+
+    let filename = if escaped_filename {
+        decode_escaped_filename(raw_name)?
+    } else {
+        raw_name.to_vec()
+    };
+    if filename.contains(&0) {
+        return None;
+    }
+
+    Some(ParsedLine {
+        alg: st.alg,
+        bits: line_bits,
+        digest_raw: dig_tok.to_vec(),
+        filename,
+    })
 }
 
 fn compute_digest(alg: DigestAlg, len_bits: usize, data: &[u8]) -> Vec<u8> {
@@ -355,14 +665,18 @@ pub(crate) fn run_checksum_applet(
     } else {
         DigestAlg::Blake2b
     };
-    let mut alg_explicit = false;
-    let mut len_bits: Option<usize> = None;
+    let mut alg_explicit = fixed.is_some();
+    let mut digest_length: usize = 0;
     let mut raw_len: Option<Vec<u8>> = None;
-    let mut prefix_tag: Option<bool> = None;
+    let mut prefix_tag: Option<bool> = if fixed.is_some() || !is_cksum {
+        None
+    } else {
+        None
+    };
     let mut do_base64 = false;
     let mut do_raw = false;
     let mut do_check = false;
-    let mut binary_mode = false;
+    let mut binary_opt: Option<bool> = None;
     let mut delim = b'\n';
     let mut ignore_missing = false;
     let mut quiet = false;
@@ -427,15 +741,22 @@ pub(crate) fn run_checksum_applet(
                     } else {
                         &[(b"blake2b", DigestAlg::Blake2b)]
                     };
-                    match argmatch(raw, entries) {
-                        Ok(a) => {
+                    match entries.iter().find(|&&(k, _)| k == raw).map(|&(_, v)| v) {
+                        Some(a) => {
                             alg = a;
                             alg_explicit = true;
                         }
-                        Err(err) => {
+                        None => {
                             emit_stderr(
                                 sys,
-                                &format_argmatch_error(program_name, b"--algorithm", raw, entries, err, locale),
+                                &format_argmatch_error(
+                                    program_name,
+                                    b"--algorithm",
+                                    raw,
+                                    entries,
+                                    ArgMatchError::Invalid,
+                                    locale,
+                                ),
                             );
                             return 1;
                         }
@@ -449,16 +770,16 @@ pub(crate) fn run_checksum_applet(
                 RAW_VAL => do_raw = true,
                 TAG_VAL => prefix_tag = Some(true),
                 UNTAGGED_VAL => prefix_tag = Some(false),
-                x if x == b'b' as i32 => binary_mode = true,
-                x if x == b't' as i32 => binary_mode = false,
+                x if x == b'b' as i32 => binary_opt = Some(true),
+                x if x == b't' as i32 => binary_opt = Some(false),
                 x if x == b'z' as i32 => delim = 0,
                 x if x == b'c' as i32 => do_check = true,
                 x if x == b'l' as i32 => {
                     let raw = arg.unwrap_or_default();
                     raw_len = Some(raw.to_vec());
-                    match parse_unsigned_with_suffix(raw, b"bBkKMGTPEZYRQ", false) {
-                        Ok(v) if v <= (usize::MAX as u128) => len_bits = Some(v as usize),
-                        Ok(_) | Err(SizeError::Overflow) | Err(SizeError::Invalid) => {
+                    match parse_length_num(raw) {
+                        Some(v) => digest_length = v,
+                        None => {
                             let mut msg = Vec::from(&b"invalid length: "[..]);
                             msg.extend_from_slice(&quote_locale(raw, locale));
                             emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -467,14 +788,98 @@ pub(crate) fn run_checksum_applet(
                     }
                 }
                 IGNORE_MISSING_VAL => ignore_missing = true,
-                QUIET_VAL => quiet = true,
-                STATUS_VAL => status_only = true,
+                QUIET_VAL => {
+                    status_only = false;
+                    warn = false;
+                    quiet = true;
+                }
+                STATUS_VAL => {
+                    status_only = true;
+                    warn = false;
+                    quiet = false;
+                }
                 STRICT_VAL => strict = true,
-                x if x == b'w' as i32 => warn = true,
+                x if x == b'w' as i32 => {
+                    status_only = false;
+                    warn = true;
+                    quiet = false;
+                }
                 DEBUG_VAL => {}
                 _ => {}
             },
         }
+    }
+
+    if is_cksum && digest_length > 0 && !matches!(alg, DigestAlg::Blake2b | DigestAlg::Sha2 | DigestAlg::Sha3) {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"--length is only supported with --algorithm blake2b, sha2, or sha3",
+            ),
+        );
+        return 1;
+    }
+
+    if is_cksum && matches!(alg, DigestAlg::Sha2 | DigestAlg::Sha3) {
+        let rl = raw_len.as_deref().unwrap_or(b"");
+        if digest_length == 0 && rl.is_empty() && !do_check {
+            let mut msg = Vec::from(&b"--algorithm="[..]);
+            msg.extend_from_slice(if alg == DigestAlg::Sha2 { b"sha2" } else { b"sha3" });
+            msg.extend_from_slice(b" requires specifying --length 224, 256, 384, or 512");
+            emit_stderr(sys, &format_error(program_name, None, &msg));
+            return 1;
+        }
+        if (!do_check || !rl.is_empty()) && !matches!(digest_length, 224 | 256 | 384 | 512) {
+            let mut m1 = Vec::from(&b"invalid length: "[..]);
+            m1.extend_from_slice(&quote_locale(rl, locale));
+            emit_stderr(sys, &format_error(program_name, None, &m1));
+            let mut m2 = Vec::from(&b"digest length for "[..]);
+            m2.extend_from_slice(&quote_locale(tag_name(alg), locale));
+            m2.extend_from_slice(b" must be 224, 256, 384, or 512");
+            emit_stderr(sys, &format_error(program_name, None, &m2));
+            return 1;
+        }
+    } else if is_cksum || alg == DigestAlg::Blake2b {
+        if digest_length > 512 {
+            let rl = raw_len.as_deref().unwrap_or(b"");
+            let mut m1 = Vec::from(&b"invalid length: "[..]);
+            m1.extend_from_slice(&quote_locale(rl, locale));
+            emit_stderr(sys, &format_error(program_name, None, &m1));
+            let mut m2 = Vec::from(&b"maximum digest length for "[..]);
+            m2.extend_from_slice(&quote_locale(tag_name(alg), locale));
+            m2.extend_from_slice(b" is 512 bits");
+            emit_stderr(sys, &format_error(program_name, None, &m2));
+            return 1;
+        }
+        if digest_length % 8 != 0 {
+            let rl = raw_len.as_deref().unwrap_or(b"");
+            let mut m1 = Vec::from(&b"invalid length: "[..]);
+            m1.extend_from_slice(&quote_locale(rl, locale));
+            emit_stderr(sys, &format_error(program_name, None, &m1));
+            emit_stderr(
+                sys,
+                &format_error(program_name, None, b"length is not a multiple of 8"),
+            );
+            return 1;
+        }
+    }
+
+    if is_cksum
+        && do_check
+        && alg_explicit
+        && matches!(alg, DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b)
+    {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"--check is not supported with --algorithm={bsd,sysv,crc,crc32b}",
+            ),
+        );
+        return 1;
     }
 
     if do_base64 && do_raw {
@@ -483,76 +888,109 @@ pub(crate) fn run_checksum_applet(
         emit_stderr(sys, &out);
         return 1;
     }
-
-    if let Some(bits) = len_bits {
-        match alg {
-            DigestAlg::Sha2 | DigestAlg::Sha3 => {
-                if !matches!(bits, 224 | 256 | 384 | 512) {
-                    if let Some(rl) = &raw_len {
-                        let mut m1 = Vec::from(&b"invalid length: "[..]);
-                        m1.extend_from_slice(&quote_locale(rl, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &m1));
-                    }
-                    let mut m2 = Vec::from(&b"digest length for "[..]);
-                    m2.extend_from_slice(&quote_locale(tag_name(alg), locale));
-                    m2.extend_from_slice(b" must be 224, 256, 384, or 512");
-                    emit_stderr(sys, &format_error(program_name, None, &m2));
-                    return 1;
-                }
-            }
-            DigestAlg::Blake2b => {
-                if bits == 0 || bits > 512 || bits % 8 != 0 {
-                    if let Some(rl) = &raw_len {
-                        let mut m1 = Vec::from(&b"invalid length: "[..]);
-                        m1.extend_from_slice(&quote_locale(rl, locale));
-                        emit_stderr(sys, &format_error(program_name, None, &m1));
-                    }
-                    if bits > 512 {
-                        let mut m2 = Vec::from(&b"maximum digest length for "[..]);
-                        m2.extend_from_slice(&quote_locale(b"BLAKE2b", locale));
-                        m2.extend_from_slice(b" is 512 bits");
-                        emit_stderr(sys, &format_error(program_name, None, &m2));
-                    } else {
-                        emit_stderr(
-                            sys,
-                            &format_error(program_name, None, b"invalid length: must be a multiple of 8"),
-                        );
-                    }
-                    return 1;
-                }
-            }
-            _ => {
-                emit_stderr(
-                    sys,
-                    &format_error(
-                        program_name,
-                        None,
-                        b"--length is only supported with --algorithm blake2b, sha2, or sha3",
-                    ),
-                );
-                return 1;
-            }
-        }
-    } else if matches!(alg, DigestAlg::Sha2 | DigestAlg::Sha3) {
-        let mut msg = Vec::from(&b"--algorithm="[..]);
-        msg.extend_from_slice(if alg == DigestAlg::Sha2 { b"sha2" } else { b"sha3" });
-        msg.extend_from_slice(b" requires specifying --length 224, 256, 384, or 512");
-        emit_stderr(sys, &format_error(program_name, None, &msg));
+    if delim != b'\n' && do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --zero option is not supported when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if prefix_tag == Some(true) && do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --tag option is meaningless when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if binary_opt.is_some() && do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --binary and --text options are meaningless when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if ignore_missing && !do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --ignore-missing option is meaningful only when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if status_only && !do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --status option is meaningful only when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if warn && !do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --warn option is meaningful only when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if quiet && !do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --quiet option is meaningful only when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+    if strict && !do_check {
+        let mut out = format_error(
+            program_name,
+            None,
+            b"the --strict option is meaningful only when verifying checksums",
+        );
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
         return 1;
     }
 
-    let _ = (alg_explicit, ignore_missing, quiet, status_only, strict, warn);
-    let eff_bits = len_bits.unwrap_or_else(|| match alg {
-        DigestAlg::Bsd | DigestAlg::Sysv => 16,
-        DigestAlg::Crc | DigestAlg::Crc32b => 32,
-        DigestAlg::Md5 => 128,
-        DigestAlg::Sha1 => 160,
-        DigestAlg::Sha224 => 224,
-        DigestAlg::Sha256 | DigestAlg::Sm3 => 256,
-        DigestAlg::Sha384 => 384,
-        DigestAlg::Sha512 | DigestAlg::Blake2b => 512,
-        DigestAlg::Sha2 | DigestAlg::Sha3 => unreachable!(),
-    });
+    let raw_prefix_tag = prefix_tag.unwrap_or(is_cksum);
+    if raw_prefix_tag && binary_opt == Some(false) {
+        let msg = if is_cksum {
+            b"--text mode is only supported with --untagged".as_slice()
+        } else {
+            b"--tag does not support --text mode".as_slice()
+        };
+        let mut out = format_error(program_name, None, msg);
+        append_try_help(&mut out, program_name);
+        emit_stderr(sys, &out);
+        return 1;
+    }
+
+    let eff_bits = if digest_length > 0 {
+        digest_length
+    } else if !is_cksum && alg == DigestAlg::Blake2b {
+        512
+    } else if alg == DigestAlg::Blake2b {
+        512
+    } else {
+        algorithm_bits(alg)
+    };
 
     let use_tag = prefix_tag.unwrap_or(
         is_cksum
@@ -561,6 +999,11 @@ pub(crate) fn run_checksum_applet(
                 DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b
             ),
     );
+    let binary_mode = if use_tag {
+        true
+    } else {
+        binary_opt.unwrap_or(false)
+    };
 
     let files: Vec<&[u8]> = if parsed.operands.is_empty() {
         alloc::vec![b"-".as_slice()]
@@ -571,69 +1014,156 @@ pub(crate) fn run_checksum_applet(
     if do_check {
         let mut ok = true;
         for &f in &files {
-            let label = if f == b"-" { b"standard input".as_slice() } else { f };
+            let is_stdin_checkfile = f == b"-";
+            let label = if is_stdin_checkfile { b"standard input".as_slice() } else { f };
             let data = match read_input_or_stdin(f, sys) {
                 Ok(d) => d,
                 Err(errno) => {
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &quote_shell_escape(f, locale)));
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, Some(errno), &quote_shell_escape_colon(f, locale)),
+                    );
                     ok = false;
                     continue;
                 }
             };
-            let mut valid_lines = 0usize;
-            for line in data.split(|&b| b == b'\n') {
-                if let Some(parsed_line) = parse_checksum_line(line, None) {
-                    let (check_alg, check_bits) = if let Some(aname) = &parsed_line.alg {
-                        if let Some(ab) = parse_tag_alg(aname, parsed_line.len_bits) {
-                            ab
-                        } else {
-                            continue;
+            let mut st = CheckLineState {
+                is_cksum,
+                alg,
+                alg_explicit,
+                fixed_len_bits: eff_bits,
+                bsd_reversed: None,
+            };
+            let mut n_misformatted: u64 = 0;
+            let mut n_mismatched: u64 = 0;
+            let mut n_open_or_read: u64 = 0;
+            let mut properly_formatted = false;
+            let mut matched_checksums = false;
+            let mut line_no: u64 = 0;
+
+            let mut lines_iter: Vec<&[u8]> = data.split(|&b| b == b'\n').collect();
+            if data.ends_with(b"\n") {
+                lines_iter.pop();
+            }
+
+            for raw_line in lines_iter {
+                line_no += 1;
+                if raw_line.first() == Some(&b'#') {
+                    continue;
+                }
+                let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+                if line.is_empty() {
+                    continue;
+                }
+
+                let parsed_opt = split_3_check_line(line, &mut st);
+                let parsed_line = match parsed_opt {
+                    Some(p) if !(is_stdin_checkfile && p.filename == b"-") => p,
+                    _ => {
+                        n_misformatted += 1;
+                        if warn {
+                            let mut msg = quote_shell_escape_colon(label, locale);
+                            msg.extend_from_slice(format!(": {line_no}: improperly formatted ").as_bytes());
+                            msg.extend_from_slice(tag_name(st.alg));
+                            msg.extend_from_slice(b" checksum line");
+                            emit_stderr(sys, &format_error(program_name, None, &msg));
                         }
-                    } else {
-                        (alg, parsed_line.digest.len() * 8)
-                    };
-                    if check_alg == DigestAlg::Blake2b && (check_bits == 0 || check_bits > 512 || check_bits % 8 != 0) {
                         continue;
                     }
-                    valid_lines += 1;
-                    match read_input_or_stdin(&parsed_line.filename, sys) {
-                        Ok(target) => {
-                            let got = compute_digest(check_alg, check_bits, &target);
-                            if got != parsed_line.digest {
-                                ok = false;
-                                if !status_only {
-                                    let mut msg = parsed_line.filename.clone();
-                                    msg.extend_from_slice(b": FAILED\n");
-                                    let _ = write_stdout_checked(sys, program_name, &msg, 1);
-                                }
-                            } else if !quiet && !status_only {
-                                let mut msg = parsed_line.filename.clone();
-                                msg.extend_from_slice(b": OK\n");
-                                let _ = write_stdout_checked(sys, program_name, &msg, 1);
+                };
+
+                properly_formatted = true;
+                match read_input_or_stdin(&parsed_line.filename, sys) {
+                    Ok(target) => {
+                        let got = compute_digest(parsed_line.alg, parsed_line.bits, &target);
+                        let is_b64 = is_cksum
+                            && parsed_line.digest_raw.len() == base64_length(parsed_line.bits >> 3);
+                        let matched = if is_b64 {
+                            encode_base64_std(&got) == parsed_line.digest_raw
+                        } else if let Some(h) = decode_hex(&parsed_line.digest_raw) {
+                            h == got
+                        } else {
+                            false
+                        };
+                        if matched {
+                            matched_checksums = true;
+                        } else {
+                            n_mismatched += 1;
+                        }
+                        if !status_only && (!matched || !quiet) {
+                            let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
+                            msg.extend_from_slice(if matched { b": OK\n" } else { b": FAILED\n" });
+                            if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                return code;
                             }
                         }
-                        Err(errno) => {
-                            if !ignore_missing {
-                                ok = false;
-                                if !status_only {
-                                    emit_stderr(
-                                        sys,
-                                        &format_error(
-                                            program_name,
-                                            Some(errno),
-                                            &quote_shell_escape(&parsed_line.filename, locale),
-                                        ),
-                                    );
-                                }
+                    }
+                    Err(errno) => {
+                        if ignore_missing && errno == 2 {
+                            continue;
+                        }
+                        n_open_or_read += 1;
+                        emit_stderr(
+                            sys,
+                            &format_error(
+                                program_name,
+                                Some(errno),
+                                &quote_shell_escape_colon(&parsed_line.filename, locale),
+                            ),
+                        );
+                        if !status_only {
+                            let mut msg = quote_shell_escape_colon(&parsed_line.filename, locale);
+                            msg.extend_from_slice(b": FAILED open or read\n");
+                            if let Err(code) = write_stdout_checked(sys, program_name, &msg, 1) {
+                                return code;
                             }
                         }
                     }
                 }
             }
-            if valid_lines == 0 {
-                let mut msg = quote_shell_escape(label, locale);
+
+            if !properly_formatted {
+                let mut msg = quote_shell_escape_colon(label, locale);
                 msg.extend_from_slice(b": no properly formatted checksum lines found");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
+            } else if !status_only {
+                if n_misformatted != 0 {
+                    let msg = if n_misformatted == 1 {
+                        b"WARNING: 1 line is improperly formatted".to_vec()
+                    } else {
+                        format!("WARNING: {n_misformatted} lines are improperly formatted").into_bytes()
+                    };
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                }
+                if n_open_or_read != 0 {
+                    let msg = if n_open_or_read == 1 {
+                        b"WARNING: 1 listed file could not be read".to_vec()
+                    } else {
+                        format!("WARNING: {n_open_or_read} listed files could not be read").into_bytes()
+                    };
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                }
+                if n_mismatched != 0 {
+                    let msg = if n_mismatched == 1 {
+                        b"WARNING: 1 computed checksum did NOT match".to_vec()
+                    } else {
+                        format!("WARNING: {n_mismatched} computed checksums did NOT match").into_bytes()
+                    };
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                }
+                if ignore_missing && !matched_checksums {
+                    let mut msg = quote_shell_escape_colon(label, locale);
+                    msg.extend_from_slice(b": no file was verified");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                }
+            }
+
+            let file_ok = properly_formatted
+                && matched_checksums
+                && n_mismatched == 0
+                && n_open_or_read == 0
+                && (!strict || n_misformatted == 0);
+            if !file_ok {
                 ok = false;
             }
         }
@@ -656,7 +1186,7 @@ pub(crate) fn run_checksum_applet(
             Err(errno) => {
                 emit_stderr(
                     sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape(f, locale)),
+                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(f, locale)),
                 );
                 ok = false;
                 continue;
@@ -669,7 +1199,6 @@ pub(crate) fn run_checksum_applet(
         }
         if matches!(alg, DigestAlg::Bsd | DigestAlg::Sysv | DigestAlg::Crc | DigestAlg::Crc32b)
             && !use_tag
-            && !do_base64
         {
             match alg {
                 DigestAlg::Bsd => {
@@ -702,18 +1231,17 @@ pub(crate) fn run_checksum_applet(
 
         let digest_bytes = compute_digest(alg, eff_bits, &data);
         let escape = delim == b'\n' && needs_filename_escape(f);
-        if escape && !use_tag {
+        if escape {
             out.push(b'\\');
         }
         if use_tag {
-            if escape {
-                out.push(b'\\');
-            }
-            out.extend_from_slice(tag_name(alg));
-            if (alg == DigestAlg::Blake2b && eff_bits < 512)
-                || matches!(alg, DigestAlg::Sha2 | DigestAlg::Sha3)
-            {
-                out.extend_from_slice(format!("-{eff_bits}").as_bytes());
+            if alg == DigestAlg::Sha2 {
+                out.extend_from_slice(format!("SHA{eff_bits}").as_bytes());
+            } else {
+                out.extend_from_slice(tag_name(alg));
+                if (alg == DigestAlg::Blake2b && eff_bits < 512) || alg == DigestAlg::Sha3 {
+                    out.extend_from_slice(format!("-{eff_bits}").as_bytes());
+                }
             }
             out.extend_from_slice(b" (");
             if escape {
