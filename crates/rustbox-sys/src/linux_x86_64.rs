@@ -12,14 +12,15 @@ use std::os::unix::ffi::OsStrExt;
 use crate::{
     DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
     DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FiemapExtent, FileKind,
-    FileStat, FloppyParam, IfaceInfo, NetlinkRoute, SchedUclampAttr, SockAddrIn4, SockAddrIn6,
-    StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileStat, FloppyParam, IfaceInfo, InotifyEvent, NetlinkRoute, SchedUclampAttr, SockAddrIn4,
+    SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
 const SYS_CLOSE: usize = 3;
 const SYS_FSTAT: usize = 5;
+const SYS_POLL: usize = 7;
 const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
@@ -77,6 +78,8 @@ const SYS_PIVOT_ROOT: usize = 155;
 const SYS_PRCTL: usize = 157;
 const SYS_CHROOT: usize = 161;
 const SYS_UMASK: usize = 95;
+const SYS_GETRLIMIT: usize = 97;
+const RLIMIT_NOFILE: usize = 7;
 const SYS_SYSLOG: usize = 103;
 const SYS_SYNC: usize = 162;
 const SYS_MOUNT: usize = 165;
@@ -116,6 +119,8 @@ const SYS_SYMLINKAT: usize = 266;
 const SYS_READLINKAT: usize = 267;
 const SYS_FCHMODAT: usize = 268;
 const SYS_FACCESSAT: usize = 269;
+const SYS_INOTIFY_ADD_WATCH: usize = 254;
+const SYS_INOTIFY_RM_WATCH: usize = 255;
 const SYS_PPOLL: usize = 271;
 const SYS_UNSHARE: usize = 272;
 const SYS_UTIMENSAT: usize = 280;
@@ -124,6 +129,9 @@ const SYS_TIMERFD_SETTIME: usize = 286;
 const SYS_ACCEPT4: usize = 288;
 const SYS_EPOLL_CREATE1: usize = 291;
 const SYS_PIPE2: usize = 293;
+const SYS_INOTIFY_INIT1: usize = 294;
+const IN_NONBLOCK: usize = 0o4000;
+const IN_CLOEXEC: usize = 0o2000000;
 const SYS_SYNCFS: usize = 306;
 const SYS_SCHED_SETATTR: usize = 314;
 const SYS_SCHED_GETATTR: usize = 315;
@@ -197,7 +205,14 @@ const PR_SET_DUMPABLE: usize = 4;
 const CLOCK_MONOTONIC: usize = 1;
 const POLLIN: i16 = 1;
 const POLLOUT: i16 = 4;
+const POLLERR: i16 = 8;
+const POLLHUP: i16 = 16;
+const POLLNVAL: i16 = 32;
 const S_IFIFO: u32 = 0o010000;
+
+const EAGAIN: i32 = 11;
+const EEXIST: i32 = 17;
+const SIGCHLD: usize = 17;
 const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
 const EINTR: i32 = 4;
@@ -2615,6 +2630,293 @@ impl Sys for LinuxX86_64Sys {
                 data.len(),
             )
         })
+    }
+
+    fn get_nofile_cur(&self) -> u64 {
+        let mut rlim = [1024u64; 2];
+        if cvt(unsafe {
+            syscall2(SYS_GETRLIMIT, RLIMIT_NOFILE, rlim.as_mut_ptr() as usize)
+        })
+        .is_ok()
+        {
+            rlim[0]
+        } else {
+            1024
+        }
+    }
+
+    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
+        let mut off = 0usize;
+        while off < buf.len() {
+            match cvt(unsafe {
+                syscall3(
+                    SYS_GETRANDOM,
+                    buf[off..].as_mut_ptr() as usize,
+                    buf.len() - off,
+                    0,
+                )
+            }) {
+                Ok(n) if n > 0 => off += n,
+                Ok(_) => break,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn reset_sigchld_default(&mut self) {
+        set_signal_disposition(SIGCHLD, 0);
+    }
+
+    fn create_sort_temp_file(&mut self, dir: &[u8]) -> Result<(i32, Vec<u8>), i32> {
+        let mut seed_buf = [0u8; 8];
+        if self.get_random_bytes(&mut seed_buf).is_err() {
+            let pid = self.getpid() as u64;
+            let (sec, nsec) = self.clock_gettime_id(CLOCK_MONOTONIC as i32).unwrap_or((1, 1));
+            let mix = pid ^ (sec as u64).rotate_left(17) ^ (nsec as u64);
+            seed_buf = mix.to_ne_bytes();
+        }
+        let mut state = u64::from_ne_bytes(seed_buf) | 1;
+        let slash = if dir.ends_with(b"/") { &b""[..] } else { &b"/"[..] };
+        const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        for attempt in 0..128usize {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let mut x = state.wrapping_add(attempt as u64);
+            let mut path = Vec::with_capacity(dir.len() + slash.len() + 11);
+            path.extend_from_slice(dir);
+            path.extend_from_slice(slash);
+            path.extend_from_slice(b"sort");
+            for _ in 0..6 {
+                path.push(ALPHABET[(x % 62) as usize]);
+                x /= 62;
+            }
+            let c_path = to_c_path(&path)?;
+            let res = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    c_path.as_ptr() as usize,
+                    O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+                    0o600,
+                )
+            });
+            match res {
+                Ok(fd) => return Ok((fd as i32, path)),
+                Err(EEXIST) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(EEXIST)
+    }
+
+    fn spawn_sort_compressor(
+        &mut self,
+        prog: &[u8],
+        temp_fd: i32,
+        decompress: bool,
+    ) -> Result<(i32, i32), i32> {
+        self.reset_sigchld_default();
+        if decompress {
+            let _ = self.lseek_set(temp_fd, 0);
+        }
+        let mut data_fds = [0i32; 2];
+        cvt(unsafe { syscall2(SYS_PIPE2, data_fds.as_mut_ptr() as usize, O_CLOEXEC) })?;
+        let mut err_fds = [0i32; 2];
+        if let Err(e) = cvt(unsafe { syscall2(SYS_PIPE2, err_fds.as_mut_ptr() as usize, O_CLOEXEC) }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, data_fds[0] as isize as usize) };
+            let _ = unsafe { syscall1(SYS_CLOSE, data_fds[1] as isize as usize) };
+            return Err(e);
+        }
+        let pid_res = cvt(unsafe { syscall0(SYS_FORK) });
+        let pid = match pid_res {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, data_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, data_fds[1] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, err_fds[0] as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, err_fds[1] as isize as usize) };
+                return Err(e);
+            }
+        };
+        if pid == 0 {
+            set_signal_disposition(SIGPIPE, 0);
+            set_signal_disposition(SIGCHLD, 0);
+            let _ = unsafe { syscall1(SYS_CLOSE, err_fds[0] as isize as usize) };
+            if decompress {
+                let _ = unsafe { syscall1(SYS_CLOSE, data_fds[0] as isize as usize) };
+                let _ = unsafe { syscall2(SYS_DUP2, temp_fd as isize as usize, 0) };
+                if temp_fd != 0 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, temp_fd as isize as usize) };
+                }
+                let _ = unsafe { syscall2(SYS_DUP2, data_fds[1] as isize as usize, 1) };
+                if data_fds[1] != 1 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, data_fds[1] as isize as usize) };
+                }
+                let err = self.execvp(prog, &[prog, b"-d"]);
+                let _ = write_all_fd(err_fds[1], &err.to_ne_bytes());
+            } else {
+                let _ = unsafe { syscall1(SYS_CLOSE, data_fds[1] as isize as usize) };
+                let _ = unsafe { syscall2(SYS_DUP2, data_fds[0] as isize as usize, 0) };
+                if data_fds[0] != 0 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, data_fds[0] as isize as usize) };
+                }
+                let _ = unsafe { syscall2(SYS_DUP2, temp_fd as isize as usize, 1) };
+                if temp_fd != 1 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, temp_fd as isize as usize) };
+                }
+                let err = self.execvp(prog, &[prog]);
+                let _ = write_all_fd(err_fds[1], &err.to_ne_bytes());
+            }
+            let _ = unsafe { syscall1(SYS_CLOSE, err_fds[1] as isize as usize) };
+            unsafe { syscall1(SYS_EXIT_GROUP, 127) };
+            loop {}
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, err_fds[1] as isize as usize) };
+        let parent_fd = if decompress {
+            let _ = unsafe { syscall1(SYS_CLOSE, data_fds[1] as isize as usize) };
+            data_fds[0]
+        } else {
+            let _ = unsafe { syscall1(SYS_CLOSE, data_fds[0] as isize as usize) };
+            data_fds[1]
+        };
+        let mut ebuf = [0u8; 4];
+        let en = read_from_fd(err_fds[0], &mut ebuf).unwrap_or(0);
+        let _ = unsafe { syscall1(SYS_CLOSE, err_fds[0] as isize as usize) };
+        if en == 4 {
+            let errno = i32::from_ne_bytes(ebuf);
+            let _ = unsafe { syscall1(SYS_CLOSE, parent_fd as isize as usize) };
+            let _ = self.wait_filter_child(pid);
+            return Err(errno);
+        }
+        Ok((parent_fd, pid))
+    }
+
+    fn inotify_init(&mut self) -> Result<i32, i32> {
+        cvt(unsafe { syscall1(SYS_INOTIFY_INIT1, IN_NONBLOCK | IN_CLOEXEC) }).map(|fd| fd as i32)
+    }
+
+    fn inotify_add_watch(&mut self, fd: i32, path: &[u8], mask: u32) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_INOTIFY_ADD_WATCH,
+                fd as isize as usize,
+                c_path.as_ptr() as usize,
+                mask as usize,
+            )
+        })
+        .map(|wd| wd as i32)
+    }
+
+    fn inotify_rm_watch(&mut self, fd: i32, wd: i32) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall2(
+                SYS_INOTIFY_RM_WATCH,
+                fd as isize as usize,
+                wd as isize as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn inotify_read_events(&mut self, fd: i32) -> Result<Vec<InotifyEvent>, i32> {
+        let mut raw = [0u8; 4096];
+        let mut out = Vec::new();
+        loop {
+            match read_from_fd(fd, &mut raw) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let mut off = 0usize;
+                    while off + 16 <= n {
+                        let wd = i32::from_ne_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3]]);
+                        let mask = u32::from_ne_bytes([raw[off + 4], raw[off + 5], raw[off + 6], raw[off + 7]]);
+                        let cookie = u32::from_ne_bytes([raw[off + 8], raw[off + 9], raw[off + 10], raw[off + 11]]);
+                        let len = u32::from_ne_bytes([raw[off + 12], raw[off + 13], raw[off + 14], raw[off + 15]]) as usize;
+                        off += 16;
+                        let name_end = (off + len).min(n);
+                        let raw_name = &raw[off..name_end];
+                        let nul_pos = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+                        out.push(InotifyEvent {
+                            wd,
+                            mask,
+                            cookie,
+                            name: raw_name[..nul_pos].to_vec(),
+                        });
+                        off = name_end;
+                    }
+                    if !out.is_empty() {
+                        break;
+                    }
+                }
+                Err(e) if e == EAGAIN => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(out)
+    }
+
+    fn poll_tail(
+        &mut self,
+        inotify_fd: Option<i32>,
+        monitor_stdout: bool,
+        timeout_ms: i32,
+    ) -> Result<(bool, bool), i32> {
+        let mut pfds = [
+            RawPollFd { fd: -1, events: 0, revents: 0 },
+            RawPollFd { fd: -1, events: 0, revents: 0 },
+        ];
+        let mut nfds = 0usize;
+        let mut ino_idx = None;
+        let mut out_idx = None;
+        if let Some(fd) = inotify_fd {
+            ino_idx = Some(nfds);
+            pfds[nfds] = RawPollFd { fd, events: POLLIN, revents: 0 };
+            nfds += 1;
+        }
+        if monitor_stdout {
+            out_idx = Some(nfds);
+            pfds[nfds] = RawPollFd { fd: 1, events: 0, revents: 0 };
+            nfds += 1;
+        }
+        if nfds == 0 {
+            return Ok((false, false));
+        }
+        loop {
+            match cvt(unsafe {
+                syscall3(
+                    SYS_POLL,
+                    pfds.as_mut_ptr() as usize,
+                    nfds,
+                    timeout_ms as isize as usize,
+                )
+            }) {
+                Ok(_) => break,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let fd_ready = ino_idx.is_some_and(|i| (pfds[i].revents & POLLIN) != 0);
+        let stdout_broken =
+            out_idx.is_some_and(|i| (pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0);
+        Ok((fd_ready, stdout_broken))
+    }
+
+    fn open_tail_read(&mut self, path: &[u8], nonblocking: bool) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let flags = O_RDONLY | O_CLOEXEC | if nonblocking { O_NONBLOCK } else { 0 };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                flags,
+                0,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
     }
 
     fn chown_path(

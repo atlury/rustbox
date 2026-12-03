@@ -903,6 +903,59 @@ pub trait Sys {
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
         self.write_fd(fd, data).map(|()| data.len())
     }
+
+    fn get_nofile_cur(&self) -> u64 {
+        1024
+    }
+
+    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
+        let _ = buf;
+        Err(38)
+    }
+
+    fn reset_sigchld_default(&mut self) {}
+
+    fn create_sort_temp_file(&mut self, _dir: &[u8]) -> Result<(i32, Vec<u8>), i32> {
+        Err(38)
+    }
+
+    fn spawn_sort_compressor(
+        &mut self,
+        _prog: &[u8],
+        _temp_fd: i32,
+        _decompress: bool,
+    ) -> Result<(i32, i32), i32> {
+        Err(38)
+    }
+
+    fn inotify_init(&mut self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn inotify_add_watch(&mut self, _fd: i32, _path: &[u8], _mask: u32) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn inotify_rm_watch(&mut self, _fd: i32, _wd: i32) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn inotify_read_events(&mut self, _fd: i32) -> Result<Vec<InotifyEvent>, i32> {
+        Err(38)
+    }
+
+    fn poll_tail(
+        &mut self,
+        _inotify_fd: Option<i32>,
+        _monitor_stdout: bool,
+        _timeout_ms: i32,
+    ) -> Result<(bool, bool), i32> {
+        Ok((false, false))
+    }
+
+    fn open_tail_read(&mut self, path: &[u8], _nonblocking: bool) -> Result<i32, i32> {
+        self.open_file_read(path)
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -923,6 +976,28 @@ pub const DD_O_SYNC: u32 = 1 << 8;
 pub const DD_O_CREAT: u32 = 1 << 9;
 pub const DD_O_EXCL: u32 = 1 << 10;
 pub const DD_O_TRUNC: u32 = 1 << 11;
+
+pub const IN_ACCESS: u32 = 0x0000_0001;
+pub const IN_MODIFY: u32 = 0x0000_0002;
+pub const IN_ATTRIB: u32 = 0x0000_0004;
+pub const IN_CLOSE_WRITE: u32 = 0x0000_0008;
+pub const IN_MOVED_FROM: u32 = 0x0000_0040;
+pub const IN_MOVED_TO: u32 = 0x0000_0080;
+pub const IN_CREATE: u32 = 0x0000_0100;
+pub const IN_DELETE: u32 = 0x0000_0200;
+pub const IN_DELETE_SELF: u32 = 0x0000_0400;
+pub const IN_MOVE_SELF: u32 = 0x0000_0800;
+pub const IN_UNMOUNT: u32 = 0x0000_2000;
+pub const IN_Q_OVERFLOW: u32 = 0x0000_4000;
+pub const IN_IGNORED: u32 = 0x0000_8000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InotifyEvent {
+    pub wd: i32,
+    pub mask: u32,
+    pub cookie: u32,
+    pub name: Vec<u8>,
+}
 
 pub struct AlignedBuf {
     raw: Vec<u8>,

@@ -612,9 +612,20 @@ fn locale_numeric_raw(sys: &dyn Sys) -> Option<Vec<u8>> {
 
 pub fn locale_decimal_point(sys: &dyn Sys) -> u8 {
     match locale_numeric_raw(sys) {
-        Some(v) if v.starts_with(b"fr_") || v.starts_with(b"tr_") => b',',
+        Some(v) if v.starts_with(b"fr_") || v.starts_with(b"tr_") || v.starts_with(b"sv_") => b',',
         _ => b'.',
     }
+}
+
+pub fn locale_thousands_sep_ignored(sys: &dyn Sys) -> bool {
+    let Some(raw) = locale_numeric_raw(sys) else {
+        return false;
+    };
+    if !(raw.starts_with(b"fr_") || raw.starts_with(b"sv_")) {
+        return false;
+    }
+    raw.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
+        || raw.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
 }
 
 pub fn locale_thousands_sep(sys: &dyn Sys) -> Option<u8> {
@@ -625,7 +636,7 @@ pub fn locale_thousands_sep(sys: &dyn Sys) -> Option<u8> {
     if raw.starts_with(b"tr_") {
         return Some(b'.');
     }
-    if raw.starts_with(b"fr_") {
+    if raw.starts_with(b"fr_") || raw.starts_with(b"sv_") {
         // Multi-byte UTF-8 NBSP separator is ignored by GNU sort (thousands_sep = NON_CHAR).
         if raw.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
             || raw.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
