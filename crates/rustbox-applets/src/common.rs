@@ -296,7 +296,6 @@ pub fn canonicalize_path(
     let mut queue: Vec<u8> = fname.to_vec();
     let mut pos = 0usize;
     let mut num_links = 0usize;
-    let mut missing_prefix = false;
 
     while pos < queue.len() {
         while pos < queue.len() && queue[pos] == b'/' {
@@ -328,9 +327,6 @@ pub fn canonicalize_path(
         }
 
         push_path_component(&mut rname, comp);
-        if missing_prefix {
-            continue;
-        }
 
         if nolinks {
             if mode == CanMode::Missing {
@@ -344,9 +340,7 @@ pub fn canonicalize_path(
                 }
             } else if !has_more {
                 if let Err(e) = sys.lstat_kind(&rname) {
-                    if e == 2 && mode == CanMode::AllButLast {
-                        missing_prefix = true;
-                    } else {
+                    if !(e == 2 && mode == CanMode::AllButLast) {
                         return Err(e);
                     }
                 }
@@ -358,10 +352,20 @@ pub fn canonicalize_path(
             Ok(FileKind::Symlink) => {
                 num_links += 1;
                 if num_links > 40 {
+                    if mode == CanMode::Missing {
+                        continue;
+                    }
                     return Err(40);
                 }
-                let target = sys.readlink(&rname)?;
+                let target = match sys.readlink(&rname) {
+                    Ok(t) => t,
+                    Err(_) if mode == CanMode::Missing => continue,
+                    Err(e) => return Err(e),
+                };
                 if target.is_empty() {
+                    if mode == CanMode::Missing {
+                        continue;
+                    }
                     return Err(2);
                 }
                 if target[0] == b'/' {
@@ -376,25 +380,17 @@ pub fn canonicalize_path(
             }
             Ok(FileKind::Dir) => {}
             Ok(FileKind::Other) => {
-                if req_dir || has_more {
+                if mode != CanMode::Missing && req_dir {
                     return Err(20);
                 }
             }
             Err(e) => {
-                if e != 2 {
+                if mode == CanMode::Missing {
+                    // CAN_MISSING ignores ENOENT/ENOTDIR/etc. and continues normalizing
+                } else if mode == CanMode::AllButLast && e == 2 && !has_more {
+                    // CAN_ALL_BUT_LAST tolerates a missing final component
+                } else {
                     return Err(e);
-                }
-                match mode {
-                    CanMode::Existing => return Err(2),
-                    CanMode::AllButLast => {
-                        if req_dir || has_more {
-                            return Err(2);
-                        }
-                        missing_prefix = true;
-                    }
-                    CanMode::Missing => {
-                        missing_prefix = true;
-                    }
                 }
             }
         }

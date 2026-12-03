@@ -11,12 +11,16 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::passwd::{lookup_group_by_gid, lookup_passwd_by_uid};
-use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
+use rustbox_core::quote::{
+    QuotingStyle, quote_locale, quote_shell_escape_always, quote_with_style,
+};
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
 use rustbox_core::wc_core::stat_perm_bits;
 use rustbox_sys::{FileStat, StatFsInfo, Sys};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
+};
 
 const CACHED_VAL: i32 = 256;
 const PRINTF_VAL: i32 = 257;
@@ -217,11 +221,19 @@ fn fstype_name(f_type: u64) -> &'static [u8] {
     }
 }
 
-fn unescape_printf(fmt: &[u8]) -> Vec<u8> {
+fn unescape_printf(fmt: &[u8], program_name: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
     let mut out = Vec::with_capacity(fmt.len());
     let mut i = 0usize;
     while i < fmt.len() {
-        if fmt[i] == b'\\' && i + 1 < fmt.len() {
+        if fmt[i] == b'\\' {
+            if i + 1 >= fmt.len() {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, None, b"warning: backslash at end of format"),
+                );
+                out.push(b'\\');
+                break;
+            }
             i += 1;
             match fmt[i] {
                 b'a' => out.push(0x07),
@@ -250,7 +262,11 @@ fn unescape_printf(fmt: &[u8]) -> Vec<u8> {
                     if cnt > 0 {
                         out.push(v);
                     } else {
-                        out.extend_from_slice(b"\\x");
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, None, b"warning: unrecognized escape '\\x'"),
+                        );
+                        out.push(b'x');
                     }
                 }
                 b'0'..=b'7' => {
@@ -264,7 +280,10 @@ fn unescape_printf(fmt: &[u8]) -> Vec<u8> {
                     out.push(v);
                 }
                 other => {
-                    out.push(b'\\');
+                    let mut msg = Vec::from(b"warning: unrecognized escape '\\");
+                    msg.push(other);
+                    msg.push(b'\'');
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
                     out.push(other);
                 }
             }
@@ -274,6 +293,30 @@ fn unescape_printf(fmt: &[u8]) -> Vec<u8> {
         i += 1;
     }
     out
+}
+
+struct LazyQuoter<'a> {
+    program_name: &'a [u8],
+    locale: LocaleKind,
+    sys: &'a mut dyn Sys,
+    cached: Option<Option<QuotingStyle>>,
+}
+
+impl<'a> LazyQuoter<'a> {
+    fn quote(&mut self, s: &[u8]) -> Vec<u8> {
+        let style = match self.cached {
+            Some(st) => st,
+            None => {
+                let st = resolve_quoting_style(self.program_name, self.locale, self.sys, false, true);
+                self.cached = Some(st);
+                st
+            }
+        };
+        match style {
+            Some(qs) => quote_with_style(s, qs, self.locale),
+            None => s.to_vec(),
+        }
+    }
 }
 
 fn apply_field_padding(val: &[u8], width: usize, left_align: bool, zero_pad: bool) -> Vec<u8> {
@@ -381,8 +424,8 @@ fn format_file_spec(
     link_target: Option<&[u8]>,
     passwd_db: &[u8],
     group_db: &[u8],
-    locale: LocaleKind,
-) -> Vec<u8> {
+    quoter: &mut LazyQuoter<'_>,
+) -> Result<Vec<u8>, (Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < fmt.len() {
@@ -391,11 +434,7 @@ fn format_file_spec(
             i += 1;
             continue;
         }
-        if i + 1 < fmt.len() && fmt[i + 1] == b'%' {
-            out.push(b'%');
-            i += 2;
-            continue;
-        }
+        let dir_start = i;
         i += 1;
         let mut left_align = false;
         let mut zero_pad = false;
@@ -434,18 +473,32 @@ fn format_file_spec(
                 precision = Some(9);
             }
         }
-        if i < fmt.len() && fmt[i] == b'Q' {
+        let prefix_len = i - dir_start;
+        if i >= fmt.len() || fmt[i] == b'%' {
+            if prefix_len > 1 {
+                let bad = if i < fmt.len() {
+                    &fmt[dir_start..=i]
+                } else {
+                    &fmt[dir_start..]
+                };
+                return Err((out, bad.to_vec()));
+            }
+            out.push(b'%');
+            if i < fmt.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if fmt[i] == b'Q' && fmt.get(i + 1) == Some(&b'n') {
             quoted_mod = true;
             i += 1;
         }
         let mut mod_hl: Option<u8> = None;
-        if i < fmt.len() && (fmt[i] == b'H' || fmt[i] == b'L') {
+        if (fmt[i] == b'H' || fmt[i] == b'L')
+            && fmt.get(i + 1).is_some_and(|&b| b == b'd' || b == b'r')
+        {
             mod_hl = Some(fmt[i]);
             i += 1;
-        }
-        if i >= fmt.len() {
-            out.push(b'%');
-            break;
         }
         let spec = fmt[i];
         i += 1;
@@ -498,16 +551,16 @@ fn format_file_spec(
             (None, b'm') => b"/".to_vec(),
             (None, b'n') => {
                 if quoted_mod {
-                    quote_shell_escape(path, locale)
+                    quoter.quote(path)
                 } else {
                     path.to_vec()
                 }
             }
             (None, b'N') => {
-                let mut v = quote_shell_escape(path, locale);
+                let mut v = quoter.quote(path);
                 if let Some(tgt) = link_target {
                     v.extend_from_slice(b" -> ");
-                    v.extend_from_slice(&quote_shell_escape(tgt, locale));
+                    v.extend_from_slice(&quoter.quote(tgt));
                 }
                 v
             }
@@ -529,17 +582,21 @@ fn format_file_spec(
             (None, b'y') => format_human_time(st.mtime_sec, st.mtime_nsec),
             (None, b'z') => format_human_time(st.ctime_sec, st.ctime_nsec),
             _ => {
-                out.push(b'%');
-                out.push(spec);
+                out.push(b'?');
                 continue;
             }
         };
         out.extend_from_slice(&apply_field_padding(&raw, width, left_align, zero_pad));
     }
-    out
+    Ok(out)
 }
 
-fn format_fs_spec(fmt: &[u8], path: &[u8], sfs: &StatFsInfo, locale: LocaleKind) -> Vec<u8> {
+fn format_fs_spec(
+    fmt: &[u8],
+    path: &[u8],
+    sfs: &StatFsInfo,
+    quoter: &mut LazyQuoter<'_>,
+) -> Result<Vec<u8>, (Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < fmt.len() {
@@ -548,26 +605,40 @@ fn format_fs_spec(fmt: &[u8], path: &[u8], sfs: &StatFsInfo, locale: LocaleKind)
             i += 1;
             continue;
         }
-        if i + 1 < fmt.len() && fmt[i + 1] == b'%' {
-            out.push(b'%');
-            i += 2;
-            continue;
-        }
+        let dir_start = i;
         i += 1;
         let mut quoted_mod = false;
-        while i < fmt.len() && matches!(fmt[i], b'-' | b'0' | b'#' | b' ' | b'+' | b'\'') {
+        while i < fmt.len() && matches!(fmt[i], b'-' | b'0' | b'#' | b' ' | b'+' | b'\'' | b'I') {
             i += 1;
         }
         while i < fmt.len() && fmt[i].is_ascii_digit() {
             i += 1;
         }
-        if i < fmt.len() && fmt[i] == b'Q' {
+        if i < fmt.len() && fmt[i] == b'.' {
+            i += 1;
+            while i < fmt.len() && fmt[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
+        let prefix_len = i - dir_start;
+        if i >= fmt.len() || fmt[i] == b'%' {
+            if prefix_len > 1 {
+                let bad = if i < fmt.len() {
+                    &fmt[dir_start..=i]
+                } else {
+                    &fmt[dir_start..]
+                };
+                return Err((out, bad.to_vec()));
+            }
+            out.push(b'%');
+            if i < fmt.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if fmt[i] == b'Q' && fmt.get(i + 1) == Some(&b'n') {
             quoted_mod = true;
             i += 1;
-        }
-        if i >= fmt.len() {
-            out.push(b'%');
-            break;
         }
         let spec = fmt[i];
         i += 1;
@@ -581,7 +652,7 @@ fn format_fs_spec(fmt: &[u8], path: &[u8], sfs: &StatFsInfo, locale: LocaleKind)
             b'l' => out.extend_from_slice(format!("{}", sfs.namelen).as_bytes()),
             b'n' => {
                 if quoted_mod {
-                    out.extend_from_slice(&quote_shell_escape(path, locale));
+                    out.extend_from_slice(&quoter.quote(path));
                 } else {
                     out.extend_from_slice(path);
                 }
@@ -590,13 +661,12 @@ fn format_fs_spec(fmt: &[u8], path: &[u8], sfs: &StatFsInfo, locale: LocaleKind)
             b'S' => out.extend_from_slice(format!("{}", if sfs.frsize > 0 { sfs.frsize } else { sfs.bsize }).as_bytes()),
             b't' => out.extend_from_slice(format!("{:x}", sfs.f_type).as_bytes()),
             b'T' => out.extend_from_slice(fstype_name(sfs.f_type)),
-            other => {
-                out.push(b'%');
-                out.push(other);
+            _ => {
+                out.push(b'?');
             }
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -663,7 +733,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     add_newline = true;
                 }
                 PRINTF_VAL => {
-                    format_str = Some(unescape_printf(arg.unwrap_or_default()));
+                    format_str = Some(unescape_printf(arg.unwrap_or_default(), program_name, sys));
                     add_newline = false;
                 }
                 x if x == b't' as i32 => terse = true,
@@ -681,15 +751,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let group_db = sys.read_file(b"/etc/group").unwrap_or_default();
     let mut out = Vec::new();
     let mut ok = true;
+    let mut quoter = LazyQuoter {
+        program_name,
+        locale,
+        sys,
+        cached: None,
+    };
 
     for &f in &parsed.operands {
         if fs_mode {
-            let sfs = match sys.statfs_info(f) {
+            let sfs = match quoter.sys.statfs_info(f) {
                 Ok(s) => s,
                 Err(errno) => {
                     let mut msg = Vec::from(&b"cannot read file system information for "[..]);
                     msg.extend_from_slice(&quote_shell_escape_always(f, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_stderr(quoter.sys, &format_error(program_name, Some(errno), &msg));
                     ok = false;
                     continue;
                 }
@@ -701,25 +777,52 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             } else {
                 b"  File: %Qn\n    ID: %-8i Namelen: %-7l Type: %T\nBlock size: %-10s Fundamental block size: %S\nBlocks: Total: %-10b Free: %-10f Available: %a\nInodes: Total: %-10c Free: %d"
             };
-            out.extend_from_slice(&format_fs_spec(fmt, f, &sfs, locale));
+            match format_fs_spec(fmt, f, &sfs, &mut quoter) {
+                Ok(buf) => out.extend_from_slice(&buf),
+                Err((partial, bad)) => {
+                    out.extend_from_slice(&partial);
+                    if !out.is_empty() {
+                        let _ = write_stdout_checked(quoter.sys, program_name, &out, 1);
+                    }
+                    let mut msg = quote_locale(&bad, locale);
+                    msg.extend_from_slice(b": invalid directive");
+                    emit_stderr(quoter.sys, &format_error(program_name, None, &msg));
+                    return 1;
+                }
+            }
             if add_newline || format_str.is_none() {
                 out.push(b'\n');
             }
             continue;
         }
 
-        let st = match sys.stat(f, follow_links) {
-            Ok(s) => s,
-            Err(errno) => {
-                let mut msg = Vec::from(&b"cannot statx "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(f, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                ok = false;
-                continue;
+        let is_stdin = f == b"-";
+        let st = if is_stdin {
+            match quoter.sys.fstat_fd(0) {
+                Ok(s) => s,
+                Err(errno) => {
+                    emit_stderr(
+                        quoter.sys,
+                        &format_error(program_name, Some(errno), b"cannot stat standard input"),
+                    );
+                    ok = false;
+                    continue;
+                }
+            }
+        } else {
+            match quoter.sys.stat(f, follow_links) {
+                Ok(s) => s,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"cannot statx "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(f, locale));
+                    emit_stderr(quoter.sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                    continue;
+                }
             }
         };
-        let link_target = if (st.mode & 0o170000) == 0o120000 && !follow_links {
-            sys.readlink(f).ok()
+        let link_target = if !is_stdin && (st.mode & 0o170000) == 0o120000 && !follow_links {
+            quoter.sys.readlink(f).ok()
         } else {
             None
         };
@@ -738,22 +841,34 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         } else {
             default_fmt
         };
-        out.extend_from_slice(&format_file_spec(
+        match format_file_spec(
             fmt,
             f,
             &st,
             link_target.as_deref(),
             &passwd_db,
             &group_db,
-            locale,
-        ));
+            &mut quoter,
+        ) {
+            Ok(buf) => out.extend_from_slice(&buf),
+            Err((partial, bad)) => {
+                out.extend_from_slice(&partial);
+                if !out.is_empty() {
+                    let _ = write_stdout_checked(quoter.sys, program_name, &out, 1);
+                }
+                let mut msg = quote_locale(&bad, locale);
+                msg.extend_from_slice(b": invalid directive");
+                emit_stderr(quoter.sys, &format_error(program_name, None, &msg));
+                return 1;
+            }
+        }
         if add_newline || format_str.is_none() {
             out.push(b'\n');
         }
     }
 
     if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+        if let Err(code) = write_stdout_checked(quoter.sys, program_name, &out, 1) {
             return code;
         }
     }

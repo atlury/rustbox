@@ -98,6 +98,242 @@ pub fn format_owner_group(uid: u32, gid: u32, passwd_db: &[u8], group_db: &[u8])
     out
 }
 
+fn resolve_u32_id_part(part: &[u8]) -> Option<u32> {
+    let raw = part.strip_prefix(b"+").unwrap_or(part);
+    parse_u32_strict(raw).filter(|&v| v != u32::MAX)
+}
+
+fn try_parse_user_group_with_sep(
+    spec: &[u8],
+    sep_pos: Option<usize>,
+    passwd_db: &[u8],
+    group_db: &[u8],
+) -> Result<(Option<u32>, Option<u32>), &'static [u8]> {
+    if let Some(pos) = sep_pos {
+        let u_part = &spec[..pos];
+        let g_part = &spec[pos + 1..];
+        let mut uid = None;
+        let mut login_gid = None;
+        if !u_part.is_empty() {
+            if !u_part.starts_with(b"+") {
+                if let Some(rec) = lookup_passwd_by_name(passwd_db, u_part) {
+                    uid = Some(rec.uid);
+                    if g_part.is_empty() {
+                        login_gid = Some(rec.gid);
+                    }
+                }
+            }
+            if uid.is_none() {
+                if g_part.is_empty() {
+                    return Err(b"invalid spec");
+                }
+                if let Some(u) = resolve_u32_id_part(u_part) {
+                    uid = Some(u);
+                } else {
+                    return Err(b"invalid user");
+                }
+            }
+        }
+        let gid = if !g_part.is_empty() {
+            let resolved = if !g_part.starts_with(b"+") {
+                lookup_group_by_name(group_db, g_part).or_else(|| resolve_u32_id_part(g_part))
+            } else {
+                resolve_u32_id_part(g_part)
+            };
+            let Some(g) = resolved else {
+                return Err(b"invalid group");
+            };
+            Some(g)
+        } else {
+            login_gid
+        };
+        Ok((uid, gid))
+    } else {
+        let resolved = if !spec.starts_with(b"+") {
+            lookup_passwd_by_name(passwd_db, spec)
+                .map(|r| r.uid)
+                .or_else(|| resolve_u32_id_part(spec))
+        } else {
+            resolve_u32_id_part(spec)
+        };
+        let Some(u) = resolved else {
+            return Err(b"invalid user");
+        };
+        Ok((Some(u), None))
+    }
+}
+
+pub fn format_spec_names(
+    spec: &[u8],
+    passwd_db: &[u8],
+    group_db: &[u8],
+) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    if spec.is_empty() {
+        return (None, None);
+    }
+    let colon = spec.iter().position(|&b| b == b':');
+    let sep = if colon.is_some() {
+        colon
+    } else if try_parse_user_group_with_sep(spec, None, passwd_db, group_db).is_ok() {
+        None
+    } else {
+        spec.iter().position(|&b| b == b'.')
+    };
+    if let Some(pos) = sep {
+        let u_part = &spec[..pos];
+        let g_part = &spec[pos + 1..];
+        let u_name = (!u_part.is_empty()).then(|| u_part.to_vec());
+        let g_name = if !g_part.is_empty() {
+            Some(g_part.to_vec())
+        } else if !u_part.is_empty() && !u_part.starts_with(b"+") {
+            lookup_passwd_by_name(passwd_db, u_part).map(|rec| format_gid_display(rec.gid, group_db))
+        } else {
+            None
+        };
+        (u_name, g_name)
+    } else {
+        (Some(spec.to_vec()), None)
+    }
+}
+
+pub fn format_uid_name(uid: u32, passwd_db: &[u8]) -> Vec<u8> {
+    format_uid_display(uid, passwd_db)
+}
+
+pub fn format_gid_name(gid: u32, group_db: &[u8]) -> Vec<u8> {
+    format_gid_display(gid, group_db)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChangeStatus {
+    Succeeded,
+    Failed,
+    NoChangeRequested,
+}
+
+fn join_opt_user_group(user: Option<&[u8]>, group: Option<&[u8]>) -> Option<Vec<u8>> {
+    match (user, group) {
+        (Some(u), Some(g)) => {
+            let mut v = Vec::with_capacity(u.len() + 1 + g.len());
+            v.extend_from_slice(u);
+            v.push(b':');
+            v.extend_from_slice(g);
+            Some(v)
+        }
+        (Some(u), None) => Some(u.to_vec()),
+        (None, Some(g)) => Some(g.to_vec()),
+        (None, None) => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn describe_change(
+    path: &[u8],
+    status: ChangeStatus,
+    chown_mode: bool,
+    old_user: Option<&[u8]>,
+    old_group: Option<&[u8]>,
+    new_user: Option<&[u8]>,
+    new_group: Option<&[u8]>,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) {
+    let qpath = quote_shell_escape_always(path, locale);
+    let spec = join_opt_user_group(new_user, new_group);
+    let old_spec = join_opt_user_group(
+        new_user.and(old_user),
+        new_group.and(old_group),
+    );
+    let noun = if chown_mode || new_user.is_some() {
+        &b"ownership"[..]
+    } else {
+        &b"group"[..]
+    };
+    let mut msg = Vec::new();
+    match status {
+        ChangeStatus::Succeeded => {
+            if let (Some(os), Some(ns)) = (old_spec, spec) {
+                msg.extend_from_slice(b"changed ");
+                msg.extend_from_slice(noun);
+                msg.extend_from_slice(b" of ");
+                msg.extend_from_slice(&qpath);
+                msg.extend_from_slice(b" from ");
+                msg.extend_from_slice(&os);
+                msg.extend_from_slice(b" to ");
+                msg.extend_from_slice(&ns);
+                msg.push(b'\n');
+            } else {
+                msg.extend_from_slice(b"no change to ownership of ");
+                msg.extend_from_slice(&qpath);
+                msg.push(b'\n');
+            }
+        }
+        ChangeStatus::Failed => {
+            msg.extend_from_slice(b"failed to change ");
+            msg.extend_from_slice(noun);
+            msg.extend_from_slice(b" of ");
+            msg.extend_from_slice(&qpath);
+            if let (Some(os), Some(ns)) = (old_spec, &spec) {
+                msg.extend_from_slice(b" from ");
+                msg.extend_from_slice(&os);
+                msg.extend_from_slice(b" to ");
+                msg.extend_from_slice(ns);
+            } else if let Some(ns) = &spec {
+                msg.extend_from_slice(b" to ");
+                msg.extend_from_slice(ns);
+            }
+            msg.push(b'\n');
+        }
+        ChangeStatus::NoChangeRequested => {
+            msg.extend_from_slice(noun);
+            msg.extend_from_slice(b" of ");
+            msg.extend_from_slice(&qpath);
+            msg.extend_from_slice(b" retained");
+            if let Some(os) = old_spec {
+                msg.extend_from_slice(b" as ");
+                msg.extend_from_slice(&os);
+            }
+            msg.push(b'\n');
+        }
+    }
+    let _ = write_stdout_checked(sys, program_name, &msg, 1);
+}
+
+pub fn parse_user_group_spec(
+    spec: &[u8],
+    passwd_db: &[u8],
+    group_db: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<(Option<u32>, Option<u32>), i32> {
+    if spec.is_empty() {
+        return Ok((None, None));
+    }
+    let colon = spec.iter().position(|&b| b == b':');
+    match try_parse_user_group_with_sep(spec, colon, passwd_db, group_db) {
+        Ok(pair) => Ok(pair),
+        Err(first_err) => {
+            if colon.is_none() {
+                if let Some(dot) = spec.iter().position(|&b| b == b'.') {
+                    if let Ok(pair) = try_parse_user_group_with_sep(spec, Some(dot), passwd_db, group_db) {
+                        let mut msg = Vec::from(&b"warning: '.' should be ':': "[..]);
+                        msg.extend_from_slice(&quote_locale(spec, locale));
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                        return Ok(pair);
+                    }
+                }
+            }
+            let mut msg = Vec::from(first_err);
+            msg.extend_from_slice(b": ");
+            msg.extend_from_slice(&quote_locale(spec, locale));
+            emit_stderr(sys, &format_error(program_name, None, &msg));
+            Err(1)
+        }
+    }
+}
+
 pub fn parse_from_spec(
     from_spec: Option<&[u8]>,
     passwd_db: &[u8],
@@ -109,43 +345,7 @@ pub fn parse_from_spec(
     let Some(raw_from) = from_spec else {
         return Ok((None, None));
     };
-    if let Some(colon) = raw_from.iter().position(|&b| b == b':') {
-        let u_part = &raw_from[..colon];
-        let g_part = &raw_from[colon + 1..];
-        let ru = if u_part.is_empty() {
-            None
-        } else {
-            let Some(u) = resolve_uid(u_part, passwd_db) else {
-                let mut msg = Vec::from(&b"invalid user: "[..]);
-                msg.extend_from_slice(&quote_locale(u_part, locale));
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return Err(1);
-            };
-            Some(u)
-        };
-        let rg = if g_part.is_empty() {
-            None
-        } else {
-            let Some(g) = resolve_gid(g_part, group_db) else {
-                let mut msg = Vec::from(&b"invalid group: "[..]);
-                msg.extend_from_slice(&quote_locale(g_part, locale));
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return Err(1);
-            };
-            Some(g)
-        };
-        Ok((ru, rg))
-    } else if raw_from.is_empty() {
-        Ok((None, None))
-    } else {
-        let Some(u) = resolve_uid(raw_from, passwd_db) else {
-            let mut msg = Vec::from(&b"invalid user: "[..]);
-            msg.extend_from_slice(&quote_locale(raw_from, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return Err(1);
-        };
-        Ok((Some(u), None))
-    }
+    parse_user_group_spec(raw_from, passwd_db, group_db, program_name, locale, sys)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -155,25 +355,24 @@ pub fn apply_ownership(
     chown_mode: bool,
     target_uid: Option<u32>,
     target_gid: Option<u32>,
+    spec_user: Option<&[u8]>,
+    spec_group: Option<&[u8]>,
     required_uid: Option<u32>,
     required_gid: Option<u32>,
     recursive: bool,
     deref: DerefMode,
-    explicit_deref: Option<bool>,
+    deref_chown: bool,
     preserve_root: bool,
+    root_id: Option<(u64, u64)>,
     force_silent: bool,
     verbosity: Verbosity,
+    ancestors: &mut Vec<(u64, u64)>,
     passwd_db: &[u8],
     group_db: &[u8],
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> bool {
-    let follow_stat = match explicit_deref {
-        Some(true) => is_cli_arg || !recursive || deref == DerefMode::Always,
-        Some(false) => false,
-        None => is_cli_arg && !recursive || (recursive && deref == DerefMode::Always),
-    };
     let follow_sym = if recursive {
         match deref {
             DerefMode::Always => true,
@@ -181,9 +380,8 @@ pub fn apply_ownership(
             DerefMode::Never => false,
         }
     } else {
-        explicit_deref.unwrap_or(true)
+        false
     };
-    let deref_chown = explicit_deref.unwrap_or(!recursive || follow_sym);
 
     let lst = match sys.stat(path, false) {
         Ok(s) => s,
@@ -193,12 +391,26 @@ pub fn apply_ownership(
                 msg.extend_from_slice(&quote_shell_escape_always(path, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             }
+            if verbosity == Verbosity::High {
+                describe_change(
+                    path,
+                    ChangeStatus::Failed,
+                    chown_mode,
+                    None,
+                    None,
+                    spec_user,
+                    spec_group,
+                    program_name,
+                    locale,
+                    sys,
+                );
+            }
             return false;
         }
     };
 
     let is_symlink = (lst.mode & 0o170000) == 0o120000;
-    let (eff_stat, is_dir) = if is_symlink && (follow_stat || deref_chown) {
+    let (eff_stat, is_dir) = if is_symlink && (follow_sym || deref_chown) {
         match sys.stat(path, true) {
             Ok(s) => (s, (s.mode & 0o170000) == 0o040000),
             Err(errno) => {
@@ -207,6 +419,20 @@ pub fn apply_ownership(
                     msg.extend_from_slice(&quote_shell_escape_always(path, locale));
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 }
+                if verbosity == Verbosity::High {
+                    describe_change(
+                        path,
+                        ChangeStatus::Failed,
+                        chown_mode,
+                        None,
+                        None,
+                        spec_user,
+                        spec_group,
+                        program_name,
+                        locale,
+                        sys,
+                    );
+                }
                 return false;
             }
         }
@@ -214,14 +440,42 @@ pub fn apply_ownership(
         (lst, (lst.mode & 0o170000) == 0o040000)
     };
 
+    if recursive && preserve_root && is_dir && (!is_symlink || follow_sym) {
+        if path == b"/" || root_id == Some((eff_stat.dev, eff_stat.ino)) {
+            if path == b"/" {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"it is dangerous to operate recursively on '/'",
+                    ),
+                );
+            } else {
+                let mut msg = Vec::from(b"it is dangerous to operate recursively on ");
+                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                msg.extend_from_slice(b" (same as '/')");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+            }
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"use --no-preserve-root to override this failsafe",
+                ),
+            );
+            return false;
+        }
+    }
+
     let mut ok = true;
     let uid_matches = required_uid.is_none_or(|u| u == eff_stat.uid);
     let gid_matches = required_gid.is_none_or(|g| g == eff_stat.gid);
+    let do_chown = uid_matches && gid_matches;
+    let mut changed = false;
 
-    if uid_matches && gid_matches {
-        let new_uid = target_uid.unwrap_or(eff_stat.uid);
-        let new_gid = target_gid.unwrap_or(eff_stat.gid);
-        let changed = new_uid != eff_stat.uid || new_gid != eff_stat.gid;
+    if do_chown {
         if let Err(errno) = sys.chown_path(path, target_uid, target_gid, deref_chown) {
             if !force_silent {
                 let prefix = if chown_mode {
@@ -234,74 +488,43 @@ pub fn apply_ownership(
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             }
             ok = false;
-        } else if verbosity == Verbosity::High || (verbosity == Verbosity::Changes && changed) {
-            let mut msg = Vec::new();
-            let qpath = quote_shell_escape_always(path, locale);
-            if chown_mode {
-                let (old_s, new_s) = match (target_uid, target_gid) {
-                    (Some(_), Some(_)) => (
-                        format_owner_group(eff_stat.uid, eff_stat.gid, passwd_db, group_db),
-                        format_owner_group(new_uid, new_gid, passwd_db, group_db),
-                    ),
-                    (Some(_), None) => (
-                        format_uid_display(eff_stat.uid, passwd_db),
-                        format_uid_display(new_uid, passwd_db),
-                    ),
-                    (None, Some(_)) => (
-                        format_gid_display(eff_stat.gid, group_db),
-                        format_gid_display(new_gid, group_db),
-                    ),
-                    (None, None) => (
-                        format_owner_group(eff_stat.uid, eff_stat.gid, passwd_db, group_db),
-                        format_owner_group(new_uid, new_gid, passwd_db, group_db),
-                    ),
-                };
-                if changed {
-                    msg.extend_from_slice(b"changed ownership of ");
-                    msg.extend_from_slice(&qpath);
-                    msg.extend_from_slice(b" from ");
-                    msg.extend_from_slice(&old_s);
-                    msg.extend_from_slice(b" to ");
-                    msg.extend_from_slice(&new_s);
-                    msg.push(b'\n');
-                } else {
-                    msg.extend_from_slice(b"ownership of ");
-                    msg.extend_from_slice(&qpath);
-                    msg.extend_from_slice(b" retained as ");
-                    msg.extend_from_slice(&new_s);
-                    msg.push(b'\n');
-                }
-            } else {
-                let old_s = format_gid_display(eff_stat.gid, group_db);
-                let new_s = format_gid_display(new_gid, group_db);
-                if changed {
-                    msg.extend_from_slice(b"changed group of ");
-                    msg.extend_from_slice(&qpath);
-                    msg.extend_from_slice(b" from ");
-                    msg.extend_from_slice(&old_s);
-                    msg.extend_from_slice(b" to ");
-                    msg.extend_from_slice(&new_s);
-                    msg.push(b'\n');
-                } else {
-                    msg.extend_from_slice(b"group of ");
-                    msg.extend_from_slice(&qpath);
-                    msg.extend_from_slice(b" retained as ");
-                    msg.extend_from_slice(&new_s);
-                    msg.push(b'\n');
-                }
-            }
-            let _ = write_stdout_checked(sys, program_name, &msg, 1);
+        } else {
+            let uid_changed = target_uid.is_some_and(|u| u != eff_stat.uid);
+            let gid_changed = target_gid.is_some_and(|g| g != eff_stat.gid);
+            changed = uid_changed || gid_changed;
         }
     }
 
+    if verbosity != Verbosity::Off && (changed || verbosity == Verbosity::High) {
+        let ch_status = if !ok {
+            ChangeStatus::Failed
+        } else if !changed {
+            ChangeStatus::NoChangeRequested
+        } else {
+            ChangeStatus::Succeeded
+        };
+        let old_u = format_uid_display(eff_stat.uid, passwd_db);
+        let old_g = format_gid_display(eff_stat.gid, group_db);
+        describe_change(
+            path,
+            ch_status,
+            chown_mode,
+            Some(&old_u),
+            Some(&old_g),
+            spec_user,
+            spec_group,
+            program_name,
+            locale,
+            sys,
+        );
+    }
+
     if recursive && is_dir && (!is_symlink || follow_sym) {
-        if preserve_root && path == b"/" {
-            emit_stderr(
-                sys,
-                &format_error(program_name, None, b"it is dangerous to operate recursively on '/'"),
-            );
-            return false;
+        let dev_ino = (eff_stat.dev, eff_stat.ino);
+        if ancestors.contains(&dev_ino) {
+            return ok;
         }
+        ancestors.push(dev_ino);
         match sys.read_dir(path) {
             Ok(mut entries) => {
                 entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -317,14 +540,18 @@ pub fn apply_ownership(
                         chown_mode,
                         target_uid,
                         target_gid,
+                        spec_user,
+                        spec_group,
                         required_uid,
                         required_gid,
                         true,
                         deref,
-                        explicit_deref,
+                        deref_chown,
                         preserve_root,
+                        root_id,
                         force_silent,
                         verbosity,
+                        ancestors,
                         passwd_db,
                         group_db,
                         program_name,
@@ -344,6 +571,7 @@ pub fn apply_ownership(
                 ok = false;
             }
         }
+        ancestors.pop();
     }
 
     ok

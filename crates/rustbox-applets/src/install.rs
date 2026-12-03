@@ -2,21 +2,22 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
+    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
+    format_error, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
 use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
-use rustbox_sys::Sys;
+use rustbox_sys::{Sys, TimeoutOutcome};
 
 use crate::common::{
     BACKUP_SUFFIX_NOTE, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
 };
 use crate::copy_common::{
-    BackupType, check_missing_operands, copy_reg_bytes, create_dir_parents, make_backup,
-    resolve_backup_suffix, resolve_backup_type, target_path_for,
+    BackupType, check_missing_operands, copy_reg_bytes, make_backup, resolve_backup_suffix,
+    resolve_backup_type, strip_trailing_slashes_slice, target_path_for,
 };
 
 const BACKUP_VAL: i32 = 256;
@@ -139,6 +140,69 @@ fn parse_u32_id(raw: &[u8]) -> Option<u32> {
     Some(v)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn install_mkdir_parents(
+    path: &[u8],
+    umask: u32,
+    announce_all: bool,
+    verbose: bool,
+    program_name: &[u8],
+    locale: LocaleKind,
+    verbose_out: &mut Vec<u8>,
+    sys: &mut dyn Sys,
+) -> Result<(), i32> {
+    let clean = strip_trailing_slashes_slice(path);
+    if clean.is_empty() || clean == b"." {
+        return sys.stat(b".", true).map(|_| ());
+    }
+    let mut prefix = Vec::with_capacity(clean.len());
+    let mut idx = 0usize;
+    while idx < clean.len() && clean[idx] == b'/' {
+        prefix.push(b'/');
+        idx += 1;
+    }
+    while idx < clean.len() {
+        while idx < clean.len() && clean[idx] == b'/' {
+            idx += 1;
+        }
+        if idx >= clean.len() {
+            break;
+        }
+        let start = idx;
+        while idx < clean.len() && clean[idx] != b'/' {
+            idx += 1;
+        }
+        if !prefix.is_empty() && !prefix.ends_with(b"/") {
+            prefix.push(b'/');
+        }
+        prefix.extend_from_slice(&clean[start..idx]);
+        let is_last = idx >= clean.len();
+        match sys.mkdir(&prefix, 0o777) {
+            Ok(()) => {
+                if !is_last && (umask & 0o300) != 0 {
+                    let _ = sys.chmod_path(&prefix, (0o777 & !umask) | 0o300);
+                }
+                if verbose && (announce_all || !is_last) {
+                    verbose_out.extend_from_slice(program_name);
+                    verbose_out.extend_from_slice(b": creating directory ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(&prefix, locale));
+                    verbose_out.push(b'\n');
+                }
+            }
+            Err(17) => {
+                if let Ok(st) = sys.stat(&prefix, true) {
+                    if (st.mode & 0o170000) == 0o040000 {
+                        continue;
+                    }
+                }
+                return Err(17);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -166,6 +230,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut owner_spec: Option<&[u8]> = None;
     let mut mode_spec: Option<&[u8]> = None;
     let mut preserve_timestamps = false;
+    let mut strip_files = false;
+    let mut strip_program: Option<&[u8]> = None;
     let mut target_directory: Option<&[u8]> = None;
     let mut no_target_directory = false;
     let mut verbose = false;
@@ -203,7 +269,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'm' as i32 => mode_spec = arg,
                 x if x == b'o' as i32 => owner_spec = arg,
                 x if x == b'p' as i32 => preserve_timestamps = true,
-                x if x == b's' as i32 | STRIP_PROG_VAL => {}
+                x if x == b's' as i32 => strip_files = true,
+                STRIP_PROG_VAL => strip_program = arg,
                 x if x == b'S' as i32 => {
                     make_backups = true;
                     suffix_arg = arg;
@@ -222,17 +289,75 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mode = if let Some(ms) = mode_spec {
+    if dir_arg && strip_files {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"the strip option may not be used when installing a directory",
+            ),
+        );
+        return 1;
+    }
+    if dir_arg && target_directory.is_some() {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"target directory not allowed when installing a directory",
+            ),
+        );
+        return 1;
+    }
+
+    let (mode, dir_mode) = if let Some(ms) = mode_spec {
         let Some(changes) = mode_compile(ms) else {
             let mut msg = Vec::from(&b"invalid mode "[..]);
             msg.extend_from_slice(&quote_locale(ms, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return 1;
         };
-        mode_adjust(0, false, 0, &changes) & 0o7777
+        (
+            mode_adjust(0, false, 0, &changes) & 0o7777,
+            mode_adjust(0, true, 0, &changes) & 0o7777,
+        )
     } else {
-        0o755
+        (0o755, 0o755)
     };
+
+    if strip_program.is_some() && !strip_files {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"WARNING: ignoring --strip-program option as -s option was not specified",
+            ),
+        );
+    }
+    if compare_files && strip_files {
+        let mut msg = format_error(
+            program_name,
+            None,
+            b"options --compare (-C) and --strip are mutually exclusive",
+        );
+        append_try_help(&mut msg, program_name);
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+    if compare_files && (mode & !0o0777) != 0 {
+        emit_stderr(
+            sys,
+            &format_error(
+                program_name,
+                None,
+                b"the --compare (-C) option is ignored when you specify a mode with non-permission bits",
+            ),
+        );
+        compare_files = false;
+    }
 
     let owner_uid = if let Some(ospec) = owner_spec {
         let passwd = sys.read_file(b"/etc/passwd").unwrap_or_default();
@@ -282,28 +407,31 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if dir_arg {
         if parsed.operands.is_empty() {
             let mut out = format_error(program_name, None, b"missing file operand");
-            rustbox_core::diag::append_try_help(&mut out, program_name);
+            append_try_help(&mut out, program_name);
             emit_stderr(sys, &out);
             return 1;
         }
         for &dir in &parsed.operands {
-            if let Err(errno) = create_dir_parents(dir, umask, sys) {
+            if let Err(errno) = install_mkdir_parents(
+                dir,
+                umask,
+                true,
+                verbose,
+                program_name,
+                locale,
+                &mut verbose_out,
+                sys,
+            ) {
                 let mut msg = Vec::from(&b"cannot create directory "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(dir, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 ok = false;
                 continue;
             }
-            let _ = sys.chmod_path(dir, mode);
             if owner_uid.is_some() || group_gid.is_some() {
                 let _ = sys.chown_path(dir, owner_uid, group_gid, true);
             }
-            if verbose {
-                verbose_out.extend_from_slice(program_name);
-                verbose_out.extend_from_slice(b": creating directory ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dir, locale));
-                verbose_out.push(b'\n');
-            }
+            let _ = sys.chmod_path(dir, dir_mode);
         }
         if !verbose_out.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
@@ -313,22 +441,51 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return i32::from(!ok);
     }
 
-    if create_leading {
-        if let Some(tdir) = target_directory {
-            let _ = create_dir_parents(tdir, umask, sys);
+    let (dst_is_dir, dst_arg, mut tdir_needs_create) = if let Some(tdir) = target_directory {
+        if no_target_directory {
+            let mut out = format_error(
+                program_name,
+                None,
+                b"cannot combine --target-directory (-t) and --no-target-directory (-T)",
+            );
+            append_try_help(&mut out, program_name);
+            emit_stderr(sys, &out);
+            return 1;
         }
-    }
-
-    let (dst_is_dir, dst_arg) = match check_missing_operands(
-        &parsed.operands,
-        target_directory,
-        no_target_directory,
-        program_name,
-        locale,
-        sys,
-    ) {
-        Ok(x) => x,
-        Err(()) => return 1,
+        if parsed.operands.is_empty() {
+            let mut out = format_error(program_name, None, b"missing file operand");
+            append_try_help(&mut out, program_name);
+            emit_stderr(sys, &out);
+            return 1;
+        }
+        match sys.stat(tdir, true) {
+            Ok(st) if (st.mode & 0o170000) == 0o040000 => (true, tdir.to_vec(), false),
+            Ok(_) => {
+                let mut msg = Vec::from(&b"failed to access "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
+                emit_stderr(sys, &format_error(program_name, Some(20), &msg));
+                return 1;
+            }
+            Err(2) if create_leading => (true, tdir.to_vec(), true),
+            Err(errno) => {
+                let mut msg = Vec::from(&b"failed to access "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(tdir, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return 1;
+            }
+        }
+    } else {
+        match check_missing_operands(
+            &parsed.operands,
+            None,
+            no_target_directory,
+            program_name,
+            locale,
+            sys,
+        ) {
+            Ok((is_d, dst)) => (is_d, dst, false),
+            Err(()) => return 1,
+        }
     };
 
     let srcs: &[&[u8]] = if target_directory.is_some() {
@@ -355,11 +512,39 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             ok = false;
             continue;
         }
+        if tdir_needs_create {
+            if let Err(errno) = install_mkdir_parents(
+                &dst_arg,
+                umask,
+                true,
+                verbose,
+                program_name,
+                locale,
+                &mut verbose_out,
+                sys,
+            ) {
+                let mut msg = Vec::from(&b"cannot create directory "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(&dst_arg, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                ok = false;
+                break;
+            }
+            tdir_needs_create = false;
+        }
         let dst_path = target_path_for(src, &dst_arg, dst_is_dir, false);
         if create_leading && !dst_is_dir {
             if let Some(pos) = dst_path.iter().rposition(|&b| b == b'/') {
                 if pos > 0 {
-                    if let Err(errno) = create_dir_parents(&dst_path[..pos], umask, sys) {
+                    if let Err(errno) = install_mkdir_parents(
+                        &dst_path[..pos],
+                        umask,
+                        true,
+                        verbose,
+                        program_name,
+                        locale,
+                        &mut verbose_out,
+                        sys,
+                    ) {
                         let mut msg = Vec::from(&b"cannot create directory "[..]);
                         msg.extend_from_slice(&quote_shell_escape_always(&dst_path[..pos], locale));
                         emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
@@ -369,8 +554,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         }
+        let dst_lstat = sys.stat(&dst_path, false).ok();
+        if let Some(ref dst_st) = dst_lstat {
+            if src_st.dev == dst_st.dev && src_st.ino == dst_st.ino {
+                let mut msg = quote_shell_escape_always(src, locale);
+                msg.extend_from_slice(b" and ");
+                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                msg.extend_from_slice(b" are the same file");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                ok = false;
+                continue;
+            }
+        }
         if compare_files {
-            if let Ok(dst_st) = sys.stat(&dst_path, false) {
+            if let Some(ref dst_st) = dst_lstat {
                 let want_uid = owner_uid.unwrap_or_else(|| sys.getuid());
                 let want_gid = group_gid.unwrap_or_else(|| sys.getgid());
                 if (dst_st.mode & 0o170000) == 0o100000
@@ -380,12 +577,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     && dst_st.size == src_st.size
                     && sys.read_file(src).ok() == sys.read_file(&dst_path).ok()
                 {
+                    if preserve_timestamps {
+                        if let Err(errno) = sys.utimensat_path(
+                            None,
+                            Some(&dst_path),
+                            Some([
+                                (src_st.atime_sec, src_st.atime_nsec),
+                                (src_st.mtime_sec, src_st.mtime_nsec),
+                            ]),
+                            false,
+                        ) {
+                            let mut msg = Vec::from(&b"cannot set timestamps for "[..]);
+                            msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                            ok = false;
+                        }
+                    }
                     continue;
                 }
             }
         }
         let mut bkp_note = None;
-        if sys.stat(&dst_path, false).is_ok() {
+        let mut removed_existing = false;
+        if dst_lstat.is_some() {
             if backup_type != BackupType::None {
                 match make_backup(&dst_path, backup_type, &backup_suffix, program_name, locale, sys) {
                     Ok(b) => bkp_note = b,
@@ -395,32 +609,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
             } else {
-                let _ = sys.unlink(&dst_path);
+                if let Err(errno) = sys.unlink(&dst_path) {
+                    if errno != 2 {
+                        let mut msg = Vec::from(&b"cannot remove "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                        ok = false;
+                        continue;
+                    }
+                } else {
+                    removed_existing = true;
+                }
             }
         }
-        if copy_reg_bytes(src, &dst_path, mode, false, false, program_name, locale, sys).is_err() {
+        if copy_reg_bytes(src, &dst_path, 0o600, false, false, program_name, locale, sys).is_err() {
             ok = false;
             continue;
         }
-        let _ = sys.chmod_path(&dst_path, mode);
-        if owner_uid.is_some() || group_gid.is_some() {
-            if let Err(errno) = sys.chown_path(&dst_path, owner_uid, group_gid, true) {
-                let mut msg = Vec::from(&b"cannot change ownership of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                ok = false;
-                continue;
-            }
-        }
-        if preserve_timestamps {
-            let _ = sys.utimensat_path(
-                None,
-                Some(&dst_path),
-                Some([(src_st.atime_sec, src_st.atime_nsec), (src_st.mtime_sec, src_st.mtime_nsec)]),
-                false,
-            );
-        }
         if verbose {
+            if removed_existing {
+                verbose_out.extend_from_slice(b"removed ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                verbose_out.push(b'\n');
+            }
             verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
             verbose_out.extend_from_slice(b" -> ");
             verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
@@ -430,6 +641,93 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 verbose_out.push(b')');
             }
             verbose_out.push(b'\n');
+            if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
+                return code;
+            }
+            verbose_out.clear();
+        }
+        if strip_files {
+            let prog = strip_program.unwrap_or(b"strip");
+            let safe_dst: Vec<u8> = if dst_path.starts_with(b"-") {
+                let mut v = Vec::from(&b"./"[..]);
+                v.extend_from_slice(&dst_path);
+                v
+            } else {
+                dst_path.clone()
+            };
+            match sys.spawn_exec(prog, &[prog, &safe_dst], false) {
+                Ok(_) => match sys.wait_any_child(false) {
+                    Ok(Some((_, TimeoutOutcome::Exited { code: 0, .. }))) => {}
+                    Ok(Some(_)) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, None, b"strip process terminated abnormally"),
+                        );
+                        let _ = sys.unlink(&dst_path);
+                        ok = false;
+                        continue;
+                    }
+                    Ok(None) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, None, b"waiting for strip"),
+                        );
+                        let _ = sys.unlink(&dst_path);
+                        ok = false;
+                        continue;
+                    }
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), b"waiting for strip"),
+                        );
+                        let _ = sys.unlink(&dst_path);
+                        ok = false;
+                        continue;
+                    }
+                },
+                Err(errno) => {
+                    let mut msg = Vec::from(if prog == b"strip" {
+                        &b"cannot run "[..]
+                    } else {
+                        &b"cannot run strip program "[..]
+                    });
+                    msg.extend_from_slice(&quote_shell_escape_always(prog, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    let _ = sys.unlink(&dst_path);
+                    ok = false;
+                    continue;
+                }
+            }
+        }
+        if preserve_timestamps {
+            if let Err(errno) = sys.utimensat_path(
+                None,
+                Some(&dst_path),
+                Some([(src_st.atime_sec, src_st.atime_nsec), (src_st.mtime_sec, src_st.mtime_nsec)]),
+                false,
+            ) {
+                let mut msg = Vec::from(&b"cannot set timestamps for "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                ok = false;
+                continue;
+            }
+        }
+        if owner_uid.is_some() || group_gid.is_some() {
+            if let Err(errno) = sys.chown_path(&dst_path, owner_uid, group_gid, true) {
+                let mut msg = Vec::from(&b"cannot change ownership of "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                ok = false;
+                continue;
+            }
+        }
+        if let Err(errno) = sys.chmod_path(&dst_path, mode) {
+            let mut msg = Vec::from(&b"cannot change permissions of "[..]);
+            msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            ok = false;
         }
     }
 

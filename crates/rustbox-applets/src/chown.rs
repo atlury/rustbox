@@ -5,14 +5,13 @@ use rustbox_core::diag::{
     format_error, format_missing_operand, format_missing_operand_after, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
-use rustbox_core::passwd::lookup_passwd_by_name;
-use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
+use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::Sys;
 
 use crate::chown_common::{
     CHOWN_CHGRP_SPECS, DEREF_VAL, DerefMode, FROM_VAL, NO_PRESERVE_ROOT_VAL, PRESERVE_ROOT_VAL,
-    REFERENCE_VAL, Verbosity, apply_ownership, parse_from_spec, parse_u32_strict, resolve_gid,
-    resolve_uid,
+    REFERENCE_VAL, Verbosity, apply_ownership, format_gid_name, format_spec_names,
+    format_uid_name, parse_from_spec, parse_user_group_spec,
 };
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
@@ -92,64 +91,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_chown_spec(
-    spec: &[u8],
-    passwd_db: &[u8],
-    group_db: &[u8],
-    program_name: &[u8],
-    locale: rustbox_core::locale::LocaleKind,
-    sys: &mut dyn Sys,
-) -> Result<(Option<u32>, Option<u32>), i32> {
-    if spec.is_empty() {
-        return Ok((None, None));
-    }
-    if let Some(colon) = spec.iter().position(|&b| b == b':') {
-        let u_part = &spec[..colon];
-        let g_part = &spec[colon + 1..];
-        let mut uid = None;
-        let mut login_gid = None;
-        if !u_part.is_empty() {
-            if let Some(rec) = lookup_passwd_by_name(passwd_db, u_part) {
-                uid = Some(rec.uid);
-                login_gid = Some(rec.gid);
-            } else if let Some(u) = parse_u32_strict(u_part) {
-                uid = Some(u);
-                if g_part.is_empty() {
-                    let mut msg = Vec::from(&b"cannot omit group after numeric owner: "[..]);
-                    msg.extend_from_slice(&quote_locale(spec, locale));
-                    emit_stderr(sys, &format_error(program_name, None, &msg));
-                    return Err(1);
-                }
-            } else {
-                let mut msg = Vec::from(&b"invalid user: "[..]);
-                msg.extend_from_slice(&quote_locale(spec, locale));
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return Err(1);
-            }
-        }
-        let gid = if !g_part.is_empty() {
-            let Some(g) = resolve_gid(g_part, group_db) else {
-                let mut msg = Vec::from(&b"invalid group: "[..]);
-                msg.extend_from_slice(&quote_locale(spec, locale));
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return Err(1);
-            };
-            Some(g)
-        } else {
-            login_gid
-        };
-        Ok((uid, gid))
-    } else {
-        let Some(u) = resolve_uid(spec, passwd_db) else {
-            let mut msg = Vec::from(&b"invalid user: "[..]);
-            msg.extend_from_slice(&quote_locale(spec, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return Err(1);
-        };
-        Ok((Some(u), None))
-    }
-}
-
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -211,6 +152,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if recursive && deref == DerefMode::Never && explicit_deref == Some(true) {
+        emit_stderr(
+            sys,
+            &format_error(program_name, None, b"-R --dereference requires either -H or -L"),
+        );
+        return 1;
+    }
+    let deref_chown = if recursive && deref == DerefMode::Never {
+        explicit_deref == Some(true)
+    } else {
+        explicit_deref != Some(false)
+    };
+
     let group_db = sys.read_file(b"/etc/group").unwrap_or_default();
     let passwd_db = sys.read_file(b"/etc/passwd").unwrap_or_default();
 
@@ -220,40 +174,74 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(code) => return code,
         };
 
-    let (target_uid, target_gid, files): (Option<u32>, Option<u32>, &[&[u8]]) =
-        if let Some(rf) = reference {
-            if parsed.operands.is_empty() {
-                emit_stderr(sys, &format_missing_operand(program_name));
-                return 1;
-            }
-            let st = match sys.stat(rf, true) {
-                Ok(s) => s,
-                Err(errno) => {
-                    let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(rf, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    return 1;
-                }
-            };
-            (Some(st.uid), Some(st.gid), &parsed.operands)
-        } else if parsed.operands.is_empty() {
+    let (target_uid, target_gid, spec_user, spec_group, files): (
+        Option<u32>,
+        Option<u32>,
+        Option<Vec<u8>>,
+        Option<Vec<u8>>,
+        &[&[u8]],
+    ) = if let Some(rf) = reference {
+        if parsed.operands.is_empty() {
             emit_stderr(sys, &format_missing_operand(program_name));
             return 1;
-        } else if parsed.operands.len() == 1 {
-            emit_stderr(
-                sys,
-                &format_missing_operand_after(program_name, parsed.operands[0], locale),
-            );
-            return 1;
-        } else {
-            let spec = parsed.operands[0];
-            let (u, g) = match parse_chown_spec(spec, &passwd_db, &group_db, program_name, locale, sys) {
-                Ok(ug) => ug,
-                Err(code) => return code,
-            };
-            (u, g, &parsed.operands[1..])
+        }
+        let st = match sys.stat(rf, true) {
+            Ok(s) => s,
+            Err(errno) => {
+                let mut msg = Vec::from(&b"failed to get attributes of "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(rf, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return 1;
+            }
         };
+        (
+            Some(st.uid),
+            Some(st.gid),
+            Some(format_uid_name(st.uid, &passwd_db)),
+            Some(format_gid_name(st.gid, &group_db)),
+            &parsed.operands,
+        )
+    } else if parsed.operands.is_empty() {
+        emit_stderr(sys, &format_missing_operand(program_name));
+        return 1;
+    } else if parsed.operands.len() == 1 {
+        emit_stderr(
+            sys,
+            &format_missing_operand_after(program_name, parsed.operands[0], locale),
+        );
+        return 1;
+    } else {
+        let spec = parsed.operands[0];
+        let (u, g) = match parse_user_group_spec(
+            spec,
+            &passwd_db,
+            &group_db,
+            program_name,
+            locale,
+            sys,
+        ) {
+            Ok(ug) => ug,
+            Err(code) => return code,
+        };
+        let (su, sg) = format_spec_names(spec, &passwd_db, &group_db);
+        (u, g, su, sg, &parsed.operands[1..])
+    };
 
+    let root_id = if recursive && preserve_root {
+        match sys.stat(b"/", true) {
+            Ok(st) => Some((st.dev, st.ino)),
+            Err(errno) => {
+                let mut msg = Vec::from(&b"failed to get attributes of "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(b"/", locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+
+    let mut ancestors = Vec::new();
     let mut ok = true;
     for &f in files {
         if !apply_ownership(
@@ -262,14 +250,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             true,
             target_uid,
             target_gid,
+            spec_user.as_deref(),
+            spec_group.as_deref(),
             required_uid,
             required_gid,
             recursive,
             deref,
-            explicit_deref,
+            deref_chown,
             preserve_root,
+            root_id,
             force_silent,
             verbosity,
+            &mut ancestors,
             &passwd_db,
             &group_db,
             program_name,

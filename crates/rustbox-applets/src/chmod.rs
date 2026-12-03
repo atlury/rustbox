@@ -12,6 +12,7 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::stat::format_mode_string;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Verbosity {
@@ -114,8 +115,11 @@ fn apply_chmod_recursive(
     deref: DerefMode,
     no_deref: bool,
     preserve_root: bool,
+    root_id: Option<(u64, u64)>,
     force_silent: bool,
+    diagnose_surprises: bool,
     verbosity: Verbosity,
+    ancestors: &mut Vec<(u64, u64)>,
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut dyn Sys,
@@ -143,11 +147,11 @@ fn apply_chmod_recursive(
     {
         match sys.stat(path, true) {
             Ok(s) => (s, (s.mode & 0o170000) == 0o040000),
-            Err(errno) => {
+            Err(_) => {
                 if !force_silent {
                     let mut msg = Vec::from(&b"cannot operate on dangling symlink "[..]);
                     msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
                 }
                 return false;
             }
@@ -156,14 +160,46 @@ fn apply_chmod_recursive(
         (lst, (lst.mode & 0o170000) == 0o040000)
     };
 
+    if recursive && preserve_root && is_dir && (!is_symlink || follow_sym) {
+        if path == b"/" || root_id == Some((eff_stat.dev, eff_stat.ino)) {
+            if path == b"/" {
+                emit_stderr(
+                    sys,
+                    &format_error(
+                        program_name,
+                        None,
+                        b"it is dangerous to operate recursively on '/'",
+                    ),
+                );
+            } else {
+                let mut msg = Vec::from(b"it is dangerous to operate recursively on ");
+                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                msg.extend_from_slice(b" (same as '/')");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+            }
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"use --no-preserve-root to override this failsafe",
+                ),
+            );
+            return false;
+        }
+    }
+
     let mut ok = true;
+    let mut status_applied = false;
+    let old_perm = eff_stat.mode & 0o7777;
+    let mut final_new_perm = old_perm;
     if !is_symlink || no_deref || follow_sym {
-        let old_perm = eff_stat.mode & 0o7777;
         let new_perm = if let Some(rm) = ref_mode {
             rm & 0o7777
         } else {
             mode_adjust(eff_stat.mode, is_dir, umask_val, changes) & 0o7777
         };
+        final_new_perm = new_perm;
 
         let chmod_res = if is_symlink && no_deref {
             sys.lchmod(path, new_perm)
@@ -174,21 +210,38 @@ fn apply_chmod_recursive(
         };
         match chmod_res {
             Ok(()) => {
-                if verbosity == Verbosity::High
-                    || (verbosity == Verbosity::Changes && old_perm != new_perm)
-                {
-                    let mut msg = Vec::from(b"mode of ");
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    if old_perm != new_perm {
-                        msg.extend_from_slice(
-                            format!(" changed from {old_perm:04o} to {new_perm:04o}\n").as_bytes(),
-                        );
-                    } else {
-                        msg.extend_from_slice(
-                            format!(" retained as {new_perm:04o}\n").as_bytes(),
-                        );
+                status_applied = true;
+                if verbosity != Verbosity::Off {
+                    let post_perm = sys
+                        .stat(path, !is_symlink || follow_sym)
+                        .map(|s| s.mode & 0o7777)
+                        .unwrap_or(new_perm);
+                    let changed = post_perm != old_perm;
+                    if verbosity == Verbosity::High || (verbosity == Verbosity::Changes && changed) {
+                        let old_mode_str = format_mode_string(eff_stat.mode);
+                        let new_mode_str = format_mode_string((eff_stat.mode & !0o7777) | post_perm);
+                        let mut msg = Vec::from(b"mode of ");
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        if changed {
+                            msg.extend_from_slice(
+                                format!(
+                                    " changed from {old_perm:04o} ({}) to {post_perm:04o} ({})\n",
+                                    core::str::from_utf8(&old_mode_str[1..]).unwrap_or("---------"),
+                                    core::str::from_utf8(&new_mode_str[1..]).unwrap_or("---------"),
+                                )
+                                .as_bytes(),
+                            );
+                        } else {
+                            msg.extend_from_slice(
+                                format!(
+                                    " retained as {post_perm:04o} ({})\n",
+                                    core::str::from_utf8(&new_mode_str[1..]).unwrap_or("---------"),
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                        let _ = write_stdout_checked(sys, program_name, &msg, 1);
                     }
-                    let _ = write_stdout_checked(sys, program_name, &msg, 1);
                 }
             }
             Err(errno) => {
@@ -204,14 +257,27 @@ fn apply_chmod_recursive(
         }
     }
 
-    if recursive && is_dir && (!is_symlink || follow_sym) {
-        if preserve_root && path == b"/" {
-            emit_stderr(
-                sys,
-                &format_error(program_name, None, b"it is dangerous to operate recursively on '/'"),
-            );
-            return false;
+    if status_applied && diagnose_surprises && ref_mode.is_none() {
+        let naive = mode_adjust(eff_stat.mode, is_dir, 0, changes) & 0o7777;
+        if (final_new_perm & !naive) != 0 {
+            let new_ms = format_mode_string((eff_stat.mode & !0o7777) | final_new_perm);
+            let exp_ms = format_mode_string((eff_stat.mode & !0o7777) | naive);
+            let mut msg = quote_shell_escape_always(path, locale);
+            msg.extend_from_slice(b": new permissions are ");
+            msg.extend_from_slice(&new_ms[1..]);
+            msg.extend_from_slice(b", not ");
+            msg.extend_from_slice(&exp_ms[1..]);
+            emit_stderr(sys, &format_error(program_name, None, &msg));
+            ok = false;
         }
+    }
+
+    if recursive && is_dir && (!is_symlink || follow_sym) {
+        let dev_ino = (eff_stat.dev, eff_stat.ino);
+        if ancestors.contains(&dev_ino) {
+            return ok;
+        }
+        ancestors.push(dev_ino);
         match sys.read_dir(path) {
             Ok(mut entries) => {
                 entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -231,8 +297,11 @@ fn apply_chmod_recursive(
                         deref,
                         no_deref,
                         preserve_root,
+                        root_id,
                         force_silent,
+                        diagnose_surprises,
                         verbosity,
+                        ancestors,
                         program_name,
                         locale,
                         sys,
@@ -250,6 +319,7 @@ fn apply_chmod_recursive(
                 ok = false;
             }
         }
+        ancestors.pop();
     }
     ok
 }
@@ -263,6 +333,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut deref = DerefMode::CliOnly;
     let mut no_deref = false;
     let mut preserve_root = false;
+    let mut diagnose_surprises = false;
     let mut ref_file: Option<&[u8]> = None;
     let mut mode_str: Option<Vec<u8>> = None;
     let mut files: Vec<&[u8]> = Vec::new();
@@ -334,8 +405,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             continue;
         }
         if a.starts_with(b"-") && a.len() > 1 {
-            if mode_str.is_none() && ref_file.is_none() && is_dash_mode(a) {
-                mode_str = Some(a.to_vec());
+            if is_dash_mode(a) {
+                if let Some(m) = &mut mode_str {
+                    m.push(b',');
+                    m.extend_from_slice(a);
+                } else {
+                    mode_str = Some(a.to_vec());
+                }
+                diagnose_surprises = true;
                 if posix {
                     end_opts = true;
                 }
@@ -374,12 +451,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         idx += 1;
     }
 
+    if mode_str.is_some() && ref_file.is_some() {
+        let mut msg = format_error(
+            program_name,
+            None,
+            b"cannot combine mode and --reference options",
+        );
+        append_try_help(&mut msg, program_name);
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+
     let (changes, ref_mode, target_files): (Vec<ModeChange>, Option<u32>, &[&[u8]]) =
         if let Some(rf) = ref_file {
-            if let Some(m) = mode_str {
-                // '-' mode string before --reference or similar
-                let _ = m;
-            }
             let st = match sys.stat(rf, true) {
                 Ok(s) => s,
                 Err(errno) => {
@@ -426,6 +510,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let umask_val = sys.get_umask();
+    let root_id = if preserve_root && recursive {
+        sys.stat(b"/", true).ok().map(|s| (s.dev, s.ino))
+    } else {
+        None
+    };
+    let mut ancestors = Vec::new();
     let mut ok = true;
     for &f in target_files {
         if !apply_chmod_recursive(
@@ -438,8 +528,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             deref,
             no_deref,
             preserve_root,
+            root_id,
             force_silent,
+            diagnose_surprises,
             verbosity,
+            &mut ancestors,
             program_name,
             locale,
             sys,

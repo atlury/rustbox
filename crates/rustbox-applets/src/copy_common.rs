@@ -88,7 +88,7 @@ pub fn resolve_backup_type(
 
 pub fn resolve_backup_suffix<'a>(opt_suffix: Option<&'a [u8]>, sys: &dyn Sys) -> Vec<u8> {
     if let Some(s) = opt_suffix {
-        if !s.is_empty() {
+        if !s.is_empty() && !s.contains(&b'/') {
             return s.to_vec();
         }
     }

@@ -132,7 +132,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     for &dir in &parsed.operands {
         if !parents {
-            match sys.mkdir(dir, if mode_str.is_some() { S_IRWXUGO } else { target_mode }) {
+            match sys.mkdir(dir, S_IRWXUGO) {
                 Ok(()) => {
                     if mode_str.is_some() {
                         let _ = sys.chmod_path(dir, target_mode);
@@ -182,15 +182,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 prefix.extend_from_slice(&clean[start..idx]);
                 let is_last = idx >= clean.len();
-                let mk_mode = if is_last {
-                    if mode_str.is_some() { S_IRWXUGO } else { target_mode }
-                } else {
-                    parent_mode
-                };
-                match sys.mkdir(&prefix, mk_mode) {
+                match sys.mkdir(&prefix, S_IRWXUGO) {
                     Ok(()) => {
-                        if is_last && mode_str.is_some() {
-                            let _ = sys.chmod_path(&prefix, target_mode);
+                        if is_last {
+                            if mode_str.is_some() {
+                                let _ = sys.chmod_path(&prefix, target_mode);
+                            }
+                        } else if (umask_val & 0o300) != 0 {
+                            let _ = sys.chmod_path(&prefix, parent_mode);
                         }
                         emit_created(&mut verbose_out, &prefix);
                     }

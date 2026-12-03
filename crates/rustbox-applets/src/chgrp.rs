@@ -11,7 +11,7 @@ use rustbox_sys::Sys;
 
 use crate::chown_common::{
     CHOWN_CHGRP_SPECS, DEREF_VAL, DerefMode, FROM_VAL, NO_PRESERVE_ROOT_VAL, PRESERVE_ROOT_VAL,
-    REFERENCE_VAL, Verbosity, apply_ownership, parse_from_spec, resolve_gid,
+    REFERENCE_VAL, Verbosity, apply_ownership, format_gid_name, parse_from_spec, resolve_gid,
 };
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
@@ -136,6 +136,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if recursive && deref == DerefMode::Never && explicit_deref == Some(true) {
+        emit_stderr(
+            sys,
+            &format_error(program_name, None, b"-R --dereference requires either -H or -L"),
+        );
+        return 1;
+    }
+    let deref_chown = if recursive && deref == DerefMode::Never {
+        explicit_deref == Some(true)
+    } else {
+        explicit_deref != Some(false)
+    };
+
     let group_db = sys.read_file(b"/etc/group").unwrap_or_default();
     let passwd_db = sys.read_file(b"/etc/passwd").unwrap_or_default();
 
@@ -145,41 +158,61 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(code) => return code,
         };
 
-    let (target_gid, files): (u32, &[&[u8]]) = if let Some(rf) = reference {
-        if parsed.operands.is_empty() {
+    let (target_gid, spec_group, files): (Option<u32>, Option<Vec<u8>>, &[&[u8]]) =
+        if let Some(rf) = reference {
+            if parsed.operands.is_empty() {
+                emit_stderr(sys, &format_missing_operand(program_name));
+                return 1;
+            }
+            let st = match sys.stat(rf, true) {
+                Ok(s) => s,
+                Err(errno) => {
+                    let mut msg = Vec::from(&b"failed to get attributes of "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(rf, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    return 1;
+                }
+            };
+            (Some(st.gid), Some(format_gid_name(st.gid, &group_db)), &parsed.operands)
+        } else if parsed.operands.is_empty() {
             emit_stderr(sys, &format_missing_operand(program_name));
             return 1;
-        }
-        let st = match sys.stat(rf, true) {
-            Ok(s) => s,
+        } else if parsed.operands.len() == 1 {
+            emit_stderr(
+                sys,
+                &format_missing_operand_after(program_name, parsed.operands[0], locale),
+            );
+            return 1;
+        } else {
+            let gspec = parsed.operands[0];
+            if gspec.is_empty() {
+                (None, None, &parsed.operands[1..])
+            } else {
+                let Some(g) = resolve_gid(gspec, &group_db) else {
+                    let mut msg = Vec::from(&b"invalid group: "[..]);
+                    msg.extend_from_slice(&quote_locale(gspec, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    return 1;
+                };
+                (Some(g), Some(gspec.to_vec()), &parsed.operands[1..])
+            }
+        };
+
+    let root_id = if recursive && preserve_root {
+        match sys.stat(b"/", true) {
+            Ok(st) => Some((st.dev, st.ino)),
             Err(errno) => {
                 let mut msg = Vec::from(&b"failed to get attributes of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(rf, locale));
+                msg.extend_from_slice(&quote_shell_escape_always(b"/", locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return 1;
             }
-        };
-        (st.gid, &parsed.operands)
-    } else if parsed.operands.is_empty() {
-        emit_stderr(sys, &format_missing_operand(program_name));
-        return 1;
-    } else if parsed.operands.len() == 1 {
-        emit_stderr(
-            sys,
-            &format_missing_operand_after(program_name, parsed.operands[0], locale),
-        );
-        return 1;
+        }
     } else {
-        let gspec = parsed.operands[0];
-        let Some(gid) = resolve_gid(gspec, &group_db) else {
-            let mut msg = Vec::from(&b"invalid group: "[..]);
-            msg.extend_from_slice(&quote_locale(gspec, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return 1;
-        };
-        (gid, &parsed.operands[1..])
+        None
     };
 
+    let mut ancestors = Vec::new();
     let mut ok = true;
     for &f in files {
         if !apply_ownership(
@@ -187,15 +220,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             true,
             false,
             None,
-            Some(target_gid),
+            target_gid,
+            None,
+            spec_group.as_deref(),
             required_uid,
             required_gid,
             recursive,
             deref,
-            explicit_deref,
+            deref_chown,
             preserve_root,
+            root_id,
             force_silent,
             verbosity,
+            &mut ancestors,
             &passwd_db,
             &group_db,
             program_name,
