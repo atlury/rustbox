@@ -83,6 +83,32 @@ fn process_token(
     true
 }
 
+const FACTOR_PIPE_BUF: usize = 4096;
+
+fn flush_factor_buf(
+    out: &mut Vec<u8>,
+    force_all: bool,
+    sys: &mut dyn Sys,
+    program_name: &[u8],
+) -> Result<(), i32> {
+    if force_all {
+        if !out.is_empty() {
+            write_stdout_checked(sys, program_name, out, 1)?;
+            out.clear();
+        }
+        return Ok(());
+    }
+    while out.len() >= FACTOR_PIPE_BUF {
+        let prefix = out[..FACTOR_PIPE_BUF]
+            .iter()
+            .rposition(|&c| c == b'\n')
+            .map_or(FACTOR_PIPE_BUF, |i| i + 1);
+        write_stdout_checked(sys, program_name, &out[..prefix], 1)?;
+        out.drain(..prefix);
+    }
+    Ok(())
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -124,6 +150,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let line_buffered = sys.is_tty(1);
     let mut out = Vec::new();
     let mut ok = true;
 
@@ -147,22 +174,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             ok = false;
                         }
                         tok_buf.clear();
-                        if out.len() >= 4096 {
-                            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                                return code;
-                            }
-                            out.clear();
+                        if let Err(code) = flush_factor_buf(&mut out, line_buffered, sys, program_name) {
+                            return code;
                         }
                     }
                 } else {
                     tok_buf.push(b);
                 }
-            }
-            if !out.is_empty() {
-                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                    return code;
-                }
-                out.clear();
             }
         }
         if !tok_buf.is_empty() {
@@ -176,13 +194,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if !process_token(op, exponents, program_name, locale, sys, &mut out) {
                 ok = false;
             }
+            if let Err(code) = flush_factor_buf(&mut out, line_buffered, sys, program_name) {
+                return code;
+            }
         }
     }
 
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-            return code;
-        }
+    if let Err(code) = flush_factor_buf(&mut out, true, sys, program_name) {
+        return code;
     }
 
     if ok { 0 } else { 1 }

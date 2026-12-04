@@ -7,8 +7,10 @@ use rustbox_core::diag::{
     append_try_help, format_error, format_version_authors,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
-use rustbox_core::quote::{quote_locale, quote_shell_escape};
+use rustbox_core::numfmt_scale::display_width;
+use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
 use rustbox_sys::Sys;
 
@@ -259,6 +261,70 @@ fn parse_u32_ascii(raw: &[u8]) -> Option<u32> {
         v = v.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
     }
     Some(v)
+}
+
+fn sanitize_df_cell(raw: &[u8], tty_out: bool, locale: LocaleKind) -> Vec<u8> {
+    if !tty_out {
+        return raw
+            .iter()
+            .map(|&b| if b <= 0x1f || b == 0x7f { b'?' } else { b })
+            .collect();
+    }
+    if !matches!(locale, LocaleKind::Utf8) {
+        return raw
+            .iter()
+            .map(|&b| if b <= 0x1f || b >= 0x7f { b'?' } else { b })
+            .collect();
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        match core::str::from_utf8(&raw[i..]) {
+            Ok(valid) => {
+                for ch in valid.chars() {
+                    if ch.is_control() {
+                        out.push(b'?');
+                    } else {
+                        let mut buf = [0u8; 4];
+                        out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                    }
+                }
+                break;
+            }
+            Err(err) => {
+                let good = err.valid_up_to();
+                if good > 0 {
+                    if let Ok(valid) = core::str::from_utf8(&raw[i..i + good]) {
+                        for ch in valid.chars() {
+                            if ch.is_control() {
+                                out.push(b'?');
+                            } else {
+                                let mut buf = [0u8; 4];
+                                out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                            }
+                        }
+                    }
+                    i += good;
+                }
+                if i < raw.len() {
+                    out.push(b'?');
+                    i += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn cell_display_width(cell: &[u8], locale: LocaleKind) -> usize {
+    display_width(cell, locale).unwrap_or(cell.len())
+}
+
+fn canon_dev_path(path: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
+    canonicalize_path(path, CanMode::Existing, false, sys)
+        .ok()
+        .filter(|c| c.starts_with(b"/"))
+        .unwrap_or_else(|| path.to_vec())
 }
 
 fn read_mounts(sys: &dyn Sys) -> Vec<MountEntry> {
@@ -604,6 +670,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         ]
     };
 
+    let tty_out = sys.is_tty(1);
     let mounts = read_mounts(sys);
     let mut rows: Vec<Vec<Vec<u8>>> = Vec::new();
     let mut ok = true;
@@ -643,8 +710,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut row = Vec::with_capacity(cols.len());
         for &c in &cols {
             let cell = match c {
-                DfCol::Source => source.to_vec(),
-                DfCol::Fstype => fstype.to_vec(),
+                DfCol::Source => sanitize_df_cell(source, tty_out, locale),
+                DfCol::Fstype => sanitize_df_cell(fstype, tty_out, locale),
                 DfCol::Itotal => format!("{itotal}").into_bytes(),
                 DfCol::Iused => format!("{iused}").into_bytes(),
                 DfCol::Iavail => format!("{iavail}").into_bytes(),
@@ -653,8 +720,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 DfCol::Used => format_scaled(bused, block_size, human_1024, human_1000),
                 DfCol::Avail => format_scaled(bavail, block_size, human_1024, human_1000),
                 DfCol::Pcent => format_pct(bused, bavail),
-                DfCol::File => file_arg.to_vec(),
-                DfCol::Target => target.to_vec(),
+                DfCol::File => sanitize_df_cell(file_arg, tty_out, locale),
+                DfCol::Target => sanitize_df_cell(target, tty_out, locale),
             };
             row.push(cell);
         }
@@ -686,6 +753,54 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
             };
+            let ftype = st.mode & 0o170000;
+            if ftype == 0o060000 || ftype == 0o020000 {
+                let canon_op = canon_dev_path(op, sys);
+                let mut best_match: Option<&MountEntry> = None;
+                let mut best_match_accessible = false;
+                let mut best_match_len = usize::MAX;
+                let mut eclipsed_device = false;
+                for m in &mounts {
+                    let m_dev = canon_dev_path(&m.source, sys);
+                    if m_dev == canon_op {
+                        let last_dev = mounts
+                            .iter()
+                            .rfind(|x| x.target == m.target)
+                            .map(|le| canon_dev_path(&le.source, sys));
+                        eclipsed_device = last_dev.as_deref().is_some_and(|ld| ld != m_dev.as_slice());
+                        let len = m.target.len();
+                        if !eclipsed_device && (!best_match_accessible || len < best_match_len) {
+                            let this_acc = sys.stat(&m.target, true).is_ok();
+                            if this_acc {
+                                best_match_accessible = true;
+                            }
+                            if this_acc || (!best_match_accessible && len < best_match_len) {
+                                best_match = Some(m);
+                                if len == 1 {
+                                    break;
+                                }
+                                best_match_len = len;
+                            }
+                        }
+                    }
+                }
+                if let Some(m) = best_match {
+                    if !type_selected(&m.fstype) {
+                        continue;
+                    }
+                    if let Ok(sfs) = sys.statfs_info(&m.target) {
+                        add_mount_row(&m.source, &m.fstype, &m.target, op, sfs);
+                    }
+                    continue;
+                } else if eclipsed_device {
+                    let mut msg = Vec::from(&b"cannot access "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(op, locale));
+                    msg.extend_from_slice(b": over-mounted by another device");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
+                    continue;
+                }
+            }
             let maj = linux_major(st.dev);
             let min = linux_minor(st.dev);
             let abs = canonicalize_path(op, CanMode::Existing, false, sys).ok();
@@ -767,11 +882,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut widths: Vec<usize> = header
         .iter()
         .enumerate()
-        .map(|(i, h)| h.len().max(cols[i].min_width()))
+        .map(|(i, h)| cell_display_width(h, locale).max(cols[i].min_width()))
         .collect();
     for r in &rows {
         for (i, cell) in r.iter().enumerate() {
-            widths[i] = widths[i].max(cell.len());
+            widths[i] = widths[i].max(cell_display_width(cell, locale));
         }
     }
 
@@ -782,15 +897,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push(b' ');
             }
             let last = i + 1 == cells.len();
+            let w = cell_display_width(cell, locale);
             if cols[i].is_right_aligned() {
-                for _ in cell.len()..widths[i] {
+                for _ in w..widths[i] {
                     out.push(b' ');
                 }
                 out.extend_from_slice(cell);
             } else {
                 out.extend_from_slice(cell);
                 if !last {
-                    for _ in cell.len()..widths[i] {
+                    for _ in w..widths[i] {
                         out.push(b' ');
                     }
                 }
@@ -807,4 +923,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return code;
     }
     i32::from(!ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_df_cell;
+    use rustbox_core::locale::LocaleKind;
+
+    #[test]
+    fn sanitize_cell_respects_tty_and_locale() {
+        assert_eq!(sanitize_df_cell(b"mount\npoint", false, LocaleKind::Utf8), b"mount?point");
+        assert_eq!(
+            sanitize_df_cell(b"m\xf3unt p\xf3int", false, LocaleKind::Utf8),
+            b"m\xf3unt p\xf3int"
+        );
+        assert_eq!(
+            sanitize_df_cell(b"m\xf3unt\np\xf3int", true, LocaleKind::Utf8),
+            b"m?unt?p?int"
+        );
+        assert_eq!(sanitize_df_cell(b"caf\xc3\xa9", true, LocaleKind::Utf8), b"caf\xc3\xa9");
+    }
 }

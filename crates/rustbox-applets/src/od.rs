@@ -963,7 +963,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         continue;
                     }
                 }
-                self.any_input_ok = true;
                 self.cur = Some((fd, is_stdin, name));
                 return true;
             }
@@ -1066,7 +1065,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         loop {
             let n = od_in.read_bytes(&mut chunk, sys);
             if n == 0 {
-                if !od_in.any_input_ok && offset == 0 {
+                if !od_in.ok && offset == 0 {
                     od_in.close(sys);
                     return 1;
                 }
@@ -1156,7 +1155,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     loop {
         let n = od_in.read_bytes(&mut block_buf, sys);
         if n == 0 {
-            if !od_in.any_input_ok && offset == 0 {
+            if !od_in.ok && offset == 0 {
                 od_in.close(sys);
                 return 1;
             }
@@ -1217,11 +1216,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     od_in.close(sys);
 
-    if addr_radix != AddressRadix::None && (offset > 0 || traditional || skip_bytes > 0) {
+    if addr_radix != AddressRadix::None && (od_in.ok || offset > 0) {
         format_addr(&mut out, addr_radix, addr_base + offset);
-        out.push(b'\n');
-    } else if addr_radix != AddressRadix::None && offset == 0 {
-        format_addr(&mut out, addr_radix, addr_base);
         out.push(b'\n');
     }
 

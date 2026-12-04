@@ -7,6 +7,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
+use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_sys::{
@@ -1610,11 +1611,13 @@ impl<'a> DdState<'a> {
             };
             if (st.mode & 0o170000) == 0o100000 {
                 if let Ok(off) = sys.lseek_cur(self.out_fd) {
-                    if off >= 0 && st.size < off && self.iftruncate_retry(self.out_fd, off, sys).is_err() {
-                        let mut msg = format!("failed to truncate to {off} bytes in output file ").into_bytes();
-                        msg.extend_from_slice(&quote_shell_escape_always(self.out_file, self.locale));
-                        self.diagnose(sys, None, &msg);
-                        return 1;
+                    if off >= 0 && st.size < off {
+                        if let Err(ft_err) = self.iftruncate_retry(self.out_fd, off, sys) {
+                            let mut msg = format!("failed to truncate to {off} bytes in output file ").into_bytes();
+                            msg.extend_from_slice(&quote_shell_escape_always(self.out_file, self.locale));
+                            self.diagnose(sys, Some(ft_err), &msg);
+                            return 1;
+                        }
                     }
                 }
             }
@@ -1636,44 +1639,40 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let posix_env = is_posixly_correct(sys);
     let page_size = sys.page_size().max(4096);
 
-    // Handle GNU standard options before operand loop (`dd --help`, `--version`, `--`)
-    let mut operand_start = 0usize;
-    while operand_start < args.len() {
-        let a = args[operand_start];
-        if a == b"--" {
-            operand_start += 1;
-            break;
-        }
-        if a == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
-        }
-        if a == b"--version" {
-            let text = format_version_authors(
-                "dd",
-                &[
-                    Author { ascii: "Paul Rubin", utf8: "Paul Rubin" },
-                    Author { ascii: "David MacKenzie", utf8: "David MacKenzie" },
-                    Author { ascii: "Stuart Kemp", utf8: "Stuart Kemp" },
-                ],
-                locale,
-            );
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
-        }
-        if a.starts_with(b"-") && a != b"-" {
-            let mut msg = Vec::from(&b"unrecognized option "[..]);
-            msg.extend_from_slice(&quote_locale(a, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            emit_stderr(sys, &format_usage_fail(program_name));
+    // Handle GNU standard options across args (`parse_gnu_standard_options_only` with `scan_all = true`)
+    let parsed = match parse_getopt_long(program_name, args, &[], GetoptMode::Permute, posix_env, locale) {
+        Ok(p) => p,
+        Err(err) => {
+            emit_stderr(sys, &err.stderr);
             return 1;
         }
-        break;
+    };
+    for ev in &parsed.events {
+        match *ev {
+            OptEvent::Help => {
+                let text = help_text(program_name);
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
+            }
+            OptEvent::Version => {
+                let text = format_version_authors(
+                    "dd",
+                    &[
+                        Author { ascii: "Paul Rubin", utf8: "Paul Rubin" },
+                        Author { ascii: "David MacKenzie", utf8: "David MacKenzie" },
+                        Author { ascii: "Stuart Kemp", utf8: "Stuart Kemp" },
+                    ],
+                    locale,
+                );
+                return match write_stdout_checked(sys, program_name, &text, 1) {
+                    Ok(()) => 0,
+                    Err(code) => code,
+                };
+            }
+            OptEvent::Option { .. } => {}
+        }
     }
 
     sys.dd_install_sigusr1(!posix_env);
@@ -1697,7 +1696,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let max_blocksize = ((i64::MAX as usize) - 1).min(isize::MAX as usize - 1);
 
-    for &op in &args[operand_start..] {
+    for &op in &parsed.operands {
         let Some(eq) = op.iter().position(|&b| b == b'=') else {
             let mut msg = Vec::from(&b"unrecognized operand "[..]);
             msg.extend_from_slice(&quote_shell_escape_always(op, locale));

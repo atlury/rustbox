@@ -5,8 +5,8 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
+    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
+    format_error, format_version,
 };
 use rustbox_core::extfloat80::parse_f80;
 use rustbox_core::locale::LocaleKind;
@@ -1648,6 +1648,13 @@ fn resolve_long_opt(raw_name: &[u8]) -> Result<&'static [u8], bool> {
     matched.ok_or(false)
 }
 
+fn emit_usage_error(program_name: &[u8], msg: &[u8], sys: &mut dyn Sys) -> i32 {
+    let mut out = format_error(program_name, None, msg);
+    append_try_help(&mut out, program_name);
+    emit_stderr(sys, &out);
+    SORT_FAILURE
+}
+
 #[allow(clippy::too_many_lines)]
 fn parse_sort_args<'a>(
     program_name: &[u8],
@@ -1824,18 +1831,37 @@ fn parse_sort_args<'a>(
                     let mut m = Vec::from(&b"option '--"[..]);
                     m.extend_from_slice(raw_name);
                     m.extend_from_slice(b"' is ambiguous");
-                    emit_stderr(sys, &format_error(program_name, None, &m));
-                    return Err(SORT_FAILURE);
+                    return Err(emit_usage_error(program_name, &m, sys));
                 }
                 Err(false) => {
                     let mut m = Vec::from(&b"unrecognized option '"[..]);
                     m.extend_from_slice(arg);
                     m.push(b'\'');
-                    emit_stderr(sys, &format_error(program_name, None, &m));
-                    return Err(SORT_FAILURE);
+                    return Err(emit_usage_error(program_name, &m, sys));
                 }
             };
-            let next_req = |i: &mut usize, inline: Option<&'a [u8]>| -> Result<&'a [u8], i32> {
+            let allows_arg = matches!(
+                opt_name,
+                b"check"
+                    | b"compress-program"
+                    | b"files0-from"
+                    | b"key"
+                    | b"batch-size"
+                    | b"output"
+                    | b"random-source"
+                    | b"sort"
+                    | b"buffer-size"
+                    | b"field-separator"
+                    | b"temporary-directory"
+                    | b"parallel"
+            );
+            if !allows_arg && inline_val.is_some() {
+                let mut m = Vec::from(&b"option '--"[..]);
+                m.extend_from_slice(opt_name);
+                m.extend_from_slice(b"' doesn't allow an argument");
+                return Err(emit_usage_error(program_name, &m, sys));
+            }
+            let next_req = |name: &[u8], i: &mut usize, inline: Option<&'a [u8]>, sys: &mut dyn Sys| -> Result<&'a [u8], i32> {
                 if let Some(v) = inline {
                     Ok(v)
                 } else if *i < args.len() {
@@ -1843,7 +1869,10 @@ fn parse_sort_args<'a>(
                     *i += 1;
                     Ok(v)
                 } else {
-                    Err(SORT_FAILURE)
+                    let mut m = Vec::from(&b"option '--"[..]);
+                    m.extend_from_slice(name);
+                    m.extend_from_slice(b"' requires an argument");
+                    Err(emit_usage_error(program_name, &m, sys))
                 }
             };
 
@@ -1909,12 +1938,7 @@ fn parse_sort_args<'a>(
                     cfg.check_mode = Some(mode);
                 }
                 b"compress-program" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        let mut m = Vec::from(&b"option '--compress-program' requires an argument"[..]);
-                        emit_stderr(sys, &format_error(program_name, None, &m));
-                        m.clear();
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"compress-program", &mut i, inline_val, sys)?;
                     if let Some(ref prev) = cfg.compress_program {
                         if prev.as_slice() != v {
                             emit_stderr(sys, &format_error(program_name, None, b"multiple compress programs specified"));
@@ -1925,24 +1949,15 @@ fn parse_sort_args<'a>(
                     }
                 }
                 b"files0-from" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--files0-from' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"files0-from", &mut i, inline_val, sys)?;
                     cfg.files0_from = Some(v.to_vec());
                 }
                 b"key" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--key' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"key", &mut i, inline_val, sys)?;
                     cfg.keys.push(parse_keydef_checked(program_name, v, locale, sys)?);
                 }
                 b"batch-size" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--batch-size' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"batch-size", &mut i, inline_val, sys)?;
                     if v.is_empty() || !v.iter().all(u8::is_ascii_digit) {
                         return Err(bad_arg(sys, b"--batch-size", v));
                     }
@@ -1964,10 +1979,7 @@ fn parse_sort_args<'a>(
                     cfg.nmerge = val as usize;
                 }
                 b"output" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--output' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"output", &mut i, inline_val, sys)?;
                     if let Some(ref prev) = cfg.output_file {
                         if prev.as_slice() != v {
                             emit_stderr(sys, &format_error(program_name, None, b"multiple output files specified"));
@@ -1978,10 +1990,7 @@ fn parse_sort_args<'a>(
                     }
                 }
                 b"random-source" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--random-source' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"random-source", &mut i, inline_val, sys)?;
                     if let Some(ref prev) = cfg.random_source {
                         if prev.as_slice() != v {
                             emit_stderr(sys, &format_error(program_name, None, b"multiple random sources specified"));
@@ -1992,10 +2001,7 @@ fn parse_sort_args<'a>(
                     }
                 }
                 b"sort" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--sort' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"sort", &mut i, inline_val, sys)?;
                     match argmatch(v, &SORT_WORD_ENTRIES) {
                         Ok(SortWord::GeneralNumeric) => cfg.global.general_numeric = true,
                         Ok(SortWord::HumanNumeric) => cfg.global.human_numeric = true,
@@ -2013,10 +2019,7 @@ fn parse_sort_args<'a>(
                     }
                 }
                 b"buffer-size" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--buffer-size' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"buffer-size", &mut i, inline_val, sys)?;
                     let Ok(sz) = parse_size_arg(v) else {
                         return Err(bad_arg(sys, b"--buffer-size", v));
                     };
@@ -2024,10 +2027,7 @@ fn parse_sort_args<'a>(
                     cfg.sort_size = Some(cfg.sort_size.map_or(clamped, |p| p.max(clamped)));
                 }
                 b"field-separator" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--field-separator' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"field-separator", &mut i, inline_val, sys)?;
                     let newtab = if v.is_empty() {
                         emit_stderr(sys, &format_error(program_name, None, b"empty tab"));
                         return Err(SORT_FAILURE);
@@ -2048,17 +2048,11 @@ fn parse_sort_args<'a>(
                     cfg.tab = Some(newtab);
                 }
                 b"temporary-directory" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--temporary-directory' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"temporary-directory", &mut i, inline_val, sys)?;
                     cfg.temp_dirs.push(v.to_vec());
                 }
                 b"parallel" => {
-                    let Ok(v) = next_req(&mut i, inline_val) else {
-                        emit_stderr(sys, &format_error(program_name, None, b"option '--parallel' requires an argument"));
-                        return Err(SORT_FAILURE);
-                    };
+                    let v = next_req(b"parallel", &mut i, inline_val, sys)?;
                     if v.is_empty() || !v.iter().all(u8::is_ascii_digit) {
                         return Err(bad_arg(sys, b"--parallel", v));
                     }
@@ -2072,8 +2066,7 @@ fn parse_sort_args<'a>(
                     let mut m = Vec::from(&b"unrecognized option '"[..]);
                     m.extend_from_slice(arg);
                     m.push(b'\'');
-                    emit_stderr(sys, &format_error(program_name, None, &m));
-                    return Err(SORT_FAILURE);
+                    return Err(emit_usage_error(program_name, &m, sys));
                 }
             }
             continue;
@@ -2119,8 +2112,7 @@ fn parse_sort_args<'a>(
                             v
                         } else {
                             let msg = format!("option requires an argument -- '{}'", c as char);
-                            emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
-                            return Err(SORT_FAILURE);
+                            return Err(emit_usage_error(program_name, msg.as_bytes(), sys));
                         };
                         match c {
                             b'k' => cfg.keys.push(parse_keydef_checked(program_name, val, locale, sys)?),
@@ -2167,8 +2159,7 @@ fn parse_sort_args<'a>(
                     }
                     _ => {
                         let msg = format!("invalid option -- '{}'", c as char);
-                        emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
-                        return Err(SORT_FAILURE);
+                        return Err(emit_usage_error(program_name, msg.as_bytes(), sys));
                     }
                 }
             }
@@ -2350,11 +2341,13 @@ fn create_temp_node(
     temp_idx: &mut usize,
     compress_program: Option<&[u8]>,
     last_comp_err: &mut i32,
+    sigpipe_was_default: &mut Option<bool>,
     program_name: &[u8],
     locale: LocaleKind,
     emit_on_emfile: bool,
     sys: &mut dyn Sys,
 ) -> Result<(TempNode, i32 /*write_fd*/, Option<i32> /*pid*/, Option<i32> /*raw_temp_fd*/), i32> {
+    let _ = sigpipe_was_default.get_or_insert_with(|| sys.ignore_sigpipe_checked());
     let dir = &temp_dirs[*temp_idx % temp_dirs.len()];
     *temp_idx += 1;
     let (temp_fd, path) = sys.create_sort_temp_file(dir).map_err(|e| {
@@ -2540,7 +2533,6 @@ fn emit_open_failed(program_name: &[u8], path: &[u8], errno: i32, locale: Locale
 #[allow(clippy::too_many_lines)]
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     sys.reset_sigchld_default();
-    let _ = sys.ignore_sigpipe_checked();
     let locale = current_locale(sys);
     let dec_pt = locale_decimal_point(sys);
     let thou_sep = locale_thousands_sep(sys);
@@ -2798,6 +2790,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut temp_nodes: Vec<TempNode> = Vec::new();
     let mut temp_idx = 0usize;
     let mut last_comp_err = 0i32;
+    let mut sigpipe_was_default: Option<bool> = None;
 
     let mut merge_queue: Vec<MergeSource> = if cfg.merge_only {
         files.iter().map(|f| MergeSource::File(f.clone())).collect()
@@ -2850,6 +2843,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                    temp_nodes: &mut Vec<TempNode>,
                                    temp_idx: &mut usize,
                                    last_comp_err: &mut i32,
+                                   sigpipe_was_default: &mut Option<bool>,
                                    sys: &mut dyn Sys|
          -> Result<MergeSource, i32> {
             lines.sort_by(|a, b| {
@@ -2860,6 +2854,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 temp_idx,
                 cfg.compress_program.as_deref(),
                 last_comp_err,
+                sigpipe_was_default,
                 program_name,
                 locale,
                 true,
@@ -2945,6 +2940,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut temp_nodes,
                         &mut temp_idx,
                         &mut last_comp_err,
+                        &mut sigpipe_was_default,
                         sys,
                     ) {
                         Ok(src) => {
@@ -2984,6 +2980,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut temp_nodes,
                 &mut temp_idx,
                 &mut last_comp_err,
+                &mut sigpipe_was_default,
                 sys,
             ) {
                 Ok(src) => spilled.push(src),
@@ -3097,6 +3094,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 cleanup_temps(&temp_nodes, sys);
                 if let Err((e, reported)) = res {
+                    if e == 32 && sigpipe_was_default == Some(true) {
+                        return 128 + 13;
+                    }
                     if !reported {
                         emit_stderr(sys, &format_error(program_name, Some(e), b"write failed"));
                     }
@@ -3113,6 +3113,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut temp_idx,
                 cfg.compress_program.as_deref(),
                 &mut last_comp_err,
+                &mut sigpipe_was_default,
                 program_name,
                 locale,
                 emit_on_emfile,

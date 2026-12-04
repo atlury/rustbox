@@ -9,7 +9,7 @@ use rustbox_core::diag::{
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
-use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
+use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
@@ -412,9 +412,10 @@ impl OutPiece {
         }
         if let Some(fd) = self.fd {
             if let Err(errno) = sys.write_fd(fd, data) {
-                let mut msg = Vec::from(&b"write error for "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&self.name, locale));
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_shell_escape(&self.name, locale)),
+                );
                 return Err(1);
             }
             self.bytes = self.bytes.saturating_add(data.len() as u64);

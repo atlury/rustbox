@@ -155,8 +155,7 @@ fn resolve_userspec(
         let Some(u) = parse_u32_strict(num_part) else {
             return Err(b"invalid user");
         };
-        let pw_gid = lookup_passwd_by_uid(passwd_bytes, u).map(|r| r.gid);
-        (Some(u), pw_gid, None)
+        (Some(u), None, None)
     } else if let Some(rec) = lookup_passwd_by_name(passwd_bytes, user_part) {
         (Some(rec.uid), Some(rec.gid), Some(rec.name.to_vec()))
     } else if let Some(u) = parse_u32_strict(user_part) {
@@ -243,6 +242,65 @@ fn parse_additional_groups(
     if ok { Some(gids) } else { None }
 }
 
+fn fill_uid_primary_group(
+    uid: Option<u32>,
+    gid: &mut Option<u32>,
+    username: &mut Option<Vec<u8>>,
+    groups_arg: Option<&[u8]>,
+    passwd_bytes: &[u8],
+) -> Result<(), u32> {
+    if let Some(u) = uid {
+        if groups_arg.is_none() || gid.is_none() {
+            if let Some(rec) = lookup_passwd_by_uid(passwd_bytes, u) {
+                if gid.is_none() {
+                    *gid = Some(rec.gid);
+                }
+                *username = Some(rec.name.to_vec());
+            } else if gid.is_none() {
+                return Err(u);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_supplemental_groups(
+    groups_arg: Option<&[u8]>,
+    gid: Option<u32>,
+    username: Option<&[u8]>,
+    group_bytes: &[u8],
+    prev_gids: Option<Vec<u32>>,
+    show_errors: bool,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<Option<Vec<u32>>, ()> {
+    if let Some(gs) = groups_arg {
+        if gs.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        return match parse_additional_groups(
+            gs,
+            group_bytes,
+            program_name,
+            locale,
+            show_errors && prev_gids.is_none(),
+            sys,
+        ) {
+            Some(gids) => Ok(Some(gids)),
+            None if prev_gids.is_some() => Ok(prev_gids),
+            None => Err(()),
+        };
+    }
+    if let (Some(g), Some(uname)) = (gid, username) {
+        let in_gids = user_groups_from_etc_group(group_bytes, uname, g);
+        if !in_gids.is_empty() {
+            return Ok(Some(in_gids));
+        }
+    }
+    Ok(prev_gids)
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -321,10 +379,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 username = uname;
             }
         }
-        if let Some(gs) = groups_arg.filter(|g| !g.is_empty()) {
-            out_gids = parse_additional_groups(gs, &gr, program_name, locale, false, sys);
-        } else if let (Some(g), Some(uname)) = (gid, username.as_deref()) {
-            out_gids = Some(user_groups_from_etc_group(&gr, uname, g));
+        let _ = fill_uid_primary_group(uid, &mut gid, &mut username, groups_arg, &pw);
+        if let Ok(gids) = resolve_supplemental_groups(
+            groups_arg,
+            gid,
+            username.as_deref(),
+            &gr,
+            None,
+            false,
+            program_name,
+            locale,
+            sys,
+        ) {
+            out_gids = gids;
         }
     }
 
@@ -358,34 +425,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return EXIT_CANCELED;
         }
     }
-    if let Some(u) = uid {
-        if gid.is_none() {
-            if let Some(rec) = lookup_passwd_by_uid(&pw_in, u) {
-                gid = Some(rec.gid);
-                username = Some(rec.name.to_vec());
-            } else {
-                let msg = format!("no group specified for unknown uid: {u}");
-                emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
-                return EXIT_CANCELED;
-            }
-        }
+    if let Err(u) = fill_uid_primary_group(uid, &mut gid, &mut username, groups_arg, &pw_in) {
+        let msg = format!("no group specified for unknown uid: {u}");
+        emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
+        return EXIT_CANCELED;
     }
 
-    let mut final_gids = out_gids;
-    if let Some(gs) = groups_arg.filter(|g| !g.is_empty()) {
-        if let Some(in_gids) =
-            parse_additional_groups(gs, &gr_in, program_name, locale, final_gids.is_none(), sys)
-        {
-            final_gids = Some(in_gids);
-        } else if final_gids.is_none() {
-            return EXIT_CANCELED;
-        }
-    } else if let (Some(g), Some(uname)) = (gid, username.as_deref()) {
-        let in_gids = user_groups_from_etc_group(&gr_in, uname, g);
-        if !in_gids.is_empty() {
-            final_gids = Some(in_gids);
-        }
-    }
+    let Ok(final_gids) = resolve_supplemental_groups(
+        groups_arg,
+        gid,
+        username.as_deref(),
+        &gr_in,
+        out_gids,
+        true,
+        program_name,
+        locale,
+        sys,
+    ) else {
+        return EXIT_CANCELED;
+    };
 
     if uid.is_some() || groups_arg.is_some() {
         let gids_slice = final_gids.as_deref().unwrap_or(&[]);
@@ -437,4 +495,48 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     msg.extend_from_slice(&quote_locale(cmd_argv[0], locale));
     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
     exit_status
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fill_uid_primary_group, resolve_supplemental_groups, resolve_userspec};
+    use rustbox_core::locale::LocaleKind;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn empty_groups_clears_supplemental_groups() {
+        let mut sys = MockSys::default();
+        let pw = b"alice:x:1001:1002:Alice:/home/alice:/bin/sh\n";
+        let gr = b"alice:x:1002:\nextra:x:1003:alice\n";
+        let (uid, mut gid, mut uname) = resolve_userspec(b"+1001", pw, gr).unwrap();
+        assert_eq!((uid, gid), (Some(1001), None));
+        fill_uid_primary_group(uid, &mut gid, &mut uname, Some(b""), pw).unwrap();
+        assert_eq!(gid, Some(1002));
+        let gids = resolve_supplemental_groups(
+            Some(b""),
+            gid,
+            uname.as_deref(),
+            gr,
+            None,
+            true,
+            b"chroot",
+            LocaleKind::Utf8,
+            &mut sys,
+        )
+        .unwrap();
+        assert_eq!(gids, Some(alloc::vec![]));
+        let default_gids = resolve_supplemental_groups(
+            None,
+            gid,
+            uname.as_deref(),
+            gr,
+            None,
+            true,
+            b"chroot",
+            LocaleKind::Utf8,
+            &mut sys,
+        )
+        .unwrap();
+        assert_eq!(default_gids, Some(alloc::vec![1002, 1003]));
+    }
 }

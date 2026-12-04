@@ -147,7 +147,6 @@ const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 const AT_REMOVEDIR: usize = 0x200;
 const AT_EACCESS: usize = 0x200;
 const AT_SYMLINK_FOLLOW: usize = 0x400;
-const AT_EMPTY_PATH: usize = 0x1000;
 const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
 const O_RDONLY: usize = 0;
@@ -1713,21 +1712,6 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
-        let mut stx = [0u8; 256];
-        match cvt(unsafe {
-            syscall5(
-                SYS_STATX,
-                fd as isize as usize,
-                b"\0".as_ptr() as usize,
-                AT_EMPTY_PATH,
-                STATX_BASIC_STATS | STATX_BTIME,
-                stx.as_mut_ptr() as usize,
-            )
-        }) {
-            Ok(_) => return Ok(decode_statx(&stx)),
-            Err(ENOSYS) => {}
-            Err(e) => return Err(e),
-        }
         let mut st = [0u8; 144];
         cvt(unsafe { syscall2(SYS_FSTAT, fd as isize as usize, st.as_mut_ptr() as usize) })?;
         Ok(decode_file_stat(&st))
@@ -2775,7 +2759,23 @@ impl Sys for LinuxX86_64Sys {
                 )
             });
             match res {
-                Ok(fd) => return Ok((fd as i32, path)),
+                Ok(raw_fd) => {
+                    let mut out_fd = raw_fd as i32;
+                    if out_fd <= 2 {
+                        match cvt(unsafe { syscall3(SYS_FCNTL, raw_fd, F_DUPFD_CLOEXEC, 3) }) {
+                            Ok(dup_fd) => {
+                                let _ = unsafe { syscall1(SYS_CLOSE, raw_fd) };
+                                out_fd = dup_fd as i32;
+                            }
+                            Err(e) => {
+                                let _ = unsafe { syscall1(SYS_CLOSE, raw_fd) };
+                                let _ = self.unlink(&path);
+                                return Err(e);
+                            }
+                        }
+                    }
+                    return Ok((out_fd, path));
+                }
                 Err(EEXIST) => continue,
                 Err(e) => return Err(e),
             }

@@ -430,7 +430,7 @@ impl<'a> OutState<'a> {
                     if (out_st.mode & 0o170000) == 0o100000 {
                         if let Err(e) = sys.ftruncate_fd(fd, 0) {
                             let _ = sys.close_fd(fd);
-                            let mut msg = quote_locale(name, self.locale);
+                            let mut msg = quote_shell_escape(name, self.locale);
                             msg.extend_from_slice(b": error truncating");
                             emit_stderr(sys, &format_error(self.program_name, Some(e), &msg));
                             return Err(1);
@@ -525,7 +525,7 @@ impl<'a> OutState<'a> {
                 Ok(0) => {
                     emit_stderr(
                         sys,
-                        &format_error(program_name, Some(5), &quote_locale(name, locale)),
+                        &format_error(program_name, Some(5), &quote_shell_escape(name, locale)),
                     );
                     return Err(1);
                 }
@@ -535,7 +535,7 @@ impl<'a> OutState<'a> {
                 Err(e) => {
                     emit_stderr(
                         sys,
-                        &format_error(program_name, Some(e), &quote_locale(name, locale)),
+                        &format_error(program_name, Some(e), &quote_shell_escape(name, locale)),
                     );
                     return Err(1);
                 }
@@ -583,7 +583,7 @@ fn read_chunk_in(
     sys.read_fd(in_fd, buf).map_err(|e| {
         emit_stderr(
             sys,
-            &format_error(program_name, Some(e), &quote_locale(in_file, locale)),
+            &format_error(program_name, Some(e), &quote_shell_escape(in_file, locale)),
         );
         1
     })
@@ -813,7 +813,12 @@ fn line_bytes_split(
 }
 
 enum InputSizeSource {
-    Fd { initial_len: usize, total_size: u64 },
+    Fd {
+        fd: i32,
+        close_extra_fd: bool,
+        initial_len: usize,
+        total_size: u64,
+    },
     Buffered(Vec<u8>),
 }
 
@@ -831,6 +836,8 @@ fn determine_input_size(
         let n = read_chunk_in(in_fd, &mut buf[size..], in_file, program_name, locale, sys)?;
         if n == 0 {
             return Ok(InputSizeSource::Fd {
+                fd: in_fd,
+                close_extra_fd: false,
                 initial_len: size,
                 total_size: size as u64,
             });
@@ -844,36 +851,110 @@ fn determine_input_size(
     if let (Ok(cur), Ok(end)) = (cur_res, end_res) {
         if !(usable_reg && in_st.size < size as i64) && cur >= size as i64 && end >= cur {
             let total = (size as i64).checked_add(end - cur).ok_or_else(|| {
-                emit_stderr(sys, &format_error(program_name, Some(75), &quote_locale(in_file, locale)));
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(75), &quote_shell_escape(in_file, locale)),
+                );
                 1
             })?;
             if cur < end && sys.lseek_set(in_fd, cur).is_err() {
-                emit_stderr(sys, &format_error(program_name, Some(29), &quote_locale(in_file, locale)));
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(29), &quote_shell_escape(in_file, locale)),
+                );
                 return Err(1);
             }
             return Ok(InputSizeSource::Fd {
+                fd: in_fd,
+                close_extra_fd: false,
                 initial_len: size,
                 total_size: total as u64,
             });
         }
     }
 
-    let mut all = Vec::new();
-    all.extend_from_slice(&buf[..size]);
-    loop {
-        let n = read_chunk_in(in_fd, buf, in_file, program_name, locale, sys)?;
-        if n == 0 {
-            break;
+    let tmpdir = sys
+        .env_var(b"TMPDIR")
+        .filter(|v| {
+            !v.is_empty()
+                && sys
+                    .stat(v, true)
+                    .is_ok_and(|st| (st.mode & 0o170000) == 0o040000)
+        })
+        .unwrap_or_else(|| b"/tmp".to_vec());
+    match sys.create_sort_temp_file(&tmpdir) {
+        Ok((tmp_fd, tmp_path)) => {
+            let _ = sys.unlink(&tmp_path);
+            let mut copy_buf = vec![0u8; buf.len().min(65536)];
+            let mut copied = 0u64;
+            let emit_det_err = |sys: &mut dyn Sys, errno: i32| {
+                let mut msg = quote_shell_escape(in_file, locale);
+                msg.extend_from_slice(b": cannot determine file size");
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            };
+            loop {
+                match sys.read_fd(in_fd, &mut copy_buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if let Err(e) = sys.write_fd(tmp_fd, &copy_buf[..n]) {
+                            let _ = sys.close_fd(tmp_fd);
+                            emit_det_err(sys, e);
+                            return Err(1);
+                        }
+                        match copied.checked_add(n as u64) {
+                            Some(next) if i64::try_from((size as u64).saturating_add(next)).is_ok() => {
+                                copied = next;
+                            }
+                            _ => {
+                                let _ = sys.close_fd(tmp_fd);
+                                emit_det_err(sys, 75);
+                                return Err(1);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let _ = sys.close_fd(tmp_fd);
+                        emit_det_err(sys, e);
+                        return Err(1);
+                    }
+                }
+            }
+            if let Err(e) = sys.lseek_set(tmp_fd, 0) {
+                let _ = sys.close_fd(tmp_fd);
+                emit_det_err(sys, e);
+                return Err(1);
+            }
+            Ok(InputSizeSource::Fd {
+                fd: tmp_fd,
+                close_extra_fd: true,
+                initial_len: size,
+                total_size: size as u64 + copied,
+            })
         }
-        all.extend_from_slice(&buf[..n]);
+        Err(38) => {
+            let mut all = Vec::new();
+            all.extend_from_slice(&buf[..size]);
+            loop {
+                let n = read_chunk_in(in_fd, buf, in_file, program_name, locale, sys)?;
+                if n == 0 {
+                    break;
+                }
+                all.extend_from_slice(&buf[..n]);
+            }
+            Ok(InputSizeSource::Buffered(all))
+        }
+        Err(errno) => {
+            let mut msg = quote_shell_escape(in_file, locale);
+            msg.extend_from_slice(b": cannot determine file size");
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            Err(1)
+        }
     }
-    Ok(InputSizeSource::Buffered(all))
 }
 
 fn bytes_chunk_extract(
     k: u64,
     n: u64,
-    in_fd: i32,
     in_file: &[u8],
     buf: &mut [u8],
     src: &InputSizeSource,
@@ -881,9 +962,11 @@ fn bytes_chunk_extract(
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> Result<(), i32> {
-    let (file_size, mut initial_read, mem) = match src {
-        InputSizeSource::Fd { initial_len, total_size } => (*total_size, *initial_len as i64, None),
-        InputSizeSource::Buffered(v) => (v.len() as u64, -1, Some(v.as_slice())),
+    let (src_fd, file_size, mut initial_read, mem) = match src {
+        InputSizeSource::Fd { fd, initial_len, total_size, .. } => {
+            (*fd, *total_size, *initial_len as i64, None)
+        }
+        InputSizeSource::Buffered(v) => (-1, v.len() as u64, -1, Some(v.as_slice())),
     };
     let unit = file_size / n;
     let rem = file_size % n;
@@ -909,7 +992,7 @@ fn bytes_chunk_extract(
     } else {
         if initial_read >= 0 && (initial_read as u64) < start {
             let delta = (start - initial_read as u64) as i64;
-            if let Err(e) = sys.lseek_cur(in_fd).and_then(|cur| sys.lseek_set(in_fd, cur + delta)) {
+            if let Err(e) = sys.lseek_cur(src_fd).and_then(|cur| sys.lseek_set(src_fd, cur + delta)) {
                 emit_stderr(sys, &format_error(program_name, Some(e), &quote_locale(in_file, locale)));
                 return Err(1);
             }
@@ -923,7 +1006,7 @@ fn bytes_chunk_extract(
             initial_read = -1;
             v
         } else {
-            read_chunk_in(in_fd, buf, in_file, program_name, locale, sys)?
+            read_chunk_in(src_fd, buf, in_file, program_name, locale, sys)?
         };
         if n_read == 0 {
             break;
@@ -939,16 +1022,17 @@ fn lines_chunk_split(
     k: u64,
     n: u64,
     sep: u8,
-    in_fd: i32,
     in_file: &[u8],
     buf: &mut [u8],
     src: &InputSizeSource,
     state: &mut OutState<'_>,
     sys: &mut dyn Sys,
 ) -> Result<(), i32> {
-    let (file_size, mut initial_read, mem) = match src {
-        InputSizeSource::Fd { initial_len, total_size } => (*total_size, *initial_len as i64, None),
-        InputSizeSource::Buffered(v) => (v.len() as u64, -1, Some(v.as_slice())),
+    let (src_fd, file_size, mut initial_read, mem) = match src {
+        InputSizeSource::Fd { fd, initial_len, total_size, .. } => {
+            (*fd, *total_size, *initial_len as i64, None)
+        }
+        InputSizeSource::Buffered(v) => (-1, v.len() as u64, -1, Some(v.as_slice())),
     };
     let rem_bytes = file_size % n;
     let chunk_size = file_size / n;
@@ -969,7 +1053,7 @@ fn lines_chunk_split(
         } else {
             if initial_read >= 0 && (initial_read as u64) < start {
                 let delta = (start - initial_read as u64) as i64;
-                if let Err(e) = sys.lseek_cur(in_fd).and_then(|cur| sys.lseek_set(in_fd, cur + delta)) {
+                if let Err(e) = sys.lseek_cur(src_fd).and_then(|cur| sys.lseek_set(src_fd, cur + delta)) {
                     emit_stderr(sys, &format_error(state.program_name, Some(e), &quote_locale(in_file, state.locale)));
                     return Err(1);
                 }
@@ -994,7 +1078,7 @@ fn lines_chunk_split(
             v
         } else {
             let want = buf.len().min((file_size - n_written) as usize);
-            read_chunk_in(in_fd, &mut buf[..want], in_file, state.program_name, state.locale, sys)?
+            read_chunk_in(src_fd, &mut buf[..want], in_file, state.program_name, state.locale, sys)?
         };
         if n_read == 0 {
             break;
@@ -1668,15 +1752,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         SplitMode::LineBytes(sz) => line_bytes_split(sz, sep, in_fd, in_file, &mut io_buf, &mut state, sys),
         SplitMode::ChunkBytes(n, k) => match determine_input_size(in_fd, &in_stat, &mut io_buf, in_file, program_name, locale, sys) {
             Ok(src) => {
-                if let Some(kval) = k {
-                    bytes_chunk_extract(kval, n, in_fd, in_file, &mut io_buf, &src, program_name, locale, sys)
+                let res = if let Some(kval) = k {
+                    bytes_chunk_extract(kval, n, in_file, &mut io_buf, &src, program_name, locale, sys)
                 } else {
                     match &src {
-                        InputSizeSource::Fd { initial_len, total_size } => bytes_split(
+                        InputSizeSource::Fd { fd, initial_len, total_size, .. } => bytes_split(
                             total_size / n,
                             total_size % n,
                             n,
-                            in_fd,
+                            *fd,
                             in_file,
                             &mut io_buf,
                             Some((*initial_len, *total_size as usize)),
@@ -1689,12 +1773,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             bytes_split(total / n, total % n, n, in_fd, in_file, &mut io_buf, None, Some(v), &mut state, sys)
                         }
                     }
+                };
+                if let InputSizeSource::Fd { fd, close_extra_fd: true, .. } = src {
+                    let _ = sys.close_fd(fd);
                 }
+                res
             }
             Err(code) => Err(code),
         },
         SplitMode::ChunkLines(n, k) => match determine_input_size(in_fd, &in_stat, &mut io_buf, in_file, program_name, locale, sys) {
-            Ok(src) => lines_chunk_split(k.unwrap_or(0), n, sep, in_fd, in_file, &mut io_buf, &src, &mut state, sys),
+            Ok(src) => {
+                let res = lines_chunk_split(k.unwrap_or(0), n, sep, in_file, &mut io_buf, &src, &mut state, sys);
+                if let InputSizeSource::Fd { fd, close_extra_fd: true, .. } = src {
+                    let _ = sys.close_fd(fd);
+                }
+                res
+            }
             Err(code) => Err(code),
         },
         SplitMode::ChunkRound(n, k) => lines_rr(k, n, sep, in_fd, in_file, &mut io_buf, &mut state, sys),

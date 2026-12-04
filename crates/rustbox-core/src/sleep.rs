@@ -33,8 +33,20 @@ fn try_parse_sleep_with_sep(arg: &[u8], dec_pt: u8) -> Option<(u64, u32)> {
     let mult = suffix_multiplier(suffix)?;
     match pf.value {
         ExtFloat80::Nan { .. } => None,
-        ExtFloat80::Zero { neg: true } => Some((0, 0)),
-        ExtFloat80::Zero { neg: false } => Some((0, 0)),
+        ExtFloat80::Zero { neg: true } => {
+            if pf.range_error {
+                None
+            } else {
+                Some((0, 0))
+            }
+        }
+        ExtFloat80::Zero { neg: false } => {
+            if pf.range_error {
+                Some((0, 1))
+            } else {
+                Some((0, 0))
+            }
+        }
         ExtFloat80::Inf { neg: true } => None,
         ExtFloat80::Inf { neg: false } => Some((u64::MAX, 999_999_999)),
         ExtFloat80::Finite { neg: true, .. } => None,
@@ -130,5 +142,8 @@ mod tests {
         assert_eq!(parse_sleep_duration(b"-1"), None);
         assert_eq!(parse_sleep_duration(b"bad"), None);
         assert_eq!(parse_sleep_duration(b"1x"), None);
+        assert_eq!(parse_sleep_duration(b" -1e-10000"), None);
+        assert_eq!(parse_sleep_duration(b"1e-10000"), Some((0, 1)));
+        assert_eq!(parse_sleep_duration(b"-0"), Some((0, 0)));
     }
 }

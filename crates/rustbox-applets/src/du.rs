@@ -447,6 +447,57 @@ fn append_du_entry(
     }
 }
 
+fn unescape_mount_field(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if raw[i] == b'\\'
+            && i + 3 < raw.len()
+            && raw[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+        {
+            let v = ((raw[i + 1] - b'0') << 6) | ((raw[i + 2] - b'0') << 3) | (raw[i + 3] - b'0');
+            out.push(v);
+            i += 4;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn load_mount_dev_inos(sys: &mut dyn Sys) -> BTreeSet<(u64, u64)> {
+    let mut out = BTreeSet::new();
+    let mut targets: Vec<Vec<u8>> = Vec::new();
+    if let Ok(data) = sys.read_file(b"/proc/self/mountinfo") {
+        for line in data.split(|&b| b == b'\n') {
+            if line.is_empty() {
+                continue;
+            }
+            let fields: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
+            if fields.len() >= 10 {
+                targets.push(unescape_mount_field(fields[4]));
+            }
+        }
+    } else if let Ok(data) = sys.read_file(b"/proc/mounts").or_else(|_| sys.read_file(b"/etc/mtab")) {
+        for line in data.split(|&b| b == b'\n') {
+            if line.is_empty() {
+                continue;
+            }
+            let fields: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
+            if fields.len() >= 2 {
+                targets.push(unescape_mount_field(fields[1]));
+            }
+        }
+    }
+    for t in targets {
+        if let Ok(mst) = sys.stat(&t, true) {
+            out.insert((mst.dev, mst.ino));
+        }
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn walk_du(
     local_path: &[u8],
@@ -457,7 +508,8 @@ fn walk_du(
     orig_cwd_fd: Option<i32>,
     cfg: &DuCfg,
     seen: &mut BTreeSet<(u64, u64)>,
-    ancestors: &mut BTreeSet<(u64, u64)>,
+    ancestors: &mut Vec<(u64, u64)>,
+    mnt_dev_inos: &mut Option<BTreeSet<(u64, u64)>>,
     abort_fts: &mut bool,
     out: &mut Vec<u8>,
     write_err: &mut Option<i32>,
@@ -487,18 +539,26 @@ fn walk_du(
     }
 
     let is_dir = (st.mode & 0o170000) == 0o040000;
-    if is_dir && !ancestors.insert((st.dev, st.ino)) {
-        if !cfg.deref_all {
-            let mut msg = Vec::from(&b"WARNING: Circular directory structure.\nThis almost certainly means that you have a corrupted file system.\nNOTIFY YOUR SYSTEM MANAGER.\nThe following directory is part of the cycle:\n  "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-            emit_stderr(sys, &format_error(program_name, None, &msg));
-            return (0, None, true, false);
+    if is_dir {
+        if let Some(cycle_idx) = ancestors.iter().rposition(|&di| di == (st.dev, st.ino)) {
+            if !cfg.deref_all {
+                let mnts = mnt_dev_inos.get_or_insert_with(|| load_mount_dev_inos(sys));
+                let is_bind_cycle = mnts.contains(&(st.dev, st.ino))
+                    || ancestors[cycle_idx + 1..].iter().any(|di| mnts.contains(di));
+                if !is_bind_cycle {
+                    let mut msg = Vec::from(&b"WARNING: Circular directory structure.\nThis almost certainly means that you have a corrupted file system.\nNOTIFY YOUR SYSTEM MANAGER.\nThe following directory is part of the cycle:\n  "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    return (0, None, true, false);
+                }
+            }
+            return (0, None, true, true);
         }
-        return (0, None, true, true);
+        ancestors.push((st.dev, st.ino));
     }
     if !cfg.count_links && (cfg.hash_all || !is_dir) && !seen.insert((st.dev, st.ino)) {
         if is_dir {
-            ancestors.remove(&(st.dev, st.ino));
+            ancestors.pop();
         }
         return (0, None, is_dir, true);
     }
@@ -580,6 +640,7 @@ fn walk_du(
                         cfg,
                         seen,
                         ancestors,
+                        mnt_dev_inos,
                         abort_fts,
                         out,
                         write_err,
@@ -630,13 +691,13 @@ fn walk_du(
                         let _ = sys.fchdir_fd(root_fd);
                     }
                     *abort_fts = true;
-                    ancestors.remove(&(st.dev, st.ino));
+                    ancestors.pop();
                     return (0, all_tmax, true, false);
                 }
                 let _ = sys.chdir(b"..");
             }
         }
-        ancestors.remove(&(st.dev, st.ino));
+        ancestors.pop();
     }
 
     if *abort_fts {
@@ -988,7 +1049,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let orig_cwd_fd = sys.open_dir_readonly(b".").ok();
     let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
-    let mut ancestors: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut ancestors: Vec<(u64, u64)> = Vec::new();
+    let mut mnt_dev_inos: Option<BTreeSet<(u64, u64)>> = None;
     let mut abort_fts = false;
     let mut out = Vec::new();
     let mut write_err: Option<i32> = None;
@@ -1037,7 +1099,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 write_err: &mut Option<i32>,
                                 out: &mut Vec<u8>,
                                 seen: &mut BTreeSet<(u64, u64)>,
-                                ancestors: &mut BTreeSet<(u64, u64)>,
+                                ancestors: &mut Vec<(u64, u64)>,
+                                mnt_dev_inos: &mut Option<BTreeSet<(u64, u64)>>,
                                 abort_fts: &mut bool,
                                 sys: &mut dyn Sys| {
             if *abort_fts {
@@ -1070,6 +1133,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &cfg,
                 seen,
                 ancestors,
+                mnt_dev_inos,
                 abort_fts,
                 out,
                 write_err,
@@ -1097,6 +1161,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     &mut out,
                     &mut seen,
                     &mut ancestors,
+                    &mut mnt_dev_inos,
                     &mut abort_fts,
                     sys,
                 );
@@ -1131,6 +1196,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut out,
                 &mut seen,
                 &mut ancestors,
+                &mut mnt_dev_inos,
                 &mut abort_fts,
                 sys,
             );
@@ -1170,6 +1236,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &cfg,
                 &mut seen,
                 &mut ancestors,
+                &mut mnt_dev_inos,
                 &mut abort_fts,
                 &mut out,
                 &mut write_err,

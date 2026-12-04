@@ -103,6 +103,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Mandatory arguments to long options are mandatory for short options too.\n",
             "  -c, --bytes=[+]NUM       output the last NUM bytes; or use -c +NUM to\n",
             "                             output starting with byte NUM of each file\n",
+            "      --debug              indicate which --follow implementation is used\n",
             "  -f, --follow[={name|descriptor}]\n",
             "                           output appended data as the file grows;\n",
             "                             an absent option argument means 'descriptor'\n",
@@ -529,7 +530,7 @@ fn dump_remainder(
     out: &mut OutputState,
     program_name: &[u8],
     sys: &mut dyn Sys,
-) -> Option<u64> {
+) -> Result<u64, i32> {
     let mut header_pending = want_header;
     let mut n_read = 0u64;
     let mut buf = [0u8; 8192];
@@ -549,12 +550,12 @@ fn dump_remainder(
             Ok(n) => {
                 if header_pending {
                     if !out.write_header(prettyname, program_name, sys) {
-                        return None;
+                        return Err(5);
                     }
                     header_pending = false;
                 }
                 if !out.write_stdout(&buf[..n], program_name, sys) {
-                    return None;
+                    return Err(5);
                 }
                 n_read += n as u64;
                 if single_buf {
@@ -566,11 +567,11 @@ fn dump_remainder(
                 let mut m = Vec::from(&b"error reading "[..]);
                 m.extend_from_slice(&quote_shell_escape_always(prettyname, out.locale));
                 emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                return None;
+                return Err(e);
             }
         }
     }
-    Some(n_read)
+    Ok(n_read)
 }
 
 fn pipe_bytes(
@@ -751,7 +752,7 @@ fn file_lines(
                             out,
                             program_name,
                             sys,
-                        );
+                        )?;
                     }
                     return Ok(Some(end_pos));
                 }
@@ -772,7 +773,7 @@ fn file_lines(
                 out,
                 program_name,
                 sys,
-            );
+            )?;
             return Ok(Some(end_pos));
         }
         let step = ((pos - start_pos) as usize).min(buf.len());
@@ -883,9 +884,9 @@ fn tail_bytes(
                 return Ok(None);
             }
         }
-        let nr = dump_remainder(false, prettyname, fd, None, false, out, program_name, sys);
+        let nr = dump_remainder(false, prettyname, fd, None, false, out, program_name, sys)?;
         return Ok(if current_pos >= 0 {
-            nr.map(|r| current_pos.saturating_add(r as i64))
+            Some(current_pos.saturating_add(nr as i64))
         } else {
             None
         });
@@ -924,8 +925,8 @@ fn tail_bytes(
         current_pos = sys.lseek_set(fd, want_pos)?;
     }
 
-    let nr = dump_remainder(false, prettyname, fd, Some(n_bytes), false, out, program_name, sys);
-    Ok(nr.map(|r| current_pos.saturating_add(r as i64)))
+    let nr = dump_remainder(false, prettyname, fd, Some(n_bytes), false, out, program_name, sys)?;
+    Ok(Some(current_pos.saturating_add(nr as i64)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -949,7 +950,7 @@ fn tail_lines(
         }
         let eof = start_lines(prettyname, fd, n_lines, delim, out, program_name, sys)?;
         if !eof {
-            dump_remainder(false, prettyname, fd, None, false, out, program_name, sys);
+            dump_remainder(false, prettyname, fd, None, false, out, program_name, sys)?;
         }
         return Ok(None);
     }
@@ -1289,7 +1290,7 @@ fn tail_forever_polling(
             };
             let single_buf = files[i].blocking;
             let pname = files[i].prettyname.clone();
-            let Some(nr) = dump_remainder(false, &pname, fd, limit, single_buf, out, program_name, sys) else {
+            let Ok(nr) = dump_remainder(false, &pname, fd, limit, single_buf, out, program_name, sys) else {
                 return 1;
             };
             if nr > 0 {
@@ -1387,7 +1388,7 @@ fn check_fspec_inotify(
 
     let want_header = out.print_headers && (idx != *prev_idx);
     let pname = files[idx].prettyname.clone();
-    let Some(nr) = dump_remainder(want_header, &pname, fd, None, false, out, program_name, sys) else {
+    let Ok(nr) = dump_remainder(want_header, &pname, fd, None, false, out, program_name, sys) else {
         return Err(1);
     };
     if nr > 0 {

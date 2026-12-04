@@ -372,10 +372,22 @@ fn remove_recursive(
             let parent = join_child(accname, b"..");
             match sys.fstat_at(dirfd, &parent, false) {
                 Ok(pst) if pst.dev == st.dev => {}
-                _ => {
+                Ok(_) => {
                     let mut msg = Vec::from(&b"skipping "[..]);
                     msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
                     msg.extend_from_slice(b", since it's on a different device");
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, None, b"and --preserve-root=all is in effect"),
+                    );
+                    return RmStatus::Error;
+                }
+                Err(_) => {
+                    let mut msg = Vec::from(&b"failed to stat "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(&parent, locale));
+                    msg.extend_from_slice(b": skipping ");
+                    msg.extend_from_slice(&quote_shell_escape_always(accname, locale));
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     return RmStatus::Error;
                 }

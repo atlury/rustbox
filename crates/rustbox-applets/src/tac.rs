@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::quote::quote_shell_escape_always;
+use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
@@ -99,6 +99,175 @@ fn reverse_records(
     }
 }
 
+fn read_all_from_source(
+    fd: i32,
+    is_stdin: bool,
+    sys: &mut dyn Sys,
+) -> Result<Vec<u8>, i32> {
+    let mut data = Vec::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = if is_stdin {
+            sys.read_stdin(&mut buf)?
+        } else {
+            sys.read_fd(fd, &mut buf)?
+        };
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    Ok(data)
+}
+
+fn read_tac_input(
+    file: &[u8],
+    program_name: &[u8],
+    locale: rustbox_core::locale::LocaleKind,
+    sys: &mut dyn Sys,
+) -> Result<Vec<u8>, ()> {
+    let is_stdin = file == b"-";
+    let (fd, display_name): (i32, &[u8]) = if is_stdin {
+        (0, b"standard input")
+    } else {
+        match sys.open_file_read(file) {
+            Ok(f) => (f, file),
+            Err(38) => {
+                return read_input_or_stdin(file, sys).map_err(|errno| {
+                    let mut msg = Vec::from(&b"failed to open "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(file, locale));
+                    msg.extend_from_slice(b" for reading");
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                });
+            }
+            Err(errno) => {
+                let mut msg = Vec::from(&b"failed to open "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(file, locale));
+                msg.extend_from_slice(b" for reading");
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return Err(());
+            }
+        }
+    };
+
+    let emit_io_err = |sys: &mut dyn Sys, path: &[u8], suffix: &[u8], errno: i32| {
+        let mut msg = quote_shell_escape(path, locale);
+        msg.extend_from_slice(suffix);
+        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+    };
+
+    let close_input = |sys: &mut dyn Sys, had_err: &mut bool| {
+        if !is_stdin {
+            if let Err(errno) = sys.close_fd(fd) {
+                emit_io_err(sys, display_name, b": read error", errno);
+                *had_err = true;
+            }
+        }
+    };
+
+    let seekable = !sys.is_tty(fd) && sys.lseek_end(fd).is_ok();
+    if seekable {
+        let _ = sys.lseek_set(fd, 0);
+        let mut io_err = false;
+        let data = match read_all_from_source(fd, is_stdin, sys) {
+            Ok(v) => v,
+            Err(errno) => {
+                emit_io_err(sys, display_name, b": read error", errno);
+                io_err = true;
+                Vec::new()
+            }
+        };
+        close_input(sys, &mut io_err);
+        if io_err {
+            return Err(());
+        }
+        return Ok(data);
+    }
+
+    let tmpdir = sys
+        .env_var(b"TMPDIR")
+        .filter(|v| {
+            !v.is_empty()
+                && sys
+                    .stat(v, true)
+                    .is_ok_and(|st| (st.mode & 0o170000) == 0o040000)
+        })
+        .unwrap_or_else(|| b"/tmp".to_vec());
+    match sys.create_sort_temp_file(&tmpdir) {
+        Ok((tmp_fd, tmp_path)) => {
+            let _ = sys.unlink(&tmp_path);
+            let mut buf = [0u8; 65536];
+            let mut io_err = false;
+            loop {
+                let r = if is_stdin {
+                    sys.read_stdin(&mut buf)
+                } else {
+                    sys.read_fd(fd, &mut buf)
+                };
+                match r {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if let Err(errno) = sys.write_fd(tmp_fd, &buf[..n]) {
+                            emit_io_err(sys, &tmp_path, b": write error", errno);
+                            io_err = true;
+                            break;
+                        }
+                    }
+                    Err(errno) => {
+                        emit_io_err(sys, display_name, b": read error", errno);
+                        io_err = true;
+                        break;
+                    }
+                }
+            }
+            let data = if !io_err {
+                if let Err(errno) = sys.lseek_set(tmp_fd, 0) {
+                    emit_io_err(sys, &tmp_path, b": read error", errno);
+                    io_err = true;
+                    Vec::new()
+                } else {
+                    match read_all_from_source(tmp_fd, false, sys) {
+                        Ok(v) => v,
+                        Err(errno) => {
+                            emit_io_err(sys, &tmp_path, b": read error", errno);
+                            io_err = true;
+                            Vec::new()
+                        }
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let _ = sys.close_fd(tmp_fd);
+            close_input(sys, &mut io_err);
+            if io_err {
+                Err(())
+            } else {
+                Ok(data)
+            }
+        }
+        Err(38) => {
+            let mut had_err = false;
+            let res = read_all_from_source(fd, is_stdin, sys).map_err(|errno| {
+                emit_io_err(sys, display_name, b": read error", errno);
+            });
+            close_input(sys, &mut had_err);
+            match res {
+                Ok(v) if !had_err => Ok(v),
+                _ => Err(()),
+            }
+        }
+        Err(errno) => {
+            let mut msg = Vec::from(&b"cannot create temporary file in "[..]);
+            msg.extend_from_slice(&quote_shell_escape_always(&tmpdir, locale));
+            emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            let mut had_err = false;
+            close_input(sys, &mut had_err);
+            Err(())
+        }
+    }
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -174,7 +343,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ok = true;
     let mut out = Vec::new();
     for &file in &files {
-        match read_input_or_stdin(file, sys) {
+        match read_tac_input(file, program_name, locale, sys) {
             Ok(data) => {
                 out.clear();
                 reverse_records(
@@ -190,11 +359,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
             }
-            Err(errno) => {
-                let mut msg = Vec::from(&b"failed to open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(file, locale));
-                msg.extend_from_slice(b" for reading");
-                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            Err(()) => {
                 ok = false;
             }
         }

@@ -893,6 +893,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     if !parsed.operands.is_empty() {
+        if debug && header_lines > 0 {
+            emit_stderr(
+                sys,
+                &format_error(
+                    program_name,
+                    None,
+                    b"--header ignored with command-line input",
+                ),
+            );
+        }
         for &op in &parsed.operands {
             let clean = op.split(|&b| b == 0).next().unwrap_or(b"");
             if let Err(code) = process_line(clean, true, &mut out, &mut all_valid, sys) {

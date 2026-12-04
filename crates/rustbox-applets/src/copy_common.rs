@@ -494,7 +494,11 @@ pub fn copy_reg_stream(
 
     let mut data_copy = params.data_copy_required;
     let mut reflink_status = if params.reflink == ReflinkMode::Never { "no" } else { "unknown" };
-    let offload_status = "unknown";
+    let offload_status = if params.reflink == ReflinkMode::Never || params.sparse == SparseMode::Always {
+        "avoided"
+    } else {
+        "unknown"
+    };
     let mut sparse_status = "unknown";
 
     if data_copy && params.reflink != ReflinkMode::Never {
@@ -543,49 +547,246 @@ pub fn copy_reg_stream(
         }
     }
 
+    let dst_is_reg = (dst_mode_now & 0o170000) == 0o100000;
     if data_copy {
-        if !new_dst {
+        if !new_dst && dst_is_reg {
             // open_truncate_target omits O_TRUNC so touch/truncate keep existing bytes;
             // truncate existing regular targets before sparse/sequential writes.
             let _ = sys.ftruncate_fd(dst_fd, 0);
         }
-        let sparse_always = params.sparse == SparseMode::Always;
+        let sparse_always = dst_is_reg && params.sparse == SparseMode::Always;
         if sparse_always {
             sparse_status = "zeros";
         } else if params.sparse == SparseMode::Never {
             sparse_status = "no";
         }
         let copy_res: Result<(), i32> = if let Some(sfd) = src_fd_opt {
+            const SEEK_DATA: i32 = 3;
+            const SEEK_HOLE: i32 = 4;
+            const ENXIO: i32 = 6;
+
+            enum SeekPlan {
+                AllHole(i64),
+                Extents {
+                    file_size: i64,
+                    first_data: i64,
+                    first_hole: Option<i64>,
+                },
+                Plain {
+                    sparse_fallback: bool,
+                },
+            }
+
             let mut buf = [0u8; 65536];
-            let mut total = 0u64;
-            let mut res = Ok(());
-            loop {
-                match sys.read_fd(sfd, &mut buf) {
-                    Ok(0) => {
-                        if sparse_always && total > 0 {
-                            let _ = sys.ftruncate_fd(dst_fd, total as i64);
+            let src_maybe_sparse = dst_is_reg
+                && params.sparse != SparseMode::Never
+                && src_stat_updated.as_ref().is_some_and(|st| {
+                    (st.mode & 0o170000) == 0o100000
+                        && st.size > 0
+                        && (st.blocks_512 as i64) < st.size / 512
+                });
+
+            let seek_plan = if let (true, Some(st)) = (src_maybe_sparse, src_stat_updated.as_ref()) {
+                let file_size = st.size;
+                match sys.lseek_whence(sfd, 0, SEEK_DATA) {
+                    Err(ENXIO) => SeekPlan::AllHole(file_size),
+                    Ok(0) => match sys.lseek_whence(sfd, 0, SEEK_HOLE) {
+                        Ok(h) if h < file_size => SeekPlan::Extents {
+                            file_size,
+                            first_data: 0,
+                            first_hole: Some(h),
+                        },
+                        _ => {
+                            let _ = sys.lseek_set(sfd, 0);
+                            SeekPlan::Plain {
+                                sparse_fallback: sparse_always,
+                            }
                         }
-                        break;
+                    },
+                    Ok(d) if d > 0 => SeekPlan::Extents {
+                        file_size,
+                        first_data: d,
+                        first_hole: None,
+                    },
+                    _ => {
+                        let _ = sys.lseek_set(sfd, 0);
+                        SeekPlan::Plain {
+                            sparse_fallback: dst_is_reg
+                                && (sparse_always || params.sparse == SparseMode::Auto),
+                        }
                     }
-                    Ok(n) => {
-                        let wr = if sparse_always {
-                            write_sparse_chunked(dst_fd, &buf[..n], total, false, sys)
-                        } else {
-                            sys.write_fd(dst_fd, &buf[..n])
+                }
+            } else {
+                SeekPlan::Plain {
+                    sparse_fallback: sparse_always,
+                }
+            };
+
+            match seek_plan {
+                SeekPlan::AllHole(file_size) => {
+                    sparse_status = if sparse_always {
+                        "SEEK_HOLE + zeros"
+                    } else {
+                        "SEEK_HOLE"
+                    };
+                    sys.ftruncate_fd(dst_fd, file_size)
+                }
+                SeekPlan::Extents {
+                    file_size,
+                    first_data,
+                    mut first_hole,
+                } => {
+                    sparse_status = if sparse_always {
+                        "SEEK_HOLE + zeros"
+                    } else {
+                        "SEEK_HOLE"
+                    };
+                    let mut res = Ok(());
+                    let mut data_off = first_data;
+                    let mut last_written_end = 0i64;
+                    let mut effective_size = file_size;
+                    let mut saw_eof_early = false;
+                    loop {
+                        if data_off >= file_size {
+                            break;
+                        }
+                        let hole_off = match first_hole.take() {
+                            Some(h) => h,
+                            None => match sys.lseek_whence(sfd, data_off, SEEK_HOLE) {
+                                Ok(h) if h > data_off => h.min(file_size),
+                                _ => file_size,
+                            },
                         };
-                        if let Err(e) = wr {
+                        if let Err(e) =
+                            sys.lseek_set(sfd, data_off).and_then(|_| sys.lseek_set(dst_fd, data_off))
+                        {
                             res = Err(e);
                             break;
                         }
-                        total += n as u64;
+                        let mut cur_off = data_off;
+                        let mut eof_early = false;
+                        while cur_off < hole_off {
+                            let want = ((hole_off - cur_off) as usize).min(buf.len());
+                            match sys.read_fd(sfd, &mut buf[..want]) {
+                                Ok(0) => {
+                                    eof_early = true;
+                                    break;
+                                }
+                                Ok(n) => {
+                                    let wr = if sparse_always {
+                                        write_sparse_chunked(dst_fd, &buf[..n], cur_off as u64, false, sys)
+                                    } else {
+                                        sys.write_fd(dst_fd, &buf[..n])
+                                    };
+                                    if let Err(e) = wr {
+                                        res = Err(e);
+                                        break;
+                                    }
+                                    cur_off += n as i64;
+                                    last_written_end = cur_off;
+                                }
+                                Err(e) => {
+                                    res = Err(e);
+                                    break;
+                                }
+                            }
+                        }
+                        if res.is_err() {
+                            break;
+                        }
+                        if eof_early {
+                            saw_eof_early = true;
+                            effective_size = cur_off;
+                            break;
+                        }
+                        if hole_off >= file_size {
+                            break;
+                        }
+                        match sys.lseek_whence(sfd, hole_off, SEEK_DATA) {
+                            Ok(next_data) => data_off = next_data,
+                            Err(ENXIO) => break,
+                            Err(e) => {
+                                res = Err(e);
+                                break;
+                            }
+                        }
                     }
-                    Err(e) => {
-                        res = Err(e);
-                        break;
+                    if res.is_ok()
+                        && !saw_eof_early
+                        && (sparse_always || last_written_end < effective_size)
+                    {
+                        res = sys.ftruncate_fd(dst_fd, effective_size);
                     }
+                    if res.is_ok() && !saw_eof_early && last_written_end >= file_size {
+                        if let Err(e) =
+                            sys.lseek_set(sfd, file_size).and_then(|_| sys.lseek_set(dst_fd, file_size))
+                        {
+                            res = Err(e);
+                        } else {
+                            let mut total = file_size as u64;
+                            loop {
+                                match sys.read_fd(sfd, &mut buf) {
+                                    Ok(0) => {
+                                        if sparse_always && total > file_size as u64 {
+                                            let _ = sys.ftruncate_fd(dst_fd, total as i64);
+                                        }
+                                        break;
+                                    }
+                                    Ok(n) => {
+                                        let wr = if sparse_always {
+                                            write_sparse_chunked(dst_fd, &buf[..n], total, false, sys)
+                                        } else {
+                                            sys.write_fd(dst_fd, &buf[..n])
+                                        };
+                                        if let Err(e) = wr {
+                                            res = Err(e);
+                                            break;
+                                        }
+                                        total += n as u64;
+                                    }
+                                    Err(e) => {
+                                        res = Err(e);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    res
+                }
+                SeekPlan::Plain { sparse_fallback } => {
+                    let _ = sys.lseek_set(sfd, 0);
+                    let mut total = 0u64;
+                    let mut res = Ok(());
+                    loop {
+                        match sys.read_fd(sfd, &mut buf) {
+                            Ok(0) => {
+                                if sparse_fallback && total > 0 {
+                                    let _ = sys.ftruncate_fd(dst_fd, total as i64);
+                                }
+                                break;
+                            }
+                            Ok(n) => {
+                                let wr = if sparse_fallback {
+                                    write_sparse_chunked(dst_fd, &buf[..n], total, false, sys)
+                                } else {
+                                    sys.write_fd(dst_fd, &buf[..n])
+                                };
+                                if let Err(e) = wr {
+                                    res = Err(e);
+                                    break;
+                                }
+                                total += n as u64;
+                            }
+                            Err(e) => {
+                                res = Err(e);
+                                break;
+                            }
+                        }
+                    }
+                    res
                 }
             }
-            res
         } else if let Some(ref data) = mock_bytes {
             if sparse_always {
                 write_sparse_chunked(dst_fd, data, 0, true, sys)

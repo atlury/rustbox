@@ -232,7 +232,7 @@ fn copy_move_fallback(
                 true,
                 false,
                 true,
-                false,
+                true,
                 false,
                 true,
                 program_name,
@@ -273,23 +273,11 @@ fn copy_move_fallback(
             }
             let _ = copy_attr_and_mode(
                 src, st, dst, true, 0, false, 0o777, umask, false, true, true, false, false, true,
-                false, false, true, program_name, locale, sys,
+                true, false, true, program_name, locale, sys,
             );
             true
         }
         0o100000 => {
-            if verbose {
-                verbose_out.extend_from_slice(b"copied ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" -> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                if let Some(bkp) = bkp_note {
-                    verbose_out.extend_from_slice(b" (backup: ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-                    verbose_out.push(b')');
-                }
-                verbose_out.push(b'\n');
-            }
             let omitted = st.mode & 0o077;
             let open_mode = ((st.mode & 0o777) & !omitted) | 0o200;
             let params = CopyRegParams {
@@ -317,6 +305,18 @@ fn copy_move_fallback(
                 Ok(r) => r,
                 Err(()) => return false,
             };
+            if verbose {
+                verbose_out.extend_from_slice(b"copied ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
+                verbose_out.extend_from_slice(b" -> ");
+                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                if let Some(bkp) = bkp_note {
+                    verbose_out.extend_from_slice(b" (backup: ");
+                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
+                    verbose_out.push(b')');
+                }
+                verbose_out.push(b'\n');
+            }
             let updated_st = res.src_stat_updated.as_ref().unwrap_or(st);
             copy_attr_and_mode(
                 src,
@@ -333,7 +333,7 @@ fn copy_move_fallback(
                 true,
                 false,
                 true,
-                false,
+                true,
                 false,
                 true,
                 program_name,
@@ -359,7 +359,7 @@ fn copy_move_fallback(
             }
             copy_attr_and_mode(
                 src, st, dst, true, omitted, false, init_mode, umask, false, true, true, true, false,
-                true, false, false, true, program_name, locale, sys,
+                true, true, false, true, program_name, locale, sys,
             )
         }
         _ => {
@@ -380,7 +380,7 @@ fn copy_move_fallback(
             }
             copy_attr_and_mode(
                 src, st, dst, true, omitted, false, init_mode, umask, false, true, true, true, false,
-                true, false, false, true, program_name, locale, sys,
+                true, true, false, true, program_name, locale, sys,
             )
         }
     }

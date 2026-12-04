@@ -691,6 +691,50 @@ fn format_date_full(
     out
 }
 
+fn clock_realtime_res_ns(sys: &dyn Sys) -> (i64, i64) {
+    match sys.clock_getres_id(0) {
+        Ok((s, ns)) if s > 0 || ns > 0 => (s, ns),
+        _ => (0, 1),
+    }
+}
+
+fn res_width(res_sec: i64, res_ns: i64) -> u8 {
+    if res_sec > 0 {
+        return 0;
+    }
+    let mut w = 9u8;
+    let mut r = 1i64;
+    while let Some(next_r) = r.checked_mul(10) {
+        if next_r > res_ns {
+            break;
+        }
+        r = next_r;
+        w = w.saturating_sub(1);
+    }
+    w
+}
+
+fn adjust_resolution_format(fmt: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
+    let mut copy: Option<Vec<u8>> = None;
+    let mut i = 0usize;
+    while i < fmt.len() {
+        if fmt[i] == b'%' {
+            if fmt.get(i + 1) == Some(&b'-') && fmt.get(i + 2) == Some(&b'N') {
+                let buf = copy.get_or_insert_with(|| fmt.to_vec());
+                let (rs, rns) = clock_realtime_res_ns(sys);
+                buf[i + 1] = b'0' + res_width(rs, rns);
+                i += 3;
+                continue;
+            } else if fmt.get(i + 1) == Some(&b'%') {
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    copy
+}
+
 #[allow(clippy::too_many_arguments)]
 fn format_date_to_sink(
     out: &mut DateSink<'_>,
@@ -782,17 +826,36 @@ fn format_date_to_sink(
             b'M' => pad_num(out, i64::from(min), 2, flag, width)?,
             b'S' => pad_num(out, i64::from(second), 2, flag, width)?,
             b'N' => {
-                let s = format!("{ns:09}");
-                let bytes = s.as_bytes();
-                if flag == b'-' {
-                    let mut len = bytes.len();
-                    while len > 1 && bytes[len - 1] == b'0' {
-                        len -= 1;
+                if alt_mod == b'E' {
+                    out.extend(&fmt[pct_start..i])?;
+                    continue;
+                }
+                let eff_w = match width {
+                    Some(0) if flag == 0 => 0,
+                    Some(0) => 9,
+                    Some(v) => v,
+                    None => 9,
+                };
+                if eff_w > 0 {
+                    let s = format!("{ns:09}");
+                    let bytes = s.as_bytes();
+                    let mut ndigs = 9usize;
+                    while eff_w < ndigs || (ndigs > 1 && bytes[ndigs - 1] == b'0') {
+                        ndigs -= 1;
                     }
-                    out.extend(&bytes[..len])?;
-                } else {
-                    let len = width.unwrap_or(9).min(9);
-                    out.extend(&bytes[..len])?;
+                    if flag == b'-' {
+                        out.extend(&bytes[..ndigs])?;
+                    } else if flag == b'_' {
+                        for _ in ndigs..eff_w {
+                            out.push(b' ')?;
+                        }
+                        out.extend(&bytes[..ndigs])?;
+                    } else {
+                        out.extend(&bytes[..ndigs])?;
+                        for _ in ndigs..eff_w {
+                            out.push(b'0')?;
+                        }
+                    }
                 }
             }
             b's' => pad_num(out, sec, 1, if flag == 0 { b'-' } else { flag }, width)?,
@@ -1037,7 +1100,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let default_fmt: &[u8] = if let Some(ref lt) = loc_time {
+    let default_fmt: &[u8] = if resolution {
+        b"%s.%N".as_slice()
+    } else if let Some(ref lt) = loc_time {
         if !lt.date_fmt.is_empty() {
             lt.date_fmt.as_slice()
         } else if cal == DateLocaleCal::En12Hour {
@@ -1078,15 +1143,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
-    if resolution {
-        return match write_stdout_checked(sys, program_name, b"0.000000001\n", 1) {
-            Ok(()) => 0,
-            Err(code) => code,
-        };
-    }
+    let adjusted_fmt = adjust_resolution_format(format_bytes, sys);
+    let effective_fmt = adjusted_fmt.as_deref().unwrap_or(format_bytes);
 
     let _ = set_str;
-    let env_tz = if utc {
+    let env_tz = if utc || resolution {
         TzRule::from_env_or_zoneinfo(b"UTC0", None)
     } else {
         load_current_tz(sys)
@@ -1126,7 +1187,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut sink,
                         p.sec,
                         p.nsec,
-                        format_bytes,
+                        effective_fmt,
                         off,
                         &abbr,
                         cal,
@@ -1167,7 +1228,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     &mut sink,
                     p.sec,
                     p.nsec,
-                    format_bytes,
+                    effective_fmt,
                     off,
                     &abbr,
                     cal,
@@ -1208,6 +1269,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         }
+    } else if resolution {
+        clock_realtime_res_ns(sys)
     } else if let Some(ds) = date_str {
         let pres = parse_gnu_datetime(ds, now.0, now.1, &env_tz, &mut |p| sys.read_file(p).ok());
         match pres {
@@ -1243,11 +1306,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut sink = DateSink::Stdout { sys, program_name, buf: Vec::with_capacity(128) };
-    let res = format_date_to_sink(&mut sink, sec, ns, format_bytes, off, &abbr, cal, loc_time.as_ref())
+    let res = format_date_to_sink(&mut sink, sec, ns, effective_fmt, off, &abbr, cal, loc_time.as_ref())
         .and_then(|()| sink.push(b'\n'))
         .and_then(|()| sink.flush_stdout());
     match res {
         Ok(()) => 0,
         Err(code) => code,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn resolution_and_pct_dash_n_preserve_width() {
+        let mut sys = MockSys::default();
+        assert_eq!(run(b"date", &[b"-u", b"-d", b"@0.123456780", b"+%-N"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"123456780\n");
+
+        let mut sys2 = MockSys::default();
+        assert_eq!(run(b"date", &[b"-u", b"+%%-N"], &mut sys2), 0);
+        assert_eq!(sys2.stdout, b"%-N\n");
+
+        let mut sys3 = MockSys::default();
+        assert_eq!(run(b"date", &[b"--resolution"], &mut sys3), 0);
+        assert_eq!(sys3.stdout, b"0.000000001\n");
     }
 }

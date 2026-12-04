@@ -62,17 +62,23 @@ pub fn parse_u32_strict(raw: &[u8]) -> Option<u32> {
 }
 
 pub fn resolve_gid(spec: &[u8], group_db: &[u8]) -> Option<u32> {
+    if let Some(num) = spec.strip_prefix(b"+") {
+        return parse_u32_strict(num).filter(|&v| v != u32::MAX);
+    }
     if let Some(g) = lookup_group_by_name(group_db, spec) {
         return Some(g);
     }
-    parse_u32_strict(spec)
+    parse_u32_strict(spec).filter(|&v| v != u32::MAX)
 }
 
 pub fn resolve_uid(spec: &[u8], passwd_db: &[u8]) -> Option<u32> {
+    if let Some(num) = spec.strip_prefix(b"+") {
+        return parse_u32_strict(num).filter(|&v| v != u32::MAX);
+    }
     if let Some(rec) = lookup_passwd_by_name(passwd_db, spec) {
         return Some(rec.uid);
     }
-    parse_u32_strict(spec)
+    parse_u32_strict(spec).filter(|&v| v != u32::MAX)
 }
 
 fn format_uid_display(uid: u32, passwd_db: &[u8]) -> Vec<u8> {
@@ -575,4 +581,19 @@ pub fn apply_ownership(
     }
 
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_gid, resolve_uid};
+
+    #[test]
+    fn leading_plus_forces_numeric_id_resolution() {
+        let group_db = b"+1002:x:9999:\n";
+        let passwd_db = b"+1001:x:8888:1002::/:/bin/sh\n";
+        assert_eq!(resolve_gid(b"+1002", group_db), Some(1002));
+        assert_eq!(resolve_gid(b"+4294967295", group_db), None);
+        assert_eq!(resolve_uid(b"+1001", passwd_db), Some(1001));
+        assert_eq!(resolve_uid(b"+4294967295", passwd_db), None);
+    }
 }

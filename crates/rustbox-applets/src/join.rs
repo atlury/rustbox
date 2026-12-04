@@ -773,8 +773,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 seen_unpairable = true;
             }
             Ordering::Equal => {
+                let mut group1: Vec<OwnedLine> = Vec::new();
                 let mut group2: Vec<OwnedLine> = Vec::new();
                 let key_ref = line_key(cur1.as_ref().unwrap(), jf1).to_vec();
+                loop {
+                    let prev1 = match advance_one(0, &mut s1, &mut cur1, &mut lno1, seen_unpairable, &mut warned, &mut out, sys) {
+                        Ok(Some(p)) => p,
+                        Ok(None) => break,
+                        Err(c) => {
+                            s1.close(sys);
+                            s2.close(sys);
+                            return c;
+                        }
+                    };
+                    if print_pairables {
+                        group1.push(prev1);
+                    }
+                    let same_k1 = cur1
+                        .as_ref()
+                        .is_some_and(|n| cmp_fields(line_key(n, jf1), &key_ref, ignore_case) == Ordering::Equal);
+                    if !same_k1 {
+                        break;
+                    }
+                }
                 loop {
                     let prev2 = match advance_one(1, &mut s2, &mut cur2, &mut lno2, seen_unpairable, &mut warned, &mut out, sys) {
                         Ok(Some(p)) => p,
@@ -795,11 +816,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         break;
                     }
                 }
-                loop {
-                    if print_pairables {
-                        let c1_ref = cur1.as_ref().unwrap();
+                if print_pairables {
+                    for a in &group1 {
                         for b in &group2 {
-                            emit_join(&mut out, Some(c1_ref), Some(b));
+                            emit_join(&mut out, Some(a), Some(b));
                             if out.len() >= 4096 {
                                 if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                                     s1.close(sys);
@@ -809,17 +829,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 out.clear();
                             }
                         }
-                    }
-                    if let Err(c) = advance_one(0, &mut s1, &mut cur1, &mut lno1, seen_unpairable, &mut warned, &mut out, sys) {
-                        s1.close(sys);
-                        s2.close(sys);
-                        return c;
-                    }
-                    let same_k1 = cur1
-                        .as_ref()
-                        .is_some_and(|n| cmp_fields(line_key(n, jf1), &key_ref, ignore_case) == Ordering::Equal);
-                    if !same_k1 {
-                        break;
                     }
                 }
             }
