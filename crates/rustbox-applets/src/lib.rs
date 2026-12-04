@@ -50,6 +50,7 @@ pub mod cp;
 pub mod csplit;
 pub mod ctrlaltdel;
 pub mod curl;
+pub mod curl_proto;
 pub mod cut;
 pub mod date;
 pub mod dd;

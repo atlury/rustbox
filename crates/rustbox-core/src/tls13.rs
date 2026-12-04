@@ -2154,6 +2154,9 @@ fn read_tls_record<S: TlsIo>(io: &mut S) -> Result<(u8, [u8; 5], Vec<u8>), TlsEr
     let mut hdr = [0u8; 5];
     io_read_exact(io, &mut hdr)?;
     let rtype = hdr[0];
+    if !matches!(rtype, 20..=23) || hdr[1] != 0x03 {
+        return Err(TlsError::Protocol("unexpected non-TLS record header"));
+    }
     let len = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
     if len > 16384 + 256 {
         return Err(TlsError::Protocol("record exceeds maximum length"));
