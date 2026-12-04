@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -95,7 +95,7 @@ enum HoleDetection {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ExcludeTagKind {
+pub(crate) enum ExcludeTagKind {
     Caches,
     CachesUnder,
     CachesAll,
@@ -105,7 +105,7 @@ enum ExcludeTagKind {
 }
 
 #[derive(Clone)]
-struct ExcludeRule {
+pub(crate) struct ExcludeRule {
     pat: Vec<u8>,
     wildcards: bool,
     anchored: bool,
@@ -114,9 +114,9 @@ struct ExcludeRule {
 }
 
 #[derive(Clone)]
-struct ExcludeTagRule {
-    kind: ExcludeTagKind,
-    filename: Vec<u8>,
+pub(crate) struct ExcludeTagRule {
+    pub(crate) kind: ExcludeTagKind,
+    pub(crate) filename: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -130,21 +130,25 @@ struct TransformRule {
 }
 
 #[derive(Clone)]
-struct OperandItem {
-    path: Vec<u8>,
-    ch_dir: Option<Vec<u8>>,
-    recursion: bool,
+pub(crate) struct OperandItem {
+    pub(crate) path: Vec<u8>,
+    pub(crate) ch_dir: Option<Vec<u8>>,
+    pub(crate) recursion: bool,
     wildcards: bool,
     anchored: bool,
     match_slash: bool,
     icase: bool,
-    exclude_len: usize,
+    pub(crate) exclude_len: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 enum CheckpointAction {
-    Echo,
+    Echo(Option<Vec<u8>>),
     Dot,
+    Ttyout(Vec<u8>),
+    Sleep(u64),
+    WaitSigUsr1,
+    Exec(Vec<u8>),
 }
 
 #[derive(Clone, Default)]
@@ -153,10 +157,11 @@ struct OwnerSpec {
     name: Option<Vec<u8>>,
 }
 
-struct TarOpts {
+pub(crate) struct TarOpts {
     op: TarOp,
-    verbose: usize,
+    pub(crate) verbose: usize,
     archive: Option<Vec<u8>>,
+    archives: Vec<Vec<u8>>,
     format: TarFormat,
     sort_name: bool,
     owner: Option<OwnerSpec>,
@@ -169,9 +174,9 @@ struct TarOpts {
     mode_changes: Option<Vec<ModeChange>>,
     compress: CompressKind,
     compress_prog: Option<Vec<u8>>,
-    operands: Vec<OperandItem>,
-    excludes: Vec<ExcludeRule>,
-    exclude_tags: Vec<ExcludeTagRule>,
+    pub(crate) operands: Vec<OperandItem>,
+    pub(crate) excludes: Vec<ExcludeRule>,
+    pub(crate) exclude_tags: Vec<ExcludeTagRule>,
     transforms: Vec<TransformRule>,
     show_transformed: bool,
     one_top_level: Option<Vec<u8>>,
@@ -185,19 +190,25 @@ struct TarOpts {
     keep_directory_symlink: bool,
     same_permissions: Option<bool>,
     touch_mtime: bool,
-    absolute_names: bool,
-    dereference: bool,
-    one_file_system: bool,
+    pub(crate) absolute_names: bool,
+    pub(crate) dereference: bool,
+    pub(crate) one_file_system: bool,
     sparse: bool,
     sparse_version: (u32, u32),
     hole_detection: HoleDetection,
     remove_files: bool,
     verify: bool,
-    ignore_failed_read: bool,
+    pub(crate) ignore_failed_read: bool,
     check_links: bool,
     label: Option<Vec<u8>>,
     index_file: Option<Vec<u8>>,
-    listed_inc: Option<Vec<u8>>,
+    pub(crate) listed_inc: Option<Vec<u8>>,
+    pub(crate) incremental: bool,
+    dump_level: Option<usize>,
+    pub(crate) check_device: bool,
+    block_number: bool,
+    multi_volume: bool,
+    tape_length: Option<u64>,
     occurrence: Option<usize>,
     checkpoint: Option<usize>,
     checkpoint_actions: Vec<CheckpointAction>,
@@ -212,6 +223,13 @@ struct TarOpts {
     acls: bool,
     selinux: bool,
     warn_record_size: bool,
+    pub(crate) warn_file_changed: bool,
+    pub(crate) warn_file_removed: bool,
+    pub(crate) warn_file_shrank: bool,
+    pub(crate) warn_new_dir: bool,
+    pub(crate) warn_rename_dir: bool,
+    pub(crate) warn_xdev: bool,
+    warn_existing_file: bool,
     read_full_records: bool,
 }
 
@@ -238,14 +256,14 @@ impl PaxSettings {
     }
 }
 
-struct ExcludeSet {
+pub(crate) struct ExcludeSet {
     plain_anchored: BTreeSet<Vec<u8>>,
     plain_unanchored: BTreeSet<Vec<u8>>,
     complex: Vec<ExcludeRule>,
 }
 
 impl ExcludeSet {
-    fn build(rules: &[ExcludeRule]) -> Self {
+    pub(crate) fn build(rules: &[ExcludeRule]) -> Self {
         let mut plain_anchored = BTreeSet::new();
         let mut plain_unanchored = BTreeSet::new();
         let mut complex = Vec::new();
@@ -272,7 +290,7 @@ impl ExcludeSet {
         }
     }
 
-    fn matches(&self, path: &[u8]) -> bool {
+    pub(crate) fn matches(&self, path: &[u8]) -> bool {
         let clean = path.strip_suffix(b"/").unwrap_or(path);
         if !self.plain_anchored.is_empty() && matches_plain_leading_dir(&self.plain_anchored, clean)
         {
@@ -312,7 +330,7 @@ fn matches_plain_leading_dir(set: &BTreeSet<Vec<u8>>, cand: &[u8]) -> bool {
     false
 }
 
-fn tar_write_stdout(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> Result<(), i32> {
+pub(crate) fn tar_write_stdout(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> Result<(), i32> {
     if let Err(errno) = sys.write_stdout(data) {
         if errno == 32 {
             return Err(0);
@@ -359,7 +377,7 @@ fn errno_text(errno: i32) -> Vec<u8> {
     out
 }
 
-fn format_prog_errno(prog: &[u8], subject: &[u8], action: &[u8], errno: i32) -> Vec<u8> {
+pub(crate) fn format_prog_errno(prog: &[u8], subject: &[u8], action: &[u8], errno: i32) -> Vec<u8> {
     let err = errno_text(errno);
     let mut out = Vec::with_capacity(prog.len() + subject.len() + action.len() + err.len() + 10);
     out.extend_from_slice(prog);
@@ -472,7 +490,7 @@ fn cstr(src: &[u8]) -> &[u8] {
     &src[..len]
 }
 
-fn join_path(dir: &[u8], child: &[u8]) -> Vec<u8> {
+pub(crate) fn join_path(dir: &[u8], child: &[u8]) -> Vec<u8> {
     if dir.is_empty() || (dir == b"." && child == b".") {
         return child.to_vec();
     }
@@ -868,7 +886,7 @@ fn match_operand_pattern(op: &OperandItem, clean_entry: &[u8]) -> bool {
     false
 }
 
-fn check_dir_exclude_tags(
+pub(crate) fn check_dir_exclude_tags(
     sys: &dyn Sys,
     dir_path: &[u8],
     disp_dir: &[u8],
@@ -2088,6 +2106,7 @@ fn emit_verbose_line(
     to_stdout_archive: bool,
     idx_buf: &mut Vec<u8>,
     ugswidth: &mut usize,
+    block_ordinal: Option<u64>,
     name: &[u8],
     mode: u32,
     uid: u32,
@@ -2102,6 +2121,11 @@ fn emit_verbose_line(
 ) -> Result<(), i32> {
     let loc = current_locale(sys);
     let mut line = Vec::new();
+    if opts.block_number {
+        if let Some(ord) = block_ordinal {
+            line.extend_from_slice(format!("block {ord}: ").as_bytes());
+        }
+    }
     let long_fmt = if opts.op == TarOp::List {
         opts.verbose >= 1
     } else {
@@ -2187,6 +2211,199 @@ fn flush_index_file(sys: &mut dyn Sys, opts: &TarOpts, idx_buf: &[u8]) -> Result
     Ok(())
 }
 
+fn unquote_c_escapes(raw: &[u8]) -> Vec<u8> {
+    let stripped = if raw.len() >= 2
+        && ((raw[0] == b'"' && raw[raw.len() - 1] == b'"')
+            || (raw[0] == b'\'' && raw[raw.len() - 1] == b'\''))
+    {
+        &raw[1..raw.len() - 1]
+    } else {
+        raw
+    };
+    let mut out = Vec::with_capacity(stripped.len());
+    let mut i = 0usize;
+    while i < stripped.len() {
+        if stripped[i] == b'\\' && i + 1 < stripped.len() {
+            match stripped[i + 1] {
+                b'a' => {
+                    out.push(0x07);
+                    i += 2;
+                }
+                b'b' => {
+                    out.push(0x08);
+                    i += 2;
+                }
+                b'f' => {
+                    out.push(0x0c);
+                    i += 2;
+                }
+                b'n' => {
+                    out.push(b'\n');
+                    i += 2;
+                }
+                b'r' => {
+                    out.push(b'\r');
+                    i += 2;
+                }
+                b't' => {
+                    out.push(b'\t');
+                    i += 2;
+                }
+                b'v' => {
+                    out.push(0x0b);
+                    i += 2;
+                }
+                b'\\' => {
+                    out.push(b'\\');
+                    i += 2;
+                }
+                b'0'..=b'7' => {
+                    let mut val = 0u8;
+                    let mut j = i + 1;
+                    let mut cnt = 0;
+                    while j < stripped.len() && cnt < 3 && matches!(stripped[j], b'0'..=b'7') {
+                        val = (val << 3) | (stripped[j] - b'0');
+                        j += 1;
+                        cnt += 1;
+                    }
+                    out.push(val);
+                    i = j;
+                }
+                other => {
+                    out.push(other);
+                    i += 2;
+                }
+            }
+        } else {
+            out.push(stripped[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn expand_checkpoint_fmt(fmt: Option<&[u8]>, do_write: bool, cp: usize, elapsed_sec: i64) -> Vec<u8> {
+    let default_fmt = if do_write {
+        b"Write checkpoint %u".as_slice()
+    } else {
+        b"Read checkpoint %u".as_slice()
+    };
+    let pat = fmt.unwrap_or(default_fmt);
+    let mut out = Vec::with_capacity(pat.len() + 16);
+    let mut i = 0usize;
+    while i < pat.len() {
+        if pat[i] == b'%' && i + 1 < pat.len() {
+            match pat[i + 1] {
+                b'u' => {
+                    out.extend_from_slice(format!("{cp}").as_bytes());
+                    i += 2;
+                    continue;
+                }
+                b's' => {
+                    out.extend_from_slice(if do_write { b"write" } else { b"read" });
+                    i += 2;
+                    continue;
+                }
+                b'd' => {
+                    out.extend_from_slice(format!("{}", elapsed_sec.max(0)).as_bytes());
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(pat[i]);
+        i += 1;
+    }
+    out
+}
+
+fn execute_checkpoint_actions(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    actions: &[CheckpointAction],
+    do_write: bool,
+    cp: usize,
+    start_sec: i64,
+    archive_name: &[u8],
+) {
+    let now_sec = sys.clock_realtime_timespec().map(|t| t.0).unwrap_or(start_sec);
+    let elapsed = now_sec - start_sec;
+    if actions.is_empty() {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": ");
+        msg.extend_from_slice(&expand_checkpoint_fmt(None, do_write, cp, elapsed));
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
+        return;
+    }
+    for act in actions {
+        match act {
+            CheckpointAction::Echo(fmt) => {
+                let mut msg = prog.to_vec();
+                msg.extend_from_slice(b": ");
+                msg.extend_from_slice(&expand_checkpoint_fmt(fmt.as_deref(), do_write, cp, elapsed));
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+            }
+            CheckpointAction::Dot => {
+                let _ = sys.write_stdout(b".");
+                let _ = sys.flush_stdout();
+            }
+            CheckpointAction::Ttyout(fmt) => {
+                let expanded = expand_checkpoint_fmt(Some(fmt), do_write, cp, elapsed);
+                emit_stderr(sys, &expanded);
+            }
+            CheckpointAction::Sleep(secs) => {
+                if *secs > 0 {
+                    let _ = sys.nanosleep(*secs, 0);
+                }
+            }
+            CheckpointAction::WaitSigUsr1 => {
+                while sys.dd_take_sigusr1() == 0 {
+                    let _ = sys.nanosleep(0, 1_000_000);
+                }
+            }
+            CheckpointAction::Exec(cmd) => {
+                let mut sh_cmd = Vec::new();
+                sh_cmd.extend_from_slice(b"TAR_CHECKPOINT=");
+                sh_cmd.extend_from_slice(format!("{cp}").as_bytes());
+                if !archive_name.is_empty() {
+                    sh_cmd.extend_from_slice(b" TAR_ARCHIVE=");
+                    sh_cmd.push(b'\'');
+                    for &b in archive_name {
+                        if b == b'\'' {
+                            sh_cmd.extend_from_slice(b"'\\''");
+                        } else {
+                            sh_cmd.push(b);
+                        }
+                    }
+                    sh_cmd.push(b'\'');
+                }
+                sh_cmd.extend_from_slice(b" ; export TAR_CHECKPOINT TAR_ARCHIVE; ");
+                sh_cmd.extend_from_slice(cmd);
+                let _ = sys.fork_exec_stdio(
+                    b"/bin/sh",
+                    &[b"/bin/sh", b"-c", &sh_cmd],
+                    None,
+                    None,
+                    false,
+                    false,
+                    None,
+                );
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+struct BufMapEntry {
+    start_blk: usize,
+    file_name: Vec<u8>,
+    sizetotal: u64,
+    sizeleft: u64,
+}
+
 enum SinkDest {
     Fd(i32),
     Stdout,
@@ -2202,15 +2419,32 @@ struct ArchiveSink {
     total_written_records: usize,
     checkpoint: Option<usize>,
     checkpoint_actions: Vec<CheckpointAction>,
+    start_sec: i64,
+    archives: Vec<Vec<u8>>,
+    arch_cursor: usize,
+    multi_volume: bool,
+    tape_length: Option<u64>,
+    bytes_written_in_vol: u64,
+    volno: usize,
+    format: TarFormat,
+    label: Option<Vec<u8>>,
+    bufmap: VecDeque<BufMapEntry>,
+    inhibit_map: bool,
     prog: Vec<u8>,
 }
 
 impl ArchiveSink {
-    fn new(dest: SinkDest, opts: &TarOpts, prog: &[u8]) -> Self {
-        Self::new_at(dest, opts, prog, 0)
+    fn new(dest: SinkDest, opts: &TarOpts, prog: &[u8], start_sec: i64) -> Self {
+        Self::new_at(dest, opts, prog, 0, start_sec)
     }
 
-    fn new_at(dest: SinkDest, opts: &TarOpts, prog: &[u8], existing_prefix_len: u64) -> Self {
+    fn new_at(
+        dest: SinkDest,
+        opts: &TarOpts,
+        prog: &[u8],
+        existing_prefix_len: u64,
+        start_sec: i64,
+    ) -> Self {
         let rec_size = opts.blocking_factor.max(1) * 512;
         let rec_offset = (existing_prefix_len as usize) % rec_size;
         Self {
@@ -2222,39 +2456,241 @@ impl ArchiveSink {
             total_written_records: 0,
             checkpoint: opts.checkpoint,
             checkpoint_actions: opts.checkpoint_actions.clone(),
+            start_sec,
+            archives: opts.archives.clone(),
+            arch_cursor: 0,
+            multi_volume: opts.multi_volume,
+            tape_length: opts.tape_length,
+            bytes_written_in_vol: 0,
+            volno: 1,
+            format: opts.format,
+            label: opts.label.clone(),
+            bufmap: VecDeque::new(),
+            inhibit_map: false,
             prog: prog.to_vec(),
         }
     }
 
-    fn run_write_checkpoint(&self, sys: &mut dyn Sys) {
+    fn mv_begin_write(&mut self, file_name: &[u8], sizetotal: u64, sizeleft: u64) {
+        if self.multi_volume {
+            let start_blk = (self.rec_offset + self.rec_buf.len()) / 512;
+            self.bufmap.push_back(BufMapEntry {
+                start_blk,
+                file_name: file_name.to_vec(),
+                sizetotal,
+                sizeleft,
+            });
+        }
+    }
+
+    fn mv_end(&mut self) {
+        // Keep buffered write entries until `flush_one_record` drains them from `self.bufmap`.
+    }
+
+    fn current_archive_name(&self) -> &[u8] {
+        self.archives
+            .get(self.arch_cursor)
+            .map(|v| v.as_slice())
+            .unwrap_or(b"-")
+    }
+
+    fn run_write_checkpoint(&mut self, sys: &mut dyn Sys) {
         if let Some(interval) = self.checkpoint {
+            self.total_written_records += 1;
             if interval > 0 && self.total_written_records % interval == 0 {
                 let cp = self.total_written_records;
-                if self.checkpoint_actions.is_empty() {
-                    let msg =
-                        format!("{}: Write checkpoint {cp}\n", String::from_utf8_lossy(&self.prog));
-                    emit_stderr(sys, msg.as_bytes());
-                } else {
-                    for act in &self.checkpoint_actions {
-                        match act {
-                            CheckpointAction::Echo => {
-                                let msg = format!(
-                                    "{}: Write checkpoint {cp}\n",
-                                    String::from_utf8_lossy(&self.prog)
-                                );
-                                emit_stderr(sys, msg.as_bytes());
-                            }
-                            CheckpointAction::Dot => {
-                                let _ = sys.write_stdout(b".");
-                            }
-                        }
-                    }
-                }
+                let acts = self.checkpoint_actions.clone();
+                let prog = self.prog.clone();
+                let start_sec = self.start_sec;
+                let arch_nm = self.current_archive_name().to_vec();
+                execute_checkpoint_actions(sys, &prog, &acts, true, cp, start_sec, &arch_nm);
             }
         }
     }
 
+    fn switch_output_volume(
+        &mut self,
+        sys: &mut dyn Sys,
+        cont_map: Option<BufMapEntry>,
+        pending_copy: Vec<u8>,
+    ) -> Result<(), i32> {
+        if let SinkDest::Fd(fd) = self.dest {
+            let _ = sys.close_fd(fd);
+        }
+        if self.archives.is_empty() {
+            return Err(2);
+        }
+        self.arch_cursor += 1;
+        if self.arch_cursor >= self.archives.len() {
+            self.arch_cursor = 0;
+            // Without an interactive tty/script when archives wrap, tar aborts on EOF.
+            let msg = format!(
+                "{}: EOF where user reply was expected\n{}: WARNING: Archive is incomplete\n",
+                String::from_utf8_lossy(&self.prog),
+                String::from_utf8_lossy(&self.prog)
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Err(2);
+        }
+        let next_path = self.archives[self.arch_cursor].clone();
+        let next_fd = match sys.open_create_mode(&next_path, 0o666, true, false) {
+            Ok(f) => f,
+            Err(errno) => {
+                emit_stderr(sys, &format_prog_errno(&self.prog, &next_path, b"Cannot open", errno));
+                return Err(2);
+            }
+        };
+        self.dest = SinkDest::Fd(next_fd);
+        self.volno += 1;
+        self.bytes_written_in_vol = 0;
+        self.rec_buf.clear();
+        self.rec_offset = 0;
+
+        self.inhibit_map = true;
+        let pax_cfg = PaxSettings {
+            delete_keys: Vec::new(),
+        };
+        let uid = sys.geteuid();
+        let gid = sys.getegid();
+
+        if self.format == TarFormat::Pax {
+            let mut global_recs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+            if let Some(ref lbl) = self.label {
+                let full_lbl = format!("{} Volume {}", String::from_utf8_lossy(lbl), self.volno);
+                global_recs.push((b"GNU.volume.label".to_vec(), full_lbl.into_bytes()));
+            }
+            if let Some(ref m) = cont_map {
+                let offset = m.sizetotal.saturating_sub(m.sizeleft);
+                global_recs.push((b"GNU.volume.filename".to_vec(), m.file_name.clone()));
+                global_recs.push((b"GNU.volume.size".to_vec(), format!("{}", m.sizeleft).into_bytes()));
+                global_recs.push((b"GNU.volume.offset".to_vec(), format!("{offset}").into_bytes()));
+            }
+            if !global_recs.is_empty() {
+                let mut pay = Vec::new();
+                for (k, v) in &global_recs {
+                    push_pax_record(&mut pay, k, v);
+                }
+                if let Ok(ghdr) = build_ustar_header_with_pax(
+                    b"GlobalHead",
+                    b"",
+                    0o644,
+                    0,
+                    0,
+                    pay.len() as u64,
+                    0,
+                    b'g',
+                    b"",
+                    b"",
+                    TarFormat::Ustar,
+                    &[],
+                    &pax_cfg,
+                ) {
+                    self.write_bytes(sys, &ghdr)?;
+                    self.write_bytes(sys, &pay)?;
+                    let padded = ustar_pad_blocks(pay.len());
+                    if padded > pay.len() {
+                        self.write_zeros(sys, padded - pay.len())?;
+                    }
+                }
+            }
+            if let Some(ref m) = cont_map {
+                let clean = m.file_name.strip_suffix(b"/").unwrap_or(&m.file_name);
+                let (dir_p, base_p) = match clean.iter().rposition(|&b| b == b'/') {
+                    Some(pos) => (&clean[..pos], &clean[pos + 1..]),
+                    None => (b".".as_slice(), clean),
+                };
+                let mut part_name = dir_p.to_vec();
+                part_name.extend_from_slice(b"/GNUFileParts/");
+                part_name.extend_from_slice(base_p);
+                part_name.extend_from_slice(format!(".{}", self.volno).as_bytes());
+                if let Ok(chdr) = build_ustar_header_with_pax(
+                    &part_name,
+                    b"",
+                    0o644,
+                    uid,
+                    gid,
+                    m.sizeleft,
+                    0,
+                    b'0',
+                    b"",
+                    b"",
+                    TarFormat::Pax,
+                    &[],
+                    &pax_cfg,
+                ) {
+                    self.write_bytes(sys, &chdr)?;
+                }
+            }
+        } else {
+            if let Some(ref lbl) = self.label {
+                let full_lbl = format!("{} Volume {}", String::from_utf8_lossy(lbl), self.volno);
+                if let Ok(vhdr) = build_ustar_header_with_pax(
+                    full_lbl.as_bytes(),
+                    b"",
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    b'V',
+                    b"",
+                    b"",
+                    self.format,
+                    &[],
+                    &pax_cfg,
+                ) {
+                    self.write_bytes(sys, &vhdr)?;
+                }
+            }
+            if let Some(ref m) = cont_map {
+                let mut hdr = [0u8; 512];
+                let mut fn_bytes = m.file_name.as_slice();
+                if fn_bytes.len() > 100 {
+                    let msg = format!(
+                        "{}: {}: file name too long to be stored in a GNU multivolume header, truncated\n",
+                        String::from_utf8_lossy(&self.prog),
+                        String::from_utf8_lossy(fn_bytes)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    fn_bytes = &fn_bytes[..100];
+                }
+                hdr[..fn_bytes.len()].copy_from_slice(fn_bytes);
+                write_num_field(&mut hdr[124..136], m.sizeleft as i64);
+                hdr[156] = b'M';
+                hdr[257..265].copy_from_slice(b"ustar  \0");
+                let offset = m.sizetotal.saturating_sub(m.sizeleft);
+                write_num_field(&mut hdr[369..381], offset as i64);
+                hdr[148..156].fill(b' ');
+                let sum: u32 = hdr.iter().map(|&b| u32::from(b)).sum();
+                let chk = format!("{sum:06o}\0 ");
+                hdr[148..156].copy_from_slice(chk.as_bytes());
+                self.write_bytes(sys, &hdr)?;
+            }
+        }
+
+        for m in self.bufmap.iter_mut() {
+            m.start_blk += (self.rec_offset + self.rec_buf.len()) / 512;
+        }
+        self.inhibit_map = false;
+        self.write_bytes(sys, &pending_copy)
+    }
+
     fn flush_one_record(&mut self, sys: &mut dyn Sys, bytes: &[u8]) -> Result<(), i32> {
+        self.run_write_checkpoint(sys);
+
+        let can_switch = self.multi_volume && !self.inhibit_map && !self.archives.is_empty();
+        if can_switch {
+            if let Some(limit) = self.tape_length {
+                if self.bytes_written_in_vol >= limit {
+                    while self.bufmap.len() >= 2 && self.bufmap[1].start_blk == 0 {
+                        self.bufmap.pop_front();
+                    }
+                    let cont = self.bufmap.front().cloned();
+                    return self.switch_output_volume(sys, cont, bytes.to_vec());
+                }
+            }
+        }
+
         match &mut self.dest {
             SinkDest::Fd(fd) => {
                 let mut off = 0usize;
@@ -2271,11 +2707,32 @@ impl ArchiveSink {
                 buf.extend_from_slice(bytes);
             }
         }
-        self.rec_offset = (self.rec_offset + bytes.len()) % self.rec_size;
-        if self.rec_offset == 0 && !bytes.is_empty() {
-            self.total_written_records += 1;
-            self.run_write_checkpoint(sys);
+        self.bytes_written_in_vol += bytes.len() as u64;
+        if self.multi_volume && !self.inhibit_map && !self.bufmap.is_empty() {
+            while self.bufmap.len() >= 2 && self.bufmap[1].start_blk * 512 <= bytes.len() {
+                self.bufmap.pop_front();
+            }
+            let flushed_blks = bytes.len() / 512;
+            if let Some(front) = self.bufmap.front_mut() {
+                let start_b = front.start_blk * 512;
+                if bytes.len() > start_b {
+                    let delta = ((bytes.len() - start_b) as u64).min(front.sizeleft);
+                    front.sizeleft -= delta;
+                    if front.sizeleft == 0 {
+                        self.bufmap.pop_front();
+                        for m in self.bufmap.iter_mut() {
+                            m.start_blk = m.start_blk.saturating_sub(flushed_blks);
+                        }
+                    } else {
+                        front.start_blk = 0;
+                        for m in self.bufmap.iter_mut().skip(1) {
+                            m.start_blk = m.start_blk.saturating_sub(flushed_blks);
+                        }
+                    }
+                }
+            }
         }
+        self.rec_offset = (self.rec_offset + bytes.len()) % self.rec_size;
         Ok(())
     }
 
@@ -2416,11 +2873,20 @@ fn collect_member_pax_xattrs(
     recs
 }
 
+struct SingleDumpInput<'a> {
+    fs_path: &'a [u8],
+    fs_remove_path: &'a [u8],
+    orig_aname: &'a [u8],
+    st: &'a FileStat,
+    override_typeflag: Option<u8>,
+    override_payload: Option<&'a [u8]>,
+}
+
 #[allow(clippy::too_many_arguments)]
-fn stream_members_to_sink(
+fn stream_one_member(
     sys: &mut dyn Sys,
     opts: &TarOpts,
-    collected: Vec<CollectedItem>,
+    input: &SingleDumpInput<'_>,
     sink: &mut ArchiveSink,
     to_stdout_archive: bool,
     idx_buf: &mut Vec<u8>,
@@ -2429,181 +2895,221 @@ fn stream_members_to_sink(
     passwd: &[u8],
     group_db: &[u8],
     created_paths: &mut Vec<Vec<u8>>,
-    delayed_err: &mut bool,
+    exit_status: &mut i32,
     hardlinks: &mut BTreeMap<(u64, u64), (Vec<u8>, u64, u64)>,
-) -> Result<(), i32> {
-    let pax_cfg = PaxSettings::from_options(&opts.pax_options);
-    let pid = sys.getpid();
-    let mut chunk_buf = vec![0u8; 64 * 1024];
-    let mut failed_dir_prefixes: Vec<Vec<u8>> = Vec::new();
+    pax_cfg: &PaxSettings,
+    pid: i32,
+    chunk_buf: &mut [u8],
+) -> Result<bool, i32> {
+    let st = *input.st;
+    let fmt_kind = st.mode & 0o170000;
+    let is_dir = fmt_kind == 0o040000;
+    let is_sym = fmt_kind == 0o120000;
+    let is_reg = fmt_kind == 0o100000 && input.override_typeflag.is_none();
 
-    for item in collected {
-        let st = item.st;
-        let fmt_kind = st.mode & 0o170000;
-        let is_dir = fmt_kind == 0o040000;
-        let is_sym = fmt_kind == 0o120000;
-        let is_reg = fmt_kind == 0o100000;
+    let mut typeflag = if let Some(tf) = input.override_typeflag {
+        tf
+    } else if is_dir {
+        b'5'
+    } else if is_sym {
+        b'2'
+    } else {
+        b'0'
+    };
+    let mut linkname = Vec::new();
+    let t_kind = if is_sym {
+        TransformTarget::Symlink
+    } else {
+        TransformTarget::Regular
+    };
+    let clean_base = if opts.absolute_names {
+        input.orig_aname.to_vec()
+    } else {
+        strip_leading_slashes(input.orig_aname).0
+    };
+    let mut aname = apply_transforms(&opts.transforms, &clean_base, t_kind);
+    if (is_dir || typeflag == b'D') && !aname.ends_with(b"/") {
+        aname.push(b'/');
+    }
 
-        let mut typeflag = if is_dir {
-            b'5'
-        } else if is_sym {
-            b'2'
+    let mut is_hardlink_dup = false;
+    if !is_dir && input.override_typeflag.is_none() {
+        if let Some((first_name, _, cnt)) = hardlinks.get_mut(&(st.dev, st.ino)) {
+            typeflag = b'1';
+            linkname = apply_transforms(&opts.transforms, first_name, TransformTarget::Hardlink);
+            *cnt += 1;
+            is_hardlink_dup = true;
         } else {
-            b'0'
-        };
-        let mut linkname = Vec::new();
-        let t_kind = if is_sym {
-            TransformTarget::Symlink
-        } else {
-            TransformTarget::Regular
-        };
-        let mut aname = apply_transforms(&opts.transforms, &item.orig_aname, t_kind);
-        if is_dir && !aname.ends_with(b"/") {
-            aname.push(b'/');
+            hardlinks.insert(
+                (st.dev, st.ino),
+                (clean_base.clone(), st.nlink, 1),
+            );
         }
-        if failed_dir_prefixes
-            .iter()
-            .any(|pfx| aname.starts_with(pfx.as_slice()))
-        {
-            continue;
-        }
+    }
+    if is_sym && !is_hardlink_dup {
+        let raw_tgt = sys.readlink(input.fs_path).unwrap_or_default();
+        linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
+    }
 
-        let mut is_hardlink_dup = false;
-        if !is_dir {
-            if let Some((first_name, _, cnt)) = hardlinks.get_mut(&(st.dev, st.ino)) {
-                typeflag = b'1';
-                linkname = apply_transforms(&opts.transforms, first_name, TransformTarget::Hardlink);
-                *cnt += 1;
-                is_hardlink_dup = true;
-            } else {
-                hardlinks.insert(
-                    (st.dev, st.ino),
-                    (item.orig_aname.clone(), st.nlink, 1),
-                );
-            }
-        }
-        if is_sym && !is_hardlink_dup {
-            let raw_tgt = sys.readlink(&item.fs_path).unwrap_or_default();
-            linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
-        }
-
-        // Resolve UID/GID/uname/gname with --owner/--group/--owner-map/--group-map
-        let mut eff_uid = st.uid;
-        let mut eff_uname: Option<Vec<u8>> = None;
-        if let Some(ref omap) = opts.owner_map {
-            if let Some(sp) = omap.get(&st.uid) {
-                eff_uid = sp.id.unwrap_or(eff_uid);
-                eff_uname = sp.name.clone();
-            } else if let Some(ref sp) = opts.owner {
-                eff_uid = sp.id.unwrap_or(eff_uid);
-                eff_uname = sp.name.clone();
-            }
+    // Resolve UID/GID/uname/gname with --owner/--group/--owner-map/--group-map
+    let mut eff_uid = st.uid;
+    let mut eff_uname: Option<Vec<u8>> = None;
+    if let Some(ref omap) = opts.owner_map {
+        if let Some(sp) = omap.get(&st.uid) {
+            eff_uid = sp.id.unwrap_or(eff_uid);
+            eff_uname = sp.name.clone();
         } else if let Some(ref sp) = opts.owner {
             eff_uid = sp.id.unwrap_or(eff_uid);
             eff_uname = sp.name.clone();
         }
-        let mut eff_gid = st.gid;
-        let mut eff_gname: Option<Vec<u8>> = None;
-        if let Some(ref gmap) = opts.group_map {
-            if let Some(sp) = gmap.get(&st.gid) {
-                eff_gid = sp.id.unwrap_or(eff_gid);
-                eff_gname = sp.name.clone();
-            } else if let Some(ref sp) = opts.group {
-                eff_gid = sp.id.unwrap_or(eff_gid);
-                eff_gname = sp.name.clone();
-            }
+    } else if let Some(ref sp) = opts.owner {
+        eff_uid = sp.id.unwrap_or(eff_uid);
+        eff_uname = sp.name.clone();
+    }
+    let mut eff_gid = st.gid;
+    let mut eff_gname: Option<Vec<u8>> = None;
+    if let Some(ref gmap) = opts.group_map {
+        if let Some(sp) = gmap.get(&st.gid) {
+            eff_gid = sp.id.unwrap_or(eff_gid);
+            eff_gname = sp.name.clone();
         } else if let Some(ref sp) = opts.group {
             eff_gid = sp.id.unwrap_or(eff_gid);
             eff_gname = sp.name.clone();
         }
-        let uname = if opts.numeric_owner {
-            Vec::new()
-        } else if let Some(n) = eff_uname {
-            n
-        } else {
-            lookup_uid_in_passwd(passwd, eff_uid)
-                .map(|s| s.to_vec())
-                .unwrap_or_default()
-        };
-        let gname = if opts.numeric_owner {
-            Vec::new()
-        } else if let Some(n) = eff_gname {
-            n
-        } else {
-            lookup_group_by_gid(group_db, eff_gid)
-                .map(|s| s.to_vec())
-                .unwrap_or_default()
-        };
+    } else if let Some(ref sp) = opts.group {
+        eff_gid = sp.id.unwrap_or(eff_gid);
+        eff_gname = sp.name.clone();
+    }
+    let uname = if opts.numeric_owner {
+        Vec::new()
+    } else if let Some(n) = eff_uname {
+        n
+    } else {
+        lookup_uid_in_passwd(passwd, eff_uid)
+            .map(|s| s.to_vec())
+            .unwrap_or_default()
+    };
+    let gname = if opts.numeric_owner {
+        Vec::new()
+    } else if let Some(n) = eff_gname {
+        n
+    } else {
+        lookup_group_by_gid(group_db, eff_gid)
+            .map(|s| s.to_vec())
+            .unwrap_or_default()
+    };
 
-        let raw_perm = st.mode & 0o7777;
-        let adj_perm = if is_sym {
-            0o777
-        } else if let Some(ref mc) = opts.mode_changes {
-            mode_adjust(raw_perm, is_dir, 0, mc) & 0o7777
-        } else {
-            raw_perm
-        };
-        let mtime = match opts.mtime {
-            Some(m) if opts.clamp_mtime => st.mtime_sec.min(m),
-            Some(m) => m,
-            None => st.mtime_sec,
-        };
+    let raw_perm = st.mode & 0o7777;
+    let adj_perm = if is_sym {
+        0o777
+    } else if let Some(ref mc) = opts.mode_changes {
+        mode_adjust(raw_perm, is_dir || typeflag == b'D', 0, mc) & 0o7777
+    } else {
+        raw_perm
+    };
+    let mtime = match opts.mtime {
+        Some(m) if opts.clamp_mtime => st.mtime_sec.min(m),
+        Some(m) => m,
+        None => st.mtime_sec,
+    };
 
-        let mut extra_pax = if opts.format == TarFormat::Pax && (opts.xattrs || opts.acls || opts.selinux) {
-            collect_member_pax_xattrs(sys, opts, &item.fs_path, is_dir, is_sym, passwd, group_db)
+    let mut extra_pax =
+        if opts.format == TarFormat::Pax && (opts.xattrs || opts.acls || opts.selinux) {
+            collect_member_pax_xattrs(sys, opts, input.fs_path, is_dir, is_sym, passwd, group_db)
         } else {
             Vec::new()
         };
+    if opts.format == TarFormat::Pax {
+        if let Some(dump_pay) = input.override_payload {
+            extra_pax.push((b"GNU.dumpdir".to_vec(), dump_pay.to_vec()));
+        }
+    }
 
-        let real_size: u64 = if is_reg && !is_hardlink_dup {
-            st.size.max(0) as u64
+    let real_size: u64 = if let Some(pay) = input.override_payload {
+        if typeflag == b'D' {
+            pay.len() as u64
         } else {
             0
-        };
+        }
+    } else if is_reg && !is_hardlink_dup {
+        st.size.max(0) as u64
+    } else {
+        0
+    };
 
-        let mut disp_size = 0u64;
-        let mut emitted = false;
+    let clean_disp = input.orig_aname.strip_suffix(b"/").unwrap_or(input.orig_aname);
+    let mut disp_size = 0u64;
+    let mut emitted = false;
+    let mut dump_ok = true;
 
-        if opts.sparse && is_reg && !is_hardlink_dup {
-            let (scanned_real, s_map) =
-                match scan_sparse_file_seek(sys, &item.fs_path, real_size, opts.hole_detection) {
+    if opts.sparse && is_reg && !is_hardlink_dup {
+        let (scanned_real, s_map) =
+            match scan_sparse_file_seek(sys, input.fs_path, real_size, opts.hole_detection) {
                 Ok(res) => res,
                 Err(errno) => {
-                    let clean_disp = item.orig_aname.strip_suffix(b"/").unwrap_or(&item.orig_aname);
-                    emit_stderr(sys, &format_prog_errno(prog, clean_disp, b"Cannot open", errno));
-                    *delayed_err = true;
-                    continue;
+                    let act = if opts.ignore_failed_read {
+                        b"Warning: Cannot open".as_slice()
+                    } else {
+                        b"Cannot open".as_slice()
+                    };
+                    emit_stderr(sys, &format_prog_errno(prog, clean_disp, act, errno));
+                    if !opts.ignore_failed_read {
+                        *exit_status = 2;
+                    }
+                    return Ok(false);
                 }
             };
-            let sparse_data_len: u64 = s_map.iter().map(|p| p.1).sum();
-            disp_size = scanned_real;
+        let sparse_data_len: u64 = s_map.iter().map(|p| p.1).sum();
+        disp_size = scanned_real;
 
-            let header_res = if opts.format == TarFormat::Pax && opts.sparse_version.0 >= 1 {
-                match build_pax_sparse_v1_prefix(
+        let mut mv_name = aname.clone();
+        let header_res = if opts.format == TarFormat::Pax && opts.sparse_version.0 >= 1 {
+            match build_pax_sparse_v1_prefix(
+                &aname,
+                adj_perm,
+                eff_uid,
+                eff_gid,
+                mtime,
+                &uname,
+                &gname,
+                scanned_real,
+                &s_map,
+                sparse_data_len,
+                pid,
+                core::mem::take(&mut extra_pax),
+                pax_cfg,
+            ) {
+                Ok((hdr, map_bytes, stored_sz)) => Ok((hdr, Some(map_bytes), stored_sz)),
+                Err(e) => Err(e),
+            }
+        } else if opts.format == TarFormat::Pax {
+            extra_pax.push((b"GNU.sparse.size".to_vec(), format!("{scanned_real}").into_bytes()));
+            extra_pax.push((
+                b"GNU.sparse.numblocks".to_vec(),
+                format!("{}", s_map.len()).into_bytes(),
+            ));
+            if opts.sparse_version == (0, 0) || pax_cfg.is_deleted(b"GNU.sparse.map") {
+                for &(o, l) in &s_map {
+                    extra_pax.push((b"GNU.sparse.offset".to_vec(), format!("{o}").into_bytes()));
+                    extra_pax.push((b"GNU.sparse.numbytes".to_vec(), format!("{l}").into_bytes()));
+                }
+                build_ustar_header_with_pax(
                     &aname,
+                    b"",
                     adj_perm,
                     eff_uid,
                     eff_gid,
+                    sparse_data_len,
                     mtime,
+                    b'0',
                     &uname,
                     &gname,
-                    scanned_real,
-                    &s_map,
-                    sparse_data_len,
-                    pid,
-                    core::mem::take(&mut extra_pax),
-                    &pax_cfg,
-                ) {
-                    Ok((hdr, map_bytes, stored_sz)) => Ok((hdr, Some(map_bytes), stored_sz)),
-                    Err(e) => Err(e),
-                }
-            } else if opts.format == TarFormat::Pax {
-                // PAX sparse v0.1
-                extra_pax.push((b"GNU.sparse.size".to_vec(), format!("{scanned_real}").into_bytes()));
-                extra_pax.push((
-                    b"GNU.sparse.numblocks".to_vec(),
-                    format!("{}", s_map.len()).into_bytes(),
-                ));
+                    TarFormat::Pax,
+                    &extra_pax,
+                    pax_cfg,
+                )
+                .map(|hdr| (hdr, None, sparse_data_len))
+            } else {
                 let mut mstr = Vec::new();
                 for (idx, &(o, l)) in s_map.iter().enumerate() {
                     if idx > 0 {
@@ -2614,6 +3120,7 @@ fn stream_members_to_sink(
                 extra_pax.push((b"GNU.sparse.map".to_vec(), mstr));
                 extra_pax.push((b"GNU.sparse.name".to_vec(), aname.clone()));
                 let short_name = format_gnu_sparse_short_name(&aname, pid);
+                mv_name = aname.clone();
                 build_ustar_header_with_pax(
                     &short_name,
                     b"",
@@ -2627,127 +3134,77 @@ fn stream_members_to_sink(
                     &gname,
                     TarFormat::Pax,
                     &extra_pax,
-                    &pax_cfg,
+                    pax_cfg,
                 )
                 .map(|hdr| (hdr, None, sparse_data_len))
-            } else {
-                build_gnu_sparse_headers_only(
-                    &aname,
-                    adj_perm,
-                    eff_uid,
-                    eff_gid,
-                    mtime,
-                    &uname,
-                    &gname,
-                    scanned_real,
-                    &s_map,
-                    sparse_data_len,
-                    &pax_cfg,
-                )
-                .map(|hdr| (hdr, None, sparse_data_len))
-            };
-
-            match header_res {
-                Ok((hdr_bytes, map_bytes_opt, stored_sz)) => {
-                    sink.write_bytes(sys, &hdr_bytes)?;
-                    if let Some(ref map_bytes) = map_bytes_opt {
-                        sink.write_bytes(sys, map_bytes)?;
-                    }
-                    if sparse_data_len > 0 {
-                        let fd = match sys.open_file_read(&item.fs_path) {
-                            Ok(f) => f,
-                            Err(errno) => {
-                                emit_stderr(
-                                    sys,
-                                    &format_prog_errno(prog, &item.orig_aname, b"Cannot open", errno),
-                                );
-                                *delayed_err = true;
-                                return Err(2);
-                            }
-                        };
-                        for &(sp_off, sp_len) in &s_map {
-                            if sp_len == 0 {
-                                continue;
-                            }
-                            let _ = sys.lseek_set(fd, sp_off as i64);
-                            let mut rem = sp_len;
-                            while rem > 0 {
-                                let to_read = (rem as usize).min(chunk_buf.len());
-                                match sys.read_fd(fd, &mut chunk_buf[..to_read]) {
-                                    Ok(0) => {
-                                        sink.write_zeros(sys, rem as usize)?;
-                                        rem = 0;
-                                    }
-                                    Ok(n) => {
-                                        sink.write_bytes(sys, &chunk_buf[..n])?;
-                                        rem -= n as u64;
-                                    }
-                                    Err(_) => {
-                                        let _ = sys.close_fd(fd);
-                                        return Err(2);
-                                    }
-                                }
-                            }
-                        }
-                        let _ = sys.close_fd(fd);
-                    }
-                    let padded = ustar_pad_blocks_u64(stored_sz);
-                    if padded > stored_sz {
-                        sink.write_zeros(sys, (padded - stored_sz) as usize)?;
-                    }
-                    emitted = true;
-                }
-                Err(msg) => {
-                    let full = format!(
-                        "{}: {}: {}\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(&item.orig_aname),
-                        String::from_utf8_lossy(&msg)
-                    );
-                    emit_stderr(sys, full.as_bytes());
-                    *delayed_err = true;
-                    if is_dir {
-                        failed_dir_prefixes.push(aname.clone());
-                    }
-                }
             }
         } else {
-            let hdr_res = build_ustar_header_with_pax(
+            build_gnu_sparse_headers_only(
                 &aname,
-                &linkname,
                 adj_perm,
                 eff_uid,
                 eff_gid,
-                real_size,
                 mtime,
-                typeflag,
                 &uname,
                 &gname,
-                opts.format,
-                &extra_pax,
-                &pax_cfg,
-            );
-            match hdr_res {
-                Ok(hdr_bytes) => {
-                    sink.write_bytes(sys, &hdr_bytes)?;
-                    disp_size = real_size;
-                    if real_size > 0 {
-                        let fd = match sys.open_file_read(&item.fs_path) {
-                            Ok(f) => f,
-                            Err(errno) => {
-                                emit_stderr(
-                                    sys,
-                                    &format_prog_errno(prog, &item.orig_aname, b"Cannot open", errno),
-                                );
-                                *delayed_err = true;
-                                return Err(2);
-                            }
-                        };
-                        let mut rem = real_size;
+                scanned_real,
+                &s_map,
+                sparse_data_len,
+                pax_cfg,
+            )
+            .map(|hdr| (hdr, None, sparse_data_len))
+        };
+
+        match header_res {
+            Ok((hdr_bytes, map_bytes_opt, stored_sz)) => {
+                sink.write_bytes(sys, &hdr_bytes)?;
+                if let Some(ref map_bytes) = map_bytes_opt {
+                    sink.write_bytes(sys, map_bytes)?;
+                }
+                sink.mv_begin_write(&mv_name, scanned_real, sparse_data_len);
+                let mut shrank_emitted = false;
+                if sparse_data_len > 0 {
+                    let fd = match sys.open_file_read(input.fs_path) {
+                        Ok(f) => f,
+                        Err(errno) => {
+                            emit_stderr(sys, &format_prog_errno(prog, clean_disp, b"Cannot open", errno));
+                            *exit_status = 2;
+                            return Err(2);
+                        }
+                    };
+                    for &(sp_off, sp_len) in &s_map {
+                        if sp_len == 0 {
+                            continue;
+                        }
+                        if shrank_emitted {
+                            sink.write_zeros(sys, sp_len as usize)?;
+                            continue;
+                        }
+                        let _ = sys.lseek_set(fd, sp_off as i64);
+                        let mut rem = sp_len;
                         while rem > 0 {
                             let to_read = (rem as usize).min(chunk_buf.len());
                             match sys.read_fd(fd, &mut chunk_buf[..to_read]) {
                                 Ok(0) => {
+                                    let shrank = sys
+                                        .fstat_fd(fd)
+                                        .map(|cst| scanned_real.saturating_sub(cst.size.max(0) as u64))
+                                        .unwrap_or_else(|_| {
+                                            scanned_real.saturating_sub(sp_off + (sp_len - rem))
+                                        });
+                                    if opts.warn_file_shrank {
+                                        let noun = if shrank == 1 { "byte" } else { "bytes" };
+                                        let msg = format!(
+                                            "{}: {}: File shrank by {shrank} {noun}; padding with zeros\n",
+                                            String::from_utf8_lossy(prog),
+                                            String::from_utf8_lossy(clean_disp)
+                                        );
+                                        emit_stderr(sys, msg.as_bytes());
+                                    }
+                                    if !opts.ignore_failed_read && *exit_status == 0 {
+                                        *exit_status = 1;
+                                    }
+                                    shrank_emitted = true;
                                     sink.write_zeros(sys, rem as usize)?;
                                     rem = 0;
                                 }
@@ -2761,62 +3218,535 @@ fn stream_members_to_sink(
                                 }
                             }
                         }
-                        let _ = sys.close_fd(fd);
+                    }
+                    let _ = sys.close_fd(fd);
+                }
+                let padded = ustar_pad_blocks_u64(stored_sz);
+                if padded > stored_sz {
+                    sink.write_zeros(sys, (padded - stored_sz) as usize)?;
+                }
+                sink.mv_end();
+                emitted = true;
+            }
+            Err(msg) => {
+                let full = format!(
+                    "{}: {}: {}\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&aname),
+                    String::from_utf8_lossy(&msg)
+                );
+                emit_stderr(sys, full.as_bytes());
+                *exit_status = 2;
+                dump_ok = false;
+            }
+        }
+    } else {
+        let hdr_res = build_ustar_header_with_pax(
+            &aname,
+            &linkname,
+            adj_perm,
+            eff_uid,
+            eff_gid,
+            real_size,
+            mtime,
+            typeflag,
+            &uname,
+            &gname,
+            opts.format,
+            &extra_pax,
+            pax_cfg,
+        );
+        match hdr_res {
+            Ok(hdr_bytes) => {
+                sink.write_bytes(sys, &hdr_bytes)?;
+                disp_size = real_size;
+                if let Some(pay) = input.override_payload {
+                    if typeflag == b'D' && !pay.is_empty() {
+                        sink.mv_begin_write(&aname, real_size, real_size);
+                        sink.write_bytes(sys, pay)?;
                         let padded = ustar_pad_blocks_u64(real_size);
                         if padded > real_size {
                             sink.write_zeros(sys, (padded - real_size) as usize)?;
                         }
+                        sink.mv_end();
                     }
-                    emitted = true;
+                } else if real_size > 0 {
+                    sink.mv_begin_write(&aname, real_size, real_size);
+                    let fd = match sys.open_file_read(input.fs_path) {
+                        Ok(f) => f,
+                        Err(errno) => {
+                            emit_stderr(sys, &format_prog_errno(prog, clean_disp, b"Cannot open", errno));
+                            *exit_status = 2;
+                            return Err(2);
+                        }
+                    };
+                    let mut rem = real_size;
+                    let mut shrank_emitted = false;
+                    while rem > 0 {
+                        let to_read = (rem as usize).min(chunk_buf.len());
+                        match sys.read_fd(fd, &mut chunk_buf[..to_read]) {
+                            Ok(0) => {
+                                let shrank = sys
+                                    .fstat_fd(fd)
+                                    .map(|cst| real_size.saturating_sub(cst.size.max(0) as u64))
+                                    .unwrap_or(rem);
+                                if opts.warn_file_shrank {
+                                    let noun = if shrank == 1 { "byte" } else { "bytes" };
+                                    let msg = format!(
+                                        "{}: {}: File shrank by {shrank} {noun}; padding with zeros\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(clean_disp)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                }
+                                if !opts.ignore_failed_read && *exit_status == 0 {
+                                    *exit_status = 1;
+                                }
+                                shrank_emitted = true;
+                                sink.write_zeros(sys, rem as usize)?;
+                                rem = 0;
+                            }
+                            Ok(n) => {
+                                sink.write_bytes(sys, &chunk_buf[..n])?;
+                                rem -= n as u64;
+                            }
+                            Err(_) => {
+                                let _ = sys.close_fd(fd);
+                                return Err(2);
+                            }
+                        }
+                    }
+                    if !shrank_emitted {
+                        if let Ok(post_st) = sys.fstat_fd(fd) {
+                            if (post_st.size.max(0) as u64 != real_size)
+                                || (post_st.ctime_sec, post_st.ctime_nsec)
+                                    != (st.ctime_sec, st.ctime_nsec)
+                            {
+                                if opts.warn_file_changed {
+                                    let msg = format!(
+                                        "{}: {}: file changed as we read it\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(clean_disp)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                }
+                                if !opts.ignore_failed_read && *exit_status == 0 {
+                                    *exit_status = 1;
+                                }
+                            }
+                        }
+                    }
+                    let _ = sys.close_fd(fd);
+                    let padded = ustar_pad_blocks_u64(real_size);
+                    if padded > real_size {
+                        sink.write_zeros(sys, (padded - real_size) as usize)?;
+                    }
+                    sink.mv_end();
                 }
-                Err(msg) => {
-                    let full = format!(
-                        "{}: {}: {}\n",
+                emitted = true;
+            }
+            Err(msg) => {
+                let full = format!(
+                    "{}: {}: {}\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&aname),
+                    String::from_utf8_lossy(&msg)
+                );
+                emit_stderr(sys, full.as_bytes());
+                *exit_status = 2;
+                dump_ok = false;
+            }
+        }
+    }
+
+    if emitted {
+        created_paths.push(input.fs_remove_path.to_vec());
+        if opts.verbose > 0 {
+            let mut disp_name = if opts.show_transformed {
+                aname
+            } else {
+                input.orig_aname.to_vec()
+            };
+            if (is_dir || typeflag == b'D') && !disp_name.ends_with(b"/") {
+                disp_name.push(b'/');
+            }
+            if emit_verbose_line(
+                sys,
+                opts,
+                prog,
+                to_stdout_archive,
+                idx_buf,
+                ugswidth,
+                None,
+                &disp_name,
+                adj_perm,
+                eff_uid,
+                eff_gid,
+                disp_size,
+                mtime,
+                typeflag,
+                &linkname,
+                &uname,
+                &gname,
+                opts.format == TarFormat::V7,
+            )
+            .is_err()
+            {
+                return Err(2);
+            }
+        }
+    }
+    Ok(dump_ok)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_create_lazy_rec(
+    sys: &mut dyn Sys,
+    fs_root: &[u8],
+    fs_remove: &[u8],
+    orig_aname: &[u8],
+    top_level: bool,
+    opts: &TarOpts,
+    excl_set: &ExcludeSet,
+    pos_rec: bool,
+    root_dev: Option<u64>,
+    archive_abs: Option<&[u8]>,
+    stripped_leading: &mut bool,
+    sink: &mut ArchiveSink,
+    to_stdout_archive: bool,
+    idx_buf: &mut Vec<u8>,
+    ugswidth: &mut usize,
+    prog: &[u8],
+    passwd: &[u8],
+    group_db: &[u8],
+    created_paths: &mut Vec<Vec<u8>>,
+    exit_status: &mut i32,
+    hardlinks: &mut BTreeMap<(u64, u64), (Vec<u8>, u64, u64)>,
+    pax_cfg: &PaxSettings,
+    pid: i32,
+    chunk_buf: &mut [u8],
+) -> Result<(), i32> {
+    let clean_check = if opts.absolute_names {
+        orig_aname.to_vec()
+    } else {
+        let (s, did_strip) = strip_leading_slashes(orig_aname);
+        if did_strip && !*stripped_leading {
+            *stripped_leading = true;
+            let msg = format!(
+                "{}: Removing leading `/' from member names\n",
+                String::from_utf8_lossy(prog)
+            );
+            emit_stderr(sys, msg.as_bytes());
+        }
+        s
+    };
+    if excl_set.matches(&clean_check) {
+        return Ok(());
+    }
+    let clean_disp = orig_aname.strip_suffix(b"/").unwrap_or(orig_aname);
+    let st = match sys.stat(fs_root, opts.dereference) {
+        Ok(s) => s,
+        Err(errno) => {
+            if !top_level && errno == 2 {
+                if opts.warn_file_removed {
+                    let msg = format!(
+                        "{}: {}: File removed before we read it\n",
                         String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(&item.orig_aname),
-                        String::from_utf8_lossy(&msg)
+                        String::from_utf8_lossy(clean_disp)
                     );
-                    emit_stderr(sys, full.as_bytes());
-                    *delayed_err = true;
-                    if is_dir {
-                        failed_dir_prefixes.push(aname.clone());
+                    emit_stderr(sys, msg.as_bytes());
+                }
+                if !opts.ignore_failed_read && *exit_status == 0 {
+                    *exit_status = 1;
+                }
+            } else {
+                let action = if opts.ignore_failed_read {
+                    b"Warning: Cannot stat".as_slice()
+                } else {
+                    b"Cannot stat".as_slice()
+                };
+                emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+                if !opts.ignore_failed_read {
+                    *exit_status = 2;
+                }
+            }
+            return Ok(());
+        }
+    };
+    if let Some(rd) = root_dev {
+        if opts.one_file_system && st.dev != rd {
+            return Ok(());
+        }
+    }
+    if let Some(arch) = archive_abs {
+        let clean_fs = fs_root.strip_prefix(b"./").unwrap_or(fs_root);
+        let clean_arch = arch.strip_prefix(b"./").unwrap_or(arch);
+        if clean_fs == clean_arch || arch == clean_check {
+            let msg = format!(
+                "{}: {}: archive cannot contain itself; not dumped\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(fs_root)
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return Ok(());
+        }
+    }
+    let is_dir = (st.mode & 0o170000) == 0o040000;
+    let is_reg = (st.mode & 0o170000) == 0o100000;
+    if is_reg {
+        match sys.open_file_read(fs_root) {
+            Ok(fd) => {
+                let _ = sys.close_fd(fd);
+            }
+            Err(errno) => {
+                if !top_level && errno == 2 {
+                    if opts.warn_file_removed {
+                        let msg = format!(
+                            "{}: {}: File removed before we read it\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(clean_disp)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
                     }
+                    if !opts.ignore_failed_read && *exit_status == 0 {
+                        *exit_status = 1;
+                    }
+                } else {
+                    let action = if opts.ignore_failed_read {
+                        b"Warning: Cannot open".as_slice()
+                    } else {
+                        b"Cannot open".as_slice()
+                    };
+                    emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+                    if !opts.ignore_failed_read {
+                        *exit_status = 2;
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    let mut aname = orig_aname.to_vec();
+    if is_dir && !aname.ends_with(b"/") {
+        aname.push(b'/');
+    }
+    let mut skip_children = false;
+    let mut skip_tag_file: Option<Vec<u8>> = None;
+    if is_dir {
+        if let Some((kind, warn_msg)) =
+            check_dir_exclude_tags(sys, fs_root, &aname, &opts.exclude_tags, prog)
+        {
+            emit_stderr(sys, &warn_msg);
+            match kind {
+                ExcludeTagKind::CachesAll | ExcludeTagKind::TagAll => return Ok(()),
+                ExcludeTagKind::CachesUnder | ExcludeTagKind::TagUnder => {
+                    skip_children = true;
+                }
+                ExcludeTagKind::Caches | ExcludeTagKind::Tag => {
+                    skip_children = true;
+                    let fname = opts
+                        .exclude_tags
+                        .iter()
+                        .find(|r| {
+                            r.kind == kind && sys.stat(&join_path(fs_root, &r.filename), false).is_ok()
+                        })
+                        .map(|r| r.filename.clone());
+                    skip_tag_file = fname;
                 }
             }
         }
+    }
 
-        if emitted {
-            created_paths.push(item.fs_remove_path);
-            if opts.verbose > 0 {
-                let disp_name = if opts.show_transformed {
-                    &aname
+    let dump_ok = stream_one_member(
+        sys,
+        opts,
+        &SingleDumpInput {
+            fs_path: fs_root,
+            fs_remove_path: fs_remove,
+            orig_aname: &aname,
+            st: &st,
+            override_typeflag: None,
+            override_payload: None,
+        },
+        sink,
+        to_stdout_archive,
+        idx_buf,
+        ugswidth,
+        prog,
+        passwd,
+        group_db,
+        created_paths,
+        exit_status,
+        hardlinks,
+        pax_cfg,
+        pid,
+        chunk_buf,
+    )?;
+
+    if !dump_ok && is_dir {
+        return Ok(());
+    }
+
+    if let Some(tag_name) = skip_tag_file {
+        let child_fs = join_path(fs_root, &tag_name);
+        let child_rm = join_path(fs_remove, &tag_name);
+        let child_arch = if aname.ends_with(b"/") {
+            let mut v = aname.clone();
+            v.extend_from_slice(&tag_name);
+            v
+        } else {
+            join_path(&aname, &tag_name)
+        };
+        if let Ok(tst) = sys.stat(&child_fs, opts.dereference) {
+            let _ = stream_one_member(
+                sys,
+                opts,
+                &SingleDumpInput {
+                    fs_path: &child_fs,
+                    fs_remove_path: &child_rm,
+                    orig_aname: &child_arch,
+                    st: &tst,
+                    override_typeflag: None,
+                    override_payload: None,
+                },
+                sink,
+                to_stdout_archive,
+                idx_buf,
+                ugswidth,
+                prog,
+                passwd,
+                group_db,
+                created_paths,
+                exit_status,
+                hardlinks,
+                pax_cfg,
+                pid,
+                chunk_buf,
+            )?;
+        }
+    }
+
+    if is_dir && pos_rec && !skip_children {
+        let mut entries = match sys.read_dir(fs_root) {
+            Ok(e) => e,
+            Err(errno) => {
+                let action = if opts.ignore_failed_read {
+                    b"Warning: Cannot open".as_slice()
                 } else {
-                    &item.orig_aname
+                    b"Cannot open".as_slice()
                 };
-                if emit_verbose_line(
-                    sys,
-                    opts,
-                    prog,
-                    to_stdout_archive,
-                    idx_buf,
-                    ugswidth,
-                    disp_name,
-                    adj_perm,
-                    eff_uid,
-                    eff_gid,
-                    disp_size,
-                    mtime,
-                    typeflag,
-                    &linkname,
-                    &uname,
-                    &gname,
-                    opts.format == TarFormat::V7,
-                )
-                .is_err()
-                {
-                    return Err(2);
+                emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+                if !opts.ignore_failed_read {
+                    *exit_status = 2;
                 }
+                return Ok(());
             }
+        };
+        if opts.sort_name {
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        let next_dev = root_dev.or(Some(st.dev));
+        for (child, _) in entries {
+            if child == b"." || child == b".." {
+                continue;
+            }
+            let child_fs = join_path(fs_root, &child);
+            let child_rm = join_path(fs_remove, &child);
+            let child_arch = if orig_aname.ends_with(b"/") {
+                let mut v = orig_aname.to_vec();
+                v.extend_from_slice(&child);
+                v
+            } else {
+                join_path(orig_aname, &child)
+            };
+            stream_create_lazy_rec(
+                sys,
+                &child_fs,
+                &child_rm,
+                &child_arch,
+                false,
+                opts,
+                excl_set,
+                pos_rec,
+                next_dev,
+                archive_abs,
+                stripped_leading,
+                sink,
+                to_stdout_archive,
+                idx_buf,
+                ugswidth,
+                prog,
+                passwd,
+                group_db,
+                created_paths,
+                exit_status,
+                hardlinks,
+                pax_cfg,
+                pid,
+                chunk_buf,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_members_to_sink(
+    sys: &mut dyn Sys,
+    opts: &TarOpts,
+    collected: Vec<CollectedItem>,
+    sink: &mut ArchiveSink,
+    to_stdout_archive: bool,
+    idx_buf: &mut Vec<u8>,
+    ugswidth: &mut usize,
+    prog: &[u8],
+    passwd: &[u8],
+    group_db: &[u8],
+    created_paths: &mut Vec<Vec<u8>>,
+    exit_status: &mut i32,
+    hardlinks: &mut BTreeMap<(u64, u64), (Vec<u8>, u64, u64)>,
+) -> Result<(), i32> {
+    let pax_cfg = PaxSettings::from_options(&opts.pax_options);
+    let pid = sys.getpid();
+    let mut chunk_buf = vec![0u8; 64 * 1024];
+    let mut failed_dir_prefixes: Vec<Vec<u8>> = Vec::new();
+
+    for item in collected {
+        let is_dir = (item.st.mode & 0o170000) == 0o040000;
+        if failed_dir_prefixes
+            .iter()
+            .any(|pfx| item.orig_aname.starts_with(pfx.as_slice()))
+        {
+            continue;
+        }
+        let ok = stream_one_member(
+            sys,
+            opts,
+            &SingleDumpInput {
+                fs_path: &item.fs_path,
+                fs_remove_path: &item.fs_remove_path,
+                orig_aname: &item.orig_aname,
+                st: &item.st,
+                override_typeflag: None,
+                override_payload: None,
+            },
+            sink,
+            to_stdout_archive,
+            idx_buf,
+            ugswidth,
+            prog,
+            passwd,
+            group_db,
+            created_paths,
+            exit_status,
+            hardlinks,
+            &pax_cfg,
+            pid,
+            &mut chunk_buf,
+        )?;
+        if !ok && is_dir {
+            failed_dir_prefixes.push(item.orig_aname);
         }
     }
     Ok(())
@@ -2980,6 +3910,7 @@ struct PaxAccum {
     acl_default: Option<Vec<u8>>,
     selinux_ctx: Option<Vec<u8>>,
     volume_label: Option<Vec<u8>>,
+    dumpdir: Option<Vec<u8>>,
 }
 
 impl PaxAccum {
@@ -2991,6 +3922,7 @@ impl PaxAccum {
         self.acl_access = None;
         self.acl_default = None;
         self.selinux_ctx = None;
+        self.dumpdir = None;
     }
 
     fn apply_record(&mut self, key: &[u8], val: &[u8]) {
@@ -3012,6 +3944,8 @@ impl PaxAccum {
             self.selinux_ctx = Some(val.to_vec());
         } else if key == b"GNU.volume.label" {
             self.volume_label = Some(val.to_vec());
+        } else if key == b"GNU.dumpdir" {
+            self.dumpdir = Some(val.to_vec());
         } else {
             self.kv.insert(key.to_vec(), val.to_vec());
         }
@@ -3062,8 +3996,19 @@ struct ArchiveSource {
     stream_pos: u64,
     first_read_done: bool,
     record_size: usize,
+    use_record_reads: bool,
     warn_record_size: bool,
     read_full_records: bool,
+    checkpoint: Option<usize>,
+    checkpoint_actions: Vec<CheckpointAction>,
+    checkpoint_count: usize,
+    start_sec: i64,
+    archives: Vec<Vec<u8>>,
+    arch_cursor: usize,
+    looped: bool,
+    multi_volume: bool,
+    active_mv: Option<(Vec<u8>, u64, u64)>,
+    mv_consumed_acc: u64,
     prog: Vec<u8>,
 }
 
@@ -3072,8 +4017,13 @@ impl ArchiveSource {
         sys: &mut dyn Sys,
         prog: &[u8],
         opts: &TarOpts,
+        start_sec: i64,
     ) -> Result<Self, i32> {
         let rec_size = opts.blocking_factor.max(1) * 512;
+        let use_record_reads = opts.checkpoint.is_some()
+            || opts.multi_volume
+            || opts.block_number
+            || opts.archives.len() > 1;
         match opts.archive.as_deref() {
             None | Some(b"-") => {
                 let mut head = [0u8; 512];
@@ -3110,8 +4060,19 @@ impl ArchiveSource {
                         stream_pos: 0,
                         first_read_done: true,
                         record_size: rec_size,
+                        use_record_reads,
                         warn_record_size: opts.warn_record_size,
                         read_full_records: opts.read_full_records,
+                        checkpoint: opts.checkpoint,
+                        checkpoint_actions: opts.checkpoint_actions.clone(),
+                        checkpoint_count: 0,
+                        start_sec,
+                        archives: opts.archives.clone(),
+                        arch_cursor: 0,
+                        looped: false,
+                        multi_volume: opts.multi_volume,
+                        active_mv: None,
+                        mv_consumed_acc: 0,
                         prog: prog.to_vec(),
                     });
                 }
@@ -3122,8 +4083,19 @@ impl ArchiveSource {
                     stream_pos: 0,
                     first_read_done: true,
                     record_size: rec_size,
+                    use_record_reads,
                     warn_record_size: opts.warn_record_size,
                     read_full_records: opts.read_full_records,
+                    checkpoint: opts.checkpoint,
+                    checkpoint_actions: opts.checkpoint_actions.clone(),
+                    checkpoint_count: 0,
+                    start_sec,
+                    archives: opts.archives.clone(),
+                    arch_cursor: 0,
+                    looped: false,
+                    multi_volume: opts.multi_volume,
+                    active_mv: None,
+                    mv_consumed_acc: 0,
                     prog: prog.to_vec(),
                 })
             }
@@ -3199,8 +4171,19 @@ impl ArchiveSource {
                                     stream_pos: 0,
                                     first_read_done: false,
                                     record_size: rec_size,
+                                    use_record_reads,
                                     warn_record_size: opts.warn_record_size,
                                     read_full_records: opts.read_full_records,
+                                    checkpoint: opts.checkpoint,
+                                    checkpoint_actions: opts.checkpoint_actions.clone(),
+                                    checkpoint_count: 0,
+                                    start_sec,
+                                    archives: opts.archives.clone(),
+                                    arch_cursor: 0,
+                                    looped: false,
+                                    multi_volume: opts.multi_volume,
+                                    active_mv: None,
+                                    mv_consumed_acc: 0,
                                     prog: prog.to_vec(),
                                 });
                             }
@@ -3217,8 +4200,49 @@ impl ArchiveSource {
                         stream_pos: 0,
                         first_read_done: true,
                         record_size: rec_size,
+                        use_record_reads,
                         warn_record_size: opts.warn_record_size,
                         read_full_records: opts.read_full_records,
+                        checkpoint: opts.checkpoint,
+                        checkpoint_actions: opts.checkpoint_actions.clone(),
+                        checkpoint_count: 0,
+                        start_sec,
+                        archives: opts.archives.clone(),
+                        arch_cursor: 0,
+                        looped: false,
+                        multi_volume: opts.multi_volume,
+                        active_mv: None,
+                        mv_consumed_acc: 0,
+                        prog: prog.to_vec(),
+                    });
+                }
+
+                if use_record_reads {
+                    let _ = sys.lseek_set(fd, 0);
+                    return Ok(Self {
+                        kind: SourceKind::Fd {
+                            fd,
+                            seekable,
+                            eof: false,
+                        },
+                        pending: Vec::new(),
+                        pending_off: 0,
+                        stream_pos: 0,
+                        first_read_done: false,
+                        record_size: rec_size,
+                        use_record_reads,
+                        warn_record_size: opts.warn_record_size,
+                        read_full_records: opts.read_full_records,
+                        checkpoint: opts.checkpoint,
+                        checkpoint_actions: opts.checkpoint_actions.clone(),
+                        checkpoint_count: 0,
+                        start_sec,
+                        archives: opts.archives.clone(),
+                        arch_cursor: 0,
+                        looped: false,
+                        multi_volume: opts.multi_volume,
+                        active_mv: None,
+                        mv_consumed_acc: 0,
                         prog: prog.to_vec(),
                     });
                 }
@@ -3234,16 +4258,388 @@ impl ArchiveSource {
                     stream_pos: 0,
                     first_read_done: true,
                     record_size: rec_size,
+                    use_record_reads,
                     warn_record_size: opts.warn_record_size,
                     read_full_records: opts.read_full_records,
+                    checkpoint: opts.checkpoint,
+                    checkpoint_actions: opts.checkpoint_actions.clone(),
+                    checkpoint_count: 0,
+                    start_sec,
+                    archives: opts.archives.clone(),
+                    arch_cursor: 0,
+                    looped: false,
+                    multi_volume: opts.multi_volume,
+                    active_mv: None,
+                    mv_consumed_acc: 0,
                     prog: prog.to_vec(),
                 })
             }
         }
     }
 
+    fn mv_begin_read(&mut self, name: &[u8], sizetotal: u64, sizeleft: u64) {
+        if self.multi_volume {
+            self.active_mv = Some((name.to_vec(), sizetotal, sizeleft));
+            self.mv_consumed_acc = 0;
+        }
+    }
+
+    fn mv_end(&mut self) {
+        if self.multi_volume {
+            self.active_mv = None;
+            self.mv_consumed_acc = 0;
+        }
+    }
+
+    fn mv_advance(&mut self, bytes: u64) {
+        if let Some((_, _, ref mut sizeleft)) = self.active_mv {
+            self.mv_consumed_acc += bytes;
+            let blocks = self.mv_consumed_acc / 512;
+            if blocks > 0 {
+                self.mv_consumed_acc %= 512;
+                *sizeleft = sizeleft.saturating_sub(blocks * 512);
+            }
+        }
+    }
+
+    fn run_read_checkpoint(&mut self, sys: &mut dyn Sys) {
+        if let Some(interval) = self.checkpoint {
+            self.checkpoint_count += 1;
+            if interval > 0 && self.checkpoint_count % interval == 0 {
+                let cp = self.checkpoint_count;
+                let acts = self.checkpoint_actions.clone();
+                let prog = self.prog.clone();
+                let start_sec = self.start_sec;
+                let arch_nm = self
+                    .archives
+                    .get(self.arch_cursor)
+                    .map(|v| v.as_slice())
+                    .unwrap_or(b"-")
+                    .to_vec();
+                execute_checkpoint_actions(sys, &prog, &acts, false, cp, start_sec, &arch_nm);
+            }
+        }
+    }
+
+    fn prompt_next_volume(&mut self, sys: &mut dyn Sys) -> Result<(), i32> {
+        loop {
+            let prompt_msg = format!(
+                "Prepare volume #{} for '{}' and hit return: ",
+                self.arch_cursor + 2,
+                String::from_utf8_lossy(&self.archives[self.arch_cursor])
+            );
+            emit_stderr(sys, prompt_msg.as_bytes());
+            let mut line = Vec::new();
+            let mut b = [0u8; 1];
+            loop {
+                match sys.read_stdin(&mut b) {
+                    Ok(0) => {
+                        if line.is_empty() {
+                            let msg = format!(
+                                "{}: EOF where user reply was expected\n",
+                                String::from_utf8_lossy(&self.prog)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return Err(2);
+                        }
+                        break;
+                    }
+                    Ok(_) => {
+                        if b[0] == b'\n' {
+                            break;
+                        }
+                        line.push(b[0]);
+                    }
+                    Err(_) => return Err(2),
+                }
+            }
+            match line.first().copied() {
+                None | Some(b'\r') | Some(b'y') | Some(b'Y') => return Ok(()),
+                Some(b'q') | Some(b'Q') => {
+                    let msg = format!(
+                        "{}: No new volume; exiting.\n\n",
+                        String::from_utf8_lossy(&self.prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return Err(2);
+                }
+                Some(b'n') | Some(b'N') => {
+                    let rest = line[1..].trim_ascii();
+                    if !rest.is_empty() {
+                        self.archives[self.arch_cursor] = rest.to_vec();
+                        return Ok(());
+                    }
+                    emit_stderr(sys, b"File name not specified. Try again.\n");
+                }
+                _ => {
+                    emit_stderr(sys, b"Invalid input. Type ? for help.\n");
+                }
+            }
+        }
+    }
+
+    fn read_record_exact_from(
+        sys: &mut dyn Sys,
+        fd: Option<i32>,
+        rec_size: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<(usize, bool), i32> {
+        let start = out.len();
+        out.resize(start + rec_size, 0);
+        let mut got = 0usize;
+        let mut hit_eof = false;
+        while got < rec_size {
+            let res = if let Some(f) = fd {
+                sys.read_fd(f, &mut out[start + got..start + rec_size])
+            } else {
+                sys.read_stdin(&mut out[start + got..start + rec_size])
+            };
+            match res {
+                Ok(0) => {
+                    hit_eof = true;
+                    break;
+                }
+                Ok(nr) => got += nr,
+                Err(_) => {
+                    out.truncate(start);
+                    return Err(2);
+                }
+            }
+        }
+        out.truncate(start + got);
+        Ok((got, hit_eof))
+    }
+
+    fn try_new_volume(&mut self, sys: &mut dyn Sys) -> Result<usize, i32> {
+        if !self.multi_volume || self.archives.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if let SourceKind::Fd { fd, .. } = self.kind {
+                if fd >= 0 {
+                    let _ = sys.close_fd(fd);
+                }
+            }
+            self.arch_cursor += 1;
+            if self.arch_cursor >= self.archives.len() {
+                self.arch_cursor = 0;
+                self.looped = true;
+            }
+            let mut prompt = self.looped;
+            let (fd_opt, seekable, rec, hit_eof) = loop {
+                if prompt {
+                    self.prompt_next_volume(sys)?;
+                }
+                let next_path = self.archives[self.arch_cursor].clone();
+                if next_path == b"-" {
+                    self.read_full_records = true;
+                    let mut buf = Vec::new();
+                    let (got, heof) = Self::read_record_exact_from(
+                        sys,
+                        None,
+                        self.record_size.max(512),
+                        &mut buf,
+                    )?;
+                    if got == 0 {
+                        prompt = true;
+                        continue;
+                    }
+                    break (None, false, buf, heof);
+                }
+                let fd = match sys.open_file_read(&next_path) {
+                    Ok(f) => f,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_prog_errno(&self.prog, &next_path, b"Cannot open", errno),
+                        );
+                        prompt = true;
+                        continue;
+                    }
+                };
+                let seekable = matches!(
+                    sys.stat(&next_path, true),
+                    Ok(st) if (st.mode & 0o170000) == 0o100000
+                );
+                let mut buf = Vec::new();
+                match Self::read_record_exact_from(sys, Some(fd), self.record_size.max(512), &mut buf)
+                {
+                    Ok((got, heof)) if got >= 512 => break (Some(fd), seekable, buf, heof),
+                    Ok(_) => {
+                        let _ = sys.close_fd(fd);
+                        prompt = true;
+                    }
+                    Err(e) => {
+                        let _ = sys.close_fd(fd);
+                        return Err(e);
+                    }
+                }
+            };
+
+            let mut vol_buf = rec;
+            let mut vol_eof = hit_eof;
+            let rec_sz = self.record_size.max(512);
+            let ensure_bytes =
+                |vb: &mut Vec<u8>, veof: &mut bool, need: usize, sys: &mut dyn Sys| -> Result<(), i32> {
+                    while vb.len() < need && !*veof {
+                        let (g, heof) = Self::read_record_exact_from(sys, fd_opt, rec_sz, vb)?;
+                        *veof = heof;
+                        if g == 0 {
+                            break;
+                        }
+                    }
+                    Ok(())
+                };
+
+            let mut off = 0usize;
+            let mut cont_info: Option<(Vec<u8>, u64, u64)> = None;
+            let mut is_gnu_mv = false;
+
+            let tf0 = vol_buf[off + 156];
+            if tf0 == b'g' {
+                let pax_sz = parse_octal(&vol_buf[off + 124..off + 136]) as usize;
+                let pax_pad = ustar_pad_blocks(pax_sz);
+                ensure_bytes(&mut vol_buf, &mut vol_eof, off + 512 + pax_pad, sys)?;
+                let mut gacc = PaxAccum::default();
+                if off + 512 + pax_sz <= vol_buf.len() {
+                    parse_pax_records(&vol_buf[off + 512..off + 512 + pax_sz], &mut gacc);
+                }
+                off = (off + 512 + pax_pad).min(vol_buf.len());
+                let vfname = gacc.kv.get(b"GNU.volume.filename".as_slice()).cloned();
+                let vsize = gacc
+                    .kv
+                    .get(b"GNU.volume.size".as_slice())
+                    .and_then(|v| core::str::from_utf8(v).ok()?.parse::<u64>().ok());
+                let voff = gacc
+                    .kv
+                    .get(b"GNU.volume.offset".as_slice())
+                    .and_then(|v| core::str::from_utf8(v).ok()?.parse::<u64>().ok());
+                if let (Some(nm), Some(sz), Some(vo)) = (vfname, vsize, voff) {
+                    cont_info = Some((nm, sz, vo));
+                }
+                loop {
+                    ensure_bytes(&mut vol_buf, &mut vol_eof, off + 512, sys)?;
+                    if off + 512 > vol_buf.len() {
+                        break;
+                    }
+                    let ctf = vol_buf[off + 156];
+                    if ctf == b'x' {
+                        let xsz = parse_octal(&vol_buf[off + 124..off + 136]) as usize;
+                        let xpad = ustar_pad_blocks(xsz);
+                        ensure_bytes(&mut vol_buf, &mut vol_eof, off + 512 + xpad, sys)?;
+                        off = (off + 512 + xpad).min(vol_buf.len());
+                        continue;
+                    }
+                    if ctf == b'0' && cont_info.is_some() {
+                        off += 512;
+                    }
+                    break;
+                }
+            } else {
+                if tf0 == b'V' {
+                    off += 512;
+                    ensure_bytes(&mut vol_buf, &mut vol_eof, off + 512, sys)?;
+                }
+                if off + 512 <= vol_buf.len() && vol_buf[off + 156] == b'M' {
+                    is_gnu_mv = true;
+                    let mhdr = &vol_buf[off..off + 512];
+                    let cname = cstr(&mhdr[0..100]).to_vec();
+                    let csize = parse_octal(&mhdr[124..136]);
+                    let coff = parse_octal(&mhdr[369..381]);
+                    cont_info = Some((cname, csize, coff));
+                    off += 512;
+                }
+            }
+
+            if let Some((ref exp_name, sizetotal, sizeleft)) = self.active_mv {
+                let mut accepted = false;
+                if let Some((ref cname, csize, coff)) = cont_info {
+                    let name_ok = if cname == exp_name {
+                        true
+                    } else if is_gnu_mv && exp_name.len() >= 100 && exp_name.starts_with(cname) {
+                        let msg = format!(
+                            "{}: '{}' is possibly continued on this volume: header contains truncated name\n",
+                            String::from_utf8_lossy(&self.prog),
+                            String::from_utf8_lossy(exp_name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        true
+                    } else {
+                        false
+                    };
+                    if !name_ok {
+                        let msg = format!(
+                            "{}: '{}' is not continued on this volume\n",
+                            String::from_utf8_lossy(&self.prog),
+                            String::from_utf8_lossy(exp_name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                    } else {
+                        let sum = csize.saturating_add(coff);
+                        let expected_off = sizetotal.saturating_sub(sizeleft);
+                        if sizetotal != sum || sum < coff {
+                            let msg = format!(
+                                "{}: '{}' is the wrong size ({sizetotal} != {csize} + {coff})\n",
+                                String::from_utf8_lossy(&self.prog),
+                                String::from_utf8_lossy(cname)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                        } else if expected_off != coff {
+                            let msg = format!(
+                                "{}: This volume is out of sequence ({sizetotal} - {sizeleft} != {coff})\n",
+                                String::from_utf8_lossy(&self.prog)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                        } else {
+                            accepted = true;
+                        }
+                    }
+                } else {
+                    let msg = format!(
+                        "{}: '{}' is not continued on this volume\n",
+                        String::from_utf8_lossy(&self.prog),
+                        String::from_utf8_lossy(exp_name)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                }
+                if !accepted {
+                    if let Some(f) = fd_opt {
+                        let _ = sys.close_fd(f);
+                    }
+                    self.kind = SourceKind::Fd {
+                        fd: -1,
+                        seekable: false,
+                        eof: true,
+                    };
+                    continue;
+                }
+            }
+
+            if off >= vol_buf.len() && !vol_eof {
+                self.run_read_checkpoint(sys);
+                let (g, heof) = Self::read_record_exact_from(sys, fd_opt, rec_sz, &mut vol_buf)?;
+                vol_eof = heof;
+                let _ = g;
+            }
+
+            self.kind = match fd_opt {
+                Some(fd) => SourceKind::Fd {
+                    fd,
+                    seekable,
+                    eof: vol_eof,
+                },
+                None => SourceKind::Stdin { eof: vol_eof },
+            };
+            self.pending.clear();
+            self.pending_off = off;
+            self.pending.extend_from_slice(&vol_buf);
+            self.stream_pos += off as u64;
+            return Ok(vol_buf.len().saturating_sub(off));
+        }
+    }
+
     fn refill(&mut self, sys: &mut dyn Sys) -> Result<usize, i32> {
-        let mut buf = vec![0u8; 64 * 1024];
+        let mut buf = vec![0u8; if self.use_record_reads { self.record_size.max(512) } else { 64 * 1024 }];
         let n = match &mut self.kind {
             SourceKind::Buffer { data, pos } => {
                 if *pos >= data.len() {
@@ -3258,13 +4654,36 @@ impl ArchiveSource {
             }
             SourceKind::Fd { fd, eof, .. } => {
                 if *eof {
-                    return Ok(0);
+                    return self.try_new_volume(sys);
                 }
-                let r = sys.read_fd(*fd, &mut buf).map_err(|_| 2)?;
-                if r == 0 {
-                    *eof = true;
+                let fd_val = *fd;
+                if self.use_record_reads {
+                    self.run_read_checkpoint(sys);
+                    let mut got = 0usize;
+                    while got < buf.len() {
+                        match sys.read_fd(fd_val, &mut buf[got..]) {
+                            Ok(0) => {
+                                if let SourceKind::Fd { eof, .. } = &mut self.kind {
+                                    *eof = true;
+                                }
+                                break;
+                            }
+                            Ok(nr) => got += nr,
+                            Err(_) => return Err(2),
+                        }
+                    }
+                    if got == 0 {
+                        return self.try_new_volume(sys);
+                    }
+                    got
+                } else {
+                    let r = sys.read_fd(fd_val, &mut buf).map_err(|_| 2)?;
+                    if r == 0 {
+                        *eof = true;
+                        return self.try_new_volume(sys);
+                    }
+                    r
                 }
-                r
             }
             SourceKind::ChildPipe { fd, eof, .. } => {
                 if *eof {
@@ -3317,13 +4736,45 @@ impl ArchiveSource {
             }
             SourceKind::Stdin { eof } => {
                 if *eof {
-                    return Ok(0);
+                    return if self.multi_volume {
+                        self.try_new_volume(sys)
+                    } else {
+                        Ok(0)
+                    };
                 }
-                let r = sys.read_stdin(&mut buf).map_err(|_| 2)?;
-                if r == 0 {
-                    *eof = true;
+                if self.use_record_reads || self.read_full_records {
+                    self.run_read_checkpoint(sys);
+                    let mut got = 0usize;
+                    while got < buf.len() {
+                        match sys.read_stdin(&mut buf[got..]) {
+                            Ok(0) => {
+                                if let SourceKind::Stdin { eof } = &mut self.kind {
+                                    *eof = true;
+                                }
+                                break;
+                            }
+                            Ok(nr) => got += nr,
+                            Err(_) => return Err(2),
+                        }
+                    }
+                    if got == 0 {
+                        return if self.multi_volume {
+                            self.try_new_volume(sys)
+                        } else {
+                            Ok(0)
+                        };
+                    }
+                    got
+                } else {
+                    let r = sys.read_stdin(&mut buf).map_err(|_| 2)?;
+                    if r == 0 {
+                        *eof = true;
+                        if self.multi_volume {
+                            return self.try_new_volume(sys);
+                        }
+                    }
+                    r
                 }
-                r
             }
         };
         if n > 0 {
@@ -3345,6 +4796,8 @@ impl ArchiveSource {
                     .copy_from_slice(&self.pending[self.pending_off..self.pending_off + take]);
                 self.pending_off += take;
                 got += take;
+                self.stream_pos += take as u64;
+                self.mv_advance(take as u64);
                 continue;
             }
             let r = self.refill(sys)?;
@@ -3352,11 +4805,22 @@ impl ArchiveSource {
                 break;
             }
         }
-        self.stream_pos += got as u64;
         Ok(got)
     }
 
     fn skip_exact(&mut self, sys: &mut dyn Sys, mut count: u64) -> Result<(), i32> {
+        if self.active_mv.is_some() || self.checkpoint.is_some() {
+            let mut scratch = vec![0u8; 64 * 1024];
+            while count > 0 {
+                let want = (count as usize).min(scratch.len());
+                let r = self.read_exact_or_eof(sys, &mut scratch[..want])?;
+                if r == 0 {
+                    break;
+                }
+                count -= r as u64;
+            }
+            return Ok(());
+        }
         let avail = (self.pending.len() - self.pending_off) as u64;
         if count <= avail {
             self.pending_off += count as usize;
@@ -3423,7 +4887,9 @@ impl ArchiveSource {
     fn close(self, sys: &mut dyn Sys) -> Result<(), i32> {
         match self.kind {
             SourceKind::Fd { fd, .. } => {
-                let _ = sys.close_fd(fd);
+                if fd >= 0 {
+                    let _ = sys.close_fd(fd);
+                }
                 Ok(())
             }
             SourceKind::ChildPipe { fd, pid, .. } => {
@@ -3467,6 +4933,7 @@ struct StreamedEntry {
     acl_access: Option<Vec<u8>>,
     acl_default: Option<Vec<u8>>,
     selinux_ctx: Option<Vec<u8>>,
+    dumpdir: Option<Vec<u8>>,
 }
 
 struct ArchiveReaderState {
@@ -3478,10 +4945,11 @@ struct ArchiveReaderState {
     saw_first_hdr: bool,
     eof_reached: bool,
     synthetic_label: Option<Vec<u8>>,
+    block_number: bool,
 }
 
 impl ArchiveReaderState {
-    fn new() -> Self {
+    fn new(block_number: bool) -> Self {
         Self {
             global_pax: PaxAccum::default(),
             next_pax: PaxAccum::default(),
@@ -3491,6 +4959,7 @@ impl ArchiveReaderState {
             saw_first_hdr: false,
             eof_reached: false,
             synthetic_label: None,
+            block_number,
         }
     }
 
@@ -3521,6 +4990,7 @@ impl ArchiveReaderState {
                     acl_access: None,
                     acl_default: None,
                     selinux_ctx: None,
+                    dumpdir: None,
                 },
                 0,
             )));
@@ -3530,12 +5000,12 @@ impl ArchiveReaderState {
         }
         let mut hdr = [0u8; 512];
         loop {
-            let block_pos = src.stream_pos;
             let got = src.read_exact_or_eof(sys, &mut hdr)?;
             if got == 0 {
                 self.eof_reached = true;
                 return Ok(None);
             }
+            let block_pos = src.stream_pos.saturating_sub(got as u64);
             if got < 512 {
                 if !self.saw_first_hdr {
                     let msg = format!(
@@ -3550,6 +5020,11 @@ impl ArchiveReaderState {
                 return Ok(None);
             }
             if hdr.iter().all(|&b| b == 0) {
+                if self.block_number {
+                    let ord = block_pos / 512;
+                    let line = format!("block {ord}: ** Block of NULs **\n");
+                    tar_write_stdout(sys, prog, line.as_bytes())?;
+                }
                 self.eof_reached = true;
                 return Ok(None);
             }
@@ -3674,6 +5149,7 @@ impl ArchiveReaderState {
                                         acl_access: None,
                                         acl_default: None,
                                         selinux_ctx: None,
+                                        dumpdir: None,
                                     },
                                     block_pos,
                                 )));
@@ -3783,6 +5259,7 @@ impl ArchiveReaderState {
                 .take()
                 .or_else(|| self.global_pax.selinux_ctx.clone());
             let pax_label = self.next_pax.volume_label.take();
+            let pax_dumpdir = self.next_pax.dumpdir.take();
             self.next_pax.clear_per_file();
 
             let mut sparse_consumed = 0u64;
@@ -3831,7 +5308,23 @@ impl ArchiveReaderState {
             let member_start = self.pending_raw_start.take().unwrap_or(block_pos);
 
             // `'V'` volume header has no payload blocks in tar even if size field is non-zero (`volsize.at`)
-            let stored_sz = if typeflag == b'V' { 0 } else { size };
+            let mut stored_sz = if typeflag == b'V' { 0 } else { size };
+            let mut dumpdir = pax_dumpdir;
+
+            if typeflag == b'D' && stored_sz > 0 {
+                let dlen = (stored_sz as usize).min(16 * 1024 * 1024);
+                let mut dd = vec![0u8; dlen];
+                src.mv_begin_read(&final_name, stored_sz, stored_sz);
+                let got = src.read_exact_or_eof(sys, &mut dd)?;
+                dd.truncate(got);
+                let padded = ustar_pad_blocks_u64(stored_sz);
+                if padded > got as u64 {
+                    src.skip_exact(sys, padded - got as u64)?;
+                }
+                src.mv_end();
+                dumpdir = Some(dd);
+                stored_sz = 0;
+            }
 
             let entry = StreamedEntry {
                 name: final_name,
@@ -3852,6 +5345,7 @@ impl ArchiveReaderState {
                 acl_access,
                 acl_default,
                 selinux_ctx,
+                dumpdir,
             };
             if let Some(lbl) = pax_label {
                 self.synthetic_label = Some(lbl);
@@ -3864,7 +5358,10 @@ impl ArchiveReaderState {
         let total_padded = ustar_pad_blocks_u64(e.stored_size);
         let rem = total_padded.saturating_sub(e.sparse_consumed);
         if rem > 0 {
-            src.skip_exact(sys, rem)?;
+            src.mv_begin_read(&e.name, e.size, e.stored_size.saturating_sub(e.sparse_consumed));
+            let res = src.skip_exact(sys, rem);
+            src.mv_end();
+            res?;
         }
         Ok(())
     }
@@ -3924,17 +5421,37 @@ fn make_parent_dirs(
     Ok(())
 }
 
+fn drop_volume_label_suffix(lbl: &[u8]) -> Option<&[u8]> {
+    let mut end = lbl.len();
+    if end == 0 || !lbl[end - 1].is_ascii_digit() {
+        return None;
+    }
+    while end > 0 && lbl[end - 1].is_ascii_digit() {
+        end -= 1;
+    }
+    lbl[..end].strip_suffix(b" Volume ")
+}
+
 fn check_label_match(
     sys: &mut dyn Sys,
     prog: &[u8],
     expected: Option<&[u8]>,
     found: Option<&[u8]>,
+    multi_volume: bool,
 ) -> Result<(), i32> {
     let Some(exp) = expected else {
         return Ok(());
     };
     match found {
-        Some(lbl) if fnmatch_noflags(exp, lbl) => Ok(()),
+        Some(lbl)
+            if fnmatch_noflags(exp, lbl)
+                || (multi_volume
+                    && drop_volume_label_suffix(lbl)
+                        .map(|base| fnmatch_noflags(exp, base))
+                        .unwrap_or(false)) =>
+        {
+            Ok(())
+        }
         Some(lbl) => {
             let msg = format!(
                 "{}: Volume '{}' does not match '{}'\n{}: Error is not recoverable: exiting now\n",
@@ -4089,6 +5606,11 @@ enum OptKind {
     ReadFullRecords,
     MultiVolume,
     BlockNumber,
+    Incremental,
+    Level,
+    CheckDevice,
+    NoCheckDevice,
+    RecordSize,
     IgnoreZeros,
     Null,
     VerbatimFilesFrom,
@@ -4232,6 +5754,11 @@ const LONG_OPTS: &[LongOptDef] = &[
     LongOptDef { name: b"read-full-records", kind: OptKind::ReadFullRecords, req: ArgReq::None },
     LongOptDef { name: b"multi-volume", kind: OptKind::MultiVolume, req: ArgReq::None },
     LongOptDef { name: b"block-number", kind: OptKind::BlockNumber, req: ArgReq::None },
+    LongOptDef { name: b"incremental", kind: OptKind::Incremental, req: ArgReq::None },
+    LongOptDef { name: b"level", kind: OptKind::Level, req: ArgReq::Required },
+    LongOptDef { name: b"check-device", kind: OptKind::CheckDevice, req: ArgReq::None },
+    LongOptDef { name: b"no-check-device", kind: OptKind::NoCheckDevice, req: ArgReq::None },
+    LongOptDef { name: b"record-size", kind: OptKind::RecordSize, req: ArgReq::Required },
     LongOptDef { name: b"ignore-zeros", kind: OptKind::IgnoreZeros, req: ArgReq::None },
     LongOptDef { name: b"null", kind: OptKind::Null, req: ArgReq::None },
     LongOptDef { name: b"verbatim-files-from", kind: OptKind::VerbatimFilesFrom, req: ArgReq::None },
@@ -4317,6 +5844,61 @@ fn lookup_long_opt(raw_name: &[u8]) -> Result<&'static LongOptDef, ()> {
     matches.ok_or(())
 }
 
+fn parse_tar_size_bytes(raw: &[u8], default_unit: u64) -> Option<u64> {
+    if raw.is_empty() {
+        return None;
+    }
+    let mut digits_end = 0usize;
+    while digits_end < raw.len() && raw[digits_end].is_ascii_digit() {
+        digits_end += 1;
+    }
+    if digits_end == 0 {
+        return None;
+    }
+    let num: u64 = core::str::from_utf8(&raw[..digits_end]).ok()?.parse().ok()?;
+    let suf = &raw[digits_end..];
+    if suf.is_empty() {
+        return num.checked_mul(default_unit);
+    }
+    let mult = match suf {
+        b"b" => 512u64,
+        b"c" => 1u64,
+        b"w" => 2u64,
+        b"k" | b"K" | b"kB" | b"KB" => 1024u64,
+        b"m" | b"M" | b"MB" => 1024u64 * 1024u64,
+        b"g" | b"G" | b"GB" => 1024u64 * 1024u64 * 1024u64,
+        b"t" | b"T" => 1024u64 * 1024u64 * 1024u64 * 1024u64,
+        _ => return None,
+    };
+    num.checked_mul(mult)
+}
+
+fn parse_checkpoint_action(val: &[u8]) -> Result<CheckpointAction, ()> {
+    if val == b"." || val == b"dot" {
+        Ok(CheckpointAction::Dot)
+    } else if val == b"echo" {
+        Ok(CheckpointAction::Echo(None))
+    } else if let Some(rest) = val.strip_prefix(b"echo=") {
+        Ok(CheckpointAction::Echo(Some(unquote_c_escapes(rest))))
+    } else if let Some(rest) = val.strip_prefix(b"ttyout=") {
+        let s = unquote_c_escapes(rest);
+        if s == b"." {
+            Ok(CheckpointAction::Dot)
+        } else {
+            Ok(CheckpointAction::Ttyout(s))
+        }
+    } else if let Some(rest) = val.strip_prefix(b"sleep=") {
+        let secs = core::str::from_utf8(rest).ok().and_then(|s| s.parse::<u64>().ok()).ok_or(())?;
+        Ok(CheckpointAction::Sleep(secs))
+    } else if val == b"wait=SIGUSR1" || val == b"wait=USR1" || val == b"wait=10" {
+        Ok(CheckpointAction::WaitSigUsr1)
+    } else if let Some(rest) = val.strip_prefix(b"exec=") {
+        Ok(CheckpointAction::Exec(unquote_c_escapes(rest)))
+    } else {
+        Err(())
+    }
+}
+
 fn parse_mtime_value(sys: &mut dyn Sys, raw: &[u8]) -> Option<i64> {
     if let Some(rest) = raw.strip_prefix(b"@") {
         return core::str::from_utf8(rest).ok()?.parse::<i64>().ok();
@@ -4354,10 +5936,13 @@ fn apply_delayed_extract_dirs(
 
 pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"tar");
+    let (start_sec, start_nsec) = sys.clock_realtime_timespec().unwrap_or((0, 0));
+    let cwd = sys.getcwd().unwrap_or_else(|_| b".".to_vec());
     let mut opts = TarOpts {
         op: TarOp::None,
         verbose: 0,
         archive: None,
+        archives: Vec::new(),
         format: TarFormat::Gnu,
         sort_name: false,
         owner: None,
@@ -4399,6 +5984,12 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         label: None,
         index_file: None,
         listed_inc: None,
+        incremental: false,
+        dump_level: None,
+        check_device: true,
+        block_number: false,
+        multi_volume: false,
+        tape_length: None,
         occurrence: None,
         checkpoint: None,
         checkpoint_actions: Vec::new(),
@@ -4415,6 +6006,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         acls: false,
         selinux: false,
         warn_record_size: true,
+        warn_file_changed: true,
+        warn_file_removed: true,
+        warn_file_shrank: true,
+        warn_new_dir: true,
+        warn_rename_dir: true,
+        warn_xdev: true,
+        warn_existing_file: true,
         read_full_records: false,
     };
 
@@ -4426,6 +6024,8 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         match_slash: true,
         icase: false,
     };
+    let mut c_count = 0usize;
+    let mut c_after_operand = false;
 
     let set_op = |opts: &mut TarOpts, new_op: TarOp| {
         if opts.op != TarOp::None && opts.op != new_op {
@@ -4490,7 +6090,10 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'P' => opts.absolute_names = true,
                     b'S' => opts.sparse = true,
                     b'l' => opts.check_links = true,
-                    b's' | b'B' | b'i' | b'M' | b'R' => {
+                    b'G' => opts.incremental = true,
+                    b'M' => opts.multi_volume = true,
+                    b'R' => opts.block_number = true,
+                    b's' | b'B' | b'i' => {
                         if ch == b'B' {
                             opts.read_full_records = true;
                         }
@@ -4511,8 +6114,19 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         let val = all_toks[next_arg].clone();
                         next_arg += 1;
                         match ch {
-                            b'f' => opts.archive = Some(val),
-                            b'C' => pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val),
+                            b'f' => {
+                                if opts.archives.is_empty() {
+                                    opts.archive = Some(val.clone());
+                                }
+                                opts.archives.push(val);
+                            }
+                            b'C' => {
+                                c_count += 1;
+                                if !opts.operands.is_empty() {
+                                    c_after_operand = true;
+                                }
+                                pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val);
+                            }
                             b'T' => {
                                 if let Err(c) = read_files_from(
                                     sys,
@@ -4548,13 +6162,28 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 opts.compress = CompressKind::Custom;
                                 opts.compress_prog = Some(val);
                             }
-                            b'g' => opts.listed_inc = Some(val),
+                            b'g' => {
+                                opts.listed_inc = Some(val);
+                                opts.incremental = true;
+                            }
                             b'H' => {
                                 if let Some(f) = parse_format_name(&val) {
                                     opts.format = f;
                                 }
                             }
-                            b'L' => {}
+                            b'L' => {
+                                let Some(sz) = parse_tar_size_bytes(&val, 1024) else {
+                                    let msg = format!(
+                                        "{}: {}: Invalid tape length\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(&val)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                    return 2;
+                                };
+                                opts.tape_length = Some(sz);
+                                opts.multi_volume = true;
+                            }
                             _ => {}
                         }
                     }
@@ -4688,9 +6317,48 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 OptKind::SameOwner | OptKind::NoSameOwner | OptKind::SameOrder => {}
                 OptKind::Touch => opts.touch_mtime = true,
                 OptKind::ClampMtime => opts.clamp_mtime = true,
-                OptKind::Utc | OptKind::BlockNumber | OptKind::IgnoreZeros => {}
+                OptKind::Utc | OptKind::IgnoreZeros => {}
+                OptKind::BlockNumber => opts.block_number = true,
+                OptKind::Incremental => opts.incremental = true,
+                OptKind::Level => {
+                    if let Some(v) = val {
+                        let Ok(lvl) = core::str::from_utf8(&v).unwrap_or("").parse::<usize>() else {
+                            let msg = format!(
+                                "{}: Invalid incremental level value\n",
+                                String::from_utf8_lossy(prog)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return 2;
+                        };
+                        opts.dump_level = Some(lvl);
+                    }
+                }
+                OptKind::CheckDevice => opts.check_device = true,
+                OptKind::NoCheckDevice => opts.check_device = false,
+                OptKind::RecordSize => {
+                    if let Some(v) = val {
+                        let Some(sz) = parse_tar_size_bytes(&v, 1) else {
+                            let msg = format!(
+                                "{}: {}: Invalid record size\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(&v)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return 2;
+                        };
+                        if sz == 0 || sz % 512 != 0 {
+                            let msg = format!(
+                                "{}: Record size must be a multiple of 512.\n",
+                                String::from_utf8_lossy(prog)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return 2;
+                        }
+                        opts.blocking_factor = (sz / 512) as usize;
+                    }
+                }
                 OptKind::ReadFullRecords => opts.read_full_records = true,
-                OptKind::MultiVolume => {}
+                OptKind::MultiVolume => opts.multi_volume = true,
                 OptKind::AbsoluteNames => opts.absolute_names = true,
                 OptKind::Dereference => opts.dereference = true,
                 OptKind::OneFileSystem => opts.one_file_system = true,
@@ -4801,10 +6469,17 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     if opts.checkpoint.is_none() {
                         opts.checkpoint = Some(10);
                     }
-                    if v == b"dot" || v == b"ttyout=." {
-                        opts.checkpoint_actions.push(CheckpointAction::Dot);
-                    } else {
-                        opts.checkpoint_actions.push(CheckpointAction::Echo);
+                    match parse_checkpoint_action(&v) {
+                        Ok(act) => opts.checkpoint_actions.push(act),
+                        Err(()) => {
+                            let msg = format!(
+                                "{}: {}: unknown checkpoint action\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(&v)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return 2;
+                        }
                     }
                 }
                 OptKind::Occurrence => {
@@ -4860,9 +6535,20 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         opts.mtime = parse_mtime_value(sys, &v);
                     }
                 }
-                OptKind::File => opts.archive = val,
+                OptKind::File => {
+                    if let Some(v) = val {
+                        if opts.archives.is_empty() {
+                            opts.archive = Some(v.clone());
+                        }
+                        opts.archives.push(v);
+                    }
+                }
                 OptKind::Directory => {
                     if let Some(v) = val {
+                        c_count += 1;
+                        if !opts.operands.is_empty() {
+                            c_after_operand = true;
+                        }
                         positional_log.push((
                             opts.operands.len(),
                             format!("-C '{}'", String::from_utf8_lossy(&v)).into_bytes(),
@@ -4963,7 +6649,10 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
                 OptKind::Label => opts.label = val,
                 OptKind::IndexFile => opts.index_file = val,
-                OptKind::ListedInc => opts.listed_inc = val,
+                OptKind::ListedInc => {
+                    opts.listed_inc = val;
+                    opts.incremental = true;
+                }
                 OptKind::UseCompressProgram => {
                     opts.compress = CompressKind::Custom;
                     opts.compress_prog = val;
@@ -5004,14 +6693,59 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         opts.hole_detection = HoleDetection::Raw;
                     }
                 }
-                OptKind::TapeLength => {}
+                OptKind::TapeLength => {
+                    if let Some(v) = val {
+                        let Some(sz) = parse_tar_size_bytes(&v, 1024) else {
+                            let msg = format!(
+                                "{}: {}: Invalid tape length\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(&v)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            return 2;
+                        };
+                        opts.tape_length = Some(sz);
+                        opts.multi_volume = true;
+                    }
+                }
                 OptKind::Warning => {
                     if let Some(v) = val {
                         for item in v.split(|&b| b == b',') {
-                            if item == b"no-record-size" || item == b"none" {
-                                opts.warn_record_size = false;
-                            } else if item == b"record-size" || item == b"all" {
-                                opts.warn_record_size = true;
+                            let (neg, key) = if let Some(rest) = item.strip_prefix(b"no-") {
+                                (true, rest)
+                            } else {
+                                (false, item)
+                            };
+                            match key {
+                                b"none" => {
+                                    opts.warn_record_size = false;
+                                    opts.warn_file_changed = false;
+                                    opts.warn_file_removed = false;
+                                    opts.warn_file_shrank = false;
+                                    opts.warn_new_dir = false;
+                                    opts.warn_rename_dir = false;
+                                    opts.warn_xdev = false;
+                                    opts.warn_existing_file = false;
+                                }
+                                b"all" => {
+                                    opts.warn_record_size = !neg;
+                                    opts.warn_file_changed = !neg;
+                                    opts.warn_file_removed = !neg;
+                                    opts.warn_file_shrank = !neg;
+                                    opts.warn_new_dir = !neg;
+                                    opts.warn_rename_dir = !neg;
+                                    opts.warn_xdev = !neg;
+                                    opts.warn_existing_file = !neg;
+                                }
+                                b"record-size" => opts.warn_record_size = !neg,
+                                b"file-changed" => opts.warn_file_changed = !neg,
+                                b"file-removed" => opts.warn_file_removed = !neg,
+                                b"file-shrank" => opts.warn_file_shrank = !neg,
+                                b"new-directory" | b"new-dir" => opts.warn_new_dir = !neg,
+                                b"rename-directory" => opts.warn_rename_dir = !neg,
+                                b"xdev" => opts.warn_xdev = !neg,
+                                b"existing-file" => opts.warn_existing_file = !neg,
+                                _ => {}
                             }
                         }
                     }
@@ -5057,7 +6791,10 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'P' => opts.absolute_names = true,
                     b'S' => opts.sparse = true,
                     b'l' => opts.check_links = true,
-                    b's' | b'B' | b'i' | b'M' | b'R' => {
+                    b'G' => opts.incremental = true,
+                    b'M' => opts.multi_volume = true,
+                    b'R' => opts.block_number = true,
+                    b's' | b'B' | b'i' => {
                         if ch == b'B' {
                             opts.read_full_records = true;
                         }
@@ -5081,8 +6818,17 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             return 2;
                         };
                         match ch {
-                            b'f' => opts.archive = Some(val),
+                            b'f' => {
+                                if opts.archives.is_empty() {
+                                    opts.archive = Some(val.clone());
+                                }
+                                opts.archives.push(val);
+                            }
                             b'C' => {
+                                c_count += 1;
+                                if !opts.operands.is_empty() {
+                                    c_after_operand = true;
+                                }
                                 positional_log.push((
                                     opts.operands.len(),
                                     format!("-C '{}'", String::from_utf8_lossy(&val)).into_bytes(),
@@ -5124,13 +6870,28 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 opts.compress = CompressKind::Custom;
                                 opts.compress_prog = Some(val);
                             }
-                            b'g' => opts.listed_inc = Some(val),
+                            b'g' => {
+                                opts.listed_inc = Some(val);
+                                opts.incremental = true;
+                            }
                             b'H' => {
                                 if let Some(f) = parse_format_name(&val) {
                                     opts.format = f;
                                 }
                             }
-                            b'L' => {}
+                            b'L' => {
+                                let Some(sz) = parse_tar_size_bytes(&val, 1024) else {
+                                    let msg = format!(
+                                        "{}: {}: Invalid tape length\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(&val)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                    return 2;
+                                };
+                                opts.tape_length = Some(sz);
+                                opts.multi_volume = true;
+                            }
                             _ => {}
                         }
                         break;
@@ -5285,12 +7046,68 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         2
     };
 
+    if opts.archives.len() > 1 && !opts.multi_volume {
+        let msg = format!(
+            "{}: Multiple archive files require '-M' option\nTry '{} --help' or '{} --usage' for more information.\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(prog),
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return 2;
+    }
+
+    if let Some(tl) = opts.tape_length {
+        let rec_bytes = (opts.blocking_factor.max(1) as u64) * 512;
+        if tl < rec_bytes {
+            let msg = format!(
+                "{}: Volume length cannot be less than record size\nTry '{} --help' or '{} --usage' for more information.\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(prog),
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return 2;
+        }
+    }
+
+    if opts
+        .checkpoint_actions
+        .iter()
+        .any(|a| matches!(a, CheckpointAction::WaitSigUsr1))
+    {
+        let _ = sys.dd_install_sigusr1(true);
+        let _ = sys.dd_take_sigusr1();
+    }
+
     let to_stdout_archive = matches!(opts.archive.as_deref(), None | Some(b"-"));
     let mut idx_buf = Vec::new();
     let mut ugswidth = 19usize;
 
     match opts.op {
         TarOp::Create => {
+            if opts.listed_inc.is_some() {
+                if c_count > 1 {
+                    let msg = format!(
+                        "{}: Only one -C option is allowed with --listed-incremental\nTry '{} --help' or '{} --usage' for more information.\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog),
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return 2;
+                }
+                if c_count == 1 && c_after_operand {
+                    let msg = format!(
+                        "{}: Using -C option inside file list is not allowed with --listed-incremental\nTry '{} --help' or '{} --usage' for more information.\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog),
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return 2;
+                }
+            }
             if opts.operands.is_empty() && !saw_files_from && opts.label.is_none() {
                 emit_stderr(sys, b"tar: Cowardly refusing to create an empty archive\n");
                 return 2;
@@ -5344,18 +7161,23 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 SinkDest::Stdout
             };
 
-            let mut sink = ArchiveSink::new(sink_dest, &opts, prog);
+            let mut sink = ArchiveSink::new(sink_dest, &opts, prog, start_sec);
             let pax_cfg = PaxSettings::from_options(&opts.pax_options);
 
-            let mut delayed_err = had_parse_err;
+            let mut exit_status = if had_parse_err { 2 } else { 0 };
             let mut stripped_leading = false;
             let mut created_paths = Vec::new();
             let mut hardlinks: BTreeMap<(u64, u64), (Vec<u8>, u64, u64)> = BTreeMap::new();
 
             if let Some(ref lbl) = opts.label {
+                let first_lbl = if opts.multi_volume {
+                    format!("{} Volume 1", String::from_utf8_lossy(lbl)).into_bytes()
+                } else {
+                    lbl.clone()
+                };
                 if opts.format == TarFormat::Pax {
                     let mut recs = Vec::new();
-                    push_pax_record(&mut recs, b"GNU.volume.label", lbl);
+                    push_pax_record(&mut recs, b"GNU.volume.label", &first_lbl);
                     if let Ok(ghdr) = build_ustar_header_with_pax(
                         b"GlobalHead",
                         b"",
@@ -5379,7 +7201,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         }
                     }
                 } else if let Ok(vhdr) = build_ustar_header_with_pax(
-                    lbl,
+                    &first_lbl,
                     b"",
                     0,
                     0,
@@ -5399,64 +7221,355 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
             }
 
-            let mut collected = Vec::new();
-            let arch_ref = opts.archive.as_deref().filter(|&p| p != b"-");
-            for item in &opts.operands {
-                let excl_set = ExcludeSet::build(&opts.excludes[..item.exclude_len.min(opts.excludes.len())]);
-                let fs_path = match &item.ch_dir {
-                    Some(c) if !item.path.starts_with(b"/") => join_path(c, &item.path),
-                    _ => item.path.clone(),
-                };
-                let (arch_name, did_strip) = if opts.absolute_names {
-                    (item.path.clone(), false)
-                } else {
-                    strip_leading_slashes(&item.path)
-                };
-                if did_strip && !stripped_leading {
-                    stripped_leading = true;
-                    let msg = format!(
-                        "{}: Removing leading `/' from member names\n",
-                        String::from_utf8_lossy(prog)
-                    );
-                    emit_stderr(sys, msg.as_bytes());
-                }
-                if excl_set.matches(&arch_name) {
-                    continue;
-                }
-                collect_tree(
-                    sys,
-                    &fs_path,
-                    &fs_path,
-                    &arch_name,
-                    &opts,
-                    &excl_set,
-                    item.recursion,
-                    None,
-                    arch_ref,
-                    prog,
-                    &mut delayed_err,
-                    &mut collected,
-                );
-            }
+            let pid = sys.getpid();
+            let mut chunk_buf = vec![0u8; 64 * 1024];
+            let arch_owned = opts
+                .archive
+                .as_deref()
+                .filter(|&p| p != b"-")
+                .map(|p| p.to_vec());
+            let arch_ref = arch_owned.as_deref();
 
-            if stream_members_to_sink(
-                sys,
-                &opts,
-                collected,
-                &mut sink,
-                to_stdout_archive,
-                &mut idx_buf,
-                &mut ugswidth,
-                prog,
-                &passwd_data,
-                &group_data,
-                &mut created_paths,
-                &mut delayed_err,
-                &mut hardlinks,
-            )
-            .is_err()
-            {
-                return 2;
+            if opts.incremental || opts.listed_inc.is_some() {
+                let first_ch_dir = opts.operands.first().and_then(|o| o.ch_dir.as_deref());
+                let mut snar_db = if let Some(ref snar_p) = opts.listed_inc {
+                    crate::tar_inc::SnarDb::read_from(
+                        sys,
+                        &cwd,
+                        snar_p,
+                        opts.dump_level,
+                        first_ch_dir,
+                    )
+                } else {
+                    crate::tar_inc::SnarDb {
+                        snap_sec: 0,
+                        snap_nsec: -1,
+                        dirs: Vec::new(),
+                    }
+                };
+                if opts.operands.is_empty() {
+                    push_operand(&mut opts, &pos, b".".to_vec());
+                }
+                let inc_nodes = crate::tar_inc::collect_incremental_nodes(
+                    sys,
+                    &mut snar_db,
+                    &opts,
+                    prog,
+                    &cwd,
+                    &mut exit_status,
+                );
+                let excl_all_ops = ExcludeSet::build(&opts.excludes);
+                let mut failed_dir_nodes: Vec<bool> = vec![false; inc_nodes.len()];
+
+                // Pass 1: emit all directories ('D' / PAX '5'+GNU.dumpdir) and any top-level regular files
+                for (n_idx, node) in inc_nodes.iter().enumerate() {
+                    if excl_all_ops.matches(&node.name) {
+                        continue;
+                    }
+                    let fs_path = match &node.ch_dir {
+                        Some(c) if !node.name.starts_with(b"/") => join_path(c, &node.name),
+                        _ => node.name.clone(),
+                    };
+                    let fs_remove_path = if node.ch_dir.is_some() {
+                        node.caname.clone()
+                    } else {
+                        fs_path.clone()
+                    };
+                    if !opts.absolute_names && node.name.starts_with(b"/") && !stripped_leading {
+                        stripped_leading = true;
+                        let msg = format!(
+                            "{}: Removing leading `/' from member names\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                    }
+                    let st = match sys.stat(&fs_path, opts.dereference) {
+                        Ok(s) => s,
+                        Err(errno) => {
+                            failed_dir_nodes[n_idx] = true;
+                            if node.parent_name.is_some() && errno == 2 {
+                                if opts.warn_file_removed {
+                                    let msg = format!(
+                                        "{}: {}: File removed before we read it\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(&node.name)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                }
+                                if !opts.ignore_failed_read && exit_status == 0 {
+                                    exit_status = 1;
+                                }
+                            } else {
+                                emit_stderr(sys, &format_prog_errno(prog, &node.name, b"Cannot stat", errno));
+                                if !opts.ignore_failed_read {
+                                    exit_status = 2;
+                                }
+                            }
+                            continue;
+                        }
+                    };
+                    if let Some(d_idx) = node.dir_idx {
+                        let contents = snar_db.dirs[d_idx].contents.clone();
+                        let tf = if opts.format == TarFormat::Pax { b'5' } else { b'D' };
+                        let mut dir_orig = node.name.clone();
+                        if !dir_orig.ends_with(b"/") {
+                            dir_orig.push(b'/');
+                        }
+                        if stream_one_member(
+                            sys,
+                            &opts,
+                            &SingleDumpInput {
+                                fs_path: &fs_path,
+                                fs_remove_path: &fs_remove_path,
+                                orig_aname: &dir_orig,
+                                st: &st,
+                                override_typeflag: Some(tf),
+                                override_payload: Some(&contents),
+                            },
+                            &mut sink,
+                            to_stdout_archive,
+                            &mut idx_buf,
+                            &mut ugswidth,
+                            prog,
+                            &passwd_data,
+                            &group_data,
+                            &mut created_paths,
+                            &mut exit_status,
+                            &mut hardlinks,
+                            &pax_cfg,
+                            pid,
+                            &mut chunk_buf,
+                        )
+                        .is_err()
+                        {
+                            return 2;
+                        }
+                    } else {
+                        let is_reg_or_non_dir = (st.mode & 0o170000) != 0o040000;
+                        if is_reg_or_non_dir
+                            && crate::tar_inc::older_stat_time(
+                                st.mtime_sec,
+                                st.mtime_nsec,
+                                snar_db.snap_sec,
+                                snar_db.snap_nsec,
+                            )
+                            && (!opts.incremental
+                                || crate::tar_inc::older_stat_time(
+                                    st.ctime_sec,
+                                    st.ctime_nsec,
+                                    snar_db.snap_sec,
+                                    snar_db.snap_nsec,
+                                ))
+                        {
+                            continue;
+                        }
+                        if stream_one_member(
+                            sys,
+                            &opts,
+                            &SingleDumpInput {
+                                fs_path: &fs_path,
+                                fs_remove_path: &fs_remove_path,
+                                orig_aname: &node.name,
+                                st: &st,
+                                override_typeflag: None,
+                                override_payload: None,
+                            },
+                            &mut sink,
+                            to_stdout_archive,
+                            &mut idx_buf,
+                            &mut ugswidth,
+                            prog,
+                            &passwd_data,
+                            &group_data,
+                            &mut created_paths,
+                            &mut exit_status,
+                            &mut hardlinks,
+                            &pax_cfg,
+                            pid,
+                            &mut chunk_buf,
+                        )
+                        .is_err()
+                        {
+                            return 2;
+                        }
+                    }
+                }
+
+                // Pass 2: dump 'Y' regular/symlink/etc. children of each directory node
+                for (n_idx, node) in inc_nodes.iter().enumerate() {
+                    if failed_dir_nodes[n_idx] || excl_all_ops.matches(&node.name) {
+                        continue;
+                    }
+                    let Some(d_idx) = node.dir_idx else {
+                        continue;
+                    };
+                    let entries = crate::tar_inc::dumpdir_entries(&snar_db.dirs[d_idx].contents);
+                    let mut checked_parent_open = false;
+                    let mut parent_gone = false;
+                    for (code, child_nm) in entries {
+                        if code != b'Y' {
+                            continue;
+                        }
+                        if !checked_parent_open {
+                            checked_parent_open = true;
+                            let dir_fs = match &node.ch_dir {
+                                Some(c) if !node.name.starts_with(b"/") => join_path(c, &node.name),
+                                _ => node.name.clone(),
+                            };
+                            if let Err(errno) = sys.read_dir(&dir_fs) {
+                                if node.parent_name.is_some() && errno == 2 {
+                                    if opts.warn_file_removed {
+                                        let msg = format!(
+                                            "{}: {}: File removed before we read it\n",
+                                            String::from_utf8_lossy(prog),
+                                            String::from_utf8_lossy(&node.name)
+                                        );
+                                        emit_stderr(sys, msg.as_bytes());
+                                    }
+                                    if !opts.ignore_failed_read && exit_status == 0 {
+                                        exit_status = 1;
+                                    }
+                                } else {
+                                    emit_stderr(
+                                        sys,
+                                        &format_prog_errno(prog, &node.name, b"Cannot open", errno),
+                                    );
+                                    if !opts.ignore_failed_read {
+                                        exit_status = 2;
+                                    }
+                                }
+                                parent_gone = true;
+                            }
+                        }
+                        if parent_gone {
+                            break;
+                        }
+                        let child_arch = join_path(&node.name, &child_nm);
+                        let child_fs = match &node.ch_dir {
+                            Some(c) if !child_arch.starts_with(b"/") => join_path(c, &child_arch),
+                            _ => child_arch.clone(),
+                        };
+                        let child_rm = if node.ch_dir.is_some() {
+                            crate::tar_inc::normalize_filename(&cwd, node.ch_dir.as_deref(), &child_arch)
+                        } else {
+                            child_fs.clone()
+                        };
+                        if let Some(arch) = arch_ref {
+                            let clean_fs = child_fs.strip_prefix(b"./").unwrap_or(&child_fs);
+                            let clean_arch = arch.strip_prefix(b"./").unwrap_or(arch);
+                            if clean_fs == clean_arch || arch == child_arch {
+                                let msg = format!(
+                                    "{}: {}: archive cannot contain itself; not dumped\n",
+                                    String::from_utf8_lossy(prog),
+                                    String::from_utf8_lossy(&child_fs)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                                continue;
+                            }
+                        }
+                        let cst = match sys.stat(&child_fs, opts.dereference) {
+                            Ok(s) => s,
+                            Err(errno) => {
+                                if errno == 2 {
+                                    if opts.warn_file_removed {
+                                        let msg = format!(
+                                            "{}: {}: File removed before we read it\n",
+                                            String::from_utf8_lossy(prog),
+                                            String::from_utf8_lossy(&child_arch)
+                                        );
+                                        emit_stderr(sys, msg.as_bytes());
+                                    }
+                                    if !opts.ignore_failed_read && exit_status == 0 {
+                                        exit_status = 1;
+                                    }
+                                } else {
+                                    emit_stderr(sys, &format_prog_errno(prog, &child_arch, b"Cannot stat", errno));
+                                    if !opts.ignore_failed_read {
+                                        exit_status = 2;
+                                    }
+                                }
+                                continue;
+                            }
+                        };
+                        if stream_one_member(
+                            sys,
+                            &opts,
+                            &SingleDumpInput {
+                                fs_path: &child_fs,
+                                fs_remove_path: &child_rm,
+                                orig_aname: &child_arch,
+                                st: &cst,
+                                override_typeflag: None,
+                                override_payload: None,
+                            },
+                            &mut sink,
+                            to_stdout_archive,
+                            &mut idx_buf,
+                            &mut ugswidth,
+                            prog,
+                            &passwd_data,
+                            &group_data,
+                            &mut created_paths,
+                            &mut exit_status,
+                            &mut hardlinks,
+                            &pax_cfg,
+                            pid,
+                            &mut chunk_buf,
+                        )
+                        .is_err()
+                        {
+                            return 2;
+                        }
+                    }
+                }
+
+                if let Some(ref snar_p) = opts.listed_inc {
+                    let _ = snar_db.write_to(sys, snar_p, start_sec, start_nsec);
+                }
+            } else {
+                for item in &opts.operands {
+                    let excl_set =
+                        ExcludeSet::build(&opts.excludes[..item.exclude_len.min(opts.excludes.len())]);
+                    let fs_path = match &item.ch_dir {
+                        Some(c) if !item.path.starts_with(b"/") => join_path(c, &item.path),
+                        _ => item.path.clone(),
+                    };
+                    let fs_remove = if opts.remove_files && item.ch_dir.is_some() {
+                        crate::tar_inc::normalize_filename(&cwd, item.ch_dir.as_deref(), &item.path)
+                    } else {
+                        fs_path.clone()
+                    };
+                    if stream_create_lazy_rec(
+                        sys,
+                        &fs_path,
+                        &fs_remove,
+                        &item.path,
+                        true,
+                        &opts,
+                        &excl_set,
+                        item.recursion,
+                        None,
+                        arch_ref,
+                        &mut stripped_leading,
+                        &mut sink,
+                        to_stdout_archive,
+                        &mut idx_buf,
+                        &mut ugswidth,
+                        prog,
+                        &passwd_data,
+                        &group_data,
+                        &mut created_paths,
+                        &mut exit_status,
+                        &mut hardlinks,
+                        &pax_cfg,
+                        pid,
+                        &mut chunk_buf,
+                    )
+                    .is_err()
+                    {
+                        return 2;
+                    }
+                }
             }
 
             if opts.check_links {
@@ -5534,13 +7647,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 return 2;
             }
 
-            if opts.remove_files && !delayed_err {
+            if opts.remove_files && exit_status != 2 {
                 for p in created_paths.iter().rev() {
                     if let Ok(st) = sys.stat(p, false) {
                         if (st.mode & 0o170000) == 0o040000 {
                             if let Err(errno) = sys.rmdir(p) {
                                 emit_stderr(sys, &format_prog_errno(prog, p, b"Cannot rmdir", errno));
-                                delayed_err = true;
+                                exit_status = 2;
                             }
                         } else if let Err(errno) = sys.unlink(p) {
                             if errno != 2 {
@@ -5548,7 +7661,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     sys,
                                     &format_prog_errno(prog, p, b"Cannot unlink", errno),
                                 );
-                                delayed_err = true;
+                                exit_status = 2;
                             }
                         }
                     }
@@ -5556,7 +7669,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
 
             let ineff_rc = emit_ineffective(sys, prog, &ineffective_positional);
-            if ineff_rc != 0 || delayed_err {
+            if ineff_rc != 0 || exit_status == 2 {
                 let msg = format!(
                     "{}: Exiting with failure status due to previous errors\n",
                     String::from_utf8_lossy(prog)
@@ -5564,7 +7677,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 emit_stderr(sys, msg.as_bytes());
                 return tar_finish_stdout(sys, prog, 2);
             }
-            tar_finish_stdout(sys, prog, 0)
+            tar_finish_stdout(sys, prog, exit_status)
         }
         TarOp::Append | TarOp::Update => {
             let Some(ref arch_path) = opts.archive else {
@@ -5578,11 +7691,11 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if let Ok(st) = sys.stat(arch_path, true) {
                 if st.size > 0 {
                     archive_existed = true;
-                    let mut src = match ArchiveSource::open(sys, prog, &opts) {
+                    let mut src = match ArchiveSource::open(sys, prog, &opts, start_sec) {
                         Ok(s) => s,
                         Err(c) => return c,
                     };
-                    let mut reader = ArchiveReaderState::new();
+                    let mut reader = ArchiveReaderState::new(opts.block_number);
                     while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
                         Ok(x) => x,
                         Err(c) => {
@@ -5615,6 +7728,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     prog,
                     opts.label.as_deref(),
                     found_label.as_deref(),
+                    opts.multi_volume,
                 )
                 .is_err()
             {
@@ -5747,9 +7861,10 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
 
             let mut sink =
-                ArchiveSink::new_at(SinkDest::Fd(out_fd), &opts, prog, existing_prefix_len);
+                ArchiveSink::new_at(SinkDest::Fd(out_fd), &opts, prog, existing_prefix_len, start_sec);
             let mut created_paths = Vec::new();
             let mut hardlinks: BTreeMap<(u64, u64), (Vec<u8>, u64, u64)> = BTreeMap::new();
+            let mut app_status = if delayed_err { 2 } else { 0 };
             if stream_members_to_sink(
                 sys,
                 &opts,
@@ -5762,7 +7877,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 &passwd_data,
                 &group_data,
                 &mut created_paths,
-                &mut delayed_err,
+                &mut app_status,
                 &mut hardlinks,
             )
             .is_err()
@@ -5772,13 +7887,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if sink.finish(sys).is_err() {
                 return 2;
             }
-            if opts.remove_files && !delayed_err {
+            if opts.remove_files && app_status != 2 {
                 for p in created_paths.iter().rev() {
                     if let Ok(st) = sys.stat(p, false) {
                         if (st.mode & 0o170000) == 0o040000 {
                             if let Err(errno) = sys.rmdir(p) {
                                 emit_stderr(sys, &format_prog_errno(prog, p, b"Cannot rmdir", errno));
-                                delayed_err = true;
+                                app_status = 2;
                             }
                         } else if let Err(errno) = sys.unlink(p) {
                             if errno != 2 {
@@ -5786,13 +7901,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     sys,
                                     &format_prog_errno(prog, p, b"Cannot unlink", errno),
                                 );
-                                delayed_err = true;
+                                app_status = 2;
                             }
                         }
                     }
                 }
             }
-            if delayed_err {
+            if app_status == 2 {
                 let msg = format!(
                     "{}: Exiting with failure status due to previous errors\n",
                     String::from_utf8_lossy(prog)
@@ -5800,7 +7915,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 emit_stderr(sys, msg.as_bytes());
                 return tar_finish_stdout(sys, prog, 2);
             }
-            tar_finish_stdout(sys, prog, 0)
+            tar_finish_stdout(sys, prog, app_status)
         }
         TarOp::Catenate => {
             let Some(ref arch_path) = opts.archive else {
@@ -5910,11 +8025,11 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             tar_finish_stdout(sys, prog, if missing { 2 } else { 0 })
         }
         TarOp::List | TarOp::Extract | TarOp::Diff | TarOp::TestLabel => {
-            let mut src = match ArchiveSource::open(sys, prog, &opts) {
+            let mut src = match ArchiveSource::open(sys, prog, &opts, start_sec) {
                 Ok(s) => s,
                 Err(c) => return c,
             };
-            let mut reader = ArchiveReaderState::new();
+            let mut reader = ArchiveReaderState::new(opts.block_number);
 
             if opts.op == TarOp::TestLabel {
                 let mut found_label = false;
@@ -6001,7 +8116,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let mut occ_counts: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
 
             if opts.op == TarOp::List {
-                while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                while let Some((e, member_start)) = match reader.next_entry(&mut src, sys, prog) {
                     Ok(x) => x,
                     Err(c) => {
                         let _ = src.close(sys);
@@ -6011,7 +8126,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     if !label_checked {
                         label_checked = true;
                         let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
-                        if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                        if check_label_match(
+                            sys,
+                            prog,
+                            opts.label.as_deref(),
+                            found_lbl,
+                            opts.multi_volume,
+                        )
+                        .is_err()
+                        {
                             let _ = src.close(sys);
                             return 2;
                         }
@@ -6066,6 +8189,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         false,
                         &mut idx_buf,
                         &mut ugswidth,
+                        Some(member_start / 512),
                         &disp,
                         e.mode,
                         e.uid,
@@ -6087,7 +8211,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                 }
                 if !label_checked {
-                    if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                    if check_label_match(
+                        sys,
+                        prog,
+                        opts.label.as_deref(),
+                        None,
+                        opts.multi_volume,
+                    )
+                    .is_err()
+                    {
                         let _ = src.close(sys);
                         return 2;
                     }
@@ -6109,7 +8241,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     .and_then(|o| o.ch_dir.as_deref())
                     .or(pos.ch_dir.as_deref())
                     .unwrap_or(b".");
-                while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                while let Some((e, member_start)) = match reader.next_entry(&mut src, sys, prog) {
                     Ok(x) => x,
                     Err(c) => {
                         let _ = src.close(sys);
@@ -6119,7 +8251,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     if !label_checked {
                         label_checked = true;
                         let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
-                        if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                        if check_label_match(
+                            sys,
+                            prog,
+                            opts.label.as_deref(),
+                            found_lbl,
+                            opts.multi_volume,
+                        )
+                        .is_err()
+                        {
                             let _ = src.close(sys);
                             return 2;
                         }
@@ -6142,6 +8282,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             false,
                             &mut idx_buf,
                             &mut ugswidth,
+                            Some(member_start / 512),
                             &e.name,
                             e.mode,
                             e.uid,
@@ -6232,14 +8373,14 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     return 2;
                                 }
                             } else if let Ok(dfd) = sys.open_file_read(&target) {
-                                let differed = compare_stream_to_fd(&e, &mut src, sys, dfd);
+                                src.mv_begin_read(
+                                    &e.name,
+                                    e.size,
+                                    e.stored_size.saturating_sub(e.sparse_consumed),
+                                );
+                                let differed = compare_stream_to_fd(&e, &mut src, sys, prog, dfd);
                                 let _ = sys.close_fd(dfd);
                                 if differed {
-                                    let line = format!(
-                                        "{}: Contents differ\n",
-                                        String::from_utf8_lossy(&e.name)
-                                    );
-                                    let _ = tar_write_stdout(sys, prog, line.as_bytes());
                                     diff_rc = 1;
                                 }
                                 let rem_pad = ustar_pad_blocks_u64(e.stored_size)
@@ -6247,6 +8388,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 if rem_pad > 0 {
                                     let _ = src.skip_exact(sys, rem_pad);
                                 }
+                                src.mv_end();
                             } else {
                                 diff_rc = 1;
                                 if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
@@ -6278,7 +8420,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                 }
                 if !label_checked {
-                    if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                    if check_label_match(
+                        sys,
+                        prog,
+                        opts.label.as_deref(),
+                        None,
+                        opts.multi_volume,
+                    )
+                    .is_err()
+                    {
                         let _ = src.close(sys);
                         return 2;
                     }
@@ -6296,8 +8446,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let mut deferred_dirs: Vec<(Vec<u8>, u32, i64, bool, bool)> = Vec::new();
             let mut failed_dirs: BTreeSet<Vec<u8>> = BTreeSet::new();
             let mut active_cwd: &[u8] = pos.ch_dir.as_deref().unwrap_or(b".");
+            let mut rename_seq = 0usize;
 
-            while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+            while let Some((e, member_start)) = match reader.next_entry(&mut src, sys, prog) {
                 Ok(x) => x,
                 Err(c) => {
                     let _ = src.close(sys);
@@ -6307,7 +8458,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 if !label_checked {
                     label_checked = true;
                     let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
-                    if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                    if check_label_match(
+                        sys,
+                        prog,
+                        opts.label.as_deref(),
+                        found_lbl,
+                        opts.multi_volume,
+                    )
+                    .is_err()
+                    {
                         let _ = src.close(sys);
                         return 2;
                     }
@@ -6393,6 +8552,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         false,
                         &mut idx_buf,
                         &mut ugswidth,
+                        Some(member_start / 512),
                         disp,
                         e.mode,
                         e.uid,
@@ -6414,7 +8574,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
                 if opts.to_stdout {
                     if matches!(e.typeflag, b'0' | b'7' | b'S' | 0) {
+                        src.mv_begin_read(
+                            &e.name,
+                            e.size,
+                            e.stored_size.saturating_sub(e.sparse_consumed),
+                        );
                         if let Err(c) = stream_extract_to_stdout(&e, &mut src, sys, prog) {
+                            src.mv_end();
                             let _ = src.close(sys);
                             return c;
                         }
@@ -6423,6 +8589,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         if rem_pad > 0 {
                             let _ = src.skip_exact(sys, rem_pad);
                         }
+                        src.mv_end();
                     } else if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
                         let _ = src.close(sys);
                         return 2;
@@ -6454,6 +8621,26 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             ));
                         }
                     }
+                    if opts.incremental || opts.listed_inc.is_some() {
+                        if let Some(ref dd) = e.dumpdir {
+                            if crate::tar_inc::try_purge_directory(
+                                sys,
+                                &opts,
+                                prog,
+                                dest_root,
+                                dest_root,
+                                &e.name,
+                                dd,
+                                &mut deferred_dirs,
+                                &mut rename_seq,
+                            )
+                            .is_err()
+                            {
+                                let _ = src.close(sys);
+                                return 2;
+                            }
+                        }
+                    }
                     if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
                         let _ = src.close(sys);
                         return 2;
@@ -6468,7 +8655,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 };
                 let rel_no_slash = clean_rel.strip_suffix(b"/").unwrap_or(clean_rel);
 
-                if e.typeflag == b'5' {
+                if e.typeflag == b'5' || e.typeflag == b'D' {
                     let lkind = sys.lstat_kind(&target);
                     let mut is_kept_symlink = false;
                     let mut existed = match lkind {
@@ -6552,6 +8739,26 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             }
                             let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
+                        }
+                        if opts.incremental || opts.listed_inc.is_some() {
+                            if let Some(ref dd) = e.dumpdir {
+                                if crate::tar_inc::try_purge_directory(
+                                    sys,
+                                    &opts,
+                                    prog,
+                                    dest_root,
+                                    &target,
+                                    &e.name,
+                                    dd,
+                                    &mut deferred_dirs,
+                                    &mut rename_seq,
+                                )
+                                .is_err()
+                                {
+                                    let _ = src.close(sys);
+                                    return 2;
+                                }
+                            }
                         }
                         if let Ok(cur_st) = sys.stat(&target, false) {
                             if opts.no_overwrite_dir || opts.keep_old_files {
@@ -6815,7 +9022,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     };
                     match sys.open_create_mode(&target, open_mode, true, false) {
                         Ok(fd) => {
+                            src.mv_begin_read(
+                                &e.name,
+                                e.size,
+                                e.stored_size.saturating_sub(e.sparse_consumed),
+                            );
                             if let Err(c) = stream_extract_to_fd(&e, &mut src, sys, fd) {
+                                src.mv_end();
                                 let _ = sys.close_fd(fd);
                                 let _ = src.close(sys);
                                 return c;
@@ -6851,10 +9064,12 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 ustar_pad_blocks_u64(e.stored_size).saturating_sub(e.stored_size);
                             if rem_pad > 0 {
                                 if src.skip_exact(sys, rem_pad).is_err() {
+                                    src.mv_end();
                                     let _ = src.close(sys);
                                     return 2;
                                 }
                             }
+                            src.mv_end();
                         }
                         Err(errno) => {
                             emit_stderr(
@@ -6871,7 +9086,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
             }
             if !label_checked {
-                if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                if check_label_match(
+                    sys,
+                    prog,
+                    opts.label.as_deref(),
+                    None,
+                    opts.multi_volume,
+                )
+                .is_err()
+                {
                     let _ = src.close(sys);
                     return 2;
                 }
@@ -6961,6 +9184,7 @@ fn compare_stream_to_fd(
     e: &StreamedEntry,
     src: &mut ArchiveSource,
     sys: &mut dyn Sys,
+    prog: &[u8],
     dfd: i32,
 ) -> bool {
     let mut arc_buf = vec![0u8; 64 * 1024];
@@ -6968,60 +9192,107 @@ fn compare_stream_to_fd(
     let mut differed = false;
     if let Some(ref map) = e.sparse_map {
         let mut cursor = 0u64;
-        let check_hole = |sys: &mut dyn Sys, dsk: &mut [u8], upto: u64, cur: &mut u64, diff: &mut bool| {
+        let check_hole = |sys: &mut dyn Sys,
+                          dsk: &mut [u8],
+                          upto: u64,
+                          cur: &mut u64|
+         -> Option<&'static str> {
             while *cur < upto {
-                let want = ((upto - *cur) as usize).min(4096);
+                let want = ((upto - *cur) as usize).min(512);
                 match sys.read_fd(dfd, &mut dsk[..want]) {
-                    Ok(n) if n > 0 => {
+                    Ok(0) => return Some("Size differs"),
+                    Ok(n) => {
                         if dsk[..n].iter().any(|&b| b != 0) {
-                            *diff = true;
+                            return Some("HOLE_NONZERO");
                         }
                         *cur += n as u64;
                     }
-                    _ => {
-                        *diff = true;
-                        *cur = upto;
-                    }
+                    Err(_) => return Some("Size differs"),
                 }
             }
+            None
         };
-        for &(sp_off, sp_len) in map {
-            check_hole(sys, &mut dsk_buf, sp_off, &mut cursor, &mut differed);
+        let mut consumed_sp = e.sparse_consumed;
+        let mut reported = false;
+        'outer: for &(sp_off, sp_len) in map {
+            if let Some(kind) = check_hole(sys, &mut dsk_buf, sp_off, &mut cursor) {
+                let msg = if kind == "HOLE_NONZERO" {
+                    format!(
+                        "{}: File fragment at {} is not a hole\n",
+                        String::from_utf8_lossy(&e.name),
+                        cursor
+                    )
+                } else {
+                    format!("{}: Size differs\n", String::from_utf8_lossy(&e.name))
+                };
+                let _ = tar_write_stdout(sys, prog, msg.as_bytes());
+                reported = true;
+                differed = true;
+                break 'outer;
+            }
             let mut rem = sp_len;
             while rem > 0 {
-                let want = (rem as usize).min(arc_buf.len());
+                let want = (rem as usize).min(512);
                 let Ok(an) = src.read_exact_or_eof(sys, &mut arc_buf[..want]) else {
                     return true;
                 };
+                consumed_sp += an as u64;
                 if an == 0 {
                     differed = true;
-                    break;
+                    break 'outer;
                 }
                 let mut dpos = 0usize;
                 while dpos < an {
                     match sys.read_fd(dfd, &mut dsk_buf[dpos..an]) {
                         Ok(0) => {
+                            let line =
+                                format!("{}: Size differs\n", String::from_utf8_lossy(&e.name));
+                            let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                            reported = true;
                             differed = true;
-                            break;
+                            break 'outer;
                         }
                         Ok(dn) => dpos += dn,
                         Err(_) => {
                             differed = true;
-                            break;
+                            break 'outer;
                         }
                     }
                 }
-                if arc_buf[..dpos] != dsk_buf[..dpos] {
+                if arc_buf[..an] != dsk_buf[..an] {
+                    let line =
+                        format!("{}: Contents differ\n", String::from_utf8_lossy(&e.name));
+                    let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                    reported = true;
                     differed = true;
+                    break 'outer;
                 }
                 rem -= an as u64;
                 cursor += an as u64;
             }
         }
-        check_hole(sys, &mut dsk_buf, e.size, &mut cursor, &mut differed);
-        let consumed = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
-        if e.stored_size > consumed {
-            let _ = src.skip_exact(sys, e.stored_size - consumed);
+        if !reported && !differed {
+            if let Some(kind) = check_hole(sys, &mut dsk_buf, e.size, &mut cursor) {
+                let msg = if kind == "HOLE_NONZERO" {
+                    format!(
+                        "{}: File fragment at {} is not a hole\n",
+                        String::from_utf8_lossy(&e.name),
+                        cursor
+                    )
+                } else {
+                    format!("{}: Size differs\n", String::from_utf8_lossy(&e.name))
+                };
+                let _ = tar_write_stdout(sys, prog, msg.as_bytes());
+                differed = true;
+            }
+        }
+        let rem_blocks = ustar_pad_blocks_u64(e.stored_size)
+            .saturating_sub(consumed_sp)
+            .saturating_sub(
+                ustar_pad_blocks_u64(e.stored_size).saturating_sub(e.stored_size),
+            );
+        if rem_blocks > 0 {
+            let _ = src.skip_exact(sys, rem_blocks);
         }
         differed
     } else {
@@ -7038,8 +9309,14 @@ fn compare_stream_to_fd(
             while dpos < an {
                 match sys.read_fd(dfd, &mut dsk_buf[dpos..an]) {
                     Ok(0) => {
-                        differed = true;
-                        break;
+                        let line =
+                            format!("{}: Size differs\n", String::from_utf8_lossy(&e.name));
+                        let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                        rem -= an as u64;
+                        if rem > 0 {
+                            let _ = src.skip_exact(sys, rem);
+                        }
+                        return true;
                     }
                     Ok(dn) => dpos += dn,
                     Err(_) => {
@@ -7049,7 +9326,14 @@ fn compare_stream_to_fd(
                 }
             }
             if dpos == an && arc_buf[..an] != dsk_buf[..an] {
-                differed = true;
+                let line =
+                    format!("{}: Contents differ\n", String::from_utf8_lossy(&e.name));
+                let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                rem -= an as u64;
+                if rem > 0 {
+                    let _ = src.skip_exact(sys, rem);
+                }
+                return true;
             }
             rem -= an as u64;
         }
@@ -7550,5 +9834,203 @@ mod tests {
             0
         );
         assert_eq!(sys_vcs.stdout, b"repo/\nrepo/keep\n");
+    }
+
+    #[test]
+    fn tar_listed_incremental_create_rename_delete_extract() {
+        let mut sys = MockSys::default();
+        assert_eq!(sys.mkdir(b"dir", 0o755), Ok(()));
+        assert_eq!(sys.mkdir(b"dir/sub", 0o755), Ok(()));
+        sys.stats.insert(
+            b"dir".to_vec(),
+            rustbox_sys::FileStat {
+                dev: 1,
+                ino: 100,
+                nlink: 3,
+                mode: 0o040755,
+                size: 0,
+                blksize: 4096,
+                ..Default::default()
+            },
+        );
+        sys.stats.insert(
+            b"dir/sub".to_vec(),
+            rustbox_sys::FileStat {
+                dev: 1,
+                ino: 101,
+                nlink: 2,
+                mode: 0o040755,
+                size: 0,
+                blksize: 4096,
+                ..Default::default()
+            },
+        );
+        sys.files.insert(b"dir/sub/a.txt".to_vec(), b"hello".to_vec());
+        sys.files.insert(b"dir/b.txt".to_vec(), b"world".to_vec());
+
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[b"tar", b"-cf", b"lvl0.tar", b"-g", b"snap.snar", b"dir"]
+            ),
+            0
+        );
+        assert!(sys.files.contains_key(b"snap.snar".as_slice()));
+
+        // Rename dir/sub -> dir/sub2 (keeping dir ino) and remove dir/b.txt.
+        assert_eq!(sys.rename_noreplace(b"dir/sub", b"dir/sub2", false), Ok(()));
+        assert_eq!(sys.unlink(b"dir/b.txt"), Ok(()));
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[b"tar", b"-cf", b"lvl1.tar", b"-g", b"snap.snar", b"dir"]
+            ),
+            0
+        );
+
+        let mut ext = MockSys::default();
+        ext.files.insert(
+            b"lvl0.tar".to_vec(),
+            sys.files.get(b"lvl0.tar".as_slice()).unwrap().clone(),
+        );
+        ext.files.insert(
+            b"lvl1.tar".to_vec(),
+            sys.files.get(b"lvl1.tar".as_slice()).unwrap().clone(),
+        );
+        assert_eq!(
+            run_tar(
+                &mut ext,
+                &[b"tar", b"-xf", b"lvl0.tar", b"-g", b"/dev/null"]
+            ),
+            0
+        );
+        assert_eq!(
+            run_tar(
+                &mut ext,
+                &[b"tar", b"-xf", b"lvl1.tar", b"-g", b"/dev/null"]
+            ),
+            0
+        );
+        assert_eq!(
+            ext.files
+                .get(b"./dir/sub2/a.txt".as_slice())
+                .or_else(|| ext.files.get(b"dir/sub2/a.txt".as_slice()))
+                .map(|f| f.as_slice()),
+            Some(b"hello".as_slice())
+        );
+        assert!(!ext.files.contains_key(b"./dir/b.txt".as_slice()));
+        assert!(!ext.files.contains_key(b"dir/b.txt".as_slice()));
+        assert!(!ext.files.contains_key(b"./dir/sub/a.txt".as_slice()));
+        assert!(!ext.files.contains_key(b"dir/sub/a.txt".as_slice()));
+    }
+
+    #[test]
+    fn tar_multi_volume_and_sparse_v0() {
+        let mut sys = MockSys::default();
+        let mut sparse_payload = vec![0u8; 4096];
+        sparse_payload[..4].copy_from_slice(b"HEAD");
+        sparse_payload[4092..].copy_from_slice(b"TAIL");
+        sys.files.insert(b"big.bin".to_vec(), sparse_payload);
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"-cf",
+                    b"sp0.tar",
+                    b"--sparse",
+                    b"--sparse-version=0.0",
+                    b"big.bin",
+                ]
+            ),
+            0
+        );
+
+        // Volume length < default record size (10240) must be rejected.
+        sys.files.insert(b"mv1.dat".to_vec(), vec![b'A'; 4096]);
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"-cf",
+                    b"bad.tar",
+                    b"-L",
+                    b"3",
+                    b"-M",
+                    b"mv1.dat",
+                ]
+            ),
+            2
+        );
+        sys.stderr.clear();
+
+        // Multi-volume with multiple -f archives, -b 2 (1024B records) and -L 3 (3072B volumes), plus -R block numbers.
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"-cf",
+                    b"v1.tar",
+                    b"-f",
+                    b"v2.tar",
+                    b"-b",
+                    b"2",
+                    b"-L",
+                    b"3",
+                    b"-M",
+                    b"mv1.dat",
+                ]
+            ),
+            0
+        );
+        assert!(sys.files.contains_key(b"v1.tar".as_slice()));
+        assert!(sys.files.contains_key(b"v2.tar".as_slice()));
+
+        sys.stdout.clear();
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"-tRf",
+                    b"v1.tar",
+                    b"-f",
+                    b"v2.tar",
+                    b"-b",
+                    b"2",
+                    b"-M",
+                ]
+            ),
+            0
+        );
+        let out = String::from_utf8_lossy(&sys.stdout);
+        assert!(out.contains("block 0: mv1.dat\n"), "got: {out}");
+
+        assert_eq!(sys.unlink(b"mv1.dat"), Ok(()));
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"-xf",
+                    b"v1.tar",
+                    b"-f",
+                    b"v2.tar",
+                    b"-b",
+                    b"2",
+                    b"-M",
+                ]
+            ),
+            0
+        );
+        assert_eq!(
+            sys.files
+                .get(b"./mv1.dat".as_slice())
+                .or_else(|| sys.files.get(b"mv1.dat".as_slice()))
+                .map(|f| f.len()),
+            Some(4096)
+        );
     }
 }

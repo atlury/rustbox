@@ -640,9 +640,80 @@ impl Sys for MockSys {
         }
         if let Some(data) = self.files.remove(oldpath) {
             self.files.insert(newpath.to_vec(), data);
+            if let Some(st) = self.stats.remove(oldpath) {
+                self.stats.insert(newpath.to_vec(), st);
+            }
             Ok(())
         } else if let Some(tgt) = self.symlinks.remove(oldpath) {
             self.symlinks.insert(newpath.to_vec(), tgt);
+            if let Some(st) = self.stats.remove(oldpath) {
+                self.stats.insert(newpath.to_vec(), st);
+            }
+            Ok(())
+        } else if self.dirs.iter().any(|d| d.as_slice() == oldpath) {
+            let mut old_pref = oldpath.to_vec();
+            old_pref.push(b'/');
+            let mut new_pref = newpath.to_vec();
+            new_pref.push(b'/');
+            if !noreplace {
+                self.files.retain(|k, _| k.as_slice() != newpath && !k.starts_with(&new_pref));
+                self.symlinks.retain(|k, _| k.as_slice() != newpath && !k.starts_with(&new_pref));
+                self.stats.retain(|k, _| k.as_slice() != newpath && !k.starts_with(&new_pref));
+                self.dirs.retain(|d| d.as_slice() != newpath && !d.starts_with(&new_pref));
+            }
+            for d in &mut self.dirs {
+                if d.as_slice() == oldpath {
+                    *d = newpath.to_vec();
+                } else if let Some(rest) = d.strip_prefix(old_pref.as_slice()) {
+                    let mut np = new_pref.clone();
+                    np.extend_from_slice(rest);
+                    *d = np;
+                }
+            }
+            let move_files: Vec<Vec<u8>> = self
+                .files
+                .keys()
+                .filter(|k| k.starts_with(&old_pref))
+                .cloned()
+                .collect();
+            for k in move_files {
+                if let Some(v) = self.files.remove(&k) {
+                    let mut nk = new_pref.clone();
+                    nk.extend_from_slice(&k[old_pref.len()..]);
+                    self.files.insert(nk, v);
+                }
+            }
+            let move_syms: Vec<Vec<u8>> = self
+                .symlinks
+                .keys()
+                .filter(|k| k.starts_with(&old_pref))
+                .cloned()
+                .collect();
+            for k in move_syms {
+                if let Some(v) = self.symlinks.remove(&k) {
+                    let mut nk = new_pref.clone();
+                    nk.extend_from_slice(&k[old_pref.len()..]);
+                    self.symlinks.insert(nk, v);
+                }
+            }
+            let move_stats: Vec<Vec<u8>> = self
+                .stats
+                .keys()
+                .filter(|k| k.as_slice() == oldpath || k.starts_with(&old_pref))
+                .cloned()
+                .collect();
+            for k in move_stats {
+                if let Some(st) = self.stats.remove(&k) {
+                    let nk = if k.as_slice() == oldpath {
+                        newpath.to_vec()
+                    } else {
+                        let mut np = new_pref.clone();
+                        np.extend_from_slice(&k[old_pref.len()..]);
+                        np
+                    };
+                    self.stats.insert(nk, st);
+                }
+            }
             Ok(())
         } else {
             Err(2)

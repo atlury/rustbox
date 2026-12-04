@@ -231,6 +231,7 @@ pub mod sync;
 pub mod tac;
 pub mod tail;
 pub mod tar;
+mod tar_inc;
 pub mod taskset;
 pub mod tee;
 pub mod test_applet;
