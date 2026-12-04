@@ -5,17 +5,25 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use rustbox_core::acl_xattr::{
+    decode_posix_acl_xattr, encode_posix_acl_xattr, format_acl_any_text, is_minimal_acl,
+    mode_with_acl, parse_acl_from_text,
+};
 use rustbox_core::archive_net_awk::ustar_pad_blocks;
-use rustbox_core::fnmatch_glob::fnmatch_noflags;
+use rustbox_core::diag::append_strerror;
+use rustbox_core::fnmatch_glob::{fnmatch_noflags, fnmatch_opts};
+use rustbox_core::mode::{ModeChange, mode_adjust, mode_compile};
 use rustbox_core::passwd::{
     lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_uid_in_passwd,
 };
+use rustbox_core::quote::{QuotingStyle, parse_quoting_style, quote_with_style};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_icase};
+use rustbox_core::tz_datetime::{TzRule, parse_gnu_datetime};
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
 use rustbox_core::zlib_cramfs::zlib_decompress;
 use rustbox_sys::{FileKind, FileStat, Sys};
 
-use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, read_all_stdin};
 use crate::wave28_catalog::{TAR_HELP_LEN, TAR_HELP_ZLIB, TAR_USAGE, TAR_VERSION};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,7 +58,10 @@ impl TarOp {
     }
 
     fn is_update_like(self) -> bool {
-        matches!(self, TarOp::Append | TarOp::Update | TarOp::Catenate | TarOp::Delete)
+        matches!(
+            self,
+            TarOp::Append | TarOp::Update | TarOp::Catenate | TarOp::Delete
+        )
     }
 }
 
@@ -74,6 +85,13 @@ enum CompressKind {
     Lzop,
     Zstd,
     Custom,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HoleDetection {
+    Default,
+    Raw,
+    Seek,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -129,16 +147,26 @@ enum CheckpointAction {
     Dot,
 }
 
+#[derive(Clone, Default)]
+struct OwnerSpec {
+    id: Option<u32>,
+    name: Option<Vec<u8>>,
+}
+
 struct TarOpts {
     op: TarOp,
     verbose: usize,
     archive: Option<Vec<u8>>,
     format: TarFormat,
     sort_name: bool,
-    owner: Option<u32>,
-    group: Option<u32>,
+    owner: Option<OwnerSpec>,
+    group: Option<OwnerSpec>,
+    owner_map: Option<BTreeMap<u32, OwnerSpec>>,
+    group_map: Option<BTreeMap<u32, OwnerSpec>>,
     numeric_owner: bool,
     mtime: Option<i64>,
+    clamp_mtime: bool,
+    mode_changes: Option<Vec<ModeChange>>,
     compress: CompressKind,
     compress_prog: Option<Vec<u8>>,
     operands: Vec<OperandItem>,
@@ -152,14 +180,21 @@ struct TarOpts {
     to_stdout: bool,
     keep_old_files: bool,
     skip_old_files: bool,
+    overwrite: bool,
     no_overwrite_dir: bool,
+    keep_directory_symlink: bool,
+    same_permissions: Option<bool>,
     touch_mtime: bool,
     absolute_names: bool,
     dereference: bool,
     one_file_system: bool,
     sparse: bool,
+    sparse_version: (u32, u32),
+    hole_detection: HoleDetection,
     remove_files: bool,
     verify: bool,
+    ignore_failed_read: bool,
+    check_links: bool,
     label: Option<Vec<u8>>,
     index_file: Option<Vec<u8>>,
     listed_inc: Option<Vec<u8>>,
@@ -170,21 +205,172 @@ struct TarOpts {
     backup: bool,
     backup_suffix: Vec<u8>,
     full_time: bool,
+    quoting_style: QuotingStyle,
+    xattrs: bool,
+    xattrs_include: Vec<Vec<u8>>,
+    xattrs_exclude: Vec<Vec<u8>>,
+    acls: bool,
+    selinux: bool,
+    warn_record_size: bool,
+    read_full_records: bool,
 }
 
-struct TarEntry {
-    name: Vec<u8>,
-    mode: u32,
-    uid: u32,
-    gid: u32,
-    size: u64,
-    mtime: i64,
-    typeflag: u8,
-    linkname: Vec<u8>,
-    uname: Vec<u8>,
-    gname: Vec<u8>,
-    payload: Vec<u8>,
-    raw_blocks: Vec<u8>,
+#[derive(Clone)]
+struct PaxSettings {
+    delete_keys: Vec<Vec<u8>>,
+}
+
+impl PaxSettings {
+    fn from_options(pax_options: &[Vec<u8>]) -> Self {
+        let mut delete_keys = Vec::new();
+        for opt in pax_options {
+            for part in opt.split(|&b| b == b',') {
+                if let Some(pat) = part.strip_prefix(b"delete=") {
+                    delete_keys.push(pat.to_vec());
+                }
+            }
+        }
+        Self { delete_keys }
+    }
+
+    fn is_deleted(&self, key: &[u8]) -> bool {
+        self.delete_keys.iter().any(|p| fnmatch_noflags(p, key))
+    }
+}
+
+struct ExcludeSet {
+    plain_anchored: BTreeSet<Vec<u8>>,
+    plain_unanchored: BTreeSet<Vec<u8>>,
+    complex: Vec<ExcludeRule>,
+}
+
+impl ExcludeSet {
+    fn build(rules: &[ExcludeRule]) -> Self {
+        let mut plain_anchored = BTreeSet::new();
+        let mut plain_unanchored = BTreeSet::new();
+        let mut complex = Vec::new();
+        for r in rules {
+            let pat = r.pat.strip_suffix(b"/").unwrap_or(&r.pat);
+            let has_glob = r.wildcards
+                && pat
+                    .iter()
+                    .any(|&b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
+            if !r.icase && !has_glob {
+                if r.anchored {
+                    plain_anchored.insert(pat.to_vec());
+                } else {
+                    plain_unanchored.insert(pat.to_vec());
+                }
+            } else {
+                complex.push(r.clone());
+            }
+        }
+        Self {
+            plain_anchored,
+            plain_unanchored,
+            complex,
+        }
+    }
+
+    fn matches(&self, path: &[u8]) -> bool {
+        let clean = path.strip_suffix(b"/").unwrap_or(path);
+        if !self.plain_anchored.is_empty() && matches_plain_leading_dir(&self.plain_anchored, clean)
+        {
+            return true;
+        }
+        if !self.plain_unanchored.is_empty() {
+            if matches_plain_leading_dir(&self.plain_unanchored, clean) {
+                return true;
+            }
+            for (idx, &b) in clean.iter().enumerate() {
+                if b == b'/'
+                    && idx + 1 < clean.len()
+                    && matches_plain_leading_dir(&self.plain_unanchored, &clean[idx + 1..])
+                {
+                    return true;
+                }
+            }
+        }
+        for r in &self.complex {
+            if match_exclude_rule(r, clean) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn matches_plain_leading_dir(set: &BTreeSet<Vec<u8>>, cand: &[u8]) -> bool {
+    if set.contains(cand) {
+        return true;
+    }
+    for (idx, &b) in cand.iter().enumerate() {
+        if b == b'/' && set.contains(&cand[..idx]) {
+            return true;
+        }
+    }
+    false
+}
+
+fn tar_write_stdout(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> Result<(), i32> {
+    if let Err(errno) = sys.write_stdout(data) {
+        if errno == 32 {
+            return Err(0);
+        }
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": write error: ");
+        append_strerror(&mut msg, errno);
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
+        return Err(2);
+    }
+    if let Err(errno) = sys.flush_stdout() {
+        if errno == 32 {
+            return Err(0);
+        }
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": write error: ");
+        append_strerror(&mut msg, errno);
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
+        return Err(2);
+    }
+    Ok(())
+}
+
+fn tar_finish_stdout(sys: &mut dyn Sys, prog: &[u8], ok_code: i32) -> i32 {
+    if let Err(errno) = sys.flush_stdout() {
+        if errno == 32 {
+            return ok_code;
+        }
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": write error: ");
+        append_strerror(&mut msg, errno);
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
+        return 2;
+    }
+    ok_code
+}
+
+fn errno_text(errno: i32) -> Vec<u8> {
+    let mut out = Vec::new();
+    append_strerror(&mut out, errno);
+    out
+}
+
+fn format_prog_errno(prog: &[u8], subject: &[u8], action: &[u8], errno: i32) -> Vec<u8> {
+    let err = errno_text(errno);
+    let mut out = Vec::with_capacity(prog.len() + subject.len() + action.len() + err.len() + 10);
+    out.extend_from_slice(prog);
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(subject);
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(action);
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(&err);
+    out.push(b'\n');
+    out
 }
 
 fn write_octal(dst: &mut [u8], val: u64) {
@@ -218,18 +404,20 @@ fn write_num_field(dst: &mut [u8], val: i64) {
 }
 
 fn parse_octal(src: &[u8]) -> u64 {
-    if !src.is_empty() && (src[0] == 0x80 || src[0] == 0xff) {
+    if !src.is_empty() && (src[0] & 0x80) != 0 {
         return parse_num_i64(src) as u64;
     }
     let mut v = 0u64;
+    let mut seen_digit = false;
     for &b in src {
         if b == 0 || b == b' ' {
-            if v > 0 {
+            if seen_digit {
                 break;
             }
             continue;
         }
         if matches!(b, b'0'..=b'7') {
+            seen_digit = true;
             v = (v << 3) | u64::from(b - b'0');
         } else {
             break;
@@ -242,15 +430,41 @@ fn parse_num_i64(src: &[u8]) -> i64 {
     if src.is_empty() {
         return 0;
     }
-    if src[0] == 0x80 || src[0] == 0xff {
-        let neg = src[0] == 0xff;
-        let mut acc: u64 = if neg { u64::MAX } else { 0 };
+    if (src[0] & 0x80) != 0 {
+        let neg = (src[0] & 0x40) != 0;
+        let first_bits = src[0] & 0x3f;
+        let mut acc: u64 = if neg { u64::MAX ^ 0x3f } else { 0 };
+        acc |= u64::from(first_bits);
         for &b in &src[1..] {
             acc = (acc << 8) | u64::from(b);
         }
         return acc as i64;
     }
     parse_octal(src) as i64
+}
+
+fn verify_tar_header_checksum(hdr: &[u8; 512]) -> bool {
+    let stored = parse_octal(&hdr[148..156]);
+    let mut unsigned_sum = 0u32;
+    let mut signed_sum = 0i32;
+    for (idx, &b) in hdr.iter().enumerate() {
+        if (148..156).contains(&idx) {
+            unsigned_sum += u32::from(b' ');
+            signed_sum += i32::from(b' ');
+        } else {
+            unsigned_sum += u32::from(b);
+            signed_sum += i32::from(b as i8);
+        }
+    }
+    stored == u64::from(unsigned_sum) || stored == (signed_sum as i64 as u64)
+}
+
+fn ustar_pad_blocks_u64(sz: u64) -> u64 {
+    if sz == 0 {
+        0
+    } else {
+        sz.div_ceil(512) * 512
+    }
 }
 
 fn cstr(src: &[u8]) -> &[u8] {
@@ -271,6 +485,31 @@ fn join_path(dir: &[u8], child: &[u8]) -> Vec<u8> {
     }
     out.extend_from_slice(child);
     out
+}
+
+fn chain_ch_dir(cur: &Option<Vec<u8>>, next: &[u8]) -> Option<Vec<u8>> {
+    if next.starts_with(b"/") {
+        Some(next.to_vec())
+    } else if let Some(prev) = cur {
+        Some(join_path(prev, next))
+    } else {
+        Some(next.to_vec())
+    }
+}
+
+fn strip_leading_slashes(path: &[u8]) -> (Vec<u8>, bool) {
+    if !path.starts_with(b"/") {
+        return (path.to_vec(), false);
+    }
+    let mut idx = 0usize;
+    while idx < path.len() && path[idx] == b'/' {
+        idx += 1;
+    }
+    if idx >= path.len() {
+        (b".".to_vec(), true)
+    } else {
+        (path[idx..].to_vec(), true)
+    }
 }
 
 fn normalize_member_name(name: &[u8], strip_leading_slash: bool) -> Vec<u8> {
@@ -440,26 +679,17 @@ fn parse_transform_expr(expr: &[u8]) -> Result<Vec<TransformRule>, Vec<u8>> {
         let mut apply_reg = true;
         let mut apply_symlink = true;
         let mut apply_hardlink = true;
-        let mut saw_scope = false;
         while i < expr.len() && expr[i] != b';' {
             match expr[i] {
                 b'g' => global = true,
                 b'i' => icase = true,
                 b'x' => {}
-                b'r' | b'R' | b'h' | b'H' | b's' | b'S' => {
-                    if !saw_scope {
-                        saw_scope = true;
-                    }
-                    match expr[i] {
-                        b'r' => apply_reg = true,
-                        b'R' => apply_reg = false,
-                        b'h' => apply_hardlink = true,
-                        b'H' => apply_hardlink = false,
-                        b's' => apply_symlink = true,
-                        b'S' => apply_symlink = false,
-                        _ => {}
-                    }
-                }
+                b'r' => apply_reg = true,
+                b'R' => apply_reg = false,
+                b'h' => apply_hardlink = true,
+                b'H' => apply_hardlink = false,
+                b's' => apply_symlink = true,
+                b'S' => apply_symlink = false,
                 _ => return Err(b"Unknown flag in transform expression".to_vec()),
             }
             i += 1;
@@ -550,48 +780,65 @@ fn apply_transforms(rules: &[TransformRule], input: &[u8], kind: TransformTarget
     cur
 }
 
-fn match_pattern_opts(
+fn check_single_pat(
     pat: &[u8],
-    text: &[u8],
+    cand: &[u8],
     wildcards: bool,
-    anchored: bool,
     match_slash: bool,
     icase: bool,
 ) -> bool {
-    let _ = match_slash;
-    let clean_text = text.strip_suffix(b"/").unwrap_or(text);
-    let p_cmp: Vec<u8> = if icase {
-        pat.iter().map(|b| b.to_ascii_lowercase()).collect()
-    } else {
-        pat.to_vec()
-    };
-    let t_cmp: Vec<u8> = if icase {
-        clean_text.iter().map(|b| b.to_ascii_lowercase()).collect()
-    } else {
-        clean_text.to_vec()
-    };
-
-    let check_one = |cand: &[u8]| -> bool {
+    if !icase {
         if wildcards {
-            fnmatch_noflags(&p_cmp, cand)
+            fnmatch_opts(pat, cand, match_slash)
         } else {
-            cand == p_cmp.as_slice()
+            cand == pat
         }
-    };
+    } else {
+        let p_low: Vec<u8> = pat.iter().map(|b| b.to_ascii_lowercase()).collect();
+        let c_low: Vec<u8> = cand.iter().map(|b| b.to_ascii_lowercase()).collect();
+        if wildcards {
+            fnmatch_opts(&p_low, &c_low, match_slash)
+        } else {
+            c_low == p_low
+        }
+    }
+}
 
-    if check_one(&t_cmp) {
+fn check_leading_dir(
+    pat: &[u8],
+    cand: &[u8],
+    wildcards: bool,
+    match_slash: bool,
+    icase: bool,
+) -> bool {
+    if check_single_pat(pat, cand, wildcards, match_slash, icase) {
         return true;
     }
-    if !anchored {
-        // Match against any trailing path segment suffix (e.g. `dir/file` matches `file`)
-        for (idx, &b) in t_cmp.iter().enumerate() {
-            if b == b'/' && idx + 1 < t_cmp.len() && check_one(&t_cmp[idx + 1..]) {
-                return true;
-            }
+    for (idx, &b) in cand.iter().enumerate() {
+        if b == b'/' && check_single_pat(pat, &cand[..idx], wildcards, match_slash, icase) {
+            return true;
         }
-        // Also match if pat matches a parent directory component
-        for (idx, &b) in t_cmp.iter().enumerate() {
-            if b == b'/' && check_one(&t_cmp[..idx]) {
+    }
+    false
+}
+
+fn match_exclude_rule(r: &ExcludeRule, clean_text: &[u8]) -> bool {
+    let pat = r.pat.strip_suffix(b"/").unwrap_or(&r.pat);
+    if check_leading_dir(pat, clean_text, r.wildcards, r.match_slash, r.icase) {
+        return true;
+    }
+    if !r.anchored {
+        for (idx, &b) in clean_text.iter().enumerate() {
+            if b == b'/'
+                && idx + 1 < clean_text.len()
+                && check_leading_dir(
+                    pat,
+                    &clean_text[idx + 1..],
+                    r.wildcards,
+                    r.match_slash,
+                    r.icase,
+                )
+            {
                 return true;
             }
         }
@@ -599,11 +846,23 @@ fn match_pattern_opts(
     false
 }
 
-fn is_excluded(rules: &[ExcludeRule], path: &[u8]) -> bool {
-    let clean = path.strip_suffix(b"/").unwrap_or(path);
-    for r in rules {
-        if match_pattern_opts(&r.pat, clean, r.wildcards, r.anchored, r.match_slash, r.icase) {
-            return true;
+fn match_operand_pattern(op: &OperandItem, clean_entry: &[u8]) -> bool {
+    let pat = op.path.strip_suffix(b"/").unwrap_or(&op.path);
+    let matches_cand = |cand: &[u8]| -> bool {
+        if op.recursion {
+            check_leading_dir(pat, cand, op.wildcards, op.match_slash, op.icase)
+        } else {
+            check_single_pat(pat, cand, op.wildcards, op.match_slash, op.icase)
+        }
+    };
+    if matches_cand(clean_entry) {
+        return true;
+    }
+    if !op.anchored {
+        for (idx, &b) in clean_entry.iter().enumerate() {
+            if b == b'/' && idx + 1 < clean_entry.len() && matches_cand(&clean_entry[idx + 1..]) {
+                return true;
+            }
         }
     }
     false
@@ -612,6 +871,7 @@ fn is_excluded(rules: &[ExcludeRule], path: &[u8]) -> bool {
 fn check_dir_exclude_tags(
     sys: &dyn Sys,
     dir_path: &[u8],
+    disp_dir: &[u8],
     rules: &[ExcludeTagRule],
     prog: &[u8],
 ) -> Option<(ExcludeTagKind, Vec<u8>)> {
@@ -642,17 +902,10 @@ fn check_dir_exclude_tags(
             ExcludeTagKind::CachesAll | ExcludeTagKind::TagAll => "directory not dumped",
             _ => "contents not dumped",
         };
-        let disp = if dir_path.ends_with(b"/") {
-            dir_path.to_vec()
-        } else {
-            let mut v = dir_path.to_vec();
-            v.push(b'/');
-            v
-        };
         let msg = format!(
             "{}: {}: contains a cache directory tag {}; {}\n",
             String::from_utf8_lossy(prog),
-            String::from_utf8_lossy(&disp),
+            String::from_utf8_lossy(disp_dir),
             String::from_utf8_lossy(&r.filename),
             what
         );
@@ -676,8 +929,8 @@ fn parse_exclude_file(sys: &dyn Sys, path: &[u8]) -> Result<Vec<Vec<u8>>, ()> {
 struct PosState {
     ch_dir: Option<Vec<u8>>,
     recursion: bool,
-    wildcards: bool,
-    anchored: bool,
+    wildcards: Option<bool>,
+    anchored: Option<bool>,
     match_slash: bool,
     icase: bool,
 }
@@ -685,10 +938,23 @@ struct PosState {
 fn push_exclude_pat(opts: &mut TarOpts, pos: &PosState, pat: &[u8]) {
     opts.excludes.push(ExcludeRule {
         pat: pat.to_vec(),
-        wildcards: pos.wildcards,
-        anchored: pos.anchored,
+        wildcards: pos.wildcards.unwrap_or(true),
+        anchored: pos.anchored.unwrap_or(false),
         match_slash: pos.match_slash,
         icase: pos.icase,
+    });
+}
+
+fn push_operand(opts: &mut TarOpts, pos: &PosState, path: Vec<u8>) {
+    opts.operands.push(OperandItem {
+        path,
+        ch_dir: pos.ch_dir.clone(),
+        recursion: pos.recursion,
+        wildcards: pos.wildcards.unwrap_or(false),
+        anchored: pos.anchored.unwrap_or(true),
+        match_slash: pos.match_slash,
+        icase: pos.icase,
+        exclude_len: opts.excludes.len(),
     });
 }
 
@@ -696,14 +962,16 @@ fn read_files_from(
     sys: &mut dyn Sys,
     prog: &[u8],
     path: &[u8],
-    null_mode: bool,
+    mut null_mode: bool,
     verbatim: bool,
     pos: &mut PosState,
     opts: &mut TarOpts,
     active_stack: &mut Vec<Vec<u8>>,
     seen_files: &mut BTreeSet<Vec<u8>>,
     had_err: &mut bool,
+    saw_files_from: &mut bool,
 ) -> Result<(), i32> {
+    *saw_files_from = true;
     if path != b"-" && active_stack.iter().any(|p| p.as_slice() == path) {
         let prev = active_stack.last().map(|v| v.as_slice()).unwrap_or(b"");
         let msg = format!(
@@ -724,18 +992,24 @@ fn read_files_from(
     } else {
         match sys.read_file(path) {
             Ok(d) => d,
-            Err(_) => {
-                let msg = format!(
-                    "{}: {}: Cannot open: No such file or directory\n{}: Error is not recoverable: exiting now\n",
-                    String::from_utf8_lossy(prog),
-                    String::from_utf8_lossy(path),
-                    String::from_utf8_lossy(prog)
-                );
-                emit_stderr(sys, msg.as_bytes());
+            Err(errno) => {
+                emit_stderr(sys, &format_prog_errno(prog, path, b"Cannot open", errno));
+                let mut fatal = prog.to_vec();
+                fatal.extend_from_slice(b": Error is not recoverable: exiting now\n");
+                emit_stderr(sys, &fatal);
                 return Err(2);
             }
         }
     };
+    if !null_mode && data.contains(&0) {
+        let msg = format!(
+            "{}: {}: file name read contains nul character\n",
+            String::from_utf8_lossy(prog),
+            String::from_utf8_lossy(path)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        null_mode = true;
+    }
     if path != b"-" {
         active_stack.push(path.to_vec());
     }
@@ -761,27 +1035,18 @@ fn read_files_from(
                 pos.recursion = false;
                 continue;
             } else if let Some(d) = line.strip_prefix(b"-C ") {
-                pos.ch_dir = Some(d.trim_ascii().to_vec());
+                pos.ch_dir = chain_ch_dir(&pos.ch_dir, d.trim_ascii());
                 continue;
             } else if let Some(d) = line.strip_prefix(b"-C") {
                 if !d.is_empty() {
-                    pos.ch_dir = Some(d.trim_ascii().to_vec());
+                    pos.ch_dir = chain_ch_dir(&pos.ch_dir, d.trim_ascii());
                     continue;
                 }
             } else if let Some(d) = line.strip_prefix(b"--directory=") {
-                pos.ch_dir = Some(d.to_vec());
+                pos.ch_dir = chain_ch_dir(&pos.ch_dir, d);
                 continue;
             } else if let Some(f) = line.strip_prefix(b"--add-file=") {
-                opts.operands.push(OperandItem {
-                    path: f.to_vec(),
-                    ch_dir: pos.ch_dir.clone(),
-                    recursion: pos.recursion,
-                    wildcards: pos.wildcards,
-                    anchored: pos.anchored,
-                    match_slash: pos.match_slash,
-                    icase: pos.icase,
-                    exclude_len: opts.excludes.len(),
-                });
+                push_operand(opts, pos, f.to_vec());
                 continue;
             } else if let Some(sub) = line.strip_prefix(b"-T ") {
                 read_files_from(
@@ -795,6 +1060,7 @@ fn read_files_from(
                     active_stack,
                     seen_files,
                     had_err,
+                    saw_files_from,
                 )?;
                 continue;
             } else if let Some(sub) = line.strip_prefix(b"--files-from=") {
@@ -809,20 +1075,12 @@ fn read_files_from(
                     active_stack,
                     seen_files,
                     had_err,
+                    saw_files_from,
                 )?;
                 continue;
             }
         }
-        opts.operands.push(OperandItem {
-            path: line.to_vec(),
-            ch_dir: pos.ch_dir.clone(),
-            recursion: pos.recursion,
-            wildcards: pos.wildcards,
-            anchored: pos.anchored,
-            match_slash: pos.match_slash,
-            icase: pos.icase,
-            exclude_len: opts.excludes.len(),
-        });
+        push_operand(opts, pos, line.to_vec());
     }
     if path != b"-" {
         active_stack.pop();
@@ -863,7 +1121,90 @@ fn parse_format_name(name: &[u8]) -> Option<TarFormat> {
     }
 }
 
-fn parse_owner_map(sys: &dyn Sys, path: &[u8]) -> BTreeMap<u32, (u32, Vec<u8>)> {
+fn parse_u32_ascii(s: &[u8]) -> Option<u32> {
+    core::str::from_utf8(s).ok()?.parse::<u32>().ok()
+}
+
+fn strip_map_quotes(s: &[u8]) -> &[u8] {
+    let t = s.trim_ascii();
+    if t.len() >= 2 && ((t[0] == b'"' && t[t.len() - 1] == b'"') || (t[0] == b'\'' && t[t.len() - 1] == b'\'')) {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    }
+}
+
+fn parse_owner_spec(spec: &[u8], db: &[u8], is_group: bool) -> OwnerSpec {
+    let clean = strip_map_quotes(spec);
+    if let Some(colon) = clean.iter().position(|&b| b == b':') {
+        let name_part = &clean[..colon];
+        let id_part = &clean[colon + 1..];
+        let id = parse_u32_ascii(id_part).or_else(|| {
+            if !name_part.is_empty() {
+                if is_group {
+                    lookup_group_by_name(db, name_part)
+                } else {
+                    lookup_passwd_by_name(db, name_part).map(|r| r.uid)
+                }
+            } else {
+                None
+            }
+        });
+        let name = if name_part.is_empty() {
+            id.and_then(|v| {
+                if is_group {
+                    lookup_group_by_gid(db, v).map(|s| s.to_vec())
+                } else {
+                    lookup_uid_in_passwd(db, v).map(|s| s.to_vec())
+                }
+            })
+        } else {
+            Some(name_part.to_vec())
+        };
+        return OwnerSpec { id, name };
+    }
+    if let Some(rest) = clean.strip_prefix(b"+") {
+        let id = parse_u32_ascii(rest);
+        let name = id.and_then(|v| {
+            if is_group {
+                lookup_group_by_gid(db, v).map(|s| s.to_vec())
+            } else {
+                lookup_uid_in_passwd(db, v).map(|s| s.to_vec())
+            }
+        });
+        return OwnerSpec { id, name };
+    }
+    if is_group {
+        if let Some(gid) = lookup_group_by_name(db, clean) {
+            return OwnerSpec {
+                id: Some(gid),
+                name: Some(clean.to_vec()),
+            };
+        }
+    } else if let Some(rec) = lookup_passwd_by_name(db, clean) {
+        return OwnerSpec {
+            id: Some(rec.uid),
+            name: Some(clean.to_vec()),
+        };
+    }
+    if let Some(id) = parse_u32_ascii(clean) {
+        let name = if is_group {
+            lookup_group_by_gid(db, id).map(|s| s.to_vec())
+        } else {
+            lookup_uid_in_passwd(db, id).map(|s| s.to_vec())
+        };
+        return OwnerSpec {
+            id: Some(id),
+            name,
+        };
+    }
+    OwnerSpec {
+        id: None,
+        name: Some(clean.to_vec()),
+    }
+}
+
+fn parse_owner_map(sys: &dyn Sys, path: &[u8], db: &[u8], is_group: bool) -> BTreeMap<u32, OwnerSpec> {
     let mut map = BTreeMap::new();
     let Ok(data) = sys.read_file(path) else {
         return map;
@@ -873,48 +1214,84 @@ fn parse_owner_map(sys: &dyn Sys, path: &[u8]) -> BTreeMap<u32, (u32, Vec<u8>)> 
         if l.is_empty() || l.starts_with(b"#") {
             continue;
         }
-        let mut parts = l.split(|&b| b.is_ascii_whitespace()).filter(|s| !s.is_empty());
-        let Some(src) = parts.next() else { continue };
-        let Some(dst) = parts.next() else { continue };
-        let src_id = src.strip_prefix(b"+").unwrap_or(src);
-        let Ok(sid) = core::str::from_utf8(src_id).ok().and_then(|s| s.parse::<u32>().ok()).ok_or(()) else {
+        let Some(ws) = l.iter().position(|&b| b.is_ascii_whitespace()) else {
             continue;
         };
-        let (did, dname) = if let Some(rest) = dst.strip_prefix(b"+") {
-            let n = core::str::from_utf8(rest).ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(sid);
-            (n, Vec::new())
-        } else if let Some((n_part, id_part)) = dst.iter().position(|&b| b == b':').map(|p| (&dst[..p], &dst[p + 1..])) {
-            let n = core::str::from_utf8(id_part).ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(sid);
-            (n, n_part.to_vec())
-        } else if let Ok(n) = core::str::from_utf8(dst).unwrap_or("").parse::<u32>() {
-            (n, Vec::new())
+        let src_tok = &l[..ws];
+        let dst_rest = l[ws..].trim_ascii();
+        if dst_rest.is_empty() {
+            continue;
+        }
+        let sid = if let Some(num_s) = src_tok.strip_prefix(b"+") {
+            let Some(n) = parse_u32_ascii(num_s) else {
+                continue;
+            };
+            n
+        } else if is_group {
+            match lookup_group_by_name(db, src_tok).or_else(|| parse_u32_ascii(src_tok)) {
+                Some(n) => n,
+                None => continue,
+            }
         } else {
-            (sid, dst.to_vec())
+            match lookup_passwd_by_name(db, src_tok)
+                .map(|r| r.uid)
+                .or_else(|| parse_u32_ascii(src_tok))
+            {
+                Some(n) => n,
+                None => continue,
+            }
         };
-        map.insert(sid, (did, dname));
+        let spec = parse_owner_spec(dst_rest, db, is_group);
+        map.insert(sid, spec);
     }
     map
 }
 
+#[derive(Clone)]
+struct CollectedItem {
+    fs_path: Vec<u8>,
+    fs_remove_path: Vec<u8>,
+    orig_aname: Vec<u8>,
+    st: FileStat,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn collect_tree(
     sys: &mut dyn Sys,
     fs_root: &[u8],
+    fs_remove: &[u8],
     arch_prefix: &[u8],
     opts: &TarOpts,
-    exclude_len: usize,
+    excl_set: &ExcludeSet,
     pos_rec: bool,
     root_dev: Option<u64>,
     archive_abs: Option<&[u8]>,
     prog: &[u8],
-    out: &mut Vec<(Vec<u8>, Vec<u8>, FileStat)>,
-) -> Result<(), i32> {
-    if is_excluded(&opts.excludes[..exclude_len.min(opts.excludes.len())], arch_prefix) {
-        return Ok(());
+    delayed_err: &mut bool,
+    out: &mut Vec<CollectedItem>,
+) {
+    if excl_set.matches(arch_prefix) {
+        return;
     }
-    let st = sys.stat(fs_root, opts.dereference)?;
+    let st = match sys.stat(fs_root, opts.dereference) {
+        Ok(s) => s,
+        Err(errno) => {
+            let clean_disp = arch_prefix.strip_suffix(b"/").unwrap_or(arch_prefix);
+            let action = if opts.ignore_failed_read {
+                b"Warning: Cannot stat".as_slice()
+            } else {
+                b"Cannot stat".as_slice()
+            };
+            emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+            if !opts.ignore_failed_read {
+                *delayed_err = true;
+            }
+            return;
+        }
+    };
     if let Some(rd) = root_dev {
         if opts.one_file_system && st.dev != rd {
-            return Ok(());
+            return;
         }
     }
     if let Some(arch) = archive_abs {
@@ -927,10 +1304,34 @@ fn collect_tree(
                 String::from_utf8_lossy(fs_root)
             );
             emit_stderr(sys, msg.as_bytes());
-            return Ok(());
+            return;
         }
     }
     let is_dir = (st.mode & 0o170000) == 0o040000;
+    let is_reg = (st.mode & 0o170000) == 0o100000;
+
+    if is_reg {
+        // Verify readability early so `--ignore-failed-read` / `ignfail` behave like GNU tar.
+        match sys.open_file_read(fs_root) {
+            Ok(fd) => {
+                let _ = sys.close_fd(fd);
+            }
+            Err(errno) => {
+                let clean_disp = arch_prefix.strip_suffix(b"/").unwrap_or(arch_prefix);
+                let action = if opts.ignore_failed_read {
+                    b"Warning: Cannot open".as_slice()
+                } else {
+                    b"Cannot open".as_slice()
+                };
+                emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+                if !opts.ignore_failed_read {
+                    *delayed_err = true;
+                }
+                return;
+            }
+        }
+    }
+
     let mut aname = arch_prefix.to_vec();
     if is_dir && !aname.ends_with(b"/") {
         aname.push(b'/');
@@ -938,10 +1339,12 @@ fn collect_tree(
     let mut skip_children = false;
     let mut skip_tag_file: Option<Vec<u8>> = None;
     if is_dir {
-        if let Some((kind, warn_msg)) = check_dir_exclude_tags(sys, fs_root, &opts.exclude_tags, prog) {
+        if let Some((kind, warn_msg)) =
+            check_dir_exclude_tags(sys, fs_root, &aname, &opts.exclude_tags, prog)
+        {
             emit_stderr(sys, &warn_msg);
             match kind {
-                ExcludeTagKind::CachesAll | ExcludeTagKind::TagAll => return Ok(()),
+                ExcludeTagKind::CachesAll | ExcludeTagKind::TagAll => return,
                 ExcludeTagKind::CachesUnder | ExcludeTagKind::TagUnder => {
                     skip_children = true;
                 }
@@ -950,16 +1353,24 @@ fn collect_tree(
                     let fname = opts
                         .exclude_tags
                         .iter()
-                        .find(|r| r.kind == kind && sys.stat(&join_path(fs_root, &r.filename), false).is_ok())
+                        .find(|r| {
+                            r.kind == kind && sys.stat(&join_path(fs_root, &r.filename), false).is_ok()
+                        })
                         .map(|r| r.filename.clone());
                     skip_tag_file = fname;
                 }
             }
         }
     }
-    out.push((fs_root.to_vec(), aname.clone(), st));
+    out.push(CollectedItem {
+        fs_path: fs_root.to_vec(),
+        fs_remove_path: fs_remove.to_vec(),
+        orig_aname: aname.clone(),
+        st,
+    });
     if let Some(tag_name) = skip_tag_file {
         let child_fs = join_path(fs_root, &tag_name);
+        let child_rm = join_path(fs_remove, &tag_name);
         let child_arch = if arch_prefix.ends_with(b"/") {
             let mut v = arch_prefix.to_vec();
             v.extend_from_slice(&tag_name);
@@ -968,11 +1379,31 @@ fn collect_tree(
             join_path(arch_prefix, &tag_name)
         };
         if let Ok(tst) = sys.stat(&child_fs, opts.dereference) {
-            out.push((child_fs, child_arch, tst));
+            out.push(CollectedItem {
+                fs_path: child_fs,
+                fs_remove_path: child_rm,
+                orig_aname: child_arch,
+                st: tst,
+            });
         }
     }
     if is_dir && pos_rec && !skip_children {
-        let mut entries = sys.read_dir(fs_root)?;
+        let mut entries = match sys.read_dir(fs_root) {
+            Ok(e) => e,
+            Err(errno) => {
+                let clean_disp = arch_prefix.strip_suffix(b"/").unwrap_or(arch_prefix);
+                let action = if opts.ignore_failed_read {
+                    b"Warning: Cannot open".as_slice()
+                } else {
+                    b"Cannot open".as_slice()
+                };
+                emit_stderr(sys, &format_prog_errno(prog, clean_disp, action, errno));
+                if !opts.ignore_failed_read {
+                    *delayed_err = true;
+                }
+                return;
+            }
+        };
         if opts.sort_name {
             entries.sort_by(|a, b| a.0.cmp(&b.0));
         }
@@ -982,6 +1413,7 @@ fn collect_tree(
                 continue;
             }
             let child_fs = join_path(fs_root, &child);
+            let child_rm = join_path(fs_remove, &child);
             let child_arch = if arch_prefix.ends_with(b"/") {
                 let mut v = arch_prefix.to_vec();
                 v.extend_from_slice(&child);
@@ -992,28 +1424,31 @@ fn collect_tree(
             collect_tree(
                 sys,
                 &child_fs,
+                &child_rm,
                 &child_arch,
                 opts,
-                exclude_len,
+                excl_set,
                 pos_rec,
                 next_dev,
                 archive_abs,
                 prog,
+                delayed_err,
                 out,
-            )?;
+            );
         }
     }
-    Ok(())
 }
 
 fn format_mode_chars(mode: u32, typeflag: u8) -> [u8; 10] {
     let mut m = [b'-'; 10];
     m[0] = match typeflag {
+        b'V' => b'V',
+        b'M' => b'M',
         b'1' => b'h',
         b'2' => b'l',
         b'3' => b'c',
         b'4' => b'b',
-        b'5' => b'd',
+        b'5' | b'D' => b'd',
         b'6' => b'p',
         _ => b'-',
     };
@@ -1045,7 +1480,63 @@ fn format_mode_chars(mode: u32, typeflag: u8) -> [u8; 10] {
     m
 }
 
-fn build_ustar_header(
+fn push_pax_record(buf: &mut Vec<u8>, k: &[u8], v: &[u8]) {
+    let body_len = 1 + k.len() + 1 + v.len() + 1;
+    let mut digits = 1usize;
+    loop {
+        let total = digits + body_len;
+        let actual_digits = format!("{total}").len();
+        if actual_digits == digits {
+            buf.extend_from_slice(format!("{total} ").as_bytes());
+            buf.extend_from_slice(k);
+            buf.push(b'=');
+            buf.extend_from_slice(v);
+            buf.push(b'\n');
+            break;
+        }
+        digits = actual_digits;
+    }
+}
+
+fn encode_xattr_key(raw: &[u8]) -> Vec<u8> {
+    let mut out = b"SCHILY.xattr.".to_vec();
+    for &b in raw {
+        if b == b'%' {
+            out.extend_from_slice(b"%25");
+        } else if b == b'=' {
+            out.extend_from_slice(b"%3D");
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+fn decode_xattr_key(kw: &[u8]) -> Option<Vec<u8>> {
+    let rest = kw.strip_prefix(b"SCHILY.xattr.")?;
+    let mut out = Vec::with_capacity(rest.len());
+    let mut i = 0usize;
+    while i < rest.len() {
+        if rest[i] == b'%' && i + 2 < rest.len() {
+            if &rest[i + 1..i + 3] == b"3D" {
+                out.push(b'=');
+                i += 3;
+                continue;
+            }
+            if &rest[i + 1..i + 3] == b"25" {
+                out.push(b'%');
+                i += 3;
+                continue;
+            }
+        }
+        out.push(rest[i]);
+        i += 1;
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_ustar_header_with_pax(
     name: &[u8],
     linkname: &[u8],
     mode: u32,
@@ -1057,6 +1548,8 @@ fn build_ustar_header(
     uname: &[u8],
     gname: &[u8],
     format: TarFormat,
+    extra_pax: &[(Vec<u8>, Vec<u8>)],
+    pax_cfg: &PaxSettings,
 ) -> Result<Vec<u8>, Vec<u8>> {
     let mut out = Vec::new();
     let mut hdr = [0u8; 512];
@@ -1067,10 +1560,15 @@ fn build_ustar_header(
     match format {
         TarFormat::Ustar => {
             if name.len() > 100 {
-                // Find split point `/` such that prefix <= 155 and suffix <= 100
                 let mut split_at = None;
                 for (idx, &b) in name.iter().enumerate() {
-                    if b == b'/' && idx > 0 && idx <= 155 && name.len() - idx - 1 <= 100 {
+                    if b == b'/'
+                        && idx > 0
+                        && idx <= 155
+                        && name.len() - idx - 1 > 0
+                        && name.len() - idx - 1 <= 100
+                        && !name[idx + 1..].iter().all(|&c| c == b'/')
+                    {
                         split_at = Some(idx);
                     }
                 }
@@ -1086,15 +1584,17 @@ fn build_ustar_header(
             }
         }
         TarFormat::V7 => {
-            if name.len() > 100 || linkname.len() > 100 {
-                return Err(b"file name is too long; not dumped".to_vec());
+            let trimmed = name.strip_suffix(b"/").unwrap_or(name);
+            if trimmed.len() > 99 || linkname.len() > 99 {
+                return Err(b"file name is too long (max 99); not dumped".to_vec());
             }
         }
         TarFormat::Gnu | TarFormat::OldGnu => {
-            if name.len() > 100 {
+            let max_short = if format == TarFormat::OldGnu { 99 } else { 100 };
+            if name.len() > max_short {
                 let mut lpayload = name.to_vec();
                 lpayload.push(0);
-                let lhdr = build_ustar_header(
+                let lhdr = build_ustar_header_with_pax(
                     b"././@LongLink",
                     b"",
                     0,
@@ -1106,6 +1606,8 @@ fn build_ustar_header(
                     b"root",
                     b"root",
                     TarFormat::Gnu,
+                    &[],
+                    pax_cfg,
                 )?;
                 out.extend_from_slice(&lhdr);
                 out.extend_from_slice(&lpayload);
@@ -1113,12 +1615,12 @@ fn build_ustar_header(
                 if padded > lpayload.len() {
                     out.resize(out.len() + (padded - lpayload.len()), 0);
                 }
-                short_name = &name[..100];
+                short_name = &name[..max_short];
             }
             if linkname.len() > 100 {
                 let mut kpayload = linkname.to_vec();
                 kpayload.push(0);
-                let khdr = build_ustar_header(
+                let khdr = build_ustar_header_with_pax(
                     b"././@LongLink",
                     b"",
                     0,
@@ -1130,6 +1632,8 @@ fn build_ustar_header(
                     b"root",
                     b"root",
                     TarFormat::Gnu,
+                    &[],
+                    pax_cfg,
                 )?;
                 out.extend_from_slice(&khdr);
                 out.extend_from_slice(&kpayload);
@@ -1141,46 +1645,46 @@ fn build_ustar_header(
         }
         TarFormat::Pax => {
             let mut pax_recs = Vec::new();
-            let push_rec = |buf: &mut Vec<u8>, k: &[u8], v: &[u8]| {
-                let body_len = 1 + k.len() + 1 + v.len() + 1; // space + k + '=' + v + '\n'
-                let mut digits = 1usize;
-                loop {
-                    let total = digits + body_len;
-                    let actual_digits = format!("{total}").len();
-                    if actual_digits == digits {
-                        buf.extend_from_slice(format!("{total} ").as_bytes());
-                        buf.extend_from_slice(k);
-                        buf.push(b'=');
-                        buf.extend_from_slice(v);
-                        buf.push(b'\n');
-                        break;
-                    }
-                    digits = actual_digits;
-                }
-            };
-            if name.len() > 100 {
-                push_rec(&mut pax_recs, b"path", name);
+            let has_explicit_path = extra_pax.iter().any(|(k, _)| k == b"GNU.sparse.major");
+            if name.len() > 100 && !has_explicit_path && !pax_cfg.is_deleted(b"path") {
+                push_pax_record(&mut pax_recs, b"path", name);
                 short_name = &name[..100];
             }
-            if linkname.len() > 100 {
-                push_rec(&mut pax_recs, b"linkpath", linkname);
+            if linkname.len() > 100 && !pax_cfg.is_deleted(b"linkpath") {
+                push_pax_record(&mut pax_recs, b"linkpath", linkname);
             }
-            if size > 0o77777777777 {
-                push_rec(&mut pax_recs, b"size", format!("{size}").as_bytes());
+            if size > 0o77777777777 && !pax_cfg.is_deleted(b"size") {
+                push_pax_record(&mut pax_recs, b"size", format!("{size}").as_bytes());
+            }
+            if !(0..=0o7777777).contains(&uid) && !pax_cfg.is_deleted(b"uid") {
+                push_pax_record(&mut pax_recs, b"uid", format!("{uid}").as_bytes());
+            }
+            if !(0..=0o7777777).contains(&gid) && !pax_cfg.is_deleted(b"gid") {
+                push_pax_record(&mut pax_recs, b"gid", format!("{gid}").as_bytes());
+            }
+            if !(0..=0o77777777777).contains(&mtime) && !pax_cfg.is_deleted(b"mtime") {
+                push_pax_record(&mut pax_recs, b"mtime", format!("{mtime}").as_bytes());
+            }
+            for (k, v) in extra_pax {
+                if !pax_cfg.is_deleted(k) {
+                    push_pax_record(&mut pax_recs, k, v);
+                }
             }
             if !pax_recs.is_empty() {
-                let xhdr = build_ustar_header(
+                let xhdr = build_ustar_header_with_pax(
                     b"PaxHeader",
                     b"",
                     0o644,
                     0,
                     0,
                     pax_recs.len() as u64,
-                    mtime,
+                    mtime.max(0),
                     b'x',
                     b"",
                     b"",
                     TarFormat::Ustar,
+                    &[],
+                    pax_cfg,
                 )?;
                 out.extend_from_slice(&xhdr);
                 out.extend_from_slice(&pax_recs);
@@ -1192,7 +1696,11 @@ fn build_ustar_header(
         }
     }
 
-    let n_len = short_name.len().min(100);
+    let n_len = if format == TarFormat::OldGnu {
+        short_name.len().min(99)
+    } else {
+        short_name.len().min(100)
+    };
     hdr[..n_len].copy_from_slice(&short_name[..n_len]);
     if !short_prefix.is_empty() {
         let p_len = short_prefix.len().min(155);
@@ -1200,14 +1708,21 @@ fn build_ustar_header(
     }
 
     let stored_mode = match format {
-        TarFormat::OldGnu | TarFormat::Ustar | TarFormat::Pax => mode & 0o7777,
-        TarFormat::Gnu | TarFormat::V7 => mode & 0o7777,
+        TarFormat::OldGnu => mode,
+        _ => mode & 0o7777,
     };
     write_octal(&mut hdr[100..108], u64::from(stored_mode));
-    write_num_field(&mut hdr[108..116], i64::from(uid));
-    write_num_field(&mut hdr[116..124], i64::from(gid));
-    write_num_field(&mut hdr[124..136], size as i64);
-    write_num_field(&mut hdr[136..148], mtime);
+    if format == TarFormat::Pax {
+        write_octal(&mut hdr[108..116], u64::from(uid) & 0o7777777);
+        write_octal(&mut hdr[116..124], u64::from(gid) & 0o7777777);
+        write_octal(&mut hdr[124..136], size.min(0o77777777777));
+        write_octal(&mut hdr[136..148], mtime.clamp(0, 0o77777777777) as u64);
+    } else {
+        write_num_field(&mut hdr[108..116], i64::from(uid));
+        write_num_field(&mut hdr[116..124], i64::from(gid));
+        write_num_field(&mut hdr[124..136], size as i64);
+        write_num_field(&mut hdr[136..148], mtime);
+    }
 
     hdr[156] = typeflag;
     let l_len = linkname.len().min(100);
@@ -1239,69 +1754,173 @@ fn build_ustar_header(
     Ok(out)
 }
 
-fn detect_sparse_map(data: &[u8]) -> Vec<(u64, u64)> {
+fn push_sparse_extent(map: &mut Vec<(u64, u64)>, off: u64, len: u64) {
+    if len == 0 {
+        return;
+    }
+    if let Some(last) = map.last_mut() {
+        if last.0 + last.1 == off {
+            last.1 += len;
+            return;
+        }
+    }
+    map.push((off, len));
+}
+
+fn scan_sparse_file_seek(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    real_size: u64,
+    hole_detection: HoleDetection,
+) -> Result<(u64, Vec<(u64, u64)>), i32> {
+    let fd = sys.open_file_read(path)?;
     let mut map = Vec::new();
-    let mut off = 0usize;
-    while off < data.len() {
-        // Skip zero 512-byte blocks
-        while off < data.len() {
-            let end = (off + 512).min(data.len());
-            if data[off..end].iter().any(|&b| b != 0) {
-                break;
+    let res = match if hole_detection == HoleDetection::Raw {
+        Err(38)
+    } else {
+        sys.lseek_whence(fd, 0, 3 /* SEEK_DATA */)
+    } {
+        Ok(first_data) => {
+            let mut pos = (first_data as u64).min(real_size);
+            let mut scan_buf = vec![0u8; 64 * 1024];
+            let mut loop_res: Result<(), i32> = Ok(());
+            let mut first_iter = true;
+            while pos < real_size {
+                let hole_off = match sys.lseek_whence(fd, pos as i64, 4 /* SEEK_HOLE */) {
+                    Ok(h) => (h as u64).min(real_size),
+                    Err(_) => real_size,
+                };
+                if first_iter
+                    && hole_detection == HoleDetection::Default
+                    && pos == 0
+                    && hole_off == real_size
+                {
+                    let _ = sys.lseek_set(fd, 0);
+                    let mut offset = 0u64;
+                    let mut carry = Vec::new();
+                    loop {
+                        match sys.read_fd(fd, &mut scan_buf) {
+                            Ok(0) => {
+                                if !carry.is_empty() {
+                                    if carry.iter().any(|&b| b != 0) {
+                                        push_sparse_extent(&mut map, offset, carry.len() as u64);
+                                    }
+                                }
+                                break;
+                            }
+                            Ok(n) => {
+                                let mut slice_start = 0usize;
+                                if !carry.is_empty() {
+                                    let need = (512 - carry.len()).min(n);
+                                    carry.extend_from_slice(&scan_buf[..need]);
+                                    if carry.len() == 512 {
+                                        if carry.iter().any(|&b| b != 0) {
+                                            push_sparse_extent(&mut map, offset, 512);
+                                        }
+                                        offset += 512;
+                                        carry.clear();
+                                        slice_start = need;
+                                    } else {
+                                        continue;
+                                    }
+                                }
+                                let rest = &scan_buf[slice_start..n];
+                                let full = rest.len() / 512 * 512;
+                                for blk in rest[..full].chunks_exact(512) {
+                                    if blk.iter().any(|&b| b != 0) {
+                                        push_sparse_extent(&mut map, offset, 512);
+                                    }
+                                    offset += 512;
+                                }
+                                if full < rest.len() {
+                                    carry.extend_from_slice(&rest[full..]);
+                                }
+                            }
+                            Err(e) => {
+                                loop_res = Err(e);
+                                break;
+                            }
+                        }
+                    }
+                    break;
+                }
+                first_iter = false;
+                if hole_off > pos {
+                    push_sparse_extent(&mut map, pos, hole_off - pos);
+                }
+                match sys.lseek_whence(fd, hole_off as i64, 3 /* SEEK_DATA */) {
+                    Ok(nxt) if (nxt as u64) < real_size && (nxt as u64) > hole_off => {
+                        pos = nxt as u64;
+                    }
+                    Ok(nxt) if (nxt as u64) <= hole_off && (nxt as u64) > pos => {
+                        pos = hole_off.max(pos + 512);
+                    }
+                    _ => break,
+                }
             }
-            off += 512;
+            loop_res
         }
-        if off >= data.len() {
-            break;
-        }
-        let start = off;
-        while off < data.len() {
-            let end = (off + 512).min(data.len());
-            if data[off..end].iter().all(|&b| b == 0) {
-                break;
+        Err(6 /* ENXIO */) => Ok(()), // entire file is a hole
+        Err(_) => {
+            // SEEK_DATA unsupported or Raw mode: fallback to sequential 512B block scan
+            let mut scan_buf = vec![0u8; 64 * 1024];
+            let mut offset = 0u64;
+            let mut carry = Vec::new();
+            let mut loop_res = Ok(());
+            loop {
+                match sys.read_fd(fd, &mut scan_buf) {
+                    Ok(0) => {
+                        if !carry.is_empty() {
+                            if carry.iter().any(|&b| b != 0) {
+                                push_sparse_extent(&mut map, offset, carry.len() as u64);
+                            }
+                            offset += carry.len() as u64;
+                        }
+                        break;
+                    }
+                    Ok(n) => {
+                        let mut slice_start = 0usize;
+                        if !carry.is_empty() {
+                            let need = (512 - carry.len()).min(n);
+                            carry.extend_from_slice(&scan_buf[..need]);
+                            if carry.len() == 512 {
+                                if carry.iter().any(|&b| b != 0) {
+                                    push_sparse_extent(&mut map, offset, 512);
+                                }
+                                offset += 512;
+                                carry.clear();
+                                slice_start = need;
+                            } else {
+                                continue;
+                            }
+                        }
+                        let rest = &scan_buf[slice_start..n];
+                        let full = rest.len() / 512 * 512;
+                        for blk in rest[..full].chunks_exact(512) {
+                            if blk.iter().any(|&b| b != 0) {
+                                push_sparse_extent(&mut map, offset, 512);
+                            }
+                            offset += 512;
+                        }
+                        if full < rest.len() {
+                            carry.extend_from_slice(&rest[full..]);
+                        }
+                    }
+                    Err(e) => {
+                        loop_res = Err(e);
+                        break;
+                    }
+                }
             }
-            off = end;
+            let _ = sys.close_fd(fd);
+            return loop_res.map(|()| (offset, map));
         }
-        map.push((start as u64, (off - start) as u64));
-    }
-    if map.is_empty() && !data.is_empty() {
-        map.push((data.len() as u64, 0));
-    }
-    map
+    };
+    let _ = sys.close_fd(fd);
+    res.map(|()| (real_size, map))
 }
 
-fn build_gnu_sparse_member(
-    name: &[u8],
-    mode: u32,
-    uid: u32,
-    gid: u32,
-    mtime: i64,
-    uname: &[u8],
-    gname: &[u8],
-    data: &[u8],
-) -> Result<Vec<u8>, Vec<u8>> {
-    let map = detect_sparse_map(data);
-    let mut sparse_payload = Vec::new();
-    for &(off, len) in &map {
-        let s = off as usize;
-        let e = (s + len as usize).min(data.len());
-        sparse_payload.extend_from_slice(&data[s..e]);
-    }
-    build_gnu_sparse_member_from_map(
-        name,
-        mode,
-        uid,
-        gid,
-        mtime,
-        uname,
-        gname,
-        data.len() as u64,
-        &map,
-        &sparse_payload,
-    )
-}
-
-fn build_gnu_sparse_member_from_map(
+fn build_gnu_sparse_headers_only(
     name: &[u8],
     mode: u32,
     uid: u32,
@@ -1311,13 +1930,14 @@ fn build_gnu_sparse_member_from_map(
     gname: &[u8],
     real_size: u64,
     map: &[(u64, u64)],
-    sparse_payload: &[u8],
+    stored_payload_len: u64,
+    pax_cfg: &PaxSettings,
 ) -> Result<Vec<u8>, Vec<u8>> {
     let mut out = Vec::new();
     if name.len() > 100 {
         let mut lpayload = name.to_vec();
         lpayload.push(0);
-        let lhdr = build_ustar_header(
+        let lhdr = build_ustar_header_with_pax(
             b"././@LongLink",
             b"",
             0,
@@ -1329,6 +1949,8 @@ fn build_gnu_sparse_member_from_map(
             b"root",
             b"root",
             TarFormat::Gnu,
+            &[],
+            pax_cfg,
         )?;
         out.extend_from_slice(&lhdr);
         out.extend_from_slice(&lpayload);
@@ -1338,13 +1960,18 @@ fn build_gnu_sparse_member_from_map(
         }
     }
 
+    let mut effective_map: Vec<(u64, u64)> = map.to_vec();
+    if effective_map.is_empty() && real_size > 0 {
+        effective_map.push((real_size, 0));
+    }
+
     let mut hdr = [0u8; 512];
     let nlen = name.len().min(100);
     hdr[..nlen].copy_from_slice(&name[..nlen]);
     write_octal(&mut hdr[100..108], u64::from(mode & 0o7777));
     write_num_field(&mut hdr[108..116], i64::from(uid));
     write_num_field(&mut hdr[116..124], i64::from(gid));
-    write_num_field(&mut hdr[124..136], sparse_payload.len() as i64);
+    write_num_field(&mut hdr[124..136], stored_payload_len as i64);
     write_num_field(&mut hdr[136..148], mtime);
     hdr[156] = b'S';
     hdr[257..265].copy_from_slice(b"ustar  \0");
@@ -1353,12 +1980,12 @@ fn build_gnu_sparse_member_from_map(
     let gn_len = gname.len().min(31);
     hdr[297..297 + gn_len].copy_from_slice(&gname[..gn_len]);
 
-    for (idx, &(off, len)) in map.iter().take(4).enumerate() {
+    for (idx, &(off, len)) in effective_map.iter().take(4).enumerate() {
         let base = 386 + idx * 24;
         write_num_field(&mut hdr[base..base + 12], off as i64);
         write_num_field(&mut hdr[base + 12..base + 24], len as i64);
     }
-    let need_ext = map.len() > 4;
+    let need_ext = effective_map.len() > 4;
     hdr[482] = u8::from(need_ext);
     write_num_field(&mut hdr[483..495], real_size as i64);
 
@@ -1370,98 +1997,97 @@ fn build_gnu_sparse_member_from_map(
 
     if need_ext {
         let mut idx = 4usize;
-        while idx < map.len() {
+        while idx < effective_map.len() {
             let mut ehdr = [0u8; 512];
             for slot in 0..21 {
-                if idx + slot >= map.len() {
+                if idx + slot >= effective_map.len() {
                     break;
                 }
-                let (off, len) = map[idx + slot];
+                let (off, len) = effective_map[idx + slot];
                 let base = slot * 24;
                 write_num_field(&mut ehdr[base..base + 12], off as i64);
                 write_num_field(&mut ehdr[base + 12..base + 24], len as i64);
             }
             idx += 21;
-            ehdr[504] = u8::from(idx < map.len());
+            ehdr[504] = u8::from(idx < effective_map.len());
             out.extend_from_slice(&ehdr);
-        }
-    }
-
-    if !sparse_payload.is_empty() {
-        out.extend_from_slice(&sparse_payload);
-        let padded = ustar_pad_blocks(sparse_payload.len());
-        if padded > sparse_payload.len() {
-            out.resize(out.len() + (padded - sparse_payload.len()), 0);
         }
     }
     Ok(out)
 }
 
-fn stream_sparse_file_map(
-    sys: &mut dyn Sys,
-    path: &[u8],
-) -> Result<(u64, Vec<(u64, u64)>, Vec<u8>), i32> {
-    let fd = sys.open_file_read(path)?;
-    let mut buf = vec![0u8; 1024 * 1024 + 512];
-    let mut rem = 0usize;
-    let mut offset = 0u64;
-    let mut map: Vec<(u64, u64)> = Vec::new();
-    let mut payload = Vec::new();
-
-    let push_block = |blk_off: u64, blk: &[u8], map: &mut Vec<(u64, u64)>, payload: &mut Vec<u8>| {
-        if blk.iter().any(|&b| b != 0) {
-            if let Some(last) = map.last_mut() {
-                if last.0 + last.1 == blk_off {
-                    last.1 += blk.len() as u64;
-                } else {
-                    map.push((blk_off, blk.len() as u64));
-                }
-            } else {
-                map.push((blk_off, blk.len() as u64));
-            }
-            payload.extend_from_slice(blk);
-        }
+fn format_gnu_sparse_short_name(aname: &[u8], pid: i32) -> Vec<u8> {
+    let clean = aname.strip_suffix(b"/").unwrap_or(aname);
+    let (dir, base) = match clean.iter().rposition(|&b| b == b'/') {
+        Some(pos) => (&clean[..pos], &clean[pos + 1..]),
+        None => (b".".as_slice(), clean),
     };
-
-    let read_res: Result<(), i32> = loop {
-        match sys.read_fd(fd, &mut buf[rem..]) {
-            Ok(0) => {
-                if rem > 0 {
-                    push_block(offset, &buf[..rem], &mut map, &mut payload);
-                    offset += rem as u64;
-                }
-                break Ok(());
-            }
-            Ok(n) => {
-                let total = rem + n;
-                let full_blocks = total / 512;
-                let consumed = full_blocks * 512;
-                for blk in buf[..consumed].chunks_exact(512) {
-                    push_block(offset, blk, &mut map, &mut payload);
-                    offset += 512;
-                }
-                rem = total - consumed;
-                if rem > 0 {
-                    buf.copy_within(consumed..total, 0);
-                }
-            }
-            Err(e) => break Err(e),
-        }
-    };
-    let _ = sys.close_fd(fd);
-    read_res?;
-    if map.is_empty() && offset > 0 {
-        map.push((offset, 0));
+    let mut out = Vec::new();
+    out.extend_from_slice(dir);
+    out.extend_from_slice(format!("/GNUSparseFile.{pid}/").as_bytes());
+    out.extend_from_slice(base);
+    if out.len() > 100 {
+        out.truncate(100);
     }
-    Ok((offset, map, payload))
+    out
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_pax_sparse_v1_prefix(
+    aname: &[u8],
+    mode: u32,
+    uid: u32,
+    gid: u32,
+    mtime: i64,
+    uname: &[u8],
+    gname: &[u8],
+    real_size: u64,
+    map: &[(u64, u64)],
+    sparse_data_len: u64,
+    pid: i32,
+    mut extra_pax: Vec<(Vec<u8>, Vec<u8>)>,
+    pax_cfg: &PaxSettings,
+) -> Result<(Vec<u8>, Vec<u8>, u64), Vec<u8>> {
+    let mut map_bytes = format!("{}\n", map.len()).into_bytes();
+    for &(off, len) in map {
+        map_bytes.extend_from_slice(format!("{off}\n{len}\n").as_bytes());
+    }
+    let padded_map_len = ustar_pad_blocks(map_bytes.len());
+    map_bytes.resize(padded_map_len, 0);
+
+    let stored_size = (map_bytes.len() as u64) + sparse_data_len;
+    extra_pax.push((b"GNU.sparse.major".to_vec(), b"1".to_vec()));
+    extra_pax.push((b"GNU.sparse.minor".to_vec(), b"0".to_vec()));
+    extra_pax.push((b"GNU.sparse.name".to_vec(), aname.to_vec()));
+    extra_pax.push((b"GNU.sparse.realsize".to_vec(), format!("{real_size}").into_bytes()));
+
+    let short_name = format_gnu_sparse_short_name(aname, pid);
+    let hdr = build_ustar_header_with_pax(
+        &short_name,
+        b"",
+        mode,
+        uid,
+        gid,
+        stored_size,
+        mtime,
+        b'0',
+        uname,
+        gname,
+        TarFormat::Pax,
+        &extra_pax,
+        pax_cfg,
+    )?;
+    Ok((hdr, map_bytes, stored_size))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn emit_verbose_line(
     sys: &mut dyn Sys,
     opts: &TarOpts,
     prog: &[u8],
     to_stdout_archive: bool,
     idx_buf: &mut Vec<u8>,
+    ugswidth: &mut usize,
     name: &[u8],
     mode: u32,
     uid: u32,
@@ -1472,25 +2098,40 @@ fn emit_verbose_line(
     linkname: &[u8],
     uname: &[u8],
     gname: &[u8],
+    is_v7: bool,
 ) -> Result<(), i32> {
+    let loc = current_locale(sys);
     let mut line = Vec::new();
-    if opts.verbose >= 2 {
+    let long_fmt = if opts.op == TarOp::List {
+        opts.verbose >= 1
+    } else {
+        opts.verbose >= 2
+    };
+    let quoted_name = quote_with_style(name, opts.quoting_style, loc);
+    if long_fmt {
         let perms = format_mode_chars(mode, tf);
-        let owner = if opts.numeric_owner || uname.is_empty() {
-            let gs = if gname.is_empty() || opts.numeric_owner {
+        let owner = if opts.numeric_owner || is_v7 || uname.is_empty() {
+            let gs = if gname.is_empty() || opts.numeric_owner || is_v7 {
                 format!("{gid}")
             } else {
                 String::from_utf8_lossy(gname).into_owned()
             };
             format!("{uid}/{gs}")
         } else {
+            let gs = if gname.is_empty() {
+                format!("{gid}")
+            } else {
+                String::from_utf8_lossy(gname).into_owned()
+            };
             let us = String::from_utf8_lossy(uname);
-            let gs = String::from_utf8_lossy(gname);
             format!("{us}/{gs}")
         };
         let sz_str = format!("{size}");
-        let total_width = 19usize;
-        let pad = total_width.saturating_sub(owner.len() + sz_str.len()).max(1);
+        let needed = owner.len() + 1 + sz_str.len();
+        if needed > *ugswidth {
+            *ugswidth = needed;
+        }
+        let pad = (*ugswidth).saturating_sub(owner.len() + sz_str.len()).max(1);
         let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(mtime);
         line.extend_from_slice(&perms);
         line.push(b' ');
@@ -1504,17 +2145,19 @@ fn emit_verbose_line(
         } else {
             line.extend_from_slice(format!(" {y:04}-{m:02}-{d:02} {hh:02}:{mm:02} ").as_bytes());
         }
-        line.extend_from_slice(name);
-        if tf == b'2' {
+        line.extend_from_slice(&quoted_name);
+        if tf == b'V' {
+            line.extend_from_slice(b"--Volume Header--");
+        } else if tf == b'2' {
             line.extend_from_slice(b" -> ");
-            line.extend_from_slice(linkname);
+            line.extend_from_slice(&quote_with_style(linkname, opts.quoting_style, loc));
         } else if tf == b'1' {
             line.extend_from_slice(b" link to ");
-            line.extend_from_slice(linkname);
+            line.extend_from_slice(&quote_with_style(linkname, opts.quoting_style, loc));
         }
         line.push(b'\n');
     } else {
-        line.extend_from_slice(name);
+        line.extend_from_slice(&quoted_name);
         line.push(b'\n');
     }
     if opts.index_file.is_some() {
@@ -1522,7 +2165,7 @@ fn emit_verbose_line(
     } else if to_stdout_archive {
         emit_stderr(sys, &line);
     } else {
-        write_stdout_checked(sys, prog, &line, 2)?;
+        tar_write_stdout(sys, prog, &line)?;
     }
     Ok(())
 }
@@ -1544,33 +2187,262 @@ fn flush_index_file(sys: &mut dyn Sys, opts: &TarOpts, idx_buf: &[u8]) -> Result
     Ok(())
 }
 
-fn build_members_bytes(
+enum SinkDest {
+    Fd(i32),
+    Stdout,
+    Buffer(Vec<u8>),
+}
+
+struct ArchiveSink {
+    dest: SinkDest,
+    rec_buf: Vec<u8>,
+    flush_scratch: Vec<u8>,
+    rec_size: usize,
+    rec_offset: usize,
+    total_written_records: usize,
+    checkpoint: Option<usize>,
+    checkpoint_actions: Vec<CheckpointAction>,
+    prog: Vec<u8>,
+}
+
+impl ArchiveSink {
+    fn new(dest: SinkDest, opts: &TarOpts, prog: &[u8]) -> Self {
+        Self::new_at(dest, opts, prog, 0)
+    }
+
+    fn new_at(dest: SinkDest, opts: &TarOpts, prog: &[u8], existing_prefix_len: u64) -> Self {
+        let rec_size = opts.blocking_factor.max(1) * 512;
+        let rec_offset = (existing_prefix_len as usize) % rec_size;
+        Self {
+            dest,
+            rec_buf: Vec::with_capacity(rec_size),
+            flush_scratch: Vec::with_capacity(rec_size),
+            rec_size,
+            rec_offset,
+            total_written_records: 0,
+            checkpoint: opts.checkpoint,
+            checkpoint_actions: opts.checkpoint_actions.clone(),
+            prog: prog.to_vec(),
+        }
+    }
+
+    fn run_write_checkpoint(&self, sys: &mut dyn Sys) {
+        if let Some(interval) = self.checkpoint {
+            if interval > 0 && self.total_written_records % interval == 0 {
+                let cp = self.total_written_records;
+                if self.checkpoint_actions.is_empty() {
+                    let msg =
+                        format!("{}: Write checkpoint {cp}\n", String::from_utf8_lossy(&self.prog));
+                    emit_stderr(sys, msg.as_bytes());
+                } else {
+                    for act in &self.checkpoint_actions {
+                        match act {
+                            CheckpointAction::Echo => {
+                                let msg = format!(
+                                    "{}: Write checkpoint {cp}\n",
+                                    String::from_utf8_lossy(&self.prog)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                            }
+                            CheckpointAction::Dot => {
+                                let _ = sys.write_stdout(b".");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn flush_one_record(&mut self, sys: &mut dyn Sys, bytes: &[u8]) -> Result<(), i32> {
+        match &mut self.dest {
+            SinkDest::Fd(fd) => {
+                let mut off = 0usize;
+                while off < bytes.len() {
+                    let n = (bytes.len() - off).min(65536);
+                    sys.write_fd(*fd, &bytes[off..off + n]).map_err(|_| 2)?;
+                    off += n;
+                }
+            }
+            SinkDest::Stdout => {
+                tar_write_stdout(sys, &self.prog, bytes)?;
+            }
+            SinkDest::Buffer(buf) => {
+                buf.extend_from_slice(bytes);
+            }
+        }
+        self.rec_offset = (self.rec_offset + bytes.len()) % self.rec_size;
+        if self.rec_offset == 0 && !bytes.is_empty() {
+            self.total_written_records += 1;
+            self.run_write_checkpoint(sys);
+        }
+        Ok(())
+    }
+
+    fn write_bytes(&mut self, sys: &mut dyn Sys, mut data: &[u8]) -> Result<(), i32> {
+        while !data.is_empty() {
+            let need = self.rec_size - ((self.rec_offset + self.rec_buf.len()) % self.rec_size);
+            let take = need.min(data.len());
+            self.rec_buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if ((self.rec_offset + self.rec_buf.len()) % self.rec_size) == 0 {
+                self.flush_scratch.clear();
+                core::mem::swap(&mut self.flush_scratch, &mut self.rec_buf);
+                let bytes = core::mem::take(&mut self.flush_scratch);
+                let r = self.flush_one_record(sys, &bytes);
+                self.flush_scratch = bytes;
+                r?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_zeros(&mut self, sys: &mut dyn Sys, mut count: usize) -> Result<(), i32> {
+        let z = [0u8; 4096];
+        while count > 0 {
+            let n = count.min(z.len());
+            self.write_bytes(sys, &z[..n])?;
+            count -= n;
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, sys: &mut dyn Sys) -> Result<Option<Vec<u8>>, i32> {
+        self.write_zeros(sys, 1024)?;
+        let phase = (self.rec_offset + self.rec_buf.len()) % self.rec_size;
+        if phase != 0 || !self.rec_buf.is_empty() {
+            if phase != 0 {
+                let rem = self.rec_size - phase;
+                self.rec_buf.resize(self.rec_buf.len() + rem, 0);
+            }
+            let full = core::mem::take(&mut self.rec_buf);
+            self.flush_one_record(sys, &full)?;
+        }
+        match self.dest {
+            SinkDest::Fd(fd) => {
+                let _ = sys.close_fd(fd);
+                Ok(None)
+            }
+            SinkDest::Stdout => Ok(None),
+            SinkDest::Buffer(buf) => Ok(Some(buf)),
+        }
+    }
+}
+
+fn collect_member_pax_xattrs(
     sys: &mut dyn Sys,
     opts: &TarOpts,
-    collected: Vec<(Vec<u8>, Vec<u8>, FileStat)>,
+    fs_path: &[u8],
+    is_dir: bool,
+    is_sym: bool,
+    passwd: &[u8],
+    group_db: &[u8],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut recs = Vec::new();
+    if opts.selinux {
+        if let Ok(mut ctx) = sys.xattr_get(fs_path, b"security.selinux", opts.dereference) {
+            if ctx.ends_with(b"\0") {
+                ctx.pop();
+            }
+            if !ctx.is_empty() {
+                recs.push((b"RHT.security.selinux".to_vec(), ctx));
+            }
+        }
+    }
+    if opts.acls && !is_sym {
+        if let Ok(raw_acl) = sys.xattr_get(fs_path, b"system.posix_acl_access", true) {
+            if let Some(entries) = decode_posix_acl_xattr(&raw_acl) {
+                if !is_minimal_acl(&entries) {
+                    let txt = format_acl_any_text(
+                        &entries,
+                        None,
+                        b'\n',
+                        Some(b"\n"),
+                        0,
+                        passwd,
+                        group_db,
+                    );
+                    if !txt.is_empty() {
+                        recs.push((b"SCHILY.acl.access".to_vec(), txt));
+                    }
+                }
+            }
+        }
+        if is_dir {
+            if let Ok(raw_def) = sys.xattr_get(fs_path, b"system.posix_acl_default", true) {
+                if let Some(entries) = decode_posix_acl_xattr(&raw_def) {
+                    if !entries.is_empty() {
+                        let txt = format_acl_any_text(
+                            &entries,
+                            None,
+                            b'\n',
+                            Some(b"\n"),
+                            0,
+                            passwd,
+                            group_db,
+                        );
+                        if !txt.is_empty() {
+                            recs.push((b"SCHILY.acl.default".to_vec(), txt));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if opts.xattrs {
+        if let Ok(names) = sys.xattr_list(fs_path, opts.dereference) {
+            for attr in names {
+                if !opts.xattrs_include.is_empty()
+                    && !opts
+                        .xattrs_include
+                        .iter()
+                        .any(|m| fnmatch_noflags(m, &attr))
+                {
+                    continue;
+                }
+                if opts
+                    .xattrs_exclude
+                    .iter()
+                    .any(|m| fnmatch_noflags(m, &attr))
+                {
+                    continue;
+                }
+                if let Ok(val) = sys.xattr_get(fs_path, &attr, opts.dereference) {
+                    recs.push((encode_xattr_key(&attr), val));
+                }
+            }
+        }
+    }
+    recs
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_members_to_sink(
+    sys: &mut dyn Sys,
+    opts: &TarOpts,
+    collected: Vec<CollectedItem>,
+    sink: &mut ArchiveSink,
     to_stdout_archive: bool,
     idx_buf: &mut Vec<u8>,
+    ugswidth: &mut usize,
     prog: &[u8],
+    passwd: &[u8],
+    group_db: &[u8],
     created_paths: &mut Vec<Vec<u8>>,
-) -> Result<Vec<u8>, (i32, Vec<u8>)> {
-    let passwd = if opts.numeric_owner {
-        Vec::new()
-    } else {
-        sys.read_file(b"/etc/passwd").unwrap_or_default()
-    };
-    let group_db = if opts.numeric_owner {
-        Vec::new()
-    } else {
-        sys.read_file(b"/etc/group").unwrap_or_default()
-    };
+    delayed_err: &mut bool,
+    hardlinks: &mut BTreeMap<(u64, u64), (Vec<u8>, u64, u64)>,
+) -> Result<(), i32> {
+    let pax_cfg = PaxSettings::from_options(&opts.pax_options);
+    let pid = sys.getpid();
+    let mut chunk_buf = vec![0u8; 64 * 1024];
+    let mut failed_dir_prefixes: Vec<Vec<u8>> = Vec::new();
 
-    let mut hardlinks: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
-    let mut archive = Vec::new();
-
-    for (fs_path, orig_aname, st) in collected {
+    for item in collected {
+        let st = item.st;
         let fmt_kind = st.mode & 0o170000;
         let is_dir = fmt_kind == 0o040000;
         let is_sym = fmt_kind == 0o120000;
+        let is_reg = fmt_kind == 0o100000;
 
         let mut typeflag = if is_dir {
             b'5'
@@ -1580,209 +2452,374 @@ fn build_members_bytes(
             b'0'
         };
         let mut linkname = Vec::new();
-        let mut file_data = Vec::new();
-
         let t_kind = if is_sym {
             TransformTarget::Symlink
         } else {
             TransformTarget::Regular
         };
-        let mut aname = apply_transforms(&opts.transforms, &orig_aname, t_kind);
+        let mut aname = apply_transforms(&opts.transforms, &item.orig_aname, t_kind);
         if is_dir && !aname.ends_with(b"/") {
             aname.push(b'/');
         }
+        if failed_dir_prefixes
+            .iter()
+            .any(|pfx| aname.starts_with(pfx.as_slice()))
+        {
+            continue;
+        }
 
-        let streamed_sparse = if opts.sparse && !is_dir && !is_sym && st.size > 4 * 1024 * 1024 {
-            if st.nlink > 1 {
-                if let Some(first) = hardlinks.get(&(st.dev, st.ino)) {
-                    typeflag = b'1';
-                    linkname = apply_transforms(&opts.transforms, first, TransformTarget::Hardlink);
-                    None
-                } else {
-                    hardlinks.insert((st.dev, st.ino), orig_aname.clone());
-                    Some(stream_sparse_file_map(sys, &fs_path).unwrap_or((0, Vec::new(), Vec::new())))
-                }
+        let mut is_hardlink_dup = false;
+        if !is_dir {
+            if let Some((first_name, _, cnt)) = hardlinks.get_mut(&(st.dev, st.ino)) {
+                typeflag = b'1';
+                linkname = apply_transforms(&opts.transforms, first_name, TransformTarget::Hardlink);
+                *cnt += 1;
+                is_hardlink_dup = true;
             } else {
-                Some(stream_sparse_file_map(sys, &fs_path).unwrap_or((0, Vec::new(), Vec::new())))
+                hardlinks.insert(
+                    (st.dev, st.ino),
+                    (item.orig_aname.clone(), st.nlink, 1),
+                );
             }
-        } else {
-            if is_sym {
-                let raw_tgt = sys.readlink(&fs_path).unwrap_or_default();
-                linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
-            } else if !is_dir {
-                if st.nlink > 1 {
-                    if let Some(first) = hardlinks.get(&(st.dev, st.ino)) {
-                        typeflag = b'1';
-                        linkname = apply_transforms(&opts.transforms, first, TransformTarget::Hardlink);
-                    } else {
-                        hardlinks.insert((st.dev, st.ino), orig_aname.clone());
-                        file_data = sys.read_file(&fs_path).unwrap_or_default();
-                    }
-                } else {
-                    file_data = sys.read_file(&fs_path).unwrap_or_default();
-                }
-            }
-            None
-        };
+        }
+        if is_sym && !is_hardlink_dup {
+            let raw_tgt = sys.readlink(&item.fs_path).unwrap_or_default();
+            linkname = apply_transforms(&opts.transforms, &raw_tgt, TransformTarget::Symlink);
+        }
 
-        let uid = opts.owner.unwrap_or(st.uid);
-        let gid = opts.group.unwrap_or(st.gid);
+        // Resolve UID/GID/uname/gname with --owner/--group/--owner-map/--group-map
+        let mut eff_uid = st.uid;
+        let mut eff_uname: Option<Vec<u8>> = None;
+        if let Some(ref omap) = opts.owner_map {
+            if let Some(sp) = omap.get(&st.uid) {
+                eff_uid = sp.id.unwrap_or(eff_uid);
+                eff_uname = sp.name.clone();
+            } else if let Some(ref sp) = opts.owner {
+                eff_uid = sp.id.unwrap_or(eff_uid);
+                eff_uname = sp.name.clone();
+            }
+        } else if let Some(ref sp) = opts.owner {
+            eff_uid = sp.id.unwrap_or(eff_uid);
+            eff_uname = sp.name.clone();
+        }
+        let mut eff_gid = st.gid;
+        let mut eff_gname: Option<Vec<u8>> = None;
+        if let Some(ref gmap) = opts.group_map {
+            if let Some(sp) = gmap.get(&st.gid) {
+                eff_gid = sp.id.unwrap_or(eff_gid);
+                eff_gname = sp.name.clone();
+            } else if let Some(ref sp) = opts.group {
+                eff_gid = sp.id.unwrap_or(eff_gid);
+                eff_gname = sp.name.clone();
+            }
+        } else if let Some(ref sp) = opts.group {
+            eff_gid = sp.id.unwrap_or(eff_gid);
+            eff_gname = sp.name.clone();
+        }
         let uname = if opts.numeric_owner {
             Vec::new()
+        } else if let Some(n) = eff_uname {
+            n
         } else {
-            lookup_uid_in_passwd(&passwd, uid).map(|s| s.to_vec()).unwrap_or_default()
+            lookup_uid_in_passwd(passwd, eff_uid)
+                .map(|s| s.to_vec())
+                .unwrap_or_default()
         };
         let gname = if opts.numeric_owner {
             Vec::new()
+        } else if let Some(n) = eff_gname {
+            n
         } else {
-            lookup_group_by_gid(&group_db, gid).map(|s| s.to_vec()).unwrap_or_default()
+            lookup_group_by_gid(group_db, eff_gid)
+                .map(|s| s.to_vec())
+                .unwrap_or_default()
         };
-        let perm = if is_sym { 0o777 } else { st.mode & 0o7777 };
-        let mtime = opts.mtime.unwrap_or(st.mtime_sec);
 
-        if let Some((real_size, s_map, s_payload)) = streamed_sparse {
-            if typeflag == b'0' && real_size > 0 {
-                let member = build_gnu_sparse_member_from_map(
-                    &aname,
-                    perm,
-                    uid,
-                    gid,
-                    mtime,
-                    &uname,
-                    &gname,
-                    real_size,
-                    &s_map,
-                    &s_payload,
-                )
-                .map_err(|msg| (2, msg))?;
-                archive.extend_from_slice(&member);
-            } else {
-                let hdr_bytes = build_ustar_header(
-                    &aname,
-                    &linkname,
-                    perm,
-                    uid,
-                    gid,
-                    0,
-                    mtime,
-                    typeflag,
-                    &uname,
-                    &gname,
-                    opts.format,
-                )
-                .map_err(|msg| (2, msg))?;
-                archive.extend_from_slice(&hdr_bytes);
-            }
-        } else if opts.sparse && typeflag == b'0' && !file_data.is_empty() {
-            let member = build_gnu_sparse_member(
-                &aname,
-                perm,
-                uid,
-                gid,
-                mtime,
-                &uname,
-                &gname,
-                &file_data,
-            )
-            .map_err(|msg| (2, msg))?;
-            archive.extend_from_slice(&member);
+        let raw_perm = st.mode & 0o7777;
+        let adj_perm = if is_sym {
+            0o777
+        } else if let Some(ref mc) = opts.mode_changes {
+            mode_adjust(raw_perm, is_dir, 0, mc) & 0o7777
         } else {
-            let hdr_bytes = build_ustar_header(
+            raw_perm
+        };
+        let mtime = match opts.mtime {
+            Some(m) if opts.clamp_mtime => st.mtime_sec.min(m),
+            Some(m) => m,
+            None => st.mtime_sec,
+        };
+
+        let mut extra_pax = if opts.format == TarFormat::Pax && (opts.xattrs || opts.acls || opts.selinux) {
+            collect_member_pax_xattrs(sys, opts, &item.fs_path, is_dir, is_sym, passwd, group_db)
+        } else {
+            Vec::new()
+        };
+
+        let real_size: u64 = if is_reg && !is_hardlink_dup {
+            st.size.max(0) as u64
+        } else {
+            0
+        };
+
+        let mut disp_size = 0u64;
+        let mut emitted = false;
+
+        if opts.sparse && is_reg && !is_hardlink_dup {
+            let (scanned_real, s_map) =
+                match scan_sparse_file_seek(sys, &item.fs_path, real_size, opts.hole_detection) {
+                Ok(res) => res,
+                Err(errno) => {
+                    let clean_disp = item.orig_aname.strip_suffix(b"/").unwrap_or(&item.orig_aname);
+                    emit_stderr(sys, &format_prog_errno(prog, clean_disp, b"Cannot open", errno));
+                    *delayed_err = true;
+                    continue;
+                }
+            };
+            let sparse_data_len: u64 = s_map.iter().map(|p| p.1).sum();
+            disp_size = scanned_real;
+
+            let header_res = if opts.format == TarFormat::Pax && opts.sparse_version.0 >= 1 {
+                match build_pax_sparse_v1_prefix(
+                    &aname,
+                    adj_perm,
+                    eff_uid,
+                    eff_gid,
+                    mtime,
+                    &uname,
+                    &gname,
+                    scanned_real,
+                    &s_map,
+                    sparse_data_len,
+                    pid,
+                    core::mem::take(&mut extra_pax),
+                    &pax_cfg,
+                ) {
+                    Ok((hdr, map_bytes, stored_sz)) => Ok((hdr, Some(map_bytes), stored_sz)),
+                    Err(e) => Err(e),
+                }
+            } else if opts.format == TarFormat::Pax {
+                // PAX sparse v0.1
+                extra_pax.push((b"GNU.sparse.size".to_vec(), format!("{scanned_real}").into_bytes()));
+                extra_pax.push((
+                    b"GNU.sparse.numblocks".to_vec(),
+                    format!("{}", s_map.len()).into_bytes(),
+                ));
+                let mut mstr = Vec::new();
+                for (idx, &(o, l)) in s_map.iter().enumerate() {
+                    if idx > 0 {
+                        mstr.push(b',');
+                    }
+                    mstr.extend_from_slice(format!("{o},{l}").as_bytes());
+                }
+                extra_pax.push((b"GNU.sparse.map".to_vec(), mstr));
+                extra_pax.push((b"GNU.sparse.name".to_vec(), aname.clone()));
+                let short_name = format_gnu_sparse_short_name(&aname, pid);
+                build_ustar_header_with_pax(
+                    &short_name,
+                    b"",
+                    adj_perm,
+                    eff_uid,
+                    eff_gid,
+                    sparse_data_len,
+                    mtime,
+                    b'0',
+                    &uname,
+                    &gname,
+                    TarFormat::Pax,
+                    &extra_pax,
+                    &pax_cfg,
+                )
+                .map(|hdr| (hdr, None, sparse_data_len))
+            } else {
+                build_gnu_sparse_headers_only(
+                    &aname,
+                    adj_perm,
+                    eff_uid,
+                    eff_gid,
+                    mtime,
+                    &uname,
+                    &gname,
+                    scanned_real,
+                    &s_map,
+                    sparse_data_len,
+                    &pax_cfg,
+                )
+                .map(|hdr| (hdr, None, sparse_data_len))
+            };
+
+            match header_res {
+                Ok((hdr_bytes, map_bytes_opt, stored_sz)) => {
+                    sink.write_bytes(sys, &hdr_bytes)?;
+                    if let Some(ref map_bytes) = map_bytes_opt {
+                        sink.write_bytes(sys, map_bytes)?;
+                    }
+                    if sparse_data_len > 0 {
+                        let fd = match sys.open_file_read(&item.fs_path) {
+                            Ok(f) => f,
+                            Err(errno) => {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(prog, &item.orig_aname, b"Cannot open", errno),
+                                );
+                                *delayed_err = true;
+                                return Err(2);
+                            }
+                        };
+                        for &(sp_off, sp_len) in &s_map {
+                            if sp_len == 0 {
+                                continue;
+                            }
+                            let _ = sys.lseek_set(fd, sp_off as i64);
+                            let mut rem = sp_len;
+                            while rem > 0 {
+                                let to_read = (rem as usize).min(chunk_buf.len());
+                                match sys.read_fd(fd, &mut chunk_buf[..to_read]) {
+                                    Ok(0) => {
+                                        sink.write_zeros(sys, rem as usize)?;
+                                        rem = 0;
+                                    }
+                                    Ok(n) => {
+                                        sink.write_bytes(sys, &chunk_buf[..n])?;
+                                        rem -= n as u64;
+                                    }
+                                    Err(_) => {
+                                        let _ = sys.close_fd(fd);
+                                        return Err(2);
+                                    }
+                                }
+                            }
+                        }
+                        let _ = sys.close_fd(fd);
+                    }
+                    let padded = ustar_pad_blocks_u64(stored_sz);
+                    if padded > stored_sz {
+                        sink.write_zeros(sys, (padded - stored_sz) as usize)?;
+                    }
+                    emitted = true;
+                }
+                Err(msg) => {
+                    let full = format!(
+                        "{}: {}: {}\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(&item.orig_aname),
+                        String::from_utf8_lossy(&msg)
+                    );
+                    emit_stderr(sys, full.as_bytes());
+                    *delayed_err = true;
+                    if is_dir {
+                        failed_dir_prefixes.push(aname.clone());
+                    }
+                }
+            }
+        } else {
+            let hdr_res = build_ustar_header_with_pax(
                 &aname,
                 &linkname,
-                perm,
-                uid,
-                gid,
-                file_data.len() as u64,
+                adj_perm,
+                eff_uid,
+                eff_gid,
+                real_size,
                 mtime,
                 typeflag,
                 &uname,
                 &gname,
                 opts.format,
-            )
-            .map_err(|msg| (2, msg))?;
-            archive.extend_from_slice(&hdr_bytes);
-            if !file_data.is_empty() {
-                archive.extend_from_slice(&file_data);
-                let padded = ustar_pad_blocks(file_data.len());
-                if padded > file_data.len() {
-                    archive.resize(archive.len() + (padded - file_data.len()), 0);
-                }
-            }
-        }
-
-        created_paths.push(fs_path);
-
-        if opts.verbose > 0 {
-            let disp_name = if opts.show_transformed {
-                &aname
-            } else {
-                &orig_aname
-            };
-            if emit_verbose_line(
-                sys,
-                opts,
-                prog,
-                to_stdout_archive,
-                idx_buf,
-                disp_name,
-                perm,
-                uid,
-                gid,
-                file_data.len() as u64,
-                mtime,
-                typeflag,
-                &linkname,
-                &uname,
-                &gname,
-            )
-            .is_err()
-            {
-                return Err((2, b"write error".to_vec()));
-            }
-        }
-    }
-    Ok(archive)
-}
-
-fn finalize_archive_padding(archive: &mut Vec<u8>, blocking_factor: usize) {
-    archive.resize(archive.len() + 1024, 0);
-    let rec_size = blocking_factor.max(1) * 512;
-    let rec_rem = archive.len() % rec_size;
-    if rec_rem != 0 {
-        archive.resize(archive.len() + (rec_size - rec_rem), 0);
-    }
-}
-
-fn emit_checkpoints(sys: &mut dyn Sys, opts: &TarOpts, prog: &[u8], total_bytes: usize) {
-    let Some(interval) = opts.checkpoint else {
-        return;
-    };
-    if interval == 0 {
-        return;
-    }
-    let rec_size = opts.blocking_factor.max(1) * 512;
-    let records = total_bytes / rec_size;
-    let mut cp = interval;
-    while cp <= records {
-        if opts.checkpoint_actions.is_empty() {
-            let msg = format!("{}: Write checkpoint {cp}\n", String::from_utf8_lossy(prog));
-            emit_stderr(sys, msg.as_bytes());
-        } else {
-            for act in &opts.checkpoint_actions {
-                match act {
-                    CheckpointAction::Echo => {
-                        let msg = format!("{}: Write checkpoint {cp}\n", String::from_utf8_lossy(prog));
-                        emit_stderr(sys, msg.as_bytes());
+                &extra_pax,
+                &pax_cfg,
+            );
+            match hdr_res {
+                Ok(hdr_bytes) => {
+                    sink.write_bytes(sys, &hdr_bytes)?;
+                    disp_size = real_size;
+                    if real_size > 0 {
+                        let fd = match sys.open_file_read(&item.fs_path) {
+                            Ok(f) => f,
+                            Err(errno) => {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(prog, &item.orig_aname, b"Cannot open", errno),
+                                );
+                                *delayed_err = true;
+                                return Err(2);
+                            }
+                        };
+                        let mut rem = real_size;
+                        while rem > 0 {
+                            let to_read = (rem as usize).min(chunk_buf.len());
+                            match sys.read_fd(fd, &mut chunk_buf[..to_read]) {
+                                Ok(0) => {
+                                    sink.write_zeros(sys, rem as usize)?;
+                                    rem = 0;
+                                }
+                                Ok(n) => {
+                                    sink.write_bytes(sys, &chunk_buf[..n])?;
+                                    rem -= n as u64;
+                                }
+                                Err(_) => {
+                                    let _ = sys.close_fd(fd);
+                                    return Err(2);
+                                }
+                            }
+                        }
+                        let _ = sys.close_fd(fd);
+                        let padded = ustar_pad_blocks_u64(real_size);
+                        if padded > real_size {
+                            sink.write_zeros(sys, (padded - real_size) as usize)?;
+                        }
                     }
-                    CheckpointAction::Dot => {
-                        let _ = sys.write_stdout(b".");
+                    emitted = true;
+                }
+                Err(msg) => {
+                    let full = format!(
+                        "{}: {}: {}\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(&item.orig_aname),
+                        String::from_utf8_lossy(&msg)
+                    );
+                    emit_stderr(sys, full.as_bytes());
+                    *delayed_err = true;
+                    if is_dir {
+                        failed_dir_prefixes.push(aname.clone());
                     }
                 }
             }
         }
-        cp += interval;
+
+        if emitted {
+            created_paths.push(item.fs_remove_path);
+            if opts.verbose > 0 {
+                let disp_name = if opts.show_transformed {
+                    &aname
+                } else {
+                    &item.orig_aname
+                };
+                if emit_verbose_line(
+                    sys,
+                    opts,
+                    prog,
+                    to_stdout_archive,
+                    idx_buf,
+                    ugswidth,
+                    disp_name,
+                    adj_perm,
+                    eff_uid,
+                    eff_gid,
+                    disp_size,
+                    mtime,
+                    typeflag,
+                    &linkname,
+                    &uname,
+                    &gname,
+                    opts.format == TarFormat::V7,
+                )
+                .is_err()
+                {
+                    return Err(2);
+                }
+            }
+        }
     }
+    Ok(())
 }
 
 fn compress_bytes(
@@ -1830,11 +2867,37 @@ fn compress_bytes(
     }
 }
 
-fn maybe_decompress(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, raw: Vec<u8>) -> Result<Vec<u8>, i32> {
+fn effective_compress_kind(opts: &TarOpts) -> CompressKind {
+    if opts.compress == CompressKind::Auto {
+        opts.archive
+            .as_deref()
+            .and_then(parse_compress_kind)
+            .unwrap_or(CompressKind::None)
+    } else {
+        opts.compress
+    }
+}
+
+fn maybe_decompress(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    opts: &TarOpts,
+    raw: Vec<u8>,
+) -> Result<Vec<u8>, i32> {
     let run_ext_dec = |sys: &mut dyn Sys, cmd: &[u8], argv: &[&[u8]], input: &[u8]| -> Result<Vec<u8>, i32> {
-        match sys.fork_exec_stdio(cmd, argv, None, Some(input), true, false, None) {
+        match sys.fork_exec_stdio(cmd, argv, None, Some(input), true, true, None) {
             Ok((0, out, _)) => Ok(out),
-            _ => {
+            Ok((code, _, _)) => {
+                let c = if code > 0 { code } else { 2 };
+                let msg = format!(
+                    "{}: Child returned status {c}\n{}: Error is not recoverable: exiting now\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                Err(2)
+            }
+            Err(_) => {
                 let msg = format!(
                     "{}: Child returned status 2\n{}: Error is not recoverable: exiting now\n",
                     String::from_utf8_lossy(prog),
@@ -1850,6 +2913,46 @@ fn maybe_decompress(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, raw: Vec<u8>
         let cmd = opts.compress_prog.as_deref().unwrap_or(b"");
         return run_ext_dec(sys, cmd, &[cmd, b"-d"], &raw);
     }
+    match opts.compress {
+        CompressKind::Gzip => {
+            return crate::gzip_cmd::gzip_decompress_bytes(&raw).map_err(|_| {
+                let msg = format!(
+                    "{}: Child returned status 1\n{}: Error is not recoverable: exiting now\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                2
+            });
+        }
+        CompressKind::Bzip2 => return run_ext_dec(sys, b"bzip2", &[b"bzip2", b"-d"], &raw),
+        CompressKind::Xz => {
+            return crate::xz_cmd::xz_decompress_bytes(&raw).map_err(|_| {
+                let msg = format!(
+                    "{}: Child returned status 1\n{}: Error is not recoverable: exiting now\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                2
+            });
+        }
+        CompressKind::Lzip => return run_ext_dec(sys, b"lzip", &[b"lzip", b"-d"], &raw),
+        CompressKind::Lzop => return run_ext_dec(sys, b"lzop", &[b"lzop", b"-d"], &raw),
+        CompressKind::Zstd => {
+            return crate::zstd_cmd::zstd_decompress_bytes(&raw).map_err(|_| {
+                let msg = format!(
+                    "{}: Child returned status 1\n{}: Error is not recoverable: exiting now\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                2
+            });
+        }
+        CompressKind::None | CompressKind::Auto | CompressKind::Custom => {}
+    }
+
     if raw.starts_with(b"\x1f\x8b") {
         crate::gzip_cmd::gzip_decompress_bytes(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"BZh") {
@@ -1867,221 +2970,904 @@ fn maybe_decompress(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, raw: Vec<u8>
     }
 }
 
-fn parse_pax_records(data: &[u8], out: &mut BTreeMap<Vec<u8>, Vec<u8>>) {
+#[derive(Default)]
+struct PaxAccum {
+    kv: BTreeMap<Vec<u8>, Vec<u8>>,
+    v00_offsets: Vec<u64>,
+    v00_numbytes: Vec<u64>,
+    xattrs: Vec<(Vec<u8>, Vec<u8>)>,
+    acl_access: Option<Vec<u8>>,
+    acl_default: Option<Vec<u8>>,
+    selinux_ctx: Option<Vec<u8>>,
+    volume_label: Option<Vec<u8>>,
+}
+
+impl PaxAccum {
+    fn clear_per_file(&mut self) {
+        self.kv.clear();
+        self.v00_offsets.clear();
+        self.v00_numbytes.clear();
+        self.xattrs.clear();
+        self.acl_access = None;
+        self.acl_default = None;
+        self.selinux_ctx = None;
+    }
+
+    fn apply_record(&mut self, key: &[u8], val: &[u8]) {
+        if key == b"GNU.sparse.offset" {
+            if let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u64>().ok()) {
+                self.v00_offsets.push(n);
+            }
+        } else if key == b"GNU.sparse.numbytes" {
+            if let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u64>().ok()) {
+                self.v00_numbytes.push(n);
+            }
+        } else if let Some(attr) = decode_xattr_key(key) {
+            self.xattrs.push((attr, val.to_vec()));
+        } else if key == b"SCHILY.acl.access" {
+            self.acl_access = Some(val.to_vec());
+        } else if key == b"SCHILY.acl.default" {
+            self.acl_default = Some(val.to_vec());
+        } else if key == b"RHT.security.selinux" {
+            self.selinux_ctx = Some(val.to_vec());
+        } else if key == b"GNU.volume.label" {
+            self.volume_label = Some(val.to_vec());
+        } else {
+            self.kv.insert(key.to_vec(), val.to_vec());
+        }
+    }
+}
+
+fn parse_pax_records(data: &[u8], out: &mut PaxAccum) {
     let mut pos = 0usize;
     while pos < data.len() {
         let Some(sp) = data[pos..].iter().position(|&b| b == b' ') else {
             break;
         };
-        let Ok(len) = core::str::from_utf8(&data[pos..pos + sp]).ok().and_then(|s| s.parse::<usize>().ok()).ok_or(()) else {
+        let Ok(len) = core::str::from_utf8(&data[pos..pos + sp])
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .ok_or(())
+        else {
             break;
         };
         if len == 0 || pos + len > data.len() {
             break;
         }
-        let rec = &data[pos + sp + 1..pos + len];
-        let rec = rec.strip_suffix(b"\n").unwrap_or(rec);
+        let end = pos + len;
+        let rec_end = if end > pos + sp + 1 && data[end - 1] == b'\n' {
+            end - 1
+        } else {
+            end
+        };
+        let rec = &data[pos + sp + 1..rec_end];
         if let Some(eq) = rec.iter().position(|&b| b == b'=') {
-            out.insert(rec[..eq].to_vec(), rec[eq + 1..].to_vec());
+            out.apply_record(&rec[..eq], &rec[eq + 1..]);
         }
-        pos += len;
+        pos = end;
     }
 }
 
-fn read_archive_entries(data: &[u8]) -> (Vec<TarEntry>, usize) {
-    let mut off = 0usize;
-    let mut entries = Vec::new();
-    let mut long_name: Option<Vec<u8>> = None;
-    let mut long_link: Option<Vec<u8>> = None;
-    let mut global_pax: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
-    let mut next_pax: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
-    let mut eof_offset = data.len();
+enum SourceKind {
+    Buffer { data: Vec<u8>, pos: usize },
+    Fd { fd: i32, seekable: bool, eof: bool },
+    ChildPipe { fd: i32, pid: i32, eof: bool },
+    Stdin { eof: bool },
+}
 
-    while off + 512 <= data.len() {
-        let member_start = off;
-        let hdr = &data[off..off + 512];
-        off += 512;
-        if hdr.iter().all(|&b| b == 0) {
-            eof_offset = member_start;
-            break;
-        }
-        let typeflag = hdr[156];
-        let mut name = cstr(&hdr[0..100]).to_vec();
-        let pfx = cstr(&hdr[345..500]);
-        if !pfx.is_empty() && !matches!(typeflag, b'L' | b'K' | b'S' | b'x' | b'g') {
-            let mut full = pfx.to_vec();
-            full.push(b'/');
-            full.extend_from_slice(&name);
-            name = full;
-        }
-        let mode = parse_octal(&hdr[100..108]) as u32;
-        let mut uid = parse_num_i64(&hdr[108..116]) as u32;
-        let mut gid = parse_num_i64(&hdr[116..124]) as u32;
-        let mut size = parse_octal(&hdr[124..136]);
-        let mut mtime = parse_num_i64(&hdr[136..148]);
-        let mut linkname = cstr(&hdr[157..257]).to_vec();
-        let mut uname = cstr(&hdr[265..297]).to_vec();
-        let mut gname = cstr(&hdr[297..329]).to_vec();
+struct ArchiveSource {
+    kind: SourceKind,
+    pending: Vec<u8>,
+    pending_off: usize,
+    stream_pos: u64,
+    first_read_done: bool,
+    record_size: usize,
+    warn_record_size: bool,
+    read_full_records: bool,
+    prog: Vec<u8>,
+}
 
-        let mut sparse_map = Vec::new();
-        let mut real_size = size;
-
-        if typeflag == b'S' {
-            for idx in 0..4 {
-                let base = 386 + idx * 24;
-                let sp_off = parse_octal(&hdr[base..base + 12]);
-                let sp_len = parse_octal(&hdr[base + 12..base + 24]);
-                if sp_off > 0 || sp_len > 0 {
-                    sparse_map.push((sp_off, sp_len));
-                }
-            }
-            let mut is_ext = hdr[482] != 0;
-            real_size = parse_octal(&hdr[483..495]);
-            while is_ext && off + 512 <= data.len() {
-                let ehdr = &data[off..off + 512];
-                off += 512;
-                for slot in 0..21 {
-                    let base = slot * 24;
-                    let sp_off = parse_octal(&ehdr[base..base + 12]);
-                    let sp_len = parse_octal(&ehdr[base + 12..base + 24]);
-                    if sp_off > 0 || sp_len > 0 {
-                        sparse_map.push((sp_off, sp_len));
+impl ArchiveSource {
+    fn open(
+        sys: &mut dyn Sys,
+        prog: &[u8],
+        opts: &TarOpts,
+    ) -> Result<Self, i32> {
+        let rec_size = opts.blocking_factor.max(1) * 512;
+        match opts.archive.as_deref() {
+            None | Some(b"-") => {
+                let mut head = [0u8; 512];
+                let mut n = 0usize;
+                let mut eof = false;
+                while n < 512 {
+                    match sys.read_stdin(&mut head[n..]) {
+                        Ok(0) => {
+                            eof = true;
+                            break;
+                        }
+                        Ok(r) => n += r,
+                        Err(_) => return Err(2),
                     }
                 }
-                is_ext = ehdr[504] != 0;
+                let has_magic = head[..n].starts_with(b"\x1f\x8b")
+                    || head[..n].starts_with(b"BZh")
+                    || head[..n].starts_with(b"\xfd7zXZ\0")
+                    || head[..n].starts_with(b"LZIP")
+                    || head[..n].starts_with(b"\x89LZO\0")
+                    || head[..n].starts_with(b"\x28\xb5\x2f\xfd");
+                let need_decomp =
+                    has_magic || !matches!(opts.compress, CompressKind::None | CompressKind::Auto);
+                if need_decomp {
+                    let mut all = head[..n].to_vec();
+                    if !eof {
+                        all.extend_from_slice(&read_all_stdin(sys).map_err(|_| 2)?);
+                    }
+                    let dec = maybe_decompress(sys, prog, opts, all)?;
+                    return Ok(Self {
+                        kind: SourceKind::Buffer { data: dec, pos: 0 },
+                        pending: Vec::new(),
+                        pending_off: 0,
+                        stream_pos: 0,
+                        first_read_done: true,
+                        record_size: rec_size,
+                        warn_record_size: opts.warn_record_size,
+                        read_full_records: opts.read_full_records,
+                        prog: prog.to_vec(),
+                    });
+                }
+                Ok(Self {
+                    kind: SourceKind::Stdin { eof },
+                    pending: head[..n].to_vec(),
+                    pending_off: 0,
+                    stream_pos: 0,
+                    first_read_done: true,
+                    record_size: rec_size,
+                    warn_record_size: opts.warn_record_size,
+                    read_full_records: opts.read_full_records,
+                    prog: prog.to_vec(),
+                })
+            }
+            Some(path) => {
+                let fd = match sys.open_file_read(path) {
+                    Ok(f) => f,
+                    Err(errno) => {
+                        emit_stderr(sys, &format_prog_errno(prog, path, b"Cannot open", errno));
+                        let mut fatal = prog.to_vec();
+                        fatal.extend_from_slice(b": Error is not recoverable: exiting now\n");
+                        emit_stderr(sys, &fatal);
+                        return Err(2);
+                    }
+                };
+                let seekable = matches!(
+                    sys.stat(path, true),
+                    Ok(st) if (st.mode & 0o170000) == 0o100000
+                );
+                let mut head = [0u8; 512];
+                let n = match sys.read_fd(fd, &mut head) {
+                    Ok(r) => r,
+                    Err(_) => {
+                        let _ = sys.close_fd(fd);
+                        return Err(2);
+                    }
+                };
+                let det = if head[..n].starts_with(b"\x1f\x8b") {
+                    Some(CompressKind::Gzip)
+                } else if head[..n].starts_with(b"BZh") {
+                    Some(CompressKind::Bzip2)
+                } else if head[..n].starts_with(b"\xfd7zXZ\0") {
+                    Some(CompressKind::Xz)
+                } else if head[..n].starts_with(b"LZIP") {
+                    Some(CompressKind::Lzip)
+                } else if head[..n].starts_with(b"\x89LZO\0") {
+                    Some(CompressKind::Lzop)
+                } else if head[..n].starts_with(b"\x28\xb5\x2f\xfd") {
+                    Some(CompressKind::Zstd)
+                } else {
+                    None
+                };
+                let comp = if !matches!(opts.compress, CompressKind::None | CompressKind::Auto) {
+                    opts.compress
+                } else if opts.compress == CompressKind::Auto || opts.compress == CompressKind::None {
+                    det.unwrap_or(CompressKind::None)
+                } else {
+                    CompressKind::None
+                };
+
+                let ext_prog: Option<&'static [u8]> = match comp {
+                    CompressKind::Gzip => Some(b"gzip"),
+                    CompressKind::Bzip2 => Some(b"bzip2"),
+                    CompressKind::Lzip => Some(b"lzip"),
+                    CompressKind::Lzop => Some(b"lzop"),
+                    CompressKind::Xz => Some(b"xz"),
+                    CompressKind::Zstd => Some(b"zstd"),
+                    _ => None,
+                };
+                if comp != CompressKind::None {
+                    if let Some(cprog) = ext_prog {
+                        let _ = sys.lseek_set(fd, 0);
+                        match sys.spawn_sort_compressor(cprog, fd, true) {
+                            Ok((pipe_fd, pid)) => {
+                                let _ = sys.close_fd(fd);
+                                return Ok(Self {
+                                    kind: SourceKind::ChildPipe {
+                                        fd: pipe_fd,
+                                        pid,
+                                        eof: false,
+                                    },
+                                    pending: Vec::new(),
+                                    pending_off: 0,
+                                    stream_pos: 0,
+                                    first_read_done: false,
+                                    record_size: rec_size,
+                                    warn_record_size: opts.warn_record_size,
+                                    read_full_records: opts.read_full_records,
+                                    prog: prog.to_vec(),
+                                });
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                    let _ = sys.close_fd(fd);
+                    let raw = sys.read_file(path).map_err(|_| 2)?;
+                    let dec = maybe_decompress(sys, prog, opts, raw)?;
+                    return Ok(Self {
+                        kind: SourceKind::Buffer { data: dec, pos: 0 },
+                        pending: Vec::new(),
+                        pending_off: 0,
+                        stream_pos: 0,
+                        first_read_done: true,
+                        record_size: rec_size,
+                        warn_record_size: opts.warn_record_size,
+                        read_full_records: opts.read_full_records,
+                        prog: prog.to_vec(),
+                    });
+                }
+
+                Ok(Self {
+                    kind: SourceKind::Fd {
+                        fd,
+                        seekable,
+                        eof: n == 0,
+                    },
+                    pending: head[..n].to_vec(),
+                    pending_off: 0,
+                    stream_pos: 0,
+                    first_read_done: true,
+                    record_size: rec_size,
+                    warn_record_size: opts.warn_record_size,
+                    read_full_records: opts.read_full_records,
+                    prog: prog.to_vec(),
+                })
             }
         }
+    }
 
-        // Apply PAX overrides before reading payload (for `size`, etc.)
-        if typeflag != b'x' && typeflag != b'g' {
-            let merged_pax: BTreeMap<Vec<u8>, Vec<u8>> = if next_pax.is_empty() && global_pax.is_empty() {
-                BTreeMap::new()
-            } else {
-                let mut m = global_pax.clone();
-                m.extend(next_pax.iter().map(|(k, v)| (k.clone(), v.clone())));
-                m
-            };
-            if let Some(v) = merged_pax.get(b"path".as_slice()) {
-                name = v.clone();
+    fn refill(&mut self, sys: &mut dyn Sys) -> Result<usize, i32> {
+        let mut buf = vec![0u8; 64 * 1024];
+        let n = match &mut self.kind {
+            SourceKind::Buffer { data, pos } => {
+                if *pos >= data.len() {
+                    return Ok(0);
+                }
+                let avail = data.len() - *pos;
+                self.pending.clear();
+                self.pending_off = 0;
+                self.pending.extend_from_slice(&data[*pos..*pos + avail]);
+                *pos += avail;
+                return Ok(avail);
             }
-            if let Some(v) = merged_pax.get(b"linkpath".as_slice()) {
-                linkname = v.clone();
+            SourceKind::Fd { fd, eof, .. } => {
+                if *eof {
+                    return Ok(0);
+                }
+                let r = sys.read_fd(*fd, &mut buf).map_err(|_| 2)?;
+                if r == 0 {
+                    *eof = true;
+                }
+                r
             }
-            if let Some(v) = merged_pax.get(b"size".as_slice()) {
-                if let Some(sz) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u64>().ok()) {
-                    size = sz;
-                    real_size = sz;
+            SourceKind::ChildPipe { fd, eof, .. } => {
+                if *eof {
+                    return Ok(0);
+                }
+                if !self.first_read_done {
+                    self.first_read_done = true;
+                    let target = self.record_size.max(512);
+                    let mut rec = vec![0u8; target];
+                    let mut got = 0usize;
+                    while got < target {
+                        match sys.read_fd(*fd, &mut rec[got..]) {
+                            Ok(0) => {
+                                *eof = true;
+                                break;
+                            }
+                            Ok(nr) => got += nr,
+                            Err(_) => return Err(2),
+                        }
+                    }
+                    if *eof
+                        && got > 0
+                        && got < self.record_size
+                        && got % 512 == 0
+                        && self.warn_record_size
+                        && !self.read_full_records
+                    {
+                        let rsize = got / 512;
+                        let noun = if rsize == 1 { "block" } else { "blocks" };
+                        let msg = format!(
+                            "{}: Record size = {rsize} {noun}\n",
+                            String::from_utf8_lossy(&self.prog)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                    }
+                    if got > 0 {
+                        if self.pending_off > 0 && self.pending_off >= self.pending.len() {
+                            self.pending.clear();
+                            self.pending_off = 0;
+                        }
+                        self.pending.extend_from_slice(&rec[..got]);
+                    }
+                    return Ok(got);
+                }
+                let r = sys.read_fd(*fd, &mut buf).map_err(|_| 2)?;
+                if r == 0 {
+                    *eof = true;
+                }
+                r
+            }
+            SourceKind::Stdin { eof } => {
+                if *eof {
+                    return Ok(0);
+                }
+                let r = sys.read_stdin(&mut buf).map_err(|_| 2)?;
+                if r == 0 {
+                    *eof = true;
+                }
+                r
+            }
+        };
+        if n > 0 {
+            if self.pending_off > 0 && self.pending_off >= self.pending.len() {
+                self.pending.clear();
+                self.pending_off = 0;
+            }
+            self.pending.extend_from_slice(&buf[..n]);
+        }
+        Ok(n)
+    }
+
+    fn read_exact_or_eof(&mut self, sys: &mut dyn Sys, out: &mut [u8]) -> Result<usize, i32> {
+        let mut got = 0usize;
+        while got < out.len() {
+            if self.pending_off < self.pending.len() {
+                let take = (out.len() - got).min(self.pending.len() - self.pending_off);
+                out[got..got + take]
+                    .copy_from_slice(&self.pending[self.pending_off..self.pending_off + take]);
+                self.pending_off += take;
+                got += take;
+                continue;
+            }
+            let r = self.refill(sys)?;
+            if r == 0 {
+                break;
+            }
+        }
+        self.stream_pos += got as u64;
+        Ok(got)
+    }
+
+    fn skip_exact(&mut self, sys: &mut dyn Sys, mut count: u64) -> Result<(), i32> {
+        let avail = (self.pending.len() - self.pending_off) as u64;
+        if count <= avail {
+            self.pending_off += count as usize;
+            self.stream_pos += count;
+            return Ok(());
+        }
+        self.pending_off = self.pending.len();
+        self.stream_pos += avail;
+        count -= avail;
+        if count == 0 {
+            return Ok(());
+        }
+        if let SourceKind::Fd { fd, seekable: true, .. } = &mut self.kind {
+            if sys.lseek_whence(*fd, count as i64, 1 /* SEEK_CUR */).is_ok() {
+                self.stream_pos += count;
+                return Ok(());
+            }
+        } else if let SourceKind::Buffer { data, pos } = &mut self.kind {
+            let take = (data.len() - *pos).min(count as usize);
+            *pos += take;
+            self.stream_pos += take as u64;
+            return Ok(());
+        }
+        let mut scratch = vec![0u8; 64 * 1024];
+        while count > 0 {
+            let want = (count as usize).min(scratch.len());
+            let r = self.read_exact_or_eof(sys, &mut scratch[..want])?;
+            if r == 0 {
+                break;
+            }
+            count -= r as u64;
+        }
+        Ok(())
+    }
+
+    fn copy_exact_to_fd(&mut self, sys: &mut dyn Sys, dst_fd: i32, mut count: u64) -> Result<(), i32> {
+        let mut buf = vec![0u8; 64 * 1024];
+        while count > 0 {
+            let want = (count as usize).min(buf.len());
+            let r = self.read_exact_or_eof(sys, &mut buf[..want])?;
+            if r == 0 {
+                break;
+            }
+            sys.write_fd(dst_fd, &buf[..r]).map_err(|_| 2)?;
+            count -= r as u64;
+        }
+        Ok(())
+    }
+
+    fn copy_exact_to_stdout(&mut self, sys: &mut dyn Sys, prog: &[u8], mut count: u64) -> Result<(), i32> {
+        let mut buf = vec![0u8; 64 * 1024];
+        while count > 0 {
+            let want = (count as usize).min(buf.len());
+            let r = self.read_exact_or_eof(sys, &mut buf[..want])?;
+            if r == 0 {
+                break;
+            }
+            tar_write_stdout(sys, prog, &buf[..r])?;
+            count -= r as u64;
+        }
+        Ok(())
+    }
+
+    fn close(self, sys: &mut dyn Sys) -> Result<(), i32> {
+        match self.kind {
+            SourceKind::Fd { fd, .. } => {
+                let _ = sys.close_fd(fd);
+                Ok(())
+            }
+            SourceKind::ChildPipe { fd, pid, .. } => {
+                let _ = sys.close_fd(fd);
+                match sys.wait_filter_child(pid) {
+                    Ok((false, 0)) => Ok(()),
+                    Ok((true, _)) => Ok(()), // downstream closed pipe early (e.g. --occurrence)
+                    Ok((false, code)) => {
+                        let msg = format!(
+                            "{}: Child returned status {code}\n{}: Error is not recoverable: exiting now\n",
+                            String::from_utf8_lossy(&self.prog),
+                            String::from_utf8_lossy(&self.prog)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        Err(2)
+                    }
+                    Err(_) => Ok(()),
                 }
             }
-            if let Some(v) = merged_pax.get(b"mtime".as_slice()) {
+            SourceKind::Buffer { .. } | SourceKind::Stdin { .. } => Ok(()),
+        }
+    }
+}
+
+struct StreamedEntry {
+    name: Vec<u8>,
+    mode: u32,
+    uid: u32,
+    gid: u32,
+    size: u64,
+    stored_size: u64,
+    mtime: i64,
+    typeflag: u8,
+    linkname: Vec<u8>,
+    uname: Vec<u8>,
+    gname: Vec<u8>,
+    is_v7: bool,
+    sparse_map: Option<Vec<(u64, u64)>>,
+    sparse_consumed: u64,
+    xattrs: Vec<(Vec<u8>, Vec<u8>)>,
+    acl_access: Option<Vec<u8>>,
+    acl_default: Option<Vec<u8>>,
+    selinux_ctx: Option<Vec<u8>>,
+}
+
+struct ArchiveReaderState {
+    global_pax: PaxAccum,
+    next_pax: PaxAccum,
+    long_name: Option<Vec<u8>>,
+    long_link: Option<Vec<u8>>,
+    pending_raw_start: Option<u64>,
+    saw_first_hdr: bool,
+    eof_reached: bool,
+    synthetic_label: Option<Vec<u8>>,
+}
+
+impl ArchiveReaderState {
+    fn new() -> Self {
+        Self {
+            global_pax: PaxAccum::default(),
+            next_pax: PaxAccum::default(),
+            long_name: None,
+            long_link: None,
+            pending_raw_start: None,
+            saw_first_hdr: false,
+            eof_reached: false,
+            synthetic_label: None,
+        }
+    }
+
+    fn next_entry(
+        &mut self,
+        src: &mut ArchiveSource,
+        sys: &mut dyn Sys,
+        prog: &[u8],
+    ) -> Result<Option<(StreamedEntry, u64)>, i32> {
+        if let Some(lbl) = self.synthetic_label.take() {
+            return Ok(Some((
+                StreamedEntry {
+                    name: lbl,
+                    mode: 0,
+                    uid: 0,
+                    gid: 0,
+                    size: 0,
+                    stored_size: 0,
+                    mtime: 0,
+                    typeflag: b'V',
+                    linkname: Vec::new(),
+                    uname: Vec::new(),
+                    gname: Vec::new(),
+                    is_v7: false,
+                    sparse_map: None,
+                    sparse_consumed: 0,
+                    xattrs: Vec::new(),
+                    acl_access: None,
+                    acl_default: None,
+                    selinux_ctx: None,
+                },
+                0,
+            )));
+        }
+        if self.eof_reached {
+            return Ok(None);
+        }
+        let mut hdr = [0u8; 512];
+        loop {
+            let block_pos = src.stream_pos;
+            let got = src.read_exact_or_eof(sys, &mut hdr)?;
+            if got == 0 {
+                self.eof_reached = true;
+                return Ok(None);
+            }
+            if got < 512 {
+                if !self.saw_first_hdr {
+                    let msg = format!(
+                        "{}: This does not look like a tar archive\n{}: Exiting with failure status due to previous errors\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return Err(2);
+                }
+                self.eof_reached = true;
+                return Ok(None);
+            }
+            if hdr.iter().all(|&b| b == 0) {
+                self.eof_reached = true;
+                return Ok(None);
+            }
+            if !verify_tar_header_checksum(&hdr) {
+                if !self.saw_first_hdr {
+                    let msg = format!(
+                        "{}: This does not look like a tar archive\n{}: Exiting with failure status due to previous errors\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return Err(2);
+                }
+                self.eof_reached = true;
+                return Ok(None);
+            }
+            self.saw_first_hdr = true;
+            if self.pending_raw_start.is_none() {
+                self.pending_raw_start = Some(block_pos);
+            }
+
+            let typeflag = hdr[156];
+            let is_v7 = &hdr[257..262] != b"ustar";
+            let mut name = cstr(&hdr[0..100]).to_vec();
+            let pfx = if !is_v7 && &hdr[257..265] != b"ustar  \0" {
+                cstr(&hdr[345..500])
+            } else {
+                b""
+            };
+            if !pfx.is_empty() && !matches!(typeflag, b'L' | b'K' | b'S' | b'x' | b'g' | b'V') {
+                let mut full = pfx.to_vec();
+                full.push(b'/');
+                full.extend_from_slice(&name);
+                name = full;
+            }
+            let mode = parse_octal(&hdr[100..108]) as u32;
+            let mut uid = parse_num_i64(&hdr[108..116]) as u32;
+            let mut gid = parse_num_i64(&hdr[116..124]) as u32;
+            let mut size = parse_octal(&hdr[124..136]);
+            let mut mtime = parse_num_i64(&hdr[136..148]);
+            let mut linkname = cstr(&hdr[157..257]).to_vec();
+            let mut uname = if is_v7 {
+                Vec::new()
+            } else {
+                cstr(&hdr[265..297]).to_vec()
+            };
+            let mut gname = if is_v7 {
+                Vec::new()
+            } else {
+                cstr(&hdr[297..329]).to_vec()
+            };
+
+            let mut sparse_map: Option<Vec<(u64, u64)>> = None;
+            let mut real_size = size;
+            if typeflag == b'S' {
+                let mut map = Vec::new();
+                for idx in 0..4 {
+                    let base = 386 + idx * 24;
+                    let sp_off = parse_octal(&hdr[base..base + 12]);
+                    let sp_len = parse_octal(&hdr[base + 12..base + 24]);
+                    if sp_off > 0 || sp_len > 0 {
+                        map.push((sp_off, sp_len));
+                    }
+                }
+                let mut is_ext = hdr[482] != 0;
+                real_size = parse_octal(&hdr[483..495]);
+                let mut ehdr = [0u8; 512];
+                while is_ext {
+                    if src.read_exact_or_eof(sys, &mut ehdr)? < 512 {
+                        break;
+                    }
+                    for slot in 0..21 {
+                        let base = slot * 24;
+                        let sp_off = parse_octal(&ehdr[base..base + 12]);
+                        let sp_len = parse_octal(&ehdr[base + 12..base + 24]);
+                        if sp_off > 0 || sp_len > 0 {
+                            map.push((sp_off, sp_len));
+                        }
+                    }
+                    is_ext = ehdr[504] != 0;
+                }
+                sparse_map = Some(map);
+            }
+
+            if matches!(typeflag, b'L' | b'K' | b'x' | b'g') {
+                let padded = ustar_pad_blocks_u64(size);
+                let sz_usize = (size as usize).min(16 * 1024 * 1024);
+                let mut payload = vec![0u8; sz_usize];
+                if sz_usize > 0 {
+                    src.read_exact_or_eof(sys, &mut payload)?;
+                }
+                if padded > sz_usize as u64 {
+                    src.skip_exact(sys, padded - sz_usize as u64)?;
+                }
+                match typeflag {
+                    b'L' => self.long_name = Some(cstr(&payload).to_vec()),
+                    b'K' => self.long_link = Some(cstr(&payload).to_vec()),
+                    b'x' => parse_pax_records(&payload, &mut self.next_pax),
+                    b'g' => {
+                        let had_label = self.global_pax.volume_label.clone();
+                        parse_pax_records(&payload, &mut self.global_pax);
+                        if self.global_pax.volume_label != had_label {
+                            if let Some(ref lbl) = self.global_pax.volume_label {
+                                self.pending_raw_start = None;
+                                return Ok(Some((
+                                    StreamedEntry {
+                                        name: lbl.clone(),
+                                        mode: 0,
+                                        uid: 0,
+                                        gid: 0,
+                                        size: 0,
+                                        stored_size: 0,
+                                        mtime: 0,
+                                        typeflag: b'V',
+                                        linkname: Vec::new(),
+                                        uname: Vec::new(),
+                                        gname: Vec::new(),
+                                        is_v7: false,
+                                        sparse_map: None,
+                                        sparse_consumed: 0,
+                                        xattrs: Vec::new(),
+                                        acl_access: None,
+                                        acl_default: None,
+                                        selinux_ctx: None,
+                                    },
+                                    block_pos,
+                                )));
+                            }
+                        }
+                        self.pending_raw_start = None;
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+
+            // Apply PAX global + per-member overrides
+            let mut pax_sparse_major = None;
+            let mut merged_kv = self.global_pax.kv.clone();
+            merged_kv.extend(self.next_pax.kv.iter().map(|(k, v)| (k.clone(), v.clone())));
+
+            if let Some(v) = merged_kv.get(b"path".as_slice()) {
+                name = v.clone();
+            }
+            if let Some(v) = merged_kv.get(b"linkpath".as_slice()) {
+                linkname = v.clone();
+            }
+            if let Some(v) = merged_kv.get(b"size".as_slice()) {
+                if let Some(sz) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u64>().ok()) {
+                    size = sz;
+                    if sparse_map.is_none() {
+                        real_size = sz;
+                    }
+                }
+            }
+            if let Some(v) = merged_kv.get(b"mtime".as_slice()) {
                 let sec_s = v.split(|&b| b == b'.').next().unwrap_or(v);
                 if let Some(mt) = core::str::from_utf8(sec_s).ok().and_then(|s| s.parse::<i64>().ok()) {
                     mtime = mt;
                 }
             }
-            if let Some(v) = merged_pax.get(b"uid".as_slice()) {
+            if let Some(v) = merged_kv.get(b"uid".as_slice()) {
                 if let Some(u) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u32>().ok()) {
                     uid = u;
                 }
             }
-            if let Some(v) = merged_pax.get(b"gid".as_slice()) {
+            if let Some(v) = merged_kv.get(b"gid".as_slice()) {
                 if let Some(g) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u32>().ok()) {
                     gid = g;
                 }
             }
-            if let Some(v) = merged_pax.get(b"uname".as_slice()) {
+            if let Some(v) = merged_kv.get(b"uname".as_slice()) {
                 uname = v.clone();
             }
-            if let Some(v) = merged_pax.get(b"gname".as_slice()) {
+            if let Some(v) = merged_kv.get(b"gname".as_slice()) {
                 gname = v.clone();
             }
-            if let Some(v) = merged_pax.get(b"GNU.sparse.name".as_slice()) {
+            if let Some(v) = merged_kv.get(b"GNU.sparse.major".as_slice()) {
+                pax_sparse_major = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u32>().ok());
+            }
+            if let Some(v) = merged_kv.get(b"GNU.sparse.name".as_slice()) {
                 name = v.clone();
             }
-            if let Some(v) = merged_pax.get(b"GNU.sparse.realsize".as_slice()) {
+            if let Some(v) = merged_kv.get(b"GNU.sparse.realsize".as_slice()) {
                 if let Some(rs) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u64>().ok()) {
                     real_size = rs;
                 }
-            } else if let Some(v) = merged_pax.get(b"GNU.sparse.size".as_slice()) {
+            } else if let Some(v) = merged_kv.get(b"GNU.sparse.size".as_slice()) {
                 if let Some(rs) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u64>().ok()) {
                     real_size = rs;
                 }
             }
-            if let Some(v) = merged_pax.get(b"GNU.sparse.map".as_slice()) {
+            if let Some(v) = merged_kv.get(b"GNU.sparse.map".as_slice()) {
+                let mut m = Vec::new();
                 let nums: Vec<u64> = v
                     .split(|&b| b == b',')
                     .filter_map(|s| core::str::from_utf8(s).ok()?.parse::<u64>().ok())
                     .collect();
                 for pair in nums.chunks_exact(2) {
-                    sparse_map.push((pair[0], pair[1]));
+                    m.push((pair[0], pair[1]));
                 }
-            }
-        }
-
-        let padded = ustar_pad_blocks(size as usize);
-        let payload = if off + (size as usize) <= data.len() {
-            data[off..off + (size as usize)].to_vec()
-        } else {
-            Vec::new()
-        };
-        off = off.saturating_add(padded);
-        let raw_end = off.min(data.len());
-        let raw_blocks = data[member_start..raw_end].to_vec();
-
-        if typeflag == b'L' {
-            long_name = Some(cstr(&payload).to_vec());
-            continue;
-        }
-        if typeflag == b'K' {
-            long_link = Some(cstr(&payload).to_vec());
-            continue;
-        }
-        if typeflag == b'x' {
-            parse_pax_records(&payload, &mut next_pax);
-            continue;
-        }
-        if typeflag == b'g' {
-            parse_pax_records(&payload, &mut global_pax);
-            continue;
-        }
-
-        next_pax.clear();
-        let final_name = long_name.take().unwrap_or(name);
-        let final_link = long_link.take().unwrap_or(linkname);
-
-        let mut final_payload = payload;
-        if !sparse_map.is_empty() && typeflag == b'S' {
-            // Reconstruct sparse regular file data
-            let mut full = vec![0u8; real_size as usize];
-            let mut p_off = 0usize;
-            for &(sp_off, sp_len) in &sparse_map {
-                let dst_s = (sp_off as usize).min(full.len());
-                let dst_e = (dst_s + sp_len as usize).min(full.len());
-                let copy_n = (dst_e - dst_s).min(final_payload.len().saturating_sub(p_off));
-                if copy_n > 0 {
-                    full[dst_s..dst_s + copy_n].copy_from_slice(&final_payload[p_off..p_off + copy_n]);
-                    p_off += copy_n;
+                sparse_map = Some(m);
+            } else if !self.next_pax.v00_offsets.is_empty() {
+                let mut m = Vec::new();
+                for (o, l) in self
+                    .next_pax
+                    .v00_offsets
+                    .iter()
+                    .zip(self.next_pax.v00_numbytes.iter())
+                {
+                    m.push((*o, *l));
                 }
+                sparse_map = Some(m);
             }
-            final_payload = full;
-        }
 
-        entries.push(TarEntry {
-            name: final_name,
-            mode,
-            uid,
-            gid,
-            size: real_size,
-            mtime,
-            typeflag,
-            linkname: final_link,
-            uname,
-            gname,
-            payload: final_payload,
-            raw_blocks,
-        });
+            let mut xattrs = self.global_pax.xattrs.clone();
+            xattrs.extend(self.next_pax.xattrs.drain(..));
+            let acl_access = self
+                .next_pax
+                .acl_access
+                .take()
+                .or_else(|| self.global_pax.acl_access.clone());
+            let acl_default = self
+                .next_pax
+                .acl_default
+                .take()
+                .or_else(|| self.global_pax.acl_default.clone());
+            let selinux_ctx = self
+                .next_pax
+                .selinux_ctx
+                .take()
+                .or_else(|| self.global_pax.selinux_ctx.clone());
+            let pax_label = self.next_pax.volume_label.take();
+            self.next_pax.clear_per_file();
+
+            let mut sparse_consumed = 0u64;
+            if pax_sparse_major.unwrap_or(0) >= 1 && size >= 512 {
+                let mut map = Vec::new();
+                let mut toks = Vec::new();
+                let mut cur_tok = Vec::new();
+                let mut needed_toks: Option<usize> = None;
+                let mut map_blk = [0u8; 512];
+                while sparse_consumed + 512 <= size {
+                    if src.read_exact_or_eof(sys, &mut map_blk)? < 512 {
+                        break;
+                    }
+                    sparse_consumed += 512;
+                    for &b in &map_blk {
+                        if b == b'\n' {
+                            if let Ok(n) = core::str::from_utf8(&cur_tok)
+                                .map_err(|_| ())
+                                .and_then(|s| s.parse::<u64>().map_err(|_| ()))
+                            {
+                                if needed_toks.is_none() {
+                                    needed_toks = Some((n as usize) * 2);
+                                } else {
+                                    toks.push(n);
+                                }
+                            }
+                            cur_tok.clear();
+                        } else if b != 0 {
+                            cur_tok.push(b);
+                        }
+                    }
+                    if let Some(need) = needed_toks {
+                        if toks.len() >= need {
+                            break;
+                        }
+                    }
+                }
+                for pair in toks.chunks_exact(2) {
+                    map.push((pair[0], pair[1]));
+                }
+                sparse_map = Some(map);
+            }
+
+            let final_name = self.long_name.take().unwrap_or(name);
+            let final_link = self.long_link.take().unwrap_or(linkname);
+            let member_start = self.pending_raw_start.take().unwrap_or(block_pos);
+
+            // `'V'` volume header has no payload blocks in tar even if size field is non-zero (`volsize.at`)
+            let stored_sz = if typeflag == b'V' { 0 } else { size };
+
+            let entry = StreamedEntry {
+                name: final_name,
+                mode,
+                uid,
+                gid,
+                size: real_size,
+                stored_size: stored_sz,
+                mtime,
+                typeflag,
+                linkname: final_link,
+                uname,
+                gname,
+                is_v7,
+                sparse_map,
+                sparse_consumed,
+                xattrs,
+                acl_access,
+                acl_default,
+                selinux_ctx,
+            };
+            if let Some(lbl) = pax_label {
+                self.synthetic_label = Some(lbl);
+            }
+            return Ok(Some((entry, member_start)));
+        }
     }
-    (entries, eof_offset)
+
+    fn skip_entry_payload(&self, e: &StreamedEntry, src: &mut ArchiveSource, sys: &mut dyn Sys) -> Result<(), i32> {
+        let total_padded = ustar_pad_blocks_u64(e.stored_size);
+        let rem = total_padded.saturating_sub(e.sparse_consumed);
+        if rem > 0 {
+            src.skip_exact(sys, rem)?;
+        }
+        Ok(())
+    }
 }
 
 fn entry_matches_operands(entry_name: &[u8], operands: &[OperandItem]) -> Option<usize> {
@@ -2090,53 +3876,71 @@ fn entry_matches_operands(entry_name: &[u8], operands: &[OperandItem]) -> Option
     }
     let clean_entry = entry_name.strip_suffix(b"/").unwrap_or(entry_name);
     for (idx, op) in operands.iter().enumerate() {
-        let clean_op = op.path.strip_suffix(b"/").unwrap_or(&op.path);
-        if match_pattern_opts(
-            clean_op,
-            clean_entry,
-            op.wildcards,
-            op.anchored,
-            op.match_slash,
-            op.icase,
-        ) {
+        if match_operand_pattern(op, clean_entry) {
             return Some(idx);
-        }
-        // Directory prefix match: extracting `dir` extracts `dir/file`
-        if !clean_op.is_empty() && clean_entry.starts_with(clean_op) {
-            if clean_entry.get(clean_op.len()) == Some(&b'/') {
-                return Some(idx);
-            }
         }
     }
     None
 }
 
-fn make_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
-    let mut cur = Vec::new();
-    for (idx, part) in path.split(|&b| b == b'/').enumerate() {
-        if idx > 0 {
-            cur.push(b'/');
+fn make_parent_dirs(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    dest_root: &[u8],
+    rel_path: &[u8],
+    umask: u32,
+    failed_dirs: &mut BTreeSet<Vec<u8>>,
+) -> Result<(), i32> {
+    let mut cur_rel = Vec::new();
+    for (idx, part) in rel_path.split(|&b| b == b'/').enumerate() {
+        if part.is_empty() || part == b"." {
+            continue;
         }
-        cur.extend_from_slice(part);
-        if !cur.is_empty() && cur != b"." {
-            let _ = sys.mkdir(&cur, 0o755);
+        if idx > 0 && !cur_rel.is_empty() {
+            cur_rel.push(b'/');
+        }
+        cur_rel.extend_from_slice(part);
+        let cur_fs = if rel_path.starts_with(b"/") {
+            let mut abs = Vec::with_capacity(cur_rel.len() + 1);
+            abs.push(b'/');
+            abs.extend_from_slice(&cur_rel);
+            abs
+        } else {
+            join_path(dest_root, &cur_rel)
+        };
+        if let Ok(st) = sys.stat(&cur_fs, true) {
+            if (st.mode & 0o170000) == 0o040000 {
+                continue;
+            }
+        }
+        if let Err(errno) = sys.mkdir(&cur_fs, 0o777 & !umask) {
+            // Race or existing non-dir/symlink: check errno
+            if failed_dirs.insert(cur_rel.clone()) {
+                emit_stderr(sys, &format_prog_errno(prog, &cur_rel, b"Cannot mkdir", errno));
+            }
+            return Err(errno);
         }
     }
+    Ok(())
 }
 
-fn check_archive_label(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, entries: &[TarEntry]) -> Result<(), i32> {
-    let Some(ref expected) = opts.label else {
+fn check_label_match(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    expected: Option<&[u8]>,
+    found: Option<&[u8]>,
+) -> Result<(), i32> {
+    let Some(exp) = expected else {
         return Ok(());
     };
-    let found = entries.iter().find(|e| e.typeflag == b'V').map(|e| e.name.as_slice());
     match found {
-        Some(lbl) if lbl == expected.as_slice() => Ok(()),
+        Some(lbl) if fnmatch_noflags(exp, lbl) => Ok(()),
         Some(lbl) => {
             let msg = format!(
-                "{}: Volume `{}' does not match `{}'\n{}: Error is not recoverable: exiting now\n",
+                "{}: Volume '{}' does not match '{}'\n{}: Error is not recoverable: exiting now\n",
                 String::from_utf8_lossy(prog),
                 String::from_utf8_lossy(lbl),
-                String::from_utf8_lossy(expected),
+                String::from_utf8_lossy(exp),
                 String::from_utf8_lossy(prog)
             );
             emit_stderr(sys, msg.as_bytes());
@@ -2144,9 +3948,9 @@ fn check_archive_label(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, entries: 
         }
         None => {
             let msg = format!(
-                "{}: Archive not labeled to match `{}'\n{}: Error is not recoverable: exiting now\n",
+                "{}: Archive not labeled to match '{}'\n{}: Error is not recoverable: exiting now\n",
                 String::from_utf8_lossy(prog),
-                String::from_utf8_lossy(expected),
+                String::from_utf8_lossy(exp),
                 String::from_utf8_lossy(prog)
             );
             emit_stderr(sys, msg.as_bytes());
@@ -2155,40 +3959,397 @@ fn check_archive_label(sys: &mut dyn Sys, prog: &[u8], opts: &TarOpts, entries: 
     }
 }
 
-fn write_archive_output(
+fn restore_xattrs_entry(
     sys: &mut dyn Sys,
-    prog: &[u8],
     opts: &TarOpts,
-    bytes: &[u8],
-    to_stdout: bool,
-) -> Result<(), i32> {
-    if to_stdout {
-        if write_stdout_checked(sys, prog, bytes, 2).is_err() {
-            return Err(2);
+    target: &[u8],
+    typeflag: u8,
+    e: &StreamedEntry,
+    cap_only: bool,
+) {
+    let follow = typeflag != b'2';
+    if opts.selinux && !cap_only {
+        if let Some(ref ctx) = e.selinux_ctx {
+            let _ = sys.xattr_set(target, b"security.selinux", ctx, 0, follow);
         }
-    } else if let Some(ref out_file) = opts.archive {
-        let fd = sys.open_create_mode(out_file, 0o666, true, false).map_err(|_| {
-            let msg = format!(
-                "{}: {}: Cannot open: Permission denied\n{}: Error is not recoverable: exiting now\n",
-                String::from_utf8_lossy(prog),
-                String::from_utf8_lossy(out_file),
-                String::from_utf8_lossy(prog)
-            );
-            emit_stderr(sys, msg.as_bytes());
-            2
-        })?;
-        let mut off = 0usize;
-        while off < bytes.len() {
-            let n = (bytes.len() - off).min(65536);
-            if sys.write_fd(fd, &bytes[off..off + n]).is_err() {
-                let _ = sys.close_fd(fd);
-                return Err(2);
-            }
-            off += n;
-        }
-        let _ = sys.close_fd(fd);
     }
-    Ok(())
+    if opts.xattrs {
+        for (name, val) in &e.xattrs {
+            let is_cap = name == b"security.capability";
+            if is_cap != cap_only {
+                continue;
+            }
+            let incl = if opts.xattrs_include.is_empty() {
+                name.starts_with(b"user.")
+            } else {
+                opts.xattrs_include
+                    .iter()
+                    .any(|m| fnmatch_noflags(m, name))
+            };
+            if !incl {
+                continue;
+            }
+            if opts.xattrs_exclude.iter().any(|m| fnmatch_noflags(m, name)) {
+                continue;
+            }
+            let _ = sys.xattr_set(target, name, val, 0, follow);
+        }
+    }
+}
+
+fn restore_acls_entry(
+    sys: &mut dyn Sys,
+    opts: &TarOpts,
+    target: &[u8],
+    typeflag: u8,
+    create_mode: u32,
+    e: &StreamedEntry,
+    passwd: &[u8],
+    group_db: &[u8],
+) {
+    if !opts.acls || typeflag == b'2' {
+        return;
+    }
+    if let Some(ref txt) = e.acl_access {
+        if let Ok(entries) = parse_acl_from_text(txt, passwd, group_db) {
+            let bin = encode_posix_acl_xattr(&entries);
+            let _ = sys.xattr_set(target, b"system.posix_acl_access", &bin, 0, true);
+            let eff_mode = mode_with_acl(create_mode, &entries);
+            let _ = sys.chmod_path(target, eff_mode & 0o7777);
+        }
+    } else {
+        let _ = sys.xattr_remove(target, b"system.posix_acl_access", true);
+        let _ = sys.chmod_path(target, create_mode & 0o7777);
+    }
+    if typeflag == b'5' {
+        if let Some(ref dtxt) = e.acl_default {
+            if let Ok(entries) = parse_acl_from_text(dtxt, passwd, group_db) {
+                let bin = encode_posix_acl_xattr(&entries);
+                let _ = sys.xattr_set(target, b"system.posix_acl_default", &bin, 0, true);
+            }
+        } else {
+            let _ = sys.xattr_remove(target, b"system.posix_acl_default", true);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum OptKind {
+    Create,
+    List,
+    Extract,
+    Append,
+    Update,
+    Diff,
+    Catenate,
+    Delete,
+    TestLabel,
+    Help,
+    Usage,
+    Version,
+    Verbose,
+    NumericOwner,
+    Gzip,
+    Bzip2,
+    Xz,
+    Lzip,
+    Lzop,
+    Zstd,
+    AutoCompress,
+    NoAutoCompress,
+    ToStdout,
+    KeepOldFiles,
+    SkipOldFiles,
+    Overwrite,
+    OverwriteDir,
+    NoOverwriteDir,
+    KeepDirSymlink,
+    SamePerms,
+    NoSamePerms,
+    Preserve,
+    SameOwner,
+    NoSameOwner,
+    SameOrder,
+    Touch,
+    ClampMtime,
+    Utc,
+    AbsoluteNames,
+    Dereference,
+    OneFileSystem,
+    Sparse,
+    RemoveFiles,
+    Verify,
+    IgnoreFailedRead,
+    CheckLinks,
+    DelayDirRestore,
+    NoDelayDirRestore,
+    FullTime,
+    ShowTransformed,
+    Posix,
+    ReadFullRecords,
+    MultiVolume,
+    BlockNumber,
+    IgnoreZeros,
+    Null,
+    VerbatimFilesFrom,
+    NoVerbatimFilesFrom,
+    Recursion,
+    NoRecursion,
+    Wildcards,
+    NoWildcards,
+    Anchored,
+    NoAnchored,
+    WildcardsMatchSlash,
+    NoWildcardsMatchSlash,
+    IgnoreCase,
+    NoIgnoreCase,
+    ExcludeCaches,
+    ExcludeCachesUnder,
+    ExcludeCachesAll,
+    ExcludeBackups,
+    ExcludeVcs,
+    ExcludeVcsIgnores,
+    Xattrs,
+    NoXattrs,
+    Acls,
+    NoAcls,
+    Selinux,
+    NoSelinux,
+    // Value-taking options
+    OneTopLevel,
+    Checkpoint,
+    CheckpointAction,
+    Occurrence,
+    Backup,
+    Format,
+    Sort,
+    Owner,
+    Group,
+    OwnerMap,
+    GroupMap,
+    Mode,
+    Mtime,
+    File,
+    Directory,
+    Exclude,
+    ExcludeFrom,
+    ExcludeTag,
+    ExcludeTagUnder,
+    ExcludeTagAll,
+    AddFile,
+    FilesFrom,
+    Transform,
+    StripComponents,
+    BlockingFactor,
+    Label,
+    IndexFile,
+    ListedInc,
+    UseCompressProgram,
+    PaxOption,
+    Suffix,
+    QuotingStyleOpt,
+    SparseVersion,
+    HoleDetection,
+    TapeLength,
+    Warning,
+    XattrsInclude,
+    XattrsExclude,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArgReq {
+    None,
+    Required,
+    Optional,
+}
+
+struct LongOptDef {
+    name: &'static [u8],
+    kind: OptKind,
+    req: ArgReq,
+}
+
+const LONG_OPTS: &[LongOptDef] = &[
+    LongOptDef { name: b"create", kind: OptKind::Create, req: ArgReq::None },
+    LongOptDef { name: b"list", kind: OptKind::List, req: ArgReq::None },
+    LongOptDef { name: b"extract", kind: OptKind::Extract, req: ArgReq::None },
+    LongOptDef { name: b"get", kind: OptKind::Extract, req: ArgReq::None },
+    LongOptDef { name: b"append", kind: OptKind::Append, req: ArgReq::None },
+    LongOptDef { name: b"update", kind: OptKind::Update, req: ArgReq::None },
+    LongOptDef { name: b"diff", kind: OptKind::Diff, req: ArgReq::None },
+    LongOptDef { name: b"compare", kind: OptKind::Diff, req: ArgReq::None },
+    LongOptDef { name: b"catenate", kind: OptKind::Catenate, req: ArgReq::None },
+    LongOptDef { name: b"concatenate", kind: OptKind::Catenate, req: ArgReq::None },
+    LongOptDef { name: b"delete", kind: OptKind::Delete, req: ArgReq::None },
+    LongOptDef { name: b"test-label", kind: OptKind::TestLabel, req: ArgReq::None },
+    LongOptDef { name: b"help", kind: OptKind::Help, req: ArgReq::None },
+    LongOptDef { name: b"usage", kind: OptKind::Usage, req: ArgReq::None },
+    LongOptDef { name: b"version", kind: OptKind::Version, req: ArgReq::None },
+    LongOptDef { name: b"verbose", kind: OptKind::Verbose, req: ArgReq::None },
+    LongOptDef { name: b"numeric-owner", kind: OptKind::NumericOwner, req: ArgReq::None },
+    LongOptDef { name: b"gzip", kind: OptKind::Gzip, req: ArgReq::None },
+    LongOptDef { name: b"gunzip", kind: OptKind::Gzip, req: ArgReq::None },
+    LongOptDef { name: b"ungzip", kind: OptKind::Gzip, req: ArgReq::None },
+    LongOptDef { name: b"bzip2", kind: OptKind::Bzip2, req: ArgReq::None },
+    LongOptDef { name: b"xz", kind: OptKind::Xz, req: ArgReq::None },
+    LongOptDef { name: b"lzip", kind: OptKind::Lzip, req: ArgReq::None },
+    LongOptDef { name: b"lzop", kind: OptKind::Lzop, req: ArgReq::None },
+    LongOptDef { name: b"zstd", kind: OptKind::Zstd, req: ArgReq::None },
+    LongOptDef { name: b"auto-compress", kind: OptKind::AutoCompress, req: ArgReq::None },
+    LongOptDef { name: b"no-auto-compress", kind: OptKind::NoAutoCompress, req: ArgReq::None },
+    LongOptDef { name: b"to-stdout", kind: OptKind::ToStdout, req: ArgReq::None },
+    LongOptDef { name: b"keep-old-files", kind: OptKind::KeepOldFiles, req: ArgReq::None },
+    LongOptDef { name: b"skip-old-files", kind: OptKind::SkipOldFiles, req: ArgReq::None },
+    LongOptDef { name: b"overwrite", kind: OptKind::Overwrite, req: ArgReq::None },
+    LongOptDef { name: b"overwrite-dir", kind: OptKind::OverwriteDir, req: ArgReq::None },
+    LongOptDef { name: b"no-overwrite-dir", kind: OptKind::NoOverwriteDir, req: ArgReq::None },
+    LongOptDef { name: b"keep-directory-symlink", kind: OptKind::KeepDirSymlink, req: ArgReq::None },
+    LongOptDef { name: b"same-permissions", kind: OptKind::SamePerms, req: ArgReq::None },
+    LongOptDef { name: b"preserve-permissions", kind: OptKind::SamePerms, req: ArgReq::None },
+    LongOptDef { name: b"no-same-permissions", kind: OptKind::NoSamePerms, req: ArgReq::None },
+    LongOptDef { name: b"preserve", kind: OptKind::Preserve, req: ArgReq::None },
+    LongOptDef { name: b"same-owner", kind: OptKind::SameOwner, req: ArgReq::None },
+    LongOptDef { name: b"no-same-owner", kind: OptKind::NoSameOwner, req: ArgReq::None },
+    LongOptDef { name: b"same-order", kind: OptKind::SameOrder, req: ArgReq::None },
+    LongOptDef { name: b"preserve-order", kind: OptKind::SameOrder, req: ArgReq::None },
+    LongOptDef { name: b"touch", kind: OptKind::Touch, req: ArgReq::None },
+    LongOptDef { name: b"clamp-mtime", kind: OptKind::ClampMtime, req: ArgReq::None },
+    LongOptDef { name: b"utc", kind: OptKind::Utc, req: ArgReq::None },
+    LongOptDef { name: b"absolute-names", kind: OptKind::AbsoluteNames, req: ArgReq::None },
+    LongOptDef { name: b"dereference", kind: OptKind::Dereference, req: ArgReq::None },
+    LongOptDef { name: b"one-file-system", kind: OptKind::OneFileSystem, req: ArgReq::None },
+    LongOptDef { name: b"sparse", kind: OptKind::Sparse, req: ArgReq::None },
+    LongOptDef { name: b"remove-files", kind: OptKind::RemoveFiles, req: ArgReq::None },
+    LongOptDef { name: b"verify", kind: OptKind::Verify, req: ArgReq::None },
+    LongOptDef { name: b"ignore-failed-read", kind: OptKind::IgnoreFailedRead, req: ArgReq::None },
+    LongOptDef { name: b"check-links", kind: OptKind::CheckLinks, req: ArgReq::None },
+    LongOptDef { name: b"delay-directory-restore", kind: OptKind::DelayDirRestore, req: ArgReq::None },
+    LongOptDef { name: b"no-delay-directory-restore", kind: OptKind::NoDelayDirRestore, req: ArgReq::None },
+    LongOptDef { name: b"full-time", kind: OptKind::FullTime, req: ArgReq::None },
+    LongOptDef { name: b"show-transformed-names", kind: OptKind::ShowTransformed, req: ArgReq::None },
+    LongOptDef { name: b"show-stored-names", kind: OptKind::ShowTransformed, req: ArgReq::None },
+    LongOptDef { name: b"posix", kind: OptKind::Posix, req: ArgReq::None },
+    LongOptDef { name: b"read-full-records", kind: OptKind::ReadFullRecords, req: ArgReq::None },
+    LongOptDef { name: b"multi-volume", kind: OptKind::MultiVolume, req: ArgReq::None },
+    LongOptDef { name: b"block-number", kind: OptKind::BlockNumber, req: ArgReq::None },
+    LongOptDef { name: b"ignore-zeros", kind: OptKind::IgnoreZeros, req: ArgReq::None },
+    LongOptDef { name: b"null", kind: OptKind::Null, req: ArgReq::None },
+    LongOptDef { name: b"verbatim-files-from", kind: OptKind::VerbatimFilesFrom, req: ArgReq::None },
+    LongOptDef { name: b"no-verbatim-files-from", kind: OptKind::NoVerbatimFilesFrom, req: ArgReq::None },
+    LongOptDef { name: b"recursion", kind: OptKind::Recursion, req: ArgReq::None },
+    LongOptDef { name: b"no-recursion", kind: OptKind::NoRecursion, req: ArgReq::None },
+    LongOptDef { name: b"wildcards", kind: OptKind::Wildcards, req: ArgReq::None },
+    LongOptDef { name: b"no-wildcards", kind: OptKind::NoWildcards, req: ArgReq::None },
+    LongOptDef { name: b"anchored", kind: OptKind::Anchored, req: ArgReq::None },
+    LongOptDef { name: b"no-anchored", kind: OptKind::NoAnchored, req: ArgReq::None },
+    LongOptDef { name: b"wildcards-match-slash", kind: OptKind::WildcardsMatchSlash, req: ArgReq::None },
+    LongOptDef { name: b"no-wildcards-match-slash", kind: OptKind::NoWildcardsMatchSlash, req: ArgReq::None },
+    LongOptDef { name: b"ignore-case", kind: OptKind::IgnoreCase, req: ArgReq::None },
+    LongOptDef { name: b"no-ignore-case", kind: OptKind::NoIgnoreCase, req: ArgReq::None },
+    LongOptDef { name: b"exclude-caches", kind: OptKind::ExcludeCaches, req: ArgReq::None },
+    LongOptDef { name: b"exclude-caches-under", kind: OptKind::ExcludeCachesUnder, req: ArgReq::None },
+    LongOptDef { name: b"exclude-caches-all", kind: OptKind::ExcludeCachesAll, req: ArgReq::None },
+    LongOptDef { name: b"exclude-backups", kind: OptKind::ExcludeBackups, req: ArgReq::None },
+    LongOptDef { name: b"exclude-vcs", kind: OptKind::ExcludeVcs, req: ArgReq::None },
+    LongOptDef { name: b"exclude-vcs-ignores", kind: OptKind::ExcludeVcsIgnores, req: ArgReq::None },
+    LongOptDef { name: b"xattrs", kind: OptKind::Xattrs, req: ArgReq::None },
+    LongOptDef { name: b"no-xattrs", kind: OptKind::NoXattrs, req: ArgReq::None },
+    LongOptDef { name: b"acls", kind: OptKind::Acls, req: ArgReq::None },
+    LongOptDef { name: b"no-acls", kind: OptKind::NoAcls, req: ArgReq::None },
+    LongOptDef { name: b"selinux", kind: OptKind::Selinux, req: ArgReq::None },
+    LongOptDef { name: b"no-selinux", kind: OptKind::NoSelinux, req: ArgReq::None },
+    LongOptDef { name: b"one-top-level", kind: OptKind::OneTopLevel, req: ArgReq::Optional },
+    LongOptDef { name: b"checkpoint", kind: OptKind::Checkpoint, req: ArgReq::Optional },
+    LongOptDef { name: b"checkpoint-action", kind: OptKind::CheckpointAction, req: ArgReq::Required },
+    LongOptDef { name: b"occurrence", kind: OptKind::Occurrence, req: ArgReq::Optional },
+    LongOptDef { name: b"backup", kind: OptKind::Backup, req: ArgReq::Optional },
+    LongOptDef { name: b"format", kind: OptKind::Format, req: ArgReq::Required },
+    LongOptDef { name: b"sort", kind: OptKind::Sort, req: ArgReq::Required },
+    LongOptDef { name: b"owner", kind: OptKind::Owner, req: ArgReq::Required },
+    LongOptDef { name: b"group", kind: OptKind::Group, req: ArgReq::Required },
+    LongOptDef { name: b"owner-map", kind: OptKind::OwnerMap, req: ArgReq::Required },
+    LongOptDef { name: b"group-map", kind: OptKind::GroupMap, req: ArgReq::Required },
+    LongOptDef { name: b"mode", kind: OptKind::Mode, req: ArgReq::Required },
+    LongOptDef { name: b"mtime", kind: OptKind::Mtime, req: ArgReq::Required },
+    LongOptDef { name: b"file", kind: OptKind::File, req: ArgReq::Required },
+    LongOptDef { name: b"directory", kind: OptKind::Directory, req: ArgReq::Required },
+    LongOptDef { name: b"exclude", kind: OptKind::Exclude, req: ArgReq::Required },
+    LongOptDef { name: b"exclude-from", kind: OptKind::ExcludeFrom, req: ArgReq::Required },
+    LongOptDef { name: b"exclude-tag", kind: OptKind::ExcludeTag, req: ArgReq::Required },
+    LongOptDef { name: b"exclude-tag-under", kind: OptKind::ExcludeTagUnder, req: ArgReq::Required },
+    LongOptDef { name: b"exclude-tag-all", kind: OptKind::ExcludeTagAll, req: ArgReq::Required },
+    LongOptDef { name: b"add-file", kind: OptKind::AddFile, req: ArgReq::Required },
+    LongOptDef { name: b"files-from", kind: OptKind::FilesFrom, req: ArgReq::Required },
+    LongOptDef { name: b"transform", kind: OptKind::Transform, req: ArgReq::Required },
+    LongOptDef { name: b"xform", kind: OptKind::Transform, req: ArgReq::Required },
+    LongOptDef { name: b"strip-components", kind: OptKind::StripComponents, req: ArgReq::Required },
+    LongOptDef { name: b"blocking-factor", kind: OptKind::BlockingFactor, req: ArgReq::Required },
+    LongOptDef { name: b"label", kind: OptKind::Label, req: ArgReq::Required },
+    LongOptDef { name: b"index-file", kind: OptKind::IndexFile, req: ArgReq::Required },
+    LongOptDef { name: b"listed-incremental", kind: OptKind::ListedInc, req: ArgReq::Required },
+    LongOptDef { name: b"use-compress-program", kind: OptKind::UseCompressProgram, req: ArgReq::Required },
+    LongOptDef { name: b"pax-option", kind: OptKind::PaxOption, req: ArgReq::Required },
+    LongOptDef { name: b"suffix", kind: OptKind::Suffix, req: ArgReq::Required },
+    LongOptDef { name: b"quoting-style", kind: OptKind::QuotingStyleOpt, req: ArgReq::Required },
+    LongOptDef { name: b"sparse-version", kind: OptKind::SparseVersion, req: ArgReq::Required },
+    LongOptDef { name: b"hole-detection", kind: OptKind::HoleDetection, req: ArgReq::Required },
+    LongOptDef { name: b"tape-length", kind: OptKind::TapeLength, req: ArgReq::Required },
+    LongOptDef { name: b"warning", kind: OptKind::Warning, req: ArgReq::Required },
+    LongOptDef { name: b"xattrs-include", kind: OptKind::XattrsInclude, req: ArgReq::Required },
+    LongOptDef { name: b"xattrs-exclude", kind: OptKind::XattrsExclude, req: ArgReq::Required },
+];
+
+fn lookup_long_opt(raw_name: &[u8]) -> Result<&'static LongOptDef, ()> {
+    for d in LONG_OPTS {
+        if d.name == raw_name {
+            return Ok(d);
+        }
+    }
+    let mut matches: Option<&'static LongOptDef> = None;
+    for d in LONG_OPTS {
+        if d.name.starts_with(raw_name) {
+            if matches.is_some() {
+                return Err(());
+            }
+            matches = Some(d);
+        }
+    }
+    matches.ok_or(())
+}
+
+fn parse_mtime_value(sys: &mut dyn Sys, raw: &[u8]) -> Option<i64> {
+    if let Some(rest) = raw.strip_prefix(b"@") {
+        return core::str::from_utf8(rest).ok()?.parse::<i64>().ok();
+    }
+    if let Ok(v) = core::str::from_utf8(raw).unwrap_or("").parse::<i64>() {
+        return Some(v);
+    }
+    let tz = sys
+        .env_var(b"TZ")
+        .map(|spec| TzRule::from_env_or_zoneinfo(&spec, sys.read_file(b"/etc/localtime").ok().as_deref()))
+        .unwrap_or_else(|| crate::date::load_current_tz(sys));
+    let now = sys.clock_realtime_timespec().unwrap_or((0, 0));
+    parse_gnu_datetime(raw, now.0, now.1, &tz, &mut |p| sys.read_file(p).ok())
+        .ok()
+        .map(|p| p.sec)
+}
+
+fn apply_delayed_extract_dirs(
+    sys: &mut dyn Sys,
+    opts: &TarOpts,
+    deferred_dirs: Vec<(Vec<u8>, u32, i64, bool, bool)>,
+) {
+    if opts.to_stdout {
+        return;
+    }
+    for (dpath, mode, mtime, apply_mode, apply_time) in deferred_dirs.into_iter().rev() {
+        if apply_mode {
+            let _ = sys.chmod_path(&dpath, mode);
+        }
+        if apply_time && !opts.touch_mtime {
+            let _ = sys.utimensat_path(None, Some(&dpath), Some([(mtime, 0), (mtime, 0)]), false);
+        }
+    }
 }
 
 pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
@@ -2201,8 +4362,12 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         sort_name: false,
         owner: None,
         group: None,
+        owner_map: None,
+        group_map: None,
         numeric_owner: false,
         mtime: None,
+        clamp_mtime: false,
+        mode_changes: None,
         compress: CompressKind::None,
         compress_prog: None,
         operands: Vec::new(),
@@ -2216,14 +4381,21 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         to_stdout: false,
         keep_old_files: false,
         skip_old_files: false,
+        overwrite: false,
         no_overwrite_dir: false,
+        keep_directory_symlink: false,
+        same_permissions: None,
         touch_mtime: false,
         absolute_names: false,
         dereference: false,
         one_file_system: false,
         sparse: false,
+        sparse_version: (1, 0),
+        hole_detection: HoleDetection::Default,
         remove_files: false,
         verify: false,
+        ignore_failed_read: false,
+        check_links: false,
         label: None,
         index_file: None,
         listed_inc: None,
@@ -2232,20 +4404,30 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         checkpoint_actions: Vec::new(),
         pax_options: Vec::new(),
         backup: false,
-        backup_suffix: b"~".to_vec(),
+        backup_suffix: sys
+            .env_var(b"SIMPLE_BACKUP_SUFFIX")
+            .unwrap_or_else(|| b"~".to_vec()),
         full_time: false,
+        quoting_style: QuotingStyle::Escape,
+        xattrs: false,
+        xattrs_include: Vec::new(),
+        xattrs_exclude: Vec::new(),
+        acls: false,
+        selinux: false,
+        warn_record_size: true,
+        read_full_records: false,
     };
 
     let mut pos = PosState {
         ch_dir: None,
         recursion: true,
-        wildcards: true,
-        anchored: false,
+        wildcards: None,
+        anchored: None,
         match_slash: true,
         icase: false,
     };
 
-    let set_op = |opts: &mut TarOpts, new_op: TarOp, _flag: &[u8]| {
+    let set_op = |opts: &mut TarOpts, new_op: TarOp| {
         if opts.op != TarOp::None && opts.op != new_op {
             opts.op = TarOp::Conflict;
         } else {
@@ -2253,7 +4435,6 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     };
 
-    // Build combined token stream: TAR_OPTIONS first, then CLI args[1..]
     let mut env_toks: Vec<Vec<u8>> = if let Some(env_val) = sys.env_var(b"TAR_OPTIONS") {
         split_tar_options_env(&env_val)
     } else {
@@ -2270,13 +4451,16 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut t_active_stack: Vec<Vec<u8>> = Vec::new();
     let mut t_seen_files: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut had_parse_err = false;
+    let mut saw_files_from = false;
     let mut verify_flag_str: Option<Vec<u8>> = None;
     let mut occurrence_flag_str: Option<Vec<u8>> = None;
     let mut ineffective_positional: Vec<Vec<u8>> = Vec::new();
     let mut last_operand_idx: Option<usize> = None;
     let mut positional_log: Vec<(usize, Vec<u8>)> = Vec::new();
 
-    let mut i = 0usize;
+    let passwd_data = sys.read_file(b"/etc/passwd").unwrap_or_default();
+    let group_data = sys.read_file(b"/etc/group").unwrap_or_default();
+
     // Handle old-style clustered options at the first CLI argument (e.g., `tar cf archive file`)
     let mut old_style_consumed_end = env_count;
     if env_count < all_toks.len() {
@@ -2285,13 +4469,13 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let mut next_arg = env_count + 1;
             for &ch in first_cli {
                 match ch {
-                    b'c' => set_op(&mut opts, TarOp::Create, b"-c"),
-                    b't' => set_op(&mut opts, TarOp::List, b"-t"),
-                    b'x' => set_op(&mut opts, TarOp::Extract, b"-x"),
-                    b'r' => set_op(&mut opts, TarOp::Append, b"-r"),
-                    b'u' => set_op(&mut opts, TarOp::Update, b"-u"),
-                    b'd' => set_op(&mut opts, TarOp::Diff, b"-d"),
-                    b'A' => set_op(&mut opts, TarOp::Catenate, b"-A"),
+                    b'c' => set_op(&mut opts, TarOp::Create),
+                    b't' => set_op(&mut opts, TarOp::List),
+                    b'x' => set_op(&mut opts, TarOp::Extract),
+                    b'r' => set_op(&mut opts, TarOp::Append),
+                    b'u' => set_op(&mut opts, TarOp::Update),
+                    b'd' => set_op(&mut opts, TarOp::Diff),
+                    b'A' => set_op(&mut opts, TarOp::Catenate),
                     b'v' => opts.verbose += 1,
                     b'z' => opts.compress = CompressKind::Gzip,
                     b'j' => opts.compress = CompressKind::Bzip2,
@@ -2302,15 +4486,24 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'O' => opts.to_stdout = true,
                     b'k' => opts.keep_old_files = true,
                     b'm' => opts.touch_mtime = true,
+                    b'p' => opts.same_permissions = Some(true),
                     b'P' => opts.absolute_names = true,
                     b'S' => opts.sparse = true,
+                    b'l' => opts.check_links = true,
+                    b's' | b'B' | b'i' | b'M' | b'R' => {
+                        if ch == b'B' {
+                            opts.read_full_records = true;
+                        }
+                    }
                     b'W' => {
                         opts.verify = true;
                         verify_flag_str = Some(b"--verify".to_vec());
                     }
-                    b'p' | b'l' => {}
-                    b'0' => null_files_from = true,
-                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' => {
+                    b'0' => {
+                        null_files_from = true;
+                        verbatim_files_from = true;
+                    }
+                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' | b'H' | b'L' => {
                         if next_arg >= all_toks.len() {
                             emit_stderr(sys, b"tar: option requires an argument\n");
                             return 2;
@@ -2319,7 +4512,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         next_arg += 1;
                         match ch {
                             b'f' => opts.archive = Some(val),
-                            b'C' => pos.ch_dir = Some(val),
+                            b'C' => pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val),
                             b'T' => {
                                 if let Err(c) = read_files_from(
                                     sys,
@@ -2332,444 +4525,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     &mut t_active_stack,
                                     &mut t_seen_files,
                                     &mut had_parse_err,
-                                ) {
-                                    return c;
-                                }
-                            }
-                            b'X' => {
-                                if let Ok(pats) = parse_exclude_file(sys, &val) {
-                                    for p in pats {
-                                        push_exclude_pat(&mut opts, &pos, &p);
-                                    }
-                                }
-                            }
-                            b'b' => {
-                                opts.blocking_factor = core::str::from_utf8(&val)
-                                    .ok()
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(20);
-                            }
-                            b'V' => opts.label = Some(val),
-                            b'I' => {
-                                opts.compress = CompressKind::Custom;
-                                opts.compress_prog = Some(val);
-                            }
-                            b'g' => opts.listed_inc = Some(val),
-                            _ => {}
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            old_style_consumed_end = next_arg;
-        }
-    }
-
-    let passwd_data = sys.read_file(b"/etc/passwd").unwrap_or_default();
-    let group_data = sys.read_file(b"/etc/group").unwrap_or_default();
-
-    let mut force_operands = false;
-    while i < all_toks.len() {
-        if i == env_count && old_style_consumed_end > env_count {
-            i = old_style_consumed_end;
-            continue;
-        }
-        let a = all_toks[i].clone();
-        if force_operands {
-            last_operand_idx = Some(opts.operands.len());
-            opts.operands.push(OperandItem {
-                path: a,
-                ch_dir: pos.ch_dir.clone(),
-                recursion: pos.recursion,
-                wildcards: pos.wildcards,
-                anchored: pos.anchored,
-                match_slash: pos.match_slash,
-                icase: pos.icase,
-                exclude_len: opts.excludes.len(),
-            });
-            i += 1;
-            continue;
-        }
-        if a == b"--" {
-            force_operands = true;
-            i += 1;
-            continue;
-        }
-        if a == b"--help" {
-            if let Ok(text) = zlib_decompress(TAR_HELP_ZLIB, TAR_HELP_LEN) {
-                if let Err(c) = write_stdout_checked(sys, prog, &text, 2) {
-                    return c;
-                }
-            }
-            return finish_stdout(sys, prog, 0, 2);
-        }
-        if a == b"--usage" {
-            if let Err(c) = write_stdout_checked(sys, prog, TAR_USAGE, 2) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 2);
-        }
-        if a == b"--version" {
-            if let Err(c) = write_stdout_checked(sys, prog, TAR_VERSION, 2) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 2);
-        }
-
-        let take_long_val = |toks: &[Vec<u8>], idx: &mut usize, prefix: &[u8]| -> Option<Vec<u8>> {
-            if let Some(rest) = toks[*idx].strip_prefix(prefix) {
-                if let Some(v) = rest.strip_prefix(b"=") {
-                    return Some(v.to_vec());
-                }
-                if rest.is_empty() && *idx + 1 < toks.len() {
-                    *idx += 1;
-                    return Some(toks[*idx].clone());
-                }
-            }
-            None
-        };
-
-        if a == b"--create" {
-            set_op(&mut opts, TarOp::Create, b"--create");
-        } else if a == b"--list" {
-            set_op(&mut opts, TarOp::List, b"--list");
-        } else if a == b"--extract" || a == b"--get" {
-            set_op(&mut opts, TarOp::Extract, b"--extract");
-        } else if a == b"--append" {
-            set_op(&mut opts, TarOp::Append, b"--append");
-        } else if a == b"--update" {
-            set_op(&mut opts, TarOp::Update, b"--update");
-        } else if a == b"--diff" || a == b"--compare" {
-            set_op(&mut opts, TarOp::Diff, b"--diff");
-        } else if a == b"--catenate" || a == b"--concatenate" {
-            set_op(&mut opts, TarOp::Catenate, b"--concatenate");
-        } else if a == b"--delete" {
-            set_op(&mut opts, TarOp::Delete, b"--delete");
-        } else if a == b"--test-label" {
-            set_op(&mut opts, TarOp::TestLabel, b"--test-label");
-        } else if a == b"--verbose" {
-            opts.verbose += 1;
-        } else if a == b"--numeric-owner" {
-            opts.numeric_owner = true;
-        } else if a == b"--gzip" || a == b"--gunzip" || a == b"--ungzip" {
-            opts.compress = CompressKind::Gzip;
-        } else if a == b"--bzip2" {
-            opts.compress = CompressKind::Bzip2;
-        } else if a == b"--xz" {
-            opts.compress = CompressKind::Xz;
-        } else if a == b"--lzip" {
-            opts.compress = CompressKind::Lzip;
-        } else if a == b"--lzop" {
-            opts.compress = CompressKind::Lzop;
-        } else if a == b"--zstd" {
-            opts.compress = CompressKind::Zstd;
-        } else if a == b"--auto-compress" {
-            opts.compress = CompressKind::Auto;
-        } else if a == b"--to-stdout" {
-            opts.to_stdout = true;
-        } else if a == b"--keep-old-files" {
-            opts.keep_old_files = true;
-        } else if a == b"--skip-old-files" {
-            opts.skip_old_files = true;
-        } else if a == b"--no-overwrite-dir" {
-            opts.no_overwrite_dir = true;
-        } else if a == b"--touch" {
-            opts.touch_mtime = true;
-        } else if a == b"--absolute-names" {
-            opts.absolute_names = true;
-        } else if a == b"--dereference" {
-            opts.dereference = true;
-        } else if a == b"--one-file-system" {
-            opts.one_file_system = true;
-        } else if a == b"--sparse" {
-            opts.sparse = true;
-        } else if a == b"--remove-files" {
-            opts.remove_files = true;
-        } else if a == b"--verify" {
-            opts.verify = true;
-            verify_flag_str = Some(b"--verify".to_vec());
-        } else if a == b"--show-transformed-names" || a == b"--show-stored-names" {
-            opts.show_transformed = true;
-        } else if a == b"--backup" || a.starts_with(b"--backup=") {
-            opts.backup = true;
-        } else if a == b"--full-time" {
-            opts.full_time = true;
-        } else if a == b"--keep-directory-symlink"
-            || a == b"--overwrite"
-            || a == b"--preserve-permissions"
-            || a == b"--same-permissions"
-            || a == b"--check-links"
-            || a == b"--delay-directory-restore"
-            || a == b"--no-delay-directory-restore"
-            || a == b"--ignore-failed-read"
-            || a == b"--utc"
-            || a.starts_with(b"--warning=")
-        {
-            // accepted
-        } else if a.starts_with(b"--hole-detection=") {
-            // accepted
-        } else if a == b"--null" {
-            null_files_from = true;
-            verbatim_files_from = true;
-        } else if a == b"--verbatim-files-from" {
-            verbatim_files_from = true;
-        } else if a == b"--no-verbatim-files-from" {
-            verbatim_files_from = false;
-        } else if a == b"--recursion" {
-            pos.recursion = true;
-            positional_log.push((opts.operands.len(), b"--recursion".to_vec()));
-        } else if a == b"--no-recursion" {
-            pos.recursion = false;
-            positional_log.push((opts.operands.len(), b"--no-recursion".to_vec()));
-        } else if a == b"--wildcards" {
-            pos.wildcards = true;
-        } else if a == b"--no-wildcards" {
-            pos.wildcards = false;
-        } else if a == b"--anchored" {
-            pos.anchored = true;
-        } else if a == b"--no-anchored" {
-            pos.anchored = false;
-        } else if a == b"--wildcards-match-slash" {
-            pos.match_slash = true;
-        } else if a == b"--no-wildcards-match-slash" {
-            pos.match_slash = false;
-        } else if a == b"--ignore-case" {
-            pos.icase = true;
-        } else if a == b"--no-ignore-case" {
-            pos.icase = false;
-        } else if a == b"--exclude-caches" {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::Caches,
-                filename: b"CACHEDIR.TAG".to_vec(),
-            });
-        } else if a == b"--exclude-caches-under" {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::CachesUnder,
-                filename: b"CACHEDIR.TAG".to_vec(),
-            });
-        } else if a == b"--exclude-caches-all" {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::CachesAll,
-                filename: b"CACHEDIR.TAG".to_vec(),
-            });
-        } else if a == b"--exclude-backups" {
-            // handled via special exclude marker pattern or explicit check
-            push_exclude_pat(&mut opts, &pos, b"*~");
-            push_exclude_pat(&mut opts, &pos, b".#*");
-            push_exclude_pat(&mut opts, &pos, b"#*#");
-        } else if a == b"--exclude-vcs" {
-            for v in [
-                b"CVS".as_slice(), b".cvsignore", b"RCS", b"SCCS", b".svn", b".git", b".gitignore",
-                b".gitattributes", b".gitmodules", b".arch-ids", b"{arch}", b"=RELEASE-ID",
-                b"=meta-update", b"=update", b".bzr", b".bzrignore", b".bzrtags", b".hg",
-                b".hgignore", b".hgtags", b"_darcs",
-            ] {
-                push_exclude_pat(&mut opts, &pos, v);
-            }
-        } else if a == b"--exclude-vcs-ignores" {
-            // accepted
-        } else if a == b"--one-top-level" {
-            opts.one_top_level = Some(Vec::new());
-        } else if let Some(v) = a.strip_prefix(b"--one-top-level=") {
-            opts.one_top_level = Some(v.to_vec());
-        } else if a == b"--checkpoint" {
-            opts.checkpoint = Some(10);
-        } else if let Some(v) = a.strip_prefix(b"--checkpoint=") {
-            opts.checkpoint = core::str::from_utf8(v).ok().and_then(|s| s.parse().ok()).or(Some(10));
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--checkpoint-action") {
-            if opts.checkpoint.is_none() {
-                opts.checkpoint = Some(10);
-            }
-            if v == b"dot" || v == b"ttyout=." {
-                opts.checkpoint_actions.push(CheckpointAction::Dot);
-            } else {
-                opts.checkpoint_actions.push(CheckpointAction::Echo);
-            }
-        } else if a == b"--occurrence" {
-            opts.occurrence = Some(1);
-            occurrence_flag_str = Some(b"--occurrence".to_vec());
-        } else if let Some(v) = a.strip_prefix(b"--occurrence=") {
-            opts.occurrence = core::str::from_utf8(v).ok().and_then(|s| s.parse().ok()).or(Some(1));
-            occurrence_flag_str = Some(b"--occurrence".to_vec());
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--format") {
-            if let Some(f) = parse_format_name(&v) {
-                opts.format = f;
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--sort") {
-            if v == b"name" {
-                opts.sort_name = true;
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--owner") {
-            opts.owner = lookup_passwd_by_name(&passwd_data, &v)
-                .map(|r| r.uid)
-                .or_else(|| core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok()));
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--group") {
-            opts.group = lookup_group_by_name(&group_data, &v)
-                .or_else(|| core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok()));
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--mtime") {
-            if let Some(rest) = v.strip_prefix(b"@") {
-                opts.mtime = core::str::from_utf8(rest).ok().and_then(|s| s.parse().ok());
-            } else {
-                opts.mtime = core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok());
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--file") {
-            opts.archive = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--directory") {
-            positional_log.push((
-                opts.operands.len(),
-                format!("-C '{}'", String::from_utf8_lossy(&v)).into_bytes(),
-            ));
-            pos.ch_dir = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--exclude") {
-            positional_log.push((
-                opts.operands.len(),
-                format!("--exclude '{}'", String::from_utf8_lossy(&v)).into_bytes(),
-            ));
-            push_exclude_pat(&mut opts, &pos, &v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--exclude-from") {
-            if let Ok(pats) = parse_exclude_file(sys, &v) {
-                for p in pats {
-                    push_exclude_pat(&mut opts, &pos, &p);
-                }
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--exclude-tag") {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::Tag,
-                filename: v,
-            });
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--exclude-tag-under") {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::TagUnder,
-                filename: v,
-            });
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--exclude-tag-all") {
-            opts.exclude_tags.push(ExcludeTagRule {
-                kind: ExcludeTagKind::TagAll,
-                filename: v,
-            });
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--add-file") {
-            last_operand_idx = Some(opts.operands.len());
-            opts.operands.push(OperandItem {
-                path: v,
-                ch_dir: pos.ch_dir.clone(),
-                recursion: pos.recursion,
-                wildcards: pos.wildcards,
-                anchored: pos.anchored,
-                match_slash: pos.match_slash,
-                icase: pos.icase,
-                exclude_len: opts.excludes.len(),
-            });
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--files-from") {
-            if let Err(c) = read_files_from(
-                sys,
-                prog,
-                &v,
-                null_files_from,
-                verbatim_files_from,
-                &mut pos,
-                &mut opts,
-                &mut t_active_stack,
-                &mut t_seen_files,
-                &mut had_parse_err,
-            ) {
-                return c;
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--transform")
-            .or_else(|| take_long_val(&all_toks, &mut i, b"--xform"))
-        {
-            match parse_transform_expr(&v) {
-                Ok(r) => opts.transforms.extend(r),
-                Err(msg) => {
-                    emit_stderr(sys, &msg);
-                    emit_stderr(sys, b"\n");
-                    return 2;
-                }
-            }
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--strip-components") {
-            opts.strip_components = core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--blocking-factor") {
-            opts.blocking_factor = core::str::from_utf8(&v).ok().and_then(|s| s.parse().ok()).unwrap_or(20);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--label") {
-            opts.label = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--index-file") {
-            opts.index_file = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--listed-incremental") {
-            opts.listed_inc = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--use-compress-program") {
-            opts.compress = CompressKind::Custom;
-            opts.compress_prog = Some(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--pax-option") {
-            opts.pax_options.push(v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--suffix") {
-            opts.backup_suffix = v;
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--owner-map") {
-            let _ = parse_owner_map(sys, &v);
-        } else if let Some(v) = take_long_val(&all_toks, &mut i, b"--group-map") {
-            let _ = parse_owner_map(sys, &v);
-        } else if a.starts_with(b"-") && a.len() > 1 && !a.starts_with(b"--") {
-            let mut j = 1usize;
-            while j < a.len() {
-                let ch = a[j];
-                match ch {
-                    b'c' => set_op(&mut opts, TarOp::Create, b"-c"),
-                    b't' => set_op(&mut opts, TarOp::List, b"-t"),
-                    b'x' => set_op(&mut opts, TarOp::Extract, b"-x"),
-                    b'r' => set_op(&mut opts, TarOp::Append, b"-r"),
-                    b'u' => set_op(&mut opts, TarOp::Update, b"-u"),
-                    b'd' => set_op(&mut opts, TarOp::Diff, b"-d"),
-                    b'A' => set_op(&mut opts, TarOp::Catenate, b"-A"),
-                    b'v' => opts.verbose += 1,
-                    b'z' => opts.compress = CompressKind::Gzip,
-                    b'j' => opts.compress = CompressKind::Bzip2,
-                    b'J' => opts.compress = CompressKind::Xz,
-                    b'a' => opts.compress = CompressKind::Auto,
-                    b'h' => opts.dereference = true,
-                    b'o' => opts.format = TarFormat::OldGnu,
-                    b'O' => opts.to_stdout = true,
-                    b'k' => opts.keep_old_files = true,
-                    b'm' => opts.touch_mtime = true,
-                    b'P' => opts.absolute_names = true,
-                    b'S' => opts.sparse = true,
-                    b'W' => {
-                        opts.verify = true;
-                        verify_flag_str = Some(b"--verify".to_vec());
-                    }
-                    b'p' | b'l' => {}
-                    b'0' => {
-                        null_files_from = true;
-                        verbatim_files_from = true;
-                    }
-                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' | b'H' => {
-                        let val = if j + 1 < a.len() {
-                            a[j + 1..].to_vec()
-                        } else if i + 1 < all_toks.len() {
-                            i += 1;
-                            all_toks[i].clone()
-                        } else {
-                            emit_stderr(sys, b"tar: option requires an argument\n");
-                            return 2;
-                        };
-                        match ch {
-                            b'f' => opts.archive = Some(val),
-                            b'C' => {
-                                positional_log.push((
-                                    opts.operands.len(),
-                                    format!("-C '{}'", String::from_utf8_lossy(&val)).into_bytes(),
-                                ));
-                                pos.ch_dir = Some(val);
-                            }
-                            b'T' => {
-                                if let Err(c) = read_files_from(
-                                    sys,
-                                    prog,
-                                    &val,
-                                    null_files_from,
-                                    verbatim_files_from,
-                                    &mut pos,
-                                    &mut opts,
-                                    &mut t_active_stack,
-                                    &mut t_seen_files,
-                                    &mut had_parse_err,
+                                    &mut saw_files_from,
                                 ) {
                                     return c;
                                 }
@@ -2798,34 +4554,615 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     opts.format = f;
                                 }
                             }
+                            b'L' => {}
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            old_style_consumed_end = next_arg;
+        }
+    }
+
+    let mut i = 0usize;
+    let mut force_operands = false;
+    while i < all_toks.len() {
+        if i == env_count && old_style_consumed_end > env_count {
+            i = old_style_consumed_end;
+            continue;
+        }
+        let a = all_toks[i].clone();
+        if force_operands {
+            last_operand_idx = Some(opts.operands.len());
+            push_operand(&mut opts, &pos, a);
+            i += 1;
+            continue;
+        }
+        if a == b"--" {
+            force_operands = true;
+            i += 1;
+            continue;
+        }
+        if a.starts_with(b"--") {
+            let body = &a[2..];
+            let (raw_name, eq_val) = match body.iter().position(|&b| b == b'=') {
+                Some(p) => (&body[..p], Some(body[p + 1..].to_vec())),
+                None => (body, None),
+            };
+            let def = match lookup_long_opt(raw_name) {
+                Ok(d) => d,
+                Err(()) => {
+                    let msg = format!(
+                        "{}: unrecognized option '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(&a),
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    return 2;
+                }
+            };
+            let val: Option<Vec<u8>> = match def.req {
+                ArgReq::None => {
+                    if eq_val.is_some() {
+                        let msg = format!(
+                            "{}: option '--{}' doesn't allow an argument\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(def.name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 2;
+                    }
+                    None
+                }
+                ArgReq::Optional => eq_val,
+                ArgReq::Required => {
+                    if let Some(v) = eq_val {
+                        Some(v)
+                    } else if i + 1 < all_toks.len() {
+                        i += 1;
+                        Some(all_toks[i].clone())
+                    } else {
+                        let msg = format!(
+                            "{}: option '--{}' requires an argument\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(def.name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 2;
+                    }
+                }
+            };
+            match def.kind {
+                OptKind::Help => {
+                    if let Ok(text) = zlib_decompress(TAR_HELP_ZLIB, TAR_HELP_LEN) {
+                        if let Err(c) = tar_write_stdout(sys, prog, &text) {
+                            return c;
+                        }
+                    }
+                    return tar_finish_stdout(sys, prog, 0);
+                }
+                OptKind::Usage => {
+                    if let Err(c) = tar_write_stdout(sys, prog, TAR_USAGE) {
+                        return c;
+                    }
+                    return tar_finish_stdout(sys, prog, 0);
+                }
+                OptKind::Version => {
+                    if let Err(c) = tar_write_stdout(sys, prog, TAR_VERSION) {
+                        return c;
+                    }
+                    return tar_finish_stdout(sys, prog, 0);
+                }
+                OptKind::Create => set_op(&mut opts, TarOp::Create),
+                OptKind::List => set_op(&mut opts, TarOp::List),
+                OptKind::Extract => set_op(&mut opts, TarOp::Extract),
+                OptKind::Append => set_op(&mut opts, TarOp::Append),
+                OptKind::Update => set_op(&mut opts, TarOp::Update),
+                OptKind::Diff => set_op(&mut opts, TarOp::Diff),
+                OptKind::Catenate => set_op(&mut opts, TarOp::Catenate),
+                OptKind::Delete => set_op(&mut opts, TarOp::Delete),
+                OptKind::TestLabel => set_op(&mut opts, TarOp::TestLabel),
+                OptKind::Verbose => opts.verbose += 1,
+                OptKind::NumericOwner => opts.numeric_owner = true,
+                OptKind::Gzip => opts.compress = CompressKind::Gzip,
+                OptKind::Bzip2 => opts.compress = CompressKind::Bzip2,
+                OptKind::Xz => opts.compress = CompressKind::Xz,
+                OptKind::Lzip => opts.compress = CompressKind::Lzip,
+                OptKind::Lzop => opts.compress = CompressKind::Lzop,
+                OptKind::Zstd => opts.compress = CompressKind::Zstd,
+                OptKind::AutoCompress => opts.compress = CompressKind::Auto,
+                OptKind::NoAutoCompress => opts.compress = CompressKind::None,
+                OptKind::ToStdout => opts.to_stdout = true,
+                OptKind::KeepOldFiles => opts.keep_old_files = true,
+                OptKind::SkipOldFiles => opts.skip_old_files = true,
+                OptKind::Overwrite => opts.overwrite = true,
+                OptKind::OverwriteDir => opts.no_overwrite_dir = false,
+                OptKind::NoOverwriteDir => opts.no_overwrite_dir = true,
+                OptKind::KeepDirSymlink => opts.keep_directory_symlink = true,
+                OptKind::SamePerms => opts.same_permissions = Some(true),
+                OptKind::NoSamePerms => opts.same_permissions = Some(false),
+                OptKind::Preserve => opts.same_permissions = Some(true),
+                OptKind::SameOwner | OptKind::NoSameOwner | OptKind::SameOrder => {}
+                OptKind::Touch => opts.touch_mtime = true,
+                OptKind::ClampMtime => opts.clamp_mtime = true,
+                OptKind::Utc | OptKind::BlockNumber | OptKind::IgnoreZeros => {}
+                OptKind::ReadFullRecords => opts.read_full_records = true,
+                OptKind::MultiVolume => {}
+                OptKind::AbsoluteNames => opts.absolute_names = true,
+                OptKind::Dereference => opts.dereference = true,
+                OptKind::OneFileSystem => opts.one_file_system = true,
+                OptKind::Sparse => opts.sparse = true,
+                OptKind::RemoveFiles => opts.remove_files = true,
+                OptKind::Verify => {
+                    opts.verify = true;
+                    verify_flag_str = Some(b"--verify".to_vec());
+                }
+                OptKind::IgnoreFailedRead => opts.ignore_failed_read = true,
+                OptKind::CheckLinks => opts.check_links = true,
+                OptKind::DelayDirRestore | OptKind::NoDelayDirRestore => {}
+                OptKind::FullTime => opts.full_time = true,
+                OptKind::ShowTransformed => opts.show_transformed = true,
+                OptKind::Posix => opts.format = TarFormat::Pax,
+                OptKind::Null => {
+                    null_files_from = true;
+                    verbatim_files_from = true;
+                }
+                OptKind::VerbatimFilesFrom => verbatim_files_from = true,
+                OptKind::NoVerbatimFilesFrom => verbatim_files_from = false,
+                OptKind::Recursion => {
+                    pos.recursion = true;
+                    positional_log.push((opts.operands.len(), b"--recursion".to_vec()));
+                }
+                OptKind::NoRecursion => {
+                    pos.recursion = false;
+                    positional_log.push((opts.operands.len(), b"--no-recursion".to_vec()));
+                }
+                OptKind::Wildcards => pos.wildcards = Some(true),
+                OptKind::NoWildcards => pos.wildcards = Some(false),
+                OptKind::Anchored => pos.anchored = Some(true),
+                OptKind::NoAnchored => pos.anchored = Some(false),
+                OptKind::WildcardsMatchSlash => pos.match_slash = true,
+                OptKind::NoWildcardsMatchSlash => pos.match_slash = false,
+                OptKind::IgnoreCase => pos.icase = true,
+                OptKind::NoIgnoreCase => pos.icase = false,
+                OptKind::ExcludeCaches => opts.exclude_tags.push(ExcludeTagRule {
+                    kind: ExcludeTagKind::Caches,
+                    filename: b"CACHEDIR.TAG".to_vec(),
+                }),
+                OptKind::ExcludeCachesUnder => opts.exclude_tags.push(ExcludeTagRule {
+                    kind: ExcludeTagKind::CachesUnder,
+                    filename: b"CACHEDIR.TAG".to_vec(),
+                }),
+                OptKind::ExcludeCachesAll => opts.exclude_tags.push(ExcludeTagRule {
+                    kind: ExcludeTagKind::CachesAll,
+                    filename: b"CACHEDIR.TAG".to_vec(),
+                }),
+                OptKind::ExcludeBackups => {
+                    push_exclude_pat(&mut opts, &pos, b"*~");
+                    push_exclude_pat(&mut opts, &pos, b".#*");
+                    push_exclude_pat(&mut opts, &pos, b"#*#");
+                }
+                OptKind::ExcludeVcs => {
+                    for v in [
+                        b"CVS".as_slice(), b".cvsignore", b"RCS", b"SCCS", b".svn", b".git",
+                        b".gitignore", b".gitattributes", b".gitmodules", b".arch-ids", b"{arch}",
+                        b"=RELEASE-ID", b"=meta-update", b"=update", b".bzr", b".bzrignore",
+                        b".bzrtags", b".hg", b".hgignore", b".hgtags", b"_darcs",
+                    ] {
+                        push_exclude_pat(&mut opts, &pos, v);
+                    }
+                }
+                OptKind::ExcludeVcsIgnores => {}
+                OptKind::Xattrs => {
+                    opts.xattrs = true;
+                    opts.format = TarFormat::Pax;
+                }
+                OptKind::NoXattrs => opts.xattrs = false,
+                OptKind::Acls => {
+                    opts.acls = true;
+                    opts.format = TarFormat::Pax;
+                }
+                OptKind::NoAcls => opts.acls = false,
+                OptKind::Selinux => {
+                    opts.selinux = true;
+                    opts.format = TarFormat::Pax;
+                }
+                OptKind::NoSelinux => opts.selinux = false,
+                OptKind::OneTopLevel => opts.one_top_level = Some(val.unwrap_or_default()),
+                OptKind::Checkpoint => {
+                    if let Some(ref v) = val {
+                        if let Some(rest) = v.strip_prefix(b".") {
+                            let n = if rest.is_empty() {
+                                10
+                            } else {
+                                core::str::from_utf8(rest)
+                                    .ok()
+                                    .and_then(|s| s.parse().ok())
+                                    .unwrap_or(10)
+                            };
+                            opts.checkpoint = Some(n);
+                            opts.checkpoint_actions.clear();
+                            opts.checkpoint_actions.push(CheckpointAction::Dot);
+                        } else {
+                            opts.checkpoint = core::str::from_utf8(v)
+                                .ok()
+                                .and_then(|s| s.parse().ok())
+                                .or(Some(10));
+                        }
+                    } else {
+                        opts.checkpoint = Some(10);
+                    }
+                }
+                OptKind::CheckpointAction => {
+                    let v = val.unwrap_or_default();
+                    if opts.checkpoint.is_none() {
+                        opts.checkpoint = Some(10);
+                    }
+                    if v == b"dot" || v == b"ttyout=." {
+                        opts.checkpoint_actions.push(CheckpointAction::Dot);
+                    } else {
+                        opts.checkpoint_actions.push(CheckpointAction::Echo);
+                    }
+                }
+                OptKind::Occurrence => {
+                    let n = val
+                        .as_deref()
+                        .and_then(|v| core::str::from_utf8(v).ok()?.parse().ok())
+                        .unwrap_or(1);
+                    opts.occurrence = Some(n);
+                    occurrence_flag_str = Some(b"--occurrence".to_vec());
+                }
+                OptKind::Backup => {
+                    opts.backup = val.as_deref() != Some(b"none") && val.as_deref() != Some(b"off");
+                }
+                OptKind::Format => {
+                    if let Some(f) = val.as_deref().and_then(parse_format_name) {
+                        opts.format = f;
+                    }
+                }
+                OptKind::Sort => {
+                    if val.as_deref() == Some(b"name") {
+                        opts.sort_name = true;
+                    }
+                }
+                OptKind::Owner => {
+                    if let Some(v) = val {
+                        opts.owner = Some(parse_owner_spec(&v, &passwd_data, false));
+                    }
+                }
+                OptKind::Group => {
+                    if let Some(v) = val {
+                        opts.group = Some(parse_owner_spec(&v, &group_data, true));
+                    }
+                }
+                OptKind::OwnerMap => {
+                    if let Some(v) = val {
+                        let m = parse_owner_map(sys, &v, &passwd_data, false);
+                        opts.owner_map = Some(m);
+                    }
+                }
+                OptKind::GroupMap => {
+                    if let Some(v) = val {
+                        let m = parse_owner_map(sys, &v, &group_data, true);
+                        opts.group_map = Some(m);
+                    }
+                }
+                OptKind::Mode => {
+                    if let Some(v) = val {
+                        opts.mode_changes = mode_compile(&v);
+                    }
+                }
+                OptKind::Mtime => {
+                    if let Some(v) = val {
+                        opts.mtime = parse_mtime_value(sys, &v);
+                    }
+                }
+                OptKind::File => opts.archive = val,
+                OptKind::Directory => {
+                    if let Some(v) = val {
+                        positional_log.push((
+                            opts.operands.len(),
+                            format!("-C '{}'", String::from_utf8_lossy(&v)).into_bytes(),
+                        ));
+                        pos.ch_dir = chain_ch_dir(&pos.ch_dir, &v);
+                    }
+                }
+                OptKind::Exclude => {
+                    if let Some(v) = val {
+                        positional_log.push((
+                            opts.operands.len(),
+                            format!("--exclude '{}'", String::from_utf8_lossy(&v)).into_bytes(),
+                        ));
+                        push_exclude_pat(&mut opts, &pos, &v);
+                    }
+                }
+                OptKind::ExcludeFrom => {
+                    if let Some(v) = val {
+                        if let Ok(pats) = parse_exclude_file(sys, &v) {
+                            for p in pats {
+                                push_exclude_pat(&mut opts, &pos, &p);
+                            }
+                        }
+                    }
+                }
+                OptKind::ExcludeTag => {
+                    if let Some(v) = val {
+                        opts.exclude_tags.push(ExcludeTagRule {
+                            kind: ExcludeTagKind::Tag,
+                            filename: v,
+                        });
+                    }
+                }
+                OptKind::ExcludeTagUnder => {
+                    if let Some(v) = val {
+                        opts.exclude_tags.push(ExcludeTagRule {
+                            kind: ExcludeTagKind::TagUnder,
+                            filename: v,
+                        });
+                    }
+                }
+                OptKind::ExcludeTagAll => {
+                    if let Some(v) = val {
+                        opts.exclude_tags.push(ExcludeTagRule {
+                            kind: ExcludeTagKind::TagAll,
+                            filename: v,
+                        });
+                    }
+                }
+                OptKind::AddFile => {
+                    if let Some(v) = val {
+                        last_operand_idx = Some(opts.operands.len());
+                        push_operand(&mut opts, &pos, v);
+                    }
+                }
+                OptKind::FilesFrom => {
+                    if let Some(v) = val {
+                        if let Err(c) = read_files_from(
+                            sys,
+                            prog,
+                            &v,
+                            null_files_from,
+                            verbatim_files_from,
+                            &mut pos,
+                            &mut opts,
+                            &mut t_active_stack,
+                            &mut t_seen_files,
+                            &mut had_parse_err,
+                            &mut saw_files_from,
+                        ) {
+                            return c;
+                        }
+                    }
+                }
+                OptKind::Transform => {
+                    if let Some(v) = val {
+                        match parse_transform_expr(&v) {
+                            Ok(r) => opts.transforms.extend(r),
+                            Err(msg) => {
+                                emit_stderr(sys, &msg);
+                                emit_stderr(sys, b"\n");
+                                return 2;
+                            }
+                        }
+                    }
+                }
+                OptKind::StripComponents => {
+                    opts.strip_components = val
+                        .as_deref()
+                        .and_then(|v| core::str::from_utf8(v).ok()?.parse().ok())
+                        .unwrap_or(0);
+                }
+                OptKind::BlockingFactor => {
+                    opts.blocking_factor = val
+                        .as_deref()
+                        .and_then(|v| core::str::from_utf8(v).ok()?.parse().ok())
+                        .unwrap_or(20);
+                }
+                OptKind::Label => opts.label = val,
+                OptKind::IndexFile => opts.index_file = val,
+                OptKind::ListedInc => opts.listed_inc = val,
+                OptKind::UseCompressProgram => {
+                    opts.compress = CompressKind::Custom;
+                    opts.compress_prog = val;
+                }
+                OptKind::PaxOption => {
+                    if let Some(v) = val {
+                        opts.pax_options.push(v);
+                    }
+                }
+                OptKind::Suffix => {
+                    if let Some(v) = val {
+                        opts.backup_suffix = v;
+                    }
+                }
+                OptKind::QuotingStyleOpt => {
+                    if let Some(qs) = val.as_deref().and_then(parse_quoting_style) {
+                        opts.quoting_style = qs;
+                    }
+                }
+                OptKind::SparseVersion => {
+                    if let Some(v) = val {
+                        let mut parts = v.split(|&b| b == b'.');
+                        let maj = parts
+                            .next()
+                            .and_then(|s| core::str::from_utf8(s).ok()?.parse().ok())
+                            .unwrap_or(1);
+                        let min = parts
+                            .next()
+                            .and_then(|s| core::str::from_utf8(s).ok()?.parse().ok())
+                            .unwrap_or(0);
+                        opts.sparse_version = (maj, min);
+                    }
+                }
+                OptKind::HoleDetection => {
+                    if val.as_deref() == Some(b"seek") {
+                        opts.hole_detection = HoleDetection::Seek;
+                    } else if val.as_deref() == Some(b"raw") {
+                        opts.hole_detection = HoleDetection::Raw;
+                    }
+                }
+                OptKind::TapeLength => {}
+                OptKind::Warning => {
+                    if let Some(v) = val {
+                        for item in v.split(|&b| b == b',') {
+                            if item == b"no-record-size" || item == b"none" {
+                                opts.warn_record_size = false;
+                            } else if item == b"record-size" || item == b"all" {
+                                opts.warn_record_size = true;
+                            }
+                        }
+                    }
+                }
+                OptKind::XattrsInclude => {
+                    if let Some(v) = val {
+                        opts.xattrs = true;
+                        opts.format = TarFormat::Pax;
+                        opts.xattrs_include.push(v);
+                    }
+                }
+                OptKind::XattrsExclude => {
+                    if let Some(v) = val {
+                        opts.xattrs = true;
+                        opts.format = TarFormat::Pax;
+                        opts.xattrs_exclude.push(v);
+                    }
+                }
+            }
+        } else if a.starts_with(b"-") && a.len() > 1 {
+            let mut j = 1usize;
+            while j < a.len() {
+                let ch = a[j];
+                match ch {
+                    b'c' => set_op(&mut opts, TarOp::Create),
+                    b't' => set_op(&mut opts, TarOp::List),
+                    b'x' => set_op(&mut opts, TarOp::Extract),
+                    b'r' => set_op(&mut opts, TarOp::Append),
+                    b'u' => set_op(&mut opts, TarOp::Update),
+                    b'd' => set_op(&mut opts, TarOp::Diff),
+                    b'A' => set_op(&mut opts, TarOp::Catenate),
+                    b'v' => opts.verbose += 1,
+                    b'z' => opts.compress = CompressKind::Gzip,
+                    b'j' => opts.compress = CompressKind::Bzip2,
+                    b'J' => opts.compress = CompressKind::Xz,
+                    b'a' => opts.compress = CompressKind::Auto,
+                    b'h' => opts.dereference = true,
+                    b'o' => opts.format = TarFormat::OldGnu,
+                    b'O' => opts.to_stdout = true,
+                    b'k' => opts.keep_old_files = true,
+                    b'm' => opts.touch_mtime = true,
+                    b'p' => opts.same_permissions = Some(true),
+                    b'P' => opts.absolute_names = true,
+                    b'S' => opts.sparse = true,
+                    b'l' => opts.check_links = true,
+                    b's' | b'B' | b'i' | b'M' | b'R' => {
+                        if ch == b'B' {
+                            opts.read_full_records = true;
+                        }
+                    }
+                    b'W' => {
+                        opts.verify = true;
+                        verify_flag_str = Some(b"--verify".to_vec());
+                    }
+                    b'0' => {
+                        null_files_from = true;
+                        verbatim_files_from = true;
+                    }
+                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' | b'H' | b'L' => {
+                        let val = if j + 1 < a.len() {
+                            a[j + 1..].to_vec()
+                        } else if i + 1 < all_toks.len() {
+                            i += 1;
+                            all_toks[i].clone()
+                        } else {
+                            emit_stderr(sys, b"tar: option requires an argument\n");
+                            return 2;
+                        };
+                        match ch {
+                            b'f' => opts.archive = Some(val),
+                            b'C' => {
+                                positional_log.push((
+                                    opts.operands.len(),
+                                    format!("-C '{}'", String::from_utf8_lossy(&val)).into_bytes(),
+                                ));
+                                pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val);
+                            }
+                            b'T' => {
+                                if let Err(c) = read_files_from(
+                                    sys,
+                                    prog,
+                                    &val,
+                                    null_files_from,
+                                    verbatim_files_from,
+                                    &mut pos,
+                                    &mut opts,
+                                    &mut t_active_stack,
+                                    &mut t_seen_files,
+                                    &mut had_parse_err,
+                                    &mut saw_files_from,
+                                ) {
+                                    return c;
+                                }
+                            }
+                            b'X' => {
+                                if let Ok(pats) = parse_exclude_file(sys, &val) {
+                                    for p in pats {
+                                        push_exclude_pat(&mut opts, &pos, &p);
+                                    }
+                                }
+                            }
+                            b'b' => {
+                                opts.blocking_factor = core::str::from_utf8(&val)
+                                    .ok()
+                                    .and_then(|s| s.parse().ok())
+                                    .unwrap_or(20);
+                            }
+                            b'V' => opts.label = Some(val),
+                            b'I' => {
+                                opts.compress = CompressKind::Custom;
+                                opts.compress_prog = Some(val);
+                            }
+                            b'g' => opts.listed_inc = Some(val),
+                            b'H' => {
+                                if let Some(f) = parse_format_name(&val) {
+                                    opts.format = f;
+                                }
+                            }
+                            b'L' => {}
                             _ => {}
                         }
                         break;
                     }
-                    _ => {}
+                    _ => {
+                        let msg = format!(
+                            "{}: invalid option -- '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
+                            String::from_utf8_lossy(prog),
+                            ch as char,
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(prog)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return 2;
+                    }
                 }
                 j += 1;
             }
         } else {
             last_operand_idx = Some(opts.operands.len());
-            opts.operands.push(OperandItem {
-                path: a,
-                ch_dir: pos.ch_dir.clone(),
-                recursion: pos.recursion,
-                wildcards: pos.wildcards,
-                anchored: pos.anchored,
-                match_slash: pos.match_slash,
-                icase: pos.icase,
-                exclude_len: opts.excludes.len(),
-            });
+            push_operand(&mut opts, &pos, a);
         }
         i += 1;
     }
 
-    // Check positional options that appeared after the last operand
     let total_ops = opts.operands.len();
     for (op_idx, desc) in positional_log {
-        if last_operand_idx.is_some() && op_idx == total_ops && total_ops > 0 {
+        if last_operand_idx.is_some()
+            && op_idx == total_ops
+            && total_ops > 0
+            && matches!(opts.op, TarOp::Create | TarOp::Append | TarOp::Update)
+        {
             ineffective_positional.push(desc);
         }
     }
@@ -2843,7 +5180,6 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         return 2;
     }
 
-    // Option compatibility checks (opcomp01..opcomp05)
     if let Some(ref occ_flag) = occurrence_flag_str {
         if opts.op == TarOp::Create {
             let msg = format!(
@@ -2906,6 +5242,30 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         return 2;
     }
 
+    if matches!(opts.op, TarOp::Create | TarOp::Append | TarOp::Update) && opts.format != TarFormat::Pax
+    {
+        let bad_flag = if opts.acls {
+            Some("--acls")
+        } else if opts.selinux {
+            Some("--selinux")
+        } else if opts.xattrs {
+            Some("--xattrs")
+        } else {
+            None
+        };
+        if let Some(flag) = bad_flag {
+            let msg = format!(
+                "{}: {} can be used only on POSIX archives\nTry '{} --help' or '{} --usage' for more information.\n",
+                String::from_utf8_lossy(prog),
+                flag,
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(prog),
+            );
+            emit_stderr(sys, msg.as_bytes());
+            return 2;
+        }
+    }
+
     let emit_ineffective = |sys: &mut dyn Sys, prog: &[u8], ineff: &[Vec<u8>]| -> i32 {
         if ineff.is_empty() {
             return 0;
@@ -2921,63 +5281,105 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 String::from_utf8_lossy(d)
             ));
         }
-        msg.push_str(&format!(
-            "{}: Exiting with failure status due to previous errors\n",
-            String::from_utf8_lossy(prog)
-        ));
         emit_stderr(sys, msg.as_bytes());
         2
     };
 
     let to_stdout_archive = matches!(opts.archive.as_deref(), None | Some(b"-"));
     let mut idx_buf = Vec::new();
+    let mut ugswidth = 19usize;
 
     match opts.op {
         TarOp::Create => {
-            if opts.operands.is_empty() && opts.label.is_none() {
+            if opts.operands.is_empty() && !saw_files_from && opts.label.is_none() {
                 emit_stderr(sys, b"tar: Cowardly refusing to create an empty archive\n");
                 return 2;
             }
-            let mut collected = Vec::new();
-            let mut missing_err = false;
-            for item in &opts.operands {
-                let fs_path = match &item.ch_dir {
-                    Some(c) if !item.path.starts_with(b"/") => join_path(c, &item.path),
-                    _ => item.path.clone(),
-                };
-                if is_excluded(&opts.excludes[..item.exclude_len.min(opts.excludes.len())], &item.path) {
-                    continue;
-                }
-                let arch_ref = opts.archive.as_deref().filter(|&p| p != b"-");
-                if collect_tree(
-                    sys,
-                    &fs_path,
-                    &item.path,
-                    &opts,
-                    item.exclude_len,
-                    item.recursion,
-                    None,
-                    arch_ref,
-                    prog,
-                    &mut collected,
-                )
-                .is_err()
-                {
-                    let msg = format!(
-                        "{}: {}: Cannot stat: No such file or directory\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(&item.path)
-                    );
-                    emit_stderr(sys, msg.as_bytes());
-                    missing_err = true;
-                }
-            }
+            let eff_comp = effective_compress_kind(&opts);
+            let is_compressed = eff_comp != CompressKind::None;
 
-            let mut archive = Vec::new();
+            // Open output archive early (before collecting / modifying) when writing uncompressed to file.
+            // If compressed, check output file writability early so `remfiles01/02` fail with `(child)`.
+            let early_fd = if !to_stdout_archive {
+                if let Some(ref out_file) = opts.archive {
+                    match sys.open_create_mode(out_file, 0o666, true, false) {
+                        Ok(fd) => Some(fd),
+                        Err(errno) => {
+                            let err_prog = if is_compressed {
+                                let mut p = prog.to_vec();
+                                p.extend_from_slice(b" (child)");
+                                p
+                            } else {
+                                prog.to_vec()
+                            };
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(&err_prog, out_file, b"Cannot open", errno),
+                            );
+                            let fatal = format!(
+                                "{}: Error is not recoverable: exiting now\n",
+                                String::from_utf8_lossy(&err_prog)
+                            );
+                            emit_stderr(sys, fatal.as_bytes());
+                            return 2;
+                        }
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            let sink_dest = if is_compressed {
+                if let Some(fd) = early_fd {
+                    let _ = sys.close_fd(fd);
+                }
+                SinkDest::Buffer(Vec::new())
+            } else if to_stdout_archive {
+                SinkDest::Stdout
+            } else if let Some(fd) = early_fd {
+                SinkDest::Fd(fd)
+            } else {
+                SinkDest::Stdout
+            };
+
+            let mut sink = ArchiveSink::new(sink_dest, &opts, prog);
+            let pax_cfg = PaxSettings::from_options(&opts.pax_options);
+
+            let mut delayed_err = had_parse_err;
+            let mut stripped_leading = false;
+            let mut created_paths = Vec::new();
+            let mut hardlinks: BTreeMap<(u64, u64), (Vec<u8>, u64, u64)> = BTreeMap::new();
+
             if let Some(ref lbl) = opts.label {
-                let xform_lbl = apply_transforms(&opts.transforms, lbl, TransformTarget::Regular);
-                if let Ok(vhdr) = build_ustar_header(
-                    &xform_lbl,
+                if opts.format == TarFormat::Pax {
+                    let mut recs = Vec::new();
+                    push_pax_record(&mut recs, b"GNU.volume.label", lbl);
+                    if let Ok(ghdr) = build_ustar_header_with_pax(
+                        b"GlobalHead",
+                        b"",
+                        0o644,
+                        0,
+                        0,
+                        recs.len() as u64,
+                        0,
+                        b'g',
+                        b"",
+                        b"",
+                        TarFormat::Ustar,
+                        &[],
+                        &pax_cfg,
+                    ) {
+                        let _ = sink.write_bytes(sys, &ghdr);
+                        let _ = sink.write_bytes(sys, &recs);
+                        let padded = ustar_pad_blocks(recs.len());
+                        if padded > recs.len() {
+                            let _ = sink.write_zeros(sys, padded - recs.len());
+                        }
+                    }
+                } else if let Ok(vhdr) = build_ustar_header_with_pax(
+                    lbl,
                     b"",
                     0,
                     0,
@@ -2988,178 +5390,424 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b"",
                     b"",
                     opts.format,
+                    &[],
+                    &pax_cfg,
                 ) {
-                    archive.extend_from_slice(&vhdr);
-                }
-            }
-            let mut created_paths = Vec::new();
-            let members_bytes = match build_members_bytes(
-                sys,
-                &opts,
-                collected,
-                to_stdout_archive,
-                &mut idx_buf,
-                prog,
-                &mut created_paths,
-            ) {
-                Ok(b) => b,
-                Err((code, msg)) => {
-                    let full = format!("{}: {}\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(&msg));
-                    emit_stderr(sys, full.as_bytes());
-                    return code;
-                }
-            };
-            archive.extend_from_slice(&members_bytes);
-            finalize_archive_padding(&mut archive, opts.blocking_factor);
-
-            emit_checkpoints(sys, &opts, prog, archive.len());
-
-            if opts.verify && !to_stdout_archive {
-                for p in &created_paths {
-                    let _ = sys.stat(p, opts.dereference);
-                    let clean_name = p.strip_prefix(b"./").unwrap_or(p);
-                    let line = format!("Verify {}\n", String::from_utf8_lossy(clean_name));
-                    if write_stdout_checked(sys, prog, line.as_bytes(), 2).is_err() {
+                    if sink.write_bytes(sys, &vhdr).is_err() {
                         return 2;
                     }
                 }
             }
 
-            let out_bytes = match compress_bytes(sys, prog, &opts, archive) {
-                Ok(b) => b,
-                Err(c) => return c,
-            };
-            if let Err(c) = write_archive_output(sys, prog, &opts, &out_bytes, to_stdout_archive) {
-                return c;
+            let mut collected = Vec::new();
+            let arch_ref = opts.archive.as_deref().filter(|&p| p != b"-");
+            for item in &opts.operands {
+                let excl_set = ExcludeSet::build(&opts.excludes[..item.exclude_len.min(opts.excludes.len())]);
+                let fs_path = match &item.ch_dir {
+                    Some(c) if !item.path.starts_with(b"/") => join_path(c, &item.path),
+                    _ => item.path.clone(),
+                };
+                let (arch_name, did_strip) = if opts.absolute_names {
+                    (item.path.clone(), false)
+                } else {
+                    strip_leading_slashes(&item.path)
+                };
+                if did_strip && !stripped_leading {
+                    stripped_leading = true;
+                    let msg = format!(
+                        "{}: Removing leading `/' from member names\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                }
+                if excl_set.matches(&arch_name) {
+                    continue;
+                }
+                collect_tree(
+                    sys,
+                    &fs_path,
+                    &fs_path,
+                    &arch_name,
+                    &opts,
+                    &excl_set,
+                    item.recursion,
+                    None,
+                    arch_ref,
+                    prog,
+                    &mut delayed_err,
+                    &mut collected,
+                );
             }
+
+            if stream_members_to_sink(
+                sys,
+                &opts,
+                collected,
+                &mut sink,
+                to_stdout_archive,
+                &mut idx_buf,
+                &mut ugswidth,
+                prog,
+                &passwd_data,
+                &group_data,
+                &mut created_paths,
+                &mut delayed_err,
+                &mut hardlinks,
+            )
+            .is_err()
+            {
+                return 2;
+            }
+
+            if opts.check_links {
+                for (_, (first_name, nlink, cnt)) in &hardlinks {
+                    if *nlink > 1 && *cnt < *nlink {
+                        let msg = format!(
+                            "{}: Missing links to '{}'.\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(first_name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                    }
+                }
+            }
+
+            let maybe_buf = match sink.finish(sys) {
+                Ok(b) => b,
+                Err(_) => return 2,
+            };
+
+            if let Some(raw_arch) = maybe_buf {
+                let comp_bytes = match compress_bytes(sys, prog, &opts, raw_arch) {
+                    Ok(b) => b,
+                    Err(c) => return c,
+                };
+                if to_stdout_archive {
+                    if let Err(c) = tar_write_stdout(sys, prog, &comp_bytes) {
+                        if c != 0 {
+                            return c;
+                        }
+                    }
+                } else if let Some(ref out_file) = opts.archive {
+                    let fd = match sys.open_create_mode(out_file, 0o666, true, false) {
+                        Ok(f) => f,
+                        Err(errno) => {
+                            let err_prog = if is_compressed {
+                                let mut p = prog.to_vec();
+                                p.extend_from_slice(b" (child)");
+                                p
+                            } else {
+                                prog.to_vec()
+                            };
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(&err_prog, out_file, b"Cannot open", errno),
+                            );
+                            return 2;
+                        }
+                    };
+                    let mut off = 0usize;
+                    while off < comp_bytes.len() {
+                        let n = (comp_bytes.len() - off).min(65536);
+                        if sys.write_fd(fd, &comp_bytes[off..off + n]).is_err() {
+                            let _ = sys.close_fd(fd);
+                            return 2;
+                        }
+                        off += n;
+                    }
+                    let _ = sys.close_fd(fd);
+                }
+            }
+
+            if opts.verify && !to_stdout_archive && opts.verbose > 0 {
+                for p in &created_paths {
+                    let _ = sys.stat(p, opts.dereference);
+                    let clean_name = p.strip_prefix(b"./").unwrap_or(p);
+                    let line = format!("Verify {}\n", String::from_utf8_lossy(clean_name));
+                    if let Err(c) = tar_write_stdout(sys, prog, line.as_bytes()) {
+                        return c;
+                    }
+                }
+            }
+
             if flush_index_file(sys, &opts, &idx_buf).is_err() {
                 return 2;
             }
 
-            if opts.remove_files && !missing_err && !had_parse_err {
+            if opts.remove_files && !delayed_err {
                 for p in created_paths.iter().rev() {
                     if let Ok(st) = sys.stat(p, false) {
                         if (st.mode & 0o170000) == 0o040000 {
-                            let _ = sys.rmdir(p);
-                        } else {
-                            let _ = sys.unlink(p);
+                            if let Err(errno) = sys.rmdir(p) {
+                                emit_stderr(sys, &format_prog_errno(prog, p, b"Cannot rmdir", errno));
+                                delayed_err = true;
+                            }
+                        } else if let Err(errno) = sys.unlink(p) {
+                            if errno != 2 {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(prog, p, b"Cannot unlink", errno),
+                                );
+                                delayed_err = true;
+                            }
                         }
                     }
                 }
             }
 
             let ineff_rc = emit_ineffective(sys, prog, &ineffective_positional);
-            let final_rc = if ineff_rc != 0 || missing_err || had_parse_err {
-                2
-            } else {
-                0
-            };
-            finish_stdout(sys, prog, final_rc, 2)
+            if ineff_rc != 0 || delayed_err {
+                let msg = format!(
+                    "{}: Exiting with failure status due to previous errors\n",
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                return tar_finish_stdout(sys, prog, 2);
+            }
+            tar_finish_stdout(sys, prog, 0)
         }
         TarOp::Append | TarOp::Update => {
             let Some(ref arch_path) = opts.archive else {
                 return 2;
             };
-            let existing = match sys.read_file(arch_path) {
-                Ok(d) => d,
-                Err(_) => Vec::new(),
-            };
-            let (entries, eof_off) = read_archive_entries(&existing);
-            if check_archive_label(sys, prog, &opts, &entries).is_err() {
-                return 2;
-            }
+            let mut found_label: Option<Vec<u8>> = None;
             let mut latest_mtime: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
-            for e in &entries {
-                latest_mtime.insert(e.name.clone(), e.mtime);
+            let mut existing_prefix_len = 0u64;
+            let mut archive_existed = false;
+
+            if let Ok(st) = sys.stat(arch_path, true) {
+                if st.size > 0 {
+                    archive_existed = true;
+                    let mut src = match ArchiveSource::open(sys, prog, &opts) {
+                        Ok(s) => s,
+                        Err(c) => return c,
+                    };
+                    let mut reader = ArchiveReaderState::new();
+                    while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                        Ok(x) => x,
+                        Err(c) => {
+                            let _ = src.close(sys);
+                            return c;
+                        }
+                    } {
+                        if e.typeflag == b'V' {
+                            if found_label.is_none() {
+                                found_label = Some(e.name.clone());
+                            }
+                        } else {
+                            let clean = e.name.strip_suffix(b"/").unwrap_or(&e.name).to_vec();
+                            latest_mtime.insert(e.name.clone(), e.mtime);
+                            latest_mtime.insert(clean, e.mtime);
+                        }
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                        existing_prefix_len = src.stream_pos;
+                    }
+                    let _ = src.close(sys);
+                }
             }
 
+            if archive_existed
+                && check_label_match(
+                    sys,
+                    prog,
+                    opts.label.as_deref(),
+                    found_label.as_deref(),
+                )
+                .is_err()
+            {
+                return 2;
+            }
+
+            let mut delayed_err = had_parse_err;
+            let mut stripped_leading = false;
             let mut collected = Vec::new();
+            let mut unmatched_ops = Vec::new();
             for item in &opts.operands {
+                let excl_set = ExcludeSet::build(&opts.excludes[..item.exclude_len.min(opts.excludes.len())]);
                 let fs_path = match &item.ch_dir {
                     Some(c) if !item.path.starts_with(b"/") => join_path(c, &item.path),
                     _ => item.path.clone(),
                 };
-                if is_excluded(&opts.excludes[..item.exclude_len.min(opts.excludes.len())], &item.path) {
+                if opts.op == TarOp::Update && item.wildcards && item.path.iter().any(|&b| matches!(b, b'*' | b'?' | b'[')) {
+                    // Expand wildcards against existing archive members (`update04.at`)
+                    let mut matched_any = false;
+                    let keys: Vec<Vec<u8>> = latest_mtime.keys().cloned().collect();
+                    for k in keys {
+                        if match_operand_pattern(item, k.strip_suffix(b"/").unwrap_or(&k)) {
+                            matched_any = true;
+                            let target_fs = match &item.ch_dir {
+                                Some(c) if !k.starts_with(b"/") => join_path(c, &k),
+                                _ => k.clone(),
+                            };
+                            if sys.stat(&target_fs, opts.dereference).is_ok() && !excl_set.matches(&k) {
+                                collect_tree(
+                                    sys,
+                                    &target_fs,
+                                    &target_fs,
+                                    &k,
+                                    &opts,
+                                    &excl_set,
+                                    item.recursion,
+                                    None,
+                                    Some(arch_path.as_slice()),
+                                    prog,
+                                    &mut delayed_err,
+                                    &mut collected,
+                                );
+                            }
+                        }
+                    }
+                    if !matched_any {
+                        unmatched_ops.push(item.path.clone());
+                    }
                     continue;
                 }
-                if collect_tree(
+                let (arch_name, did_strip) = if opts.absolute_names {
+                    (item.path.clone(), false)
+                } else {
+                    strip_leading_slashes(&item.path)
+                };
+                if did_strip && !stripped_leading {
+                    stripped_leading = true;
+                    let msg = format!(
+                        "{}: Removing leading `/' from member names\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                }
+                if excl_set.matches(&arch_name) {
+                    continue;
+                }
+                collect_tree(
                     sys,
                     &fs_path,
-                    &item.path,
+                    &fs_path,
+                    &arch_name,
                     &opts,
-                    item.exclude_len,
+                    &excl_set,
                     item.recursion,
                     None,
                     Some(arch_path.as_slice()),
                     prog,
+                    &mut delayed_err,
                     &mut collected,
-                )
-                .is_err()
-                {
-                    let msg = format!(
-                        "{}: {}: Cannot stat: No such file or directory\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(&item.path)
-                    );
-                    emit_stderr(sys, msg.as_bytes());
-                    return 2;
-                }
+                );
+            }
+
+            for u in unmatched_ops {
+                let msg = format!(
+                    "{}: {}: Not found in archive\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&u)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                delayed_err = true;
             }
 
             if opts.op == TarOp::Update {
-                collected.retain(|(_, aname, st)| {
-                    if (st.mode & 0o170000) == 0o040000 {
-                        return !latest_mtime.contains_key(aname);
+                collected.retain(|c| {
+                    let clean = c.orig_aname.strip_suffix(b"/").unwrap_or(&c.orig_aname);
+                    if (c.st.mode & 0o170000) == 0o040000 {
+                        return !latest_mtime.contains_key(&c.orig_aname)
+                            && !latest_mtime.contains_key(clean);
                     }
-                    match latest_mtime.get(aname) {
-                        Some(&arch_mt) => st.mtime_sec > arch_mt,
+                    match latest_mtime
+                        .get(&c.orig_aname)
+                        .or_else(|| latest_mtime.get(clean))
+                    {
+                        Some(&arch_mt) => c.st.mtime_sec > arch_mt,
                         None => true,
                     }
                 });
             }
 
-            let mut archive = existing[..eof_off].to_vec();
+            let out_fd = match if archive_existed {
+                sys.open_file_rdwr(arch_path)
+            } else {
+                sys.open_create_mode(arch_path, 0o666, true, false)
+            } {
+                Ok(f) => f,
+                Err(errno) => {
+                    emit_stderr(sys, &format_prog_errno(prog, arch_path, b"Cannot open", errno));
+                    return 2;
+                }
+            };
+            if existing_prefix_len > 0 {
+                if sys.lseek_set(out_fd, existing_prefix_len as i64).is_err() {
+                    let _ = sys.close_fd(out_fd);
+                    return 2;
+                }
+                let _ = sys.ftruncate_fd(out_fd, existing_prefix_len as i64);
+            } else if archive_existed {
+                let _ = sys.lseek_set(out_fd, 0);
+                let _ = sys.ftruncate_fd(out_fd, 0);
+            }
+
+            let mut sink =
+                ArchiveSink::new_at(SinkDest::Fd(out_fd), &opts, prog, existing_prefix_len);
             let mut created_paths = Vec::new();
-            let members_bytes = match build_members_bytes(
+            let mut hardlinks: BTreeMap<(u64, u64), (Vec<u8>, u64, u64)> = BTreeMap::new();
+            if stream_members_to_sink(
                 sys,
                 &opts,
                 collected,
-                to_stdout_archive,
+                &mut sink,
+                false,
                 &mut idx_buf,
+                &mut ugswidth,
                 prog,
+                &passwd_data,
+                &group_data,
                 &mut created_paths,
-            ) {
-                Ok(b) => b,
-                Err((code, msg)) => {
-                    emit_stderr(sys, &msg);
-                    return code;
-                }
-            };
-            archive.extend_from_slice(&members_bytes);
-            finalize_archive_padding(&mut archive, opts.blocking_factor);
-
-            if let Err(c) = write_archive_output(sys, prog, &opts, &archive, false) {
-                return c;
+                &mut delayed_err,
+                &mut hardlinks,
+            )
+            .is_err()
+            {
+                return 2;
             }
-            if opts.remove_files && !had_parse_err {
+            if sink.finish(sys).is_err() {
+                return 2;
+            }
+            if opts.remove_files && !delayed_err {
                 for p in created_paths.iter().rev() {
                     if let Ok(st) = sys.stat(p, false) {
                         if (st.mode & 0o170000) == 0o040000 {
-                            let _ = sys.rmdir(p);
-                        } else {
-                            let _ = sys.unlink(p);
+                            if let Err(errno) = sys.rmdir(p) {
+                                emit_stderr(sys, &format_prog_errno(prog, p, b"Cannot rmdir", errno));
+                                delayed_err = true;
+                            }
+                        } else if let Err(errno) = sys.unlink(p) {
+                            if errno != 2 {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(prog, p, b"Cannot unlink", errno),
+                                );
+                                delayed_err = true;
+                            }
                         }
                     }
                 }
             }
-            finish_stdout(sys, prog, i32::from(had_parse_err) * 2, 2)
+            if delayed_err {
+                let msg = format!(
+                    "{}: Exiting with failure status due to previous errors\n",
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                return tar_finish_stdout(sys, prog, 2);
+            }
+            tar_finish_stdout(sys, prog, 0)
         }
         TarOp::Catenate => {
             let Some(ref arch_path) = opts.archive else {
                 return 2;
             };
             let existing = sys.read_file(arch_path).unwrap_or_default();
-            let (_, eof_off) = read_archive_entries(&existing);
+            let eof_off = find_raw_archive_eof(&existing);
             let mut combined = existing[..eof_off].to_vec();
             for item in &opts.operands {
                 let p = match &item.ch_dir {
@@ -3169,13 +5817,27 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 let Ok(part) = sys.read_file(&p) else {
                     return 2;
                 };
-                let (_, peof) = read_archive_entries(&part);
+                let peof = find_raw_archive_eof(&part);
                 combined.extend_from_slice(&part[..peof]);
             }
-            finalize_archive_padding(&mut combined, opts.blocking_factor);
-            if let Err(c) = write_archive_output(sys, prog, &opts, &combined, false) {
-                return c;
+            combined.resize(combined.len() + 1024, 0);
+            let rec_size = opts.blocking_factor.max(1) * 512;
+            let rem = combined.len() % rec_size;
+            if rem != 0 {
+                combined.resize(combined.len() + (rec_size - rem), 0);
             }
+            let fd = sys.open_create_mode(arch_path, 0o666, true, false).map_err(|_| 2);
+            let Ok(fd) = fd else { return 2; };
+            let mut off = 0usize;
+            while off < combined.len() {
+                let n = (combined.len() - off).min(65536);
+                if sys.write_fd(fd, &combined[off..off + n]).is_err() {
+                    let _ = sys.close_fd(fd);
+                    return 2;
+                }
+                off += n;
+            }
+            let _ = sys.close_fd(fd);
             0
         }
         TarOp::Delete => {
@@ -3189,17 +5851,17 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     Err(_) => return 2,
                 },
             };
-            let (entries, _) = read_archive_entries(&raw);
+            let chunks = split_raw_archive_members(&raw);
             let mut matched_ops = vec![false; opts.operands.len()];
             let mut kept = Vec::new();
-            for e in entries {
-                if let Some(op_idx) = entry_matches_operands(&e.name, &opts.operands) {
+            for (name, raw_blocks) in chunks {
+                if let Some(op_idx) = entry_matches_operands(&name, &opts.operands) {
                     if !opts.operands.is_empty() {
                         matched_ops[op_idx] = true;
                         continue;
                     }
                 }
-                kept.extend_from_slice(&e.raw_blocks);
+                kept.extend_from_slice(&raw_blocks);
             }
             let mut missing = false;
             for (idx, hit) in matched_ops.iter().enumerate() {
@@ -3220,53 +5882,57 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 );
                 emit_stderr(sys, msg.as_bytes());
             }
-            finalize_archive_padding(&mut kept, opts.blocking_factor);
-            if let Err(c) = write_archive_output(sys, prog, &opts, &kept, to_stdout_archive) {
-                return c;
+            kept.resize(kept.len() + 1024, 0);
+            let rec_size = opts.blocking_factor.max(1) * 512;
+            let rem = kept.len() % rec_size;
+            if rem != 0 {
+                kept.resize(kept.len() + (rec_size - rem), 0);
             }
-            finish_stdout(sys, prog, if missing { 2 } else { 0 }, 2)
-        }
-        TarOp::List | TarOp::Extract | TarOp::Diff | TarOp::TestLabel => {
-            let raw = match opts.archive.as_deref() {
-                None | Some(b"-") => match read_all_stdin(sys) {
-                    Ok(d) => d,
-                    Err(_) => return 2,
-                },
-                Some(path) => match sys.read_file(path) {
-                    Ok(d) => d,
-                    Err(_) => {
-                        let msg = format!(
-                            "{}: {}: Cannot open: No such file or directory\n{}: Error is not recoverable: exiting now\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(path),
-                            String::from_utf8_lossy(prog)
-                        );
-                        emit_stderr(sys, msg.as_bytes());
+            if to_stdout_archive {
+                if tar_write_stdout(sys, prog, &kept).is_err() {
+                    return 2;
+                }
+            } else if let Some(ref p) = opts.archive {
+                let Ok(fd) = sys.open_create_mode(p, 0o666, true, false) else {
+                    return 2;
+                };
+                let mut off = 0usize;
+                while off < kept.len() {
+                    let n = (kept.len() - off).min(65536);
+                    if sys.write_fd(fd, &kept[off..off + n]).is_err() {
+                        let _ = sys.close_fd(fd);
                         return 2;
                     }
-                },
-            };
-            let data = match maybe_decompress(sys, prog, &opts, raw) {
-                Ok(d) => d,
+                    off += n;
+                }
+                let _ = sys.close_fd(fd);
+            }
+            tar_finish_stdout(sys, prog, if missing { 2 } else { 0 })
+        }
+        TarOp::List | TarOp::Extract | TarOp::Diff | TarOp::TestLabel => {
+            let mut src = match ArchiveSource::open(sys, prog, &opts) {
+                Ok(s) => s,
                 Err(c) => return c,
             };
-            let (entries, _) = read_archive_entries(&data);
+            let mut reader = ArchiveReaderState::new();
 
             if opts.op == TarOp::TestLabel {
                 let mut found_label = false;
                 let mut matched = false;
-                for e in &entries {
+                while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                    Ok(x) => x,
+                    Err(c) => {
+                        let _ = src.close(sys);
+                        return c;
+                    }
+                } {
                     if e.typeflag == b'V' {
                         found_label = true;
-                        let disp = if opts.operands.is_empty() || opts.verbose > 0 {
-                            true
-                        } else {
-                            false
-                        };
-                        if disp {
+                        if opts.operands.is_empty() || opts.verbose > 0 {
                             let mut out = e.name.clone();
                             out.push(b'\n');
-                            if let Err(c) = write_stdout_checked(sys, prog, &out, 2) {
+                            if let Err(c) = tar_write_stdout(sys, prog, &out) {
+                                let _ = src.close(sys);
                                 return c;
                             }
                         }
@@ -3290,19 +5956,20 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         }
                         break;
                     }
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
                 }
+                let _ = src.close(sys);
                 if !found_label && !opts.operands.is_empty() {
-                    return finish_stdout(sys, prog, 1, 2);
+                    return tar_finish_stdout(sys, prog, 1);
                 }
                 let rc = if found_label && !matched { 1 } else { 0 };
-                return finish_stdout(sys, prog, rc, 2);
+                return tar_finish_stdout(sys, prog, rc);
             }
 
-            if check_archive_label(sys, prog, &opts, &entries).is_err() {
-                return 2;
-            }
-
-            // Determine --one-top-level prefix if requested
+            // Compute --one-top-level prefix if requested
             let one_top_prefix: Option<Vec<u8>> = opts.one_top_level.as_ref().map(|dir_opt| {
                 if !dir_opt.is_empty() {
                     return dir_opt.clone();
@@ -3329,22 +5996,48 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 b".".to_vec()
             });
 
+            let excl_set = ExcludeSet::build(&opts.excludes);
+            let mut label_checked = opts.label.is_none();
+            let mut occ_counts: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+
             if opts.op == TarOp::List {
-                let mut occ_counts: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
-                for e in &entries {
-                    if e.typeflag == b'V' && opts.verbose == 0 {
+                while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                    Ok(x) => x,
+                    Err(c) => {
+                        let _ = src.close(sys);
+                        return c;
+                    }
+                } {
+                    if !label_checked {
+                        label_checked = true;
+                        let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
+                        if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                    }
+                    if excl_set.matches(&e.name) {
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
                         continue;
                     }
-                    if is_excluded(&opts.excludes, &e.name) {
-                        continue;
-                    }
-                    if entry_matches_operands(&e.name, &opts.operands).is_none() {
+                    if e.typeflag != b'V' && entry_matches_operands(&e.name, &opts.operands).is_none() {
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
                         continue;
                     }
                     if let Some(max_occ) = opts.occurrence {
                         let cnt = occ_counts.entry(e.name.clone()).or_insert(0);
                         *cnt += 1;
                         if *cnt > max_occ {
+                            if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                let _ = src.close(sys);
+                                return 2;
+                            }
                             continue;
                         }
                     }
@@ -3358,16 +6051,21 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         },
                     );
                     if let Some(ref otp) = one_top_prefix {
-                        if !otp.is_empty() && otp != b"." {
-                            disp = join_path(otp, disp.strip_prefix(b"./").unwrap_or(&disp));
+                        if !otp.is_empty() && otp != b"." && e.typeflag != b'V' {
+                            let clean_d = disp.strip_prefix(b"./").unwrap_or(&disp);
+                            let first_comp = clean_d.split(|&b| b == b'/').next().unwrap_or(b"");
+                            if first_comp != otp.as_slice() {
+                                disp = join_path(otp, clean_d);
+                            }
                         }
                     }
-                    if emit_verbose_line(
+                    if let Err(c) = emit_verbose_line(
                         sys,
                         &opts,
                         prog,
                         false,
                         &mut idx_buf,
+                        &mut ugswidth,
                         &disp,
                         e.mode,
                         e.uid,
@@ -3378,16 +6076,29 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         &e.linkname,
                         &e.uname,
                         &e.gname,
-                    )
-                    .is_err()
-                    {
+                        e.is_v7,
+                    ) {
+                        let _ = src.close(sys);
+                        return c;
+                    }
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
                         return 2;
                     }
+                }
+                if !label_checked {
+                    if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
+                }
+                if src.close(sys).is_err() {
+                    return 2;
                 }
                 if flush_index_file(sys, &opts, &idx_buf).is_err() {
                     return 2;
                 }
-                return finish_stdout(sys, prog, 0, 2);
+                return tar_finish_stdout(sys, prog, 0);
             }
 
             if opts.op == TarOp::Diff {
@@ -3396,25 +6107,64 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     .operands
                     .first()
                     .and_then(|o| o.ch_dir.as_deref())
+                    .or(pos.ch_dir.as_deref())
                     .unwrap_or(b".");
-                for e in &entries {
-                    if e.typeflag == b'V' || is_excluded(&opts.excludes, &e.name) {
-                        continue;
+                while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                    Ok(x) => x,
+                    Err(c) => {
+                        let _ = src.close(sys);
+                        return c;
                     }
-                    if entry_matches_operands(&e.name, &opts.operands).is_none() {
-                        continue;
-                    }
-                    if opts.verbose > 0 {
-                        let mut line = e.name.clone();
-                        line.push(b'\n');
-                        if write_stdout_checked(sys, prog, &line, 2).is_err() {
+                } {
+                    if !label_checked {
+                        label_checked = true;
+                        let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
+                        if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                            let _ = src.close(sys);
                             return 2;
                         }
                     }
+                    if e.typeflag == b'V'
+                        || excl_set.matches(&e.name)
+                        || entry_matches_operands(&e.name, &opts.operands).is_none()
+                    {
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                        continue;
+                    }
+                    if opts.verbose > 0 {
+                        if emit_verbose_line(
+                            sys,
+                            &opts,
+                            prog,
+                            false,
+                            &mut idx_buf,
+                            &mut ugswidth,
+                            &e.name,
+                            e.mode,
+                            e.uid,
+                            e.gid,
+                            e.size,
+                            e.mtime,
+                            e.typeflag,
+                            &e.linkname,
+                            &e.uname,
+                            &e.gname,
+                            e.is_v7,
+                        )
+                        .is_err()
+                        {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                    }
+                    let clean_entry = e.name.strip_prefix(b"./").unwrap_or(&e.name);
                     let target = if dest_root == b"." {
                         e.name.clone()
                     } else {
-                        join_path(dest_root, &e.name)
+                        join_path(dest_root, clean_entry)
                     };
                     let Ok(st) = sys.stat(&target, false) else {
                         let msg = format!(
@@ -3424,65 +6174,176 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         );
                         emit_stderr(sys, msg.as_bytes());
                         diff_rc = 1;
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
                         continue;
                     };
-                    if e.typeflag == b'0' || e.typeflag == b'S' || e.typeflag == 0 {
+                    if e.typeflag == b'1' {
+                        let clean_l = e.linkname.strip_prefix(b"./").unwrap_or(&e.linkname);
+                        let src_tgt = if dest_root == b"." {
+                            e.linkname.clone()
+                        } else {
+                            join_path(dest_root, clean_l)
+                        };
+                        let same_inode = match sys.stat(&src_tgt, false) {
+                            Ok(lst) => lst.dev == st.dev && lst.ino == st.ino,
+                            Err(_) => false,
+                        };
+                        if !same_inode {
+                            let line = format!(
+                                "{}: Not linked to {}\n",
+                                String::from_utf8_lossy(&e.name),
+                                String::from_utf8_lossy(&e.linkname)
+                            );
+                            let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                            diff_rc = 1;
+                        }
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                    } else if e.typeflag == b'0' || e.typeflag == b'S' || e.typeflag == 0 {
                         if (st.mode & 0o170000) != 0o100000 {
                             diff_rc = 1;
-                        } else if st.size as u64 != e.size {
-                            let line = format!("{}: Size differs\n", String::from_utf8_lossy(&e.name));
-                            let _ = write_stdout_checked(sys, prog, line.as_bytes(), 2);
-                            diff_rc = 1;
-                        } else if let Ok(disk) = sys.read_file(&target) {
-                            if disk != e.payload {
-                                let line = format!("{}: Contents differ\n", String::from_utf8_lossy(&e.name));
-                                let _ = write_stdout_checked(sys, prog, line.as_bytes(), 2);
+                            if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                let _ = src.close(sys);
+                                return 2;
+                            }
+                        } else {
+                            if st.mtime_sec != e.mtime {
+                                let line = format!(
+                                    "{}: Mod time differs\n",
+                                    String::from_utf8_lossy(&e.name)
+                                );
+                                let _ = tar_write_stdout(sys, prog, line.as_bytes());
                                 diff_rc = 1;
+                            }
+                            if st.size as u64 != e.size {
+                                let line = format!(
+                                    "{}: Size differs\n",
+                                    String::from_utf8_lossy(&e.name)
+                                );
+                                let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                                diff_rc = 1;
+                                if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                    let _ = src.close(sys);
+                                    return 2;
+                                }
+                            } else if let Ok(dfd) = sys.open_file_read(&target) {
+                                let differed = compare_stream_to_fd(&e, &mut src, sys, dfd);
+                                let _ = sys.close_fd(dfd);
+                                if differed {
+                                    let line = format!(
+                                        "{}: Contents differ\n",
+                                        String::from_utf8_lossy(&e.name)
+                                    );
+                                    let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                                    diff_rc = 1;
+                                }
+                                let rem_pad = ustar_pad_blocks_u64(e.stored_size)
+                                    .saturating_sub(e.stored_size);
+                                if rem_pad > 0 {
+                                    let _ = src.skip_exact(sys, rem_pad);
+                                }
+                            } else {
+                                diff_rc = 1;
+                                if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                    let _ = src.close(sys);
+                                    return 2;
+                                }
                             }
                         }
                     } else if e.typeflag == b'2' {
                         if let Ok(tgt) = sys.readlink(&target) {
                             if tgt != e.linkname {
-                                let line = format!("{}: Symlink differs\n", String::from_utf8_lossy(&e.name));
-                                let _ = write_stdout_checked(sys, prog, line.as_bytes(), 2);
+                                let line = format!(
+                                    "{}: Symlink differs\n",
+                                    String::from_utf8_lossy(&e.name)
+                                );
+                                let _ = tar_write_stdout(sys, prog, line.as_bytes());
                                 diff_rc = 1;
                             }
                         } else {
                             diff_rc = 1;
                         }
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
+                    } else if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
                     }
                 }
-                return finish_stdout(sys, prog, diff_rc, 2);
+                if !label_checked {
+                    if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
+                }
+                if src.close(sys).is_err() {
+                    return 2;
+                }
+                return tar_finish_stdout(sys, prog, diff_rc);
             }
 
             // Extract
+            let same_perm = opts.same_permissions.unwrap_or(sys.geteuid() == 0);
+            let umask = sys.get_umask();
             let mut extract_rc = 0i32;
-            let mut deferred_dirs: Vec<(Vec<u8>, u32, i64)> = Vec::new();
-            let mut occ_counts: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
-            let mut active_cwd: &[u8] = b".";
+            let mut deferred_dirs: Vec<(Vec<u8>, u32, i64, bool, bool)> = Vec::new();
+            let mut failed_dirs: BTreeSet<Vec<u8>> = BTreeSet::new();
+            let mut active_cwd: &[u8] = pos.ch_dir.as_deref().unwrap_or(b".");
 
-            for e in entries {
-                if e.typeflag == b'V' {
-                    continue;
+            while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
+                Ok(x) => x,
+                Err(c) => {
+                    let _ = src.close(sys);
+                    return c;
                 }
-                if is_excluded(&opts.excludes, &e.name) {
+            } {
+                if !label_checked {
+                    label_checked = true;
+                    let found_lbl = (e.typeflag == b'V').then_some(e.name.as_slice());
+                    if check_label_match(sys, prog, opts.label.as_deref(), found_lbl).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
+                }
+                if e.typeflag == b'V' || excl_set.matches(&e.name) {
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
                     continue;
                 }
                 let matched_op = entry_matches_operands(&e.name, &opts.operands);
                 if matched_op.is_none() {
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
                     continue;
                 }
                 if let Some(max_occ) = opts.occurrence {
                     let cnt = occ_counts.entry(e.name.clone()).or_insert(0);
                     *cnt += 1;
                     if *cnt > max_occ {
+                        if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                            let _ = src.close(sys);
+                            return 2;
+                        }
                         continue;
                     }
                 }
                 if let Some(op_idx) = matched_op {
-                    if let Some(op) = opts.operands.get(op_idx) {
-                        if let Some(ref c) = op.ch_dir {
-                            active_cwd = c.as_slice();
+                    if !opts.operands.is_empty() {
+                        if let Some(op) = opts.operands.get(op_idx) {
+                            if let Some(ref c) = op.ch_dir {
+                                active_cwd = c.as_slice();
+                            }
                         }
                     }
                 }
@@ -3499,14 +6360,22 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 if let Some(stripped) = strip_path_components(&xname, opts.strip_components) {
                     xname = stripped;
                 } else {
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
                     continue;
                 }
                 if let Some(ref otp) = one_top_prefix {
                     if !otp.is_empty() && otp != b"." {
                         let clean_x = xname.strip_prefix(b"./").unwrap_or(&xname);
-                        let first_comp = clean_x.split(|&b| b == b'/').next().unwrap_or(b"");
-                        if first_comp != otp.as_slice() {
-                            xname = join_path(otp, clean_x);
+                        if clean_x == b"." || clean_x.is_empty() {
+                            xname = otp.clone();
+                        } else {
+                            let first_comp = clean_x.split(|&b| b == b'/').next().unwrap_or(b"");
+                            if first_comp != otp.as_slice() {
+                                xname = join_path(otp, clean_x);
+                            }
                         }
                     }
                 }
@@ -3523,6 +6392,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         prog,
                         false,
                         &mut idx_buf,
+                        &mut ugswidth,
                         disp,
                         e.mode,
                         e.uid,
@@ -3533,18 +6403,29 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         &e.linkname,
                         &e.uname,
                         &e.gname,
+                        e.is_v7,
                     )
                     .is_err()
                     {
+                        let _ = src.close(sys);
                         return 2;
                     }
                 }
 
                 if opts.to_stdout {
                     if matches!(e.typeflag, b'0' | b'7' | b'S' | 0) {
-                        if write_stdout_checked(sys, prog, &e.payload, 2).is_err() {
-                            return 2;
+                        if let Err(c) = stream_extract_to_stdout(&e, &mut src, sys, prog) {
+                            let _ = src.close(sys);
+                            return c;
                         }
+                        let rem_pad =
+                            ustar_pad_blocks_u64(e.stored_size).saturating_sub(e.stored_size);
+                        if rem_pad > 0 {
+                            let _ = src.skip_exact(sys, rem_pad);
+                        }
+                    } else if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
                     }
                     continue;
                 }
@@ -3554,38 +6435,200 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 let dest_root = active_cwd;
                 if clean_rel == b"." || clean_rel.is_empty() {
                     if !opts.no_overwrite_dir {
-                        deferred_dirs.push((dest_root.to_vec(), e.mode & 0o7777, e.mtime));
+                        let cur_st = sys.stat(dest_root, false).ok();
+                        let desired_mode = if same_perm {
+                            e.mode & 0o7777
+                        } else {
+                            (e.mode & 0o777) & !umask
+                        };
+                        if let Some(st) = cur_st {
+                            if (st.mode & 0o700) != 0o700 {
+                                let _ = sys.chmod_path(dest_root, (st.mode & 0o7777) | 0o700);
+                            }
+                            deferred_dirs.push((
+                                dest_root.to_vec(),
+                                if same_perm { desired_mode } else { st.mode & 0o7777 },
+                                e.mtime,
+                                same_perm || (st.mode & 0o700) != 0o700,
+                                true,
+                            ));
+                        }
+                    }
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
                     }
                     continue;
                 }
+
                 let target = if opts.absolute_names && norm.starts_with(b"/") {
                     norm.clone()
                 } else {
                     join_path(dest_root, clean_rel.strip_suffix(b"/").unwrap_or(clean_rel))
                 };
+                let rel_no_slash = clean_rel.strip_suffix(b"/").unwrap_or(clean_rel);
 
                 if e.typeflag == b'5' {
-                    let existed = matches!(sys.lstat_kind(&target), Ok(FileKind::Dir));
-                    if !existed {
-                        make_parent_dirs(sys, &target);
-                    }
-                    if opts.no_overwrite_dir && existed {
-                        // Ensure owner write bit temporarily so files inside can be created
-                        if let Ok(cur_st) = sys.stat(&target, false) {
-                            if (cur_st.mode & 0o200) == 0 {
-                                let _ = sys.chmod_path(&target, (cur_st.mode & 0o7777) | 0o200);
-                                deferred_dirs.push((target, cur_st.mode & 0o7777, cur_st.mtime_sec));
+                    let lkind = sys.lstat_kind(&target);
+                    let mut is_kept_symlink = false;
+                    let mut existed = match lkind {
+                        Ok(FileKind::Dir) => true,
+                        Ok(FileKind::Symlink) => {
+                            if opts.keep_directory_symlink
+                                && matches!(sys.stat(&target, true), Ok(st) if (st.mode & 0o170000) == 0o040000)
+                            {
+                                is_kept_symlink = true;
+                                true
+                            } else {
+                                let _ = sys.unlink(&target);
+                                false
                             }
                         }
-                    } else {
-                        deferred_dirs.push((target, e.mode & 0o7777, e.mtime));
+                        Ok(FileKind::Other) => {
+                            let _ = sys.unlink(&target);
+                            false
+                        }
+                        Err(_) => false,
+                    };
+                    if !existed {
+                        if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                            if make_parent_dirs(
+                                sys,
+                                prog,
+                                dest_root,
+                                &rel_no_slash[..sl],
+                                umask,
+                                &mut failed_dirs,
+                            )
+                            .is_err()
+                            {
+                                extract_rc = 2;
+                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                continue;
+                            }
+                        }
+                        let desired = if same_perm {
+                            e.mode & 0o7777
+                        } else {
+                            (e.mode & 0o777) & !umask
+                        };
+                        if let Err(errno) = sys.mkdir(&target, desired | 0o700) {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot mkdir", errno),
+                            );
+                            extract_rc = 2;
+                        } else {
+                            restore_xattrs_entry(sys, &opts, &target, b'5', &e, false);
+                            restore_acls_entry(
+                                sys,
+                                &opts,
+                                &target,
+                                b'5',
+                                desired,
+                                &e,
+                                &passwd_data,
+                                &group_data,
+                            );
+                            let apply_final_mode = !opts.acls || e.acl_access.is_none();
+                            deferred_dirs.push((
+                                target.clone(),
+                                desired,
+                                e.mtime,
+                                apply_final_mode,
+                                true,
+                            ));
+                        }
+                        existed = true;
+                    } else if !is_kept_symlink {
+                        if opts.skip_old_files {
+                            if opts.verbose > 0 {
+                                let msg = format!(
+                                    "{}: {}: skipping existing file\n",
+                                    String::from_utf8_lossy(prog),
+                                    String::from_utf8_lossy(rel_no_slash)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                            }
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
+                        if let Ok(cur_st) = sys.stat(&target, false) {
+                            if opts.no_overwrite_dir || opts.keep_old_files {
+                                if (cur_st.mode & 0o700) != 0o700 {
+                                    let _ = sys.chmod_path(&target, (cur_st.mode & 0o7777) | 0o700);
+                                }
+                                deferred_dirs.push((
+                                    target.clone(),
+                                    cur_st.mode & 0o7777,
+                                    cur_st.mtime_sec,
+                                    true,
+                                    true,
+                                ));
+                            } else {
+                                let desired = if same_perm {
+                                    e.mode & 0o7777
+                                } else {
+                                    (e.mode & 0o777) & !umask
+                                };
+                                if (cur_st.mode & 0o700) != 0o700 {
+                                    let _ = sys.chmod_path(&target, (cur_st.mode & 0o7777) | 0o700);
+                                }
+                                let apply_final_mode = !opts.acls || e.acl_access.is_none();
+                                deferred_dirs.push((
+                                    target.clone(),
+                                    desired,
+                                    e.mtime,
+                                    apply_final_mode,
+                                    true,
+                                ));
+                                restore_xattrs_entry(sys, &opts, &target, b'5', &e, false);
+                                restore_acls_entry(
+                                    sys,
+                                    &opts,
+                                    &target,
+                                    b'5',
+                                    desired,
+                                    &e,
+                                    &passwd_data,
+                                    &group_data,
+                                );
+                            }
+                        }
+                    }
+                    let _ = existed;
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
                     }
                 } else if e.typeflag == b'2' {
-                    if let Some(sl) = target.iter().rposition(|&b| b == b'/') {
-                        make_parent_dirs(sys, &target[..sl]);
+                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                        if make_parent_dirs(
+                            sys,
+                            prog,
+                            dest_root,
+                            &rel_no_slash[..sl],
+                            umask,
+                            &mut failed_dirs,
+                        )
+                        .is_err()
+                        {
+                            extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
                     }
                     if sys.lstat_kind(&target).is_ok() {
                         if opts.skip_old_files {
+                            if opts.verbose > 0 {
+                                let msg = format!(
+                                    "{}: {}: skipping existing file\n",
+                                    String::from_utf8_lossy(prog),
+                                    String::from_utf8_lossy(rel_no_slash)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                            }
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
                         if opts.keep_old_files {
@@ -3596,86 +6639,246 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             );
                             emit_stderr(sys, msg.as_bytes());
                             extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
                         let _ = sys.unlink(&target);
                     }
-                    if sys.symlink(&e.linkname, &target).is_err() {
+                    if let Err(errno) = sys.symlink(&e.linkname, &target) {
+                        emit_stderr(
+                            sys,
+                            &format_prog_errno(prog, rel_no_slash, b"Cannot create symlink", errno),
+                        );
                         extract_rc = 2;
+                    } else {
+                        restore_xattrs_entry(sys, &opts, &target, b'2', &e, false);
+                    }
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
                     }
                 } else if e.typeflag == b'1' {
-                    if let Some(sl) = target.iter().rposition(|&b| b == b'/') {
-                        make_parent_dirs(sys, &target[..sl]);
+                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                        if make_parent_dirs(
+                            sys,
+                            prog,
+                            dest_root,
+                            &rel_no_slash[..sl],
+                            umask,
+                            &mut failed_dirs,
+                        )
+                        .is_err()
+                        {
+                            extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
                     }
-                    let clean_link = e.linkname.strip_prefix(b"./").unwrap_or(&e.linkname);
+                    let mut x_link = apply_transforms(&opts.transforms, &e.linkname, TransformTarget::Hardlink);
+                    if let Some(stripped) = strip_path_components(&x_link, opts.strip_components) {
+                        x_link = stripped;
+                    }
+                    if let Some(ref otp) = one_top_prefix {
+                        if !otp.is_empty() && otp != b"." {
+                            let clean_l = x_link.strip_prefix(b"./").unwrap_or(&x_link);
+                            let first_comp = clean_l.split(|&b| b == b'/').next().unwrap_or(b"");
+                            if first_comp != otp.as_slice() {
+                                x_link = join_path(otp, clean_l);
+                            }
+                        }
+                    }
+                    let clean_link = x_link.strip_prefix(b"./").unwrap_or(&x_link);
                     let src_target = join_path(dest_root, clean_link);
+                    let already_same_inode = match (sys.stat(&target, false), sys.stat(&src_target, false)) {
+                        (Ok(ts), Ok(ss)) => ts.dev == ss.dev && ts.ino == ss.ino,
+                        _ => false,
+                    };
+                    if already_same_inode {
+                        let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                        continue;
+                    }
                     if sys.lstat_kind(&target).is_ok() {
                         if opts.skip_old_files {
+                            if opts.verbose > 0 {
+                                let msg = format!(
+                                    "{}: {}: skipping existing file\n",
+                                    String::from_utf8_lossy(prog),
+                                    String::from_utf8_lossy(rel_no_slash)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                            }
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
+                        if opts.keep_old_files {
+                            let msg = format!(
+                                "{}: {}: Cannot open: File exists\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(&e.name)
+                            );
+                            emit_stderr(sys, msg.as_bytes());
+                            extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
                         let _ = sys.unlink(&target);
                     }
                     let _ = sys.linkat_follow(&src_target, &target, false);
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
                 } else {
-                    if let Some(sl) = target.iter().rposition(|&b| b == b'/') {
-                        make_parent_dirs(sys, &target[..sl]);
-                    }
-                    if sys.lstat_kind(&target).is_ok() {
-                        if opts.skip_old_files {
-                            continue;
-                        }
-                        if opts.keep_old_files {
-                            let msg = format!(
-                                "{}: {}: Cannot open: File exists\n",
-                                String::from_utf8_lossy(prog),
-                                String::from_utf8_lossy(&e.name)
-                            );
-                            emit_stderr(sys, msg.as_bytes());
+                    let mut parents_ok = true;
+                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                        if make_parent_dirs(
+                            sys,
+                            prog,
+                            dest_root,
+                            &rel_no_slash[..sl],
+                            umask,
+                            &mut failed_dirs,
+                        )
+                        .is_err()
+                        {
+                            parents_ok = false;
                             extract_rc = 2;
-                            continue;
-                        }
-                        if opts.backup {
-                            let mut bak = target.clone();
-                            bak.extend_from_slice(&opts.backup_suffix);
-                            let _ = sys.rename_noreplace(&target, &bak, false);
-                        } else {
-                            let _ = sys.unlink(&target);
                         }
                     }
-                    if let Ok(fd) = sys.open_create_mode(&target, e.mode & 0o7777, true, false) {
-                        let mut off = 0usize;
-                        while off < e.payload.len() {
-                            let n = (e.payload.len() - off).min(65536);
-                            let _ = sys.write_fd(fd, &e.payload[off..off + n]);
-                            off += n;
+                    if parents_ok {
+                        let exists_lstat = sys.lstat_kind(&target);
+                        let exists_follow = if opts.keep_directory_symlink {
+                            sys.stat(&target, true).is_ok()
+                        } else {
+                            exists_lstat.is_ok()
+                        };
+                        if exists_lstat.is_ok() || exists_follow {
+                            if opts.skip_old_files {
+                                if opts.verbose > 0 {
+                                    let msg = format!(
+                                        "{}: {}: skipping existing file\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(rel_no_slash)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                }
+                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                continue;
+                            }
+                            if opts.keep_old_files {
+                                let msg = format!(
+                                    "{}: {}: Cannot open: File exists\n",
+                                    String::from_utf8_lossy(prog),
+                                    String::from_utf8_lossy(&e.name)
+                                );
+                                emit_stderr(sys, msg.as_bytes());
+                                extract_rc = 2;
+                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                continue;
+                            }
+                            if opts.backup {
+                                let mut bak = target.clone();
+                                bak.extend_from_slice(&opts.backup_suffix);
+                                if sys.rename_noreplace(&target, &bak, false).is_ok()
+                                    && opts.verbose > 0
+                                {
+                                    let mut bak_rel = rel_no_slash.to_vec();
+                                    bak_rel.extend_from_slice(&opts.backup_suffix);
+                                    let line = format!(
+                                        "Renaming '{}' to '{}'\n",
+                                        String::from_utf8_lossy(rel_no_slash),
+                                        String::from_utf8_lossy(&bak_rel)
+                                    );
+                                    let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                                }
+                            } else {
+                                let keep_sym = opts.overwrite
+                                    && opts.dereference
+                                    && matches!(exists_lstat, Ok(FileKind::Symlink));
+                                if !keep_sym {
+                                    let _ = sys.unlink(&target);
+                                }
+                            }
                         }
-                        let _ = sys.fchmod_fd(fd, e.mode & 0o7777);
-                        let _ = sys.close_fd(fd);
-                        if !opts.touch_mtime {
-                            let _ = sys.utimensat_path(
-                                None,
-                                Some(&target),
-                                Some([(e.mtime, 0), (e.mtime, 0)]),
-                                false,
-                            );
-                        }
+                    }
+                    let desired_mode = if same_perm {
+                        e.mode & 0o7777
                     } else {
-                        extract_rc = 2;
+                        (e.mode & 0o777) & !umask
+                    };
+                    let open_mode = if (opts.xattrs || opts.acls || opts.selinux)
+                        && (desired_mode & 0o200) == 0
+                    {
+                        desired_mode | 0o200
+                    } else {
+                        desired_mode
+                    };
+                    match sys.open_create_mode(&target, open_mode, true, false) {
+                        Ok(fd) => {
+                            if let Err(c) = stream_extract_to_fd(&e, &mut src, sys, fd) {
+                                let _ = sys.close_fd(fd);
+                                let _ = src.close(sys);
+                                return c;
+                            }
+                            if same_perm || open_mode != desired_mode {
+                                let _ = sys.fchmod_fd(fd, desired_mode);
+                            }
+                            let _ = sys.close_fd(fd);
+                            restore_xattrs_entry(sys, &opts, &target, e.typeflag, &e, false);
+                            restore_acls_entry(
+                                sys,
+                                &opts,
+                                &target,
+                                e.typeflag,
+                                desired_mode,
+                                &e,
+                                &passwd_data,
+                                &group_data,
+                            );
+                            if open_mode != desired_mode && (!opts.acls || e.acl_access.is_none()) {
+                                let _ = sys.chmod_path(&target, desired_mode);
+                            }
+                            restore_xattrs_entry(sys, &opts, &target, e.typeflag, &e, true);
+                            if !opts.touch_mtime {
+                                let _ = sys.utimensat_path(
+                                    None,
+                                    Some(&target),
+                                    Some([(e.mtime, 0), (e.mtime, 0)]),
+                                    false,
+                                );
+                            }
+                            let rem_pad =
+                                ustar_pad_blocks_u64(e.stored_size).saturating_sub(e.stored_size);
+                            if rem_pad > 0 {
+                                if src.skip_exact(sys, rem_pad).is_err() {
+                                    let _ = src.close(sys);
+                                    return 2;
+                                }
+                            }
+                        }
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot open", errno),
+                            );
+                            extract_rc = 2;
+                            if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                let _ = src.close(sys);
+                                return 2;
+                            }
+                        }
                     }
                 }
             }
-            if !opts.to_stdout {
-                for (dpath, mode, mtime) in deferred_dirs.into_iter().rev() {
-                    let _ = sys.chmod_path(&dpath, mode);
-                    if !opts.touch_mtime {
-                        let _ = sys.utimensat_path(
-                            None,
-                            Some(&dpath),
-                            Some([(mtime, 0), (mtime, 0)]),
-                            false,
-                        );
-                    }
+            if !label_checked {
+                if check_label_match(sys, prog, opts.label.as_deref(), None).is_err() {
+                    let _ = src.close(sys);
+                    return 2;
                 }
+            }
+            apply_delayed_extract_dirs(sys, &opts, deferred_dirs);
+            if src.close(sys).is_err() {
+                return 2;
             }
             if extract_rc != 0 {
                 let msg = format!(
@@ -3687,11 +6890,280 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if flush_index_file(sys, &opts, &idx_buf).is_err() {
                 return 2;
             }
-            finish_stdout(sys, prog, extract_rc, 2)
+            tar_finish_stdout(sys, prog, extract_rc)
         }
         TarOp::None => 2,
         TarOp::Conflict => 2,
     }
+}
+
+fn stream_extract_to_fd(
+    e: &StreamedEntry,
+    src: &mut ArchiveSource,
+    sys: &mut dyn Sys,
+    fd: i32,
+) -> Result<(), i32> {
+    if let Some(ref map) = e.sparse_map {
+        for &(sp_off, sp_len) in map {
+            if sp_len == 0 {
+                continue;
+            }
+            let _ = sys.lseek_set(fd, sp_off as i64);
+            src.copy_exact_to_fd(sys, fd, sp_len)?;
+        }
+        let consumed_payload = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
+        if e.stored_size > consumed_payload {
+            src.skip_exact(sys, e.stored_size - consumed_payload)?;
+        }
+        let _ = sys.ftruncate_fd(fd, e.size as i64);
+        Ok(())
+    } else {
+        src.copy_exact_to_fd(sys, fd, e.stored_size)
+    }
+}
+
+fn stream_extract_to_stdout(
+    e: &StreamedEntry,
+    src: &mut ArchiveSource,
+    sys: &mut dyn Sys,
+    prog: &[u8],
+) -> Result<(), i32> {
+    if let Some(ref map) = e.sparse_map {
+        let z = [0u8; 4096];
+        let mut cursor = 0u64;
+        for &(sp_off, sp_len) in map {
+            while cursor < sp_off {
+                let n = ((sp_off - cursor) as usize).min(z.len());
+                tar_write_stdout(sys, prog, &z[..n])?;
+                cursor += n as u64;
+            }
+            if sp_len > 0 {
+                src.copy_exact_to_stdout(sys, prog, sp_len)?;
+                cursor += sp_len;
+            }
+        }
+        while cursor < e.size {
+            let n = ((e.size - cursor) as usize).min(z.len());
+            tar_write_stdout(sys, prog, &z[..n])?;
+            cursor += n as u64;
+        }
+        let consumed_payload = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
+        if e.stored_size > consumed_payload {
+            src.skip_exact(sys, e.stored_size - consumed_payload)?;
+        }
+        Ok(())
+    } else {
+        src.copy_exact_to_stdout(sys, prog, e.stored_size)
+    }
+}
+
+fn compare_stream_to_fd(
+    e: &StreamedEntry,
+    src: &mut ArchiveSource,
+    sys: &mut dyn Sys,
+    dfd: i32,
+) -> bool {
+    let mut arc_buf = vec![0u8; 64 * 1024];
+    let mut dsk_buf = vec![0u8; 64 * 1024];
+    let mut differed = false;
+    if let Some(ref map) = e.sparse_map {
+        let mut cursor = 0u64;
+        let check_hole = |sys: &mut dyn Sys, dsk: &mut [u8], upto: u64, cur: &mut u64, diff: &mut bool| {
+            while *cur < upto {
+                let want = ((upto - *cur) as usize).min(4096);
+                match sys.read_fd(dfd, &mut dsk[..want]) {
+                    Ok(n) if n > 0 => {
+                        if dsk[..n].iter().any(|&b| b != 0) {
+                            *diff = true;
+                        }
+                        *cur += n as u64;
+                    }
+                    _ => {
+                        *diff = true;
+                        *cur = upto;
+                    }
+                }
+            }
+        };
+        for &(sp_off, sp_len) in map {
+            check_hole(sys, &mut dsk_buf, sp_off, &mut cursor, &mut differed);
+            let mut rem = sp_len;
+            while rem > 0 {
+                let want = (rem as usize).min(arc_buf.len());
+                let Ok(an) = src.read_exact_or_eof(sys, &mut arc_buf[..want]) else {
+                    return true;
+                };
+                if an == 0 {
+                    differed = true;
+                    break;
+                }
+                let mut dpos = 0usize;
+                while dpos < an {
+                    match sys.read_fd(dfd, &mut dsk_buf[dpos..an]) {
+                        Ok(0) => {
+                            differed = true;
+                            break;
+                        }
+                        Ok(dn) => dpos += dn,
+                        Err(_) => {
+                            differed = true;
+                            break;
+                        }
+                    }
+                }
+                if arc_buf[..dpos] != dsk_buf[..dpos] {
+                    differed = true;
+                }
+                rem -= an as u64;
+                cursor += an as u64;
+            }
+        }
+        check_hole(sys, &mut dsk_buf, e.size, &mut cursor, &mut differed);
+        let consumed = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
+        if e.stored_size > consumed {
+            let _ = src.skip_exact(sys, e.stored_size - consumed);
+        }
+        differed
+    } else {
+        let mut rem = e.stored_size;
+        while rem > 0 {
+            let want = (rem as usize).min(arc_buf.len());
+            let Ok(an) = src.read_exact_or_eof(sys, &mut arc_buf[..want]) else {
+                return true;
+            };
+            if an == 0 {
+                return true;
+            }
+            let mut dpos = 0usize;
+            while dpos < an {
+                match sys.read_fd(dfd, &mut dsk_buf[dpos..an]) {
+                    Ok(0) => {
+                        differed = true;
+                        break;
+                    }
+                    Ok(dn) => dpos += dn,
+                    Err(_) => {
+                        differed = true;
+                        break;
+                    }
+                }
+            }
+            if dpos == an && arc_buf[..an] != dsk_buf[..an] {
+                differed = true;
+            }
+            rem -= an as u64;
+        }
+        differed
+    }
+}
+
+fn find_raw_archive_eof(data: &[u8]) -> usize {
+    let mut off = 0usize;
+    while off + 512 <= data.len() {
+        let hdr = &data[off..off + 512];
+        if hdr.iter().all(|&b| b == 0) {
+            return off;
+        }
+        let typeflag = hdr[156];
+        let mut size = parse_octal(&hdr[124..136]);
+        off += 512;
+        if typeflag == b'S' {
+            let mut ext = hdr[482] != 0;
+            while ext && off + 512 <= data.len() {
+                ext = data[off + 504] != 0;
+                off += 512;
+            }
+        }
+        if typeflag == b'V' {
+            size = 0;
+        }
+        off = off.saturating_add(ustar_pad_blocks(size as usize));
+    }
+    data.len()
+}
+
+fn split_raw_archive_members(data: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    let mut pending_start: Option<usize> = None;
+    let mut long_name: Option<Vec<u8>> = None;
+    let mut next_pax = PaxAccum::default();
+
+    while off + 512 <= data.len() {
+        let member_start = off;
+        let hdr = &data[off..off + 512];
+        if hdr.iter().all(|&b| b == 0) {
+            break;
+        }
+        if pending_start.is_none() {
+            pending_start = Some(member_start);
+        }
+        off += 512;
+        let typeflag = hdr[156];
+        let mut name = cstr(&hdr[0..100]).to_vec();
+        let is_v7 = &hdr[257..262] != b"ustar";
+        let pfx = if !is_v7 && &hdr[257..265] != b"ustar  \0" {
+            cstr(&hdr[345..500])
+        } else {
+            b""
+        };
+        if !pfx.is_empty() && !matches!(typeflag, b'L' | b'K' | b'S' | b'x' | b'g' | b'V') {
+            let mut full = pfx.to_vec();
+            full.push(b'/');
+            full.extend_from_slice(&name);
+            name = full;
+        }
+        let mut size = parse_octal(&hdr[124..136]);
+        if typeflag == b'S' {
+            let mut ext = hdr[482] != 0;
+            while ext && off + 512 <= data.len() {
+                ext = data[off + 504] != 0;
+                off += 512;
+            }
+        }
+        if !matches!(typeflag, b'x' | b'g') {
+            if let Some(v) = next_pax.kv.get(b"size".as_slice()) {
+                if let Some(sz) = core::str::from_utf8(v).ok().and_then(|s| s.parse::<u64>().ok()) {
+                    size = sz;
+                }
+            }
+            if let Some(v) = next_pax.kv.get(b"path".as_slice()) {
+                name = v.clone();
+            }
+        }
+        if typeflag == b'V' {
+            size = 0;
+        }
+        let padded = ustar_pad_blocks(size as usize);
+        let payload = if off + (size as usize) <= data.len() {
+            &data[off..off + (size as usize)]
+        } else {
+            b""
+        };
+        off = off.saturating_add(padded).min(data.len());
+        match typeflag {
+            b'L' => {
+                long_name = Some(cstr(payload).to_vec());
+                continue;
+            }
+            b'K' => continue,
+            b'x' => {
+                parse_pax_records(payload, &mut next_pax);
+                continue;
+            }
+            b'g' => {
+                let raw = data[pending_start.take().unwrap_or(member_start)..off].to_vec();
+                out.push((Vec::new(), raw));
+                continue;
+            }
+            _ => {}
+        }
+        next_pax.clear_per_file();
+        let final_name = long_name.take().unwrap_or(name);
+        let start = pending_start.take().unwrap_or(member_start);
+        out.push((final_name, data[start..off].to_vec()));
+    }
+    out
 }
 
 fn read_stdin_line(sys: &mut dyn Sys) -> Option<Vec<u8>> {
@@ -3725,16 +7197,16 @@ pub fn run_rmt(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             break;
         }
         if a == b"--help" || a == b"-?" {
-            if let Err(c) = write_stdout_checked(sys, prog, RMT_HELP, 1) {
+            if let Err(c) = tar_write_stdout(sys, prog, RMT_HELP) {
                 return c;
             }
-            return finish_stdout(sys, prog, 0, 1);
+            return tar_finish_stdout(sys, prog, 0);
         }
         if a == b"--version" || a == b"-V" {
-            if let Err(c) = write_stdout_checked(sys, prog, RMT_VERSION, 1) {
+            if let Err(c) = tar_write_stdout(sys, prog, RMT_VERSION) {
                 return c;
             }
-            return finish_stdout(sys, prog, 0, 1);
+            return tar_finish_stdout(sys, prog, 0);
         }
     }
     let mut cur_fd: Option<i32> = None;
@@ -3752,14 +7224,13 @@ pub fn run_rmt(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 match sys.open_file_read(dev) {
                     Ok(fd) => {
                         cur_fd = Some(fd);
-                        let _ = write_stdout_checked(sys, prog, b"A0\n", 1);
+                        let _ = tar_write_stdout(sys, prog, b"A0\n");
                     }
                     Err(e) => {
-                        let _ = write_stdout_checked(
+                        let _ = tar_write_stdout(
                             sys,
                             prog,
                             format!("E{e}\nNo such file or directory\n").as_bytes(),
-                            1,
                         );
                     }
                 }
@@ -3769,54 +7240,68 @@ pub fn run_rmt(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 if let Some(fd) = cur_fd.take() {
                     let _ = sys.close_fd(fd);
                 }
-                let _ = write_stdout_checked(sys, prog, b"A0\n", 1);
+                let _ = tar_write_stdout(sys, prog, b"A0\n");
             }
             b'L' => {
-                let whence: i32 = core::str::from_utf8(&line[1..]).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let whence: i32 = core::str::from_utf8(&line[1..])
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
                 let off_line = read_stdin_line(sys).unwrap_or_default();
-                let off: i64 = core::str::from_utf8(&off_line).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let off: i64 = core::str::from_utf8(&off_line)
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
                 if let Some(fd) = cur_fd {
                     match sys.lseek_whence(fd, off, whence) {
                         Ok(pos) => {
-                            let _ = write_stdout_checked(sys, prog, format!("A{pos}\n").as_bytes(), 1);
+                            let _ = tar_write_stdout(sys, prog, format!("A{pos}\n").as_bytes());
                         }
                         Err(e) => {
-                            let _ = write_stdout_checked(sys, prog, format!("E{e}\nInvalid argument\n").as_bytes(), 1);
+                            let _ =
+                                tar_write_stdout(sys, prog, format!("E{e}\nInvalid argument\n").as_bytes());
                         }
                     }
                 } else {
-                    let _ = write_stdout_checked(sys, prog, b"E9\nBad file descriptor\n", 1);
+                    let _ = tar_write_stdout(sys, prog, b"E9\nBad file descriptor\n");
                 }
             }
             b'R' => {
-                let count: usize = core::str::from_utf8(&line[1..]).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let count: usize = core::str::from_utf8(&line[1..])
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
                 if let Some(fd) = cur_fd {
                     let mut buf = vec![0u8; count];
                     match sys.read_fd(fd, &mut buf) {
                         Ok(n) => {
-                            let _ = write_stdout_checked(sys, prog, format!("A{n}\n").as_bytes(), 1);
-                            let _ = write_stdout_checked(sys, prog, &buf[..n], 1);
+                            let _ = tar_write_stdout(sys, prog, format!("A{n}\n").as_bytes());
+                            let _ = tar_write_stdout(sys, prog, &buf[..n]);
                         }
                         Err(e) => {
-                            let _ = write_stdout_checked(sys, prog, format!("E{e}\nInput/output error\n").as_bytes(), 1);
+                            let _ = tar_write_stdout(
+                                sys,
+                                prog,
+                                format!("E{e}\nInput/output error\n").as_bytes(),
+                            );
                         }
                     }
                 } else {
-                    let _ = write_stdout_checked(sys, prog, b"E9\nBad file descriptor\n", 1);
+                    let _ = tar_write_stdout(sys, prog, b"E9\nBad file descriptor\n");
                 }
             }
             b'S' => {
                 if cur_fd.is_some() {
                     let mut st = [0u8; 48];
                     st[0..8].copy_from_slice(&0i64.to_ne_bytes());
-                    let _ = write_stdout_checked(sys, prog, b"A48\n", 1);
-                    let _ = write_stdout_checked(sys, prog, &st, 1);
+                    let _ = tar_write_stdout(sys, prog, b"A48\n");
+                    let _ = tar_write_stdout(sys, prog, &st);
                 } else {
-                    let _ = write_stdout_checked(sys, prog, b"E9\nBad file descriptor\n", 1);
+                    let _ = tar_write_stdout(sys, prog, b"E9\nBad file descriptor\n");
                 }
             }
             _ => {
-                let _ = write_stdout_checked(sys, prog, b"E22\nGarbage command\n", 1);
+                let _ = tar_write_stdout(sys, prog, b"E22\nGarbage command\n");
                 if let Some(fd) = cur_fd.take() {
                     let _ = sys.close_fd(fd);
                 }
@@ -3827,7 +7312,7 @@ pub fn run_rmt(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     if let Some(fd) = cur_fd.take() {
         let _ = sys.close_fd(fd);
     }
-    finish_stdout(sys, prog, 0, 1)
+    tar_finish_stdout(sys, prog, 0)
 }
 
 pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -3853,7 +7338,8 @@ mod tests {
     fn tar_old_style_options_and_tar_options_env_and_interspersed() {
         let mut sys = MockSys::default();
         sys.files.insert(b"file1".to_vec(), b"abc\n".to_vec());
-        sys.env.push((b"TAR_OPTIONS".to_vec(), b"--numeric-owner".to_vec()));
+        sys.env
+            .push((b"TAR_OPTIONS".to_vec(), b"--numeric-owner".to_vec()));
         assert_eq!(run_tar(&mut sys, &[b"tar", b"chof", b"archive", b"file1"]), 0);
         assert!(sys.files.contains_key(b"archive".as_slice()));
 
@@ -3870,15 +7356,24 @@ mod tests {
     #[test]
     fn tar_opcomp_and_positional_and_stdin_decompress() {
         let mut sys = MockSys::default();
-        assert_eq!(run_tar(&mut sys, &[b"tar", b"--occurrence=1", b"-cf", b"t.tar", b"."]), 2);
+        assert_eq!(
+            run_tar(&mut sys, &[b"tar", b"--occurrence=1", b"-cf", b"t.tar", b"."]),
+            2
+        );
         assert!(String::from_utf8_lossy(&sys.stderr).contains("'--occurrence' cannot be used with '-c'"));
 
         sys.stderr.clear();
-        assert_eq!(run_tar(&mut sys, &[b"tar", b"--occurrence=1", b"-tf", b"t.tar"]), 2);
+        assert_eq!(
+            run_tar(&mut sys, &[b"tar", b"--occurrence=1", b"-tf", b"t.tar"]),
+            2
+        );
         assert!(String::from_utf8_lossy(&sys.stderr).contains("--occurrence is meaningless without a file list"));
 
         sys.stderr.clear();
-        assert_eq!(run_tar(&mut sys, &[b"tar", b"-tWf", b"t.tar", b"."]), 2);
+        assert_eq!(
+            run_tar(&mut sys, &[b"tar", b"-tWf", b"t.tar", b"."]),
+            2
+        );
         assert!(String::from_utf8_lossy(&sys.stderr).contains("'--verify' cannot be used with '-t'"));
 
         sys.stderr.clear();
@@ -3886,13 +7381,22 @@ mod tests {
         assert!(String::from_utf8_lossy(&sys.stderr).contains("Cannot update compressed archives"));
 
         sys.stderr.clear();
-        assert_eq!(run_tar(&mut sys, &[b"tar", b"-Hgnu", b"-cf", b"t.tar", b"--pax-option", b"user:=root", b"."]), 2);
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[b"tar", b"-Hgnu", b"-cf", b"t.tar", b"--pax-option", b"user:=root", b"."]
+            ),
+            2
+        );
         assert!(String::from_utf8_lossy(&sys.stderr).contains("--pax-option can be used only on POSIX archives"));
 
         // Auto-decompress gzipped archive piped via stdin without -z
         let mut gz_sys = MockSys::default();
         gz_sys.files.insert(b"hello".to_vec(), b"world".to_vec());
-        assert_eq!(run_tar(&mut gz_sys, &[b"tar", b"czf", b"arc.tgz", b"hello"]), 0);
+        assert_eq!(
+            run_tar(&mut gz_sys, &[b"tar", b"czf", b"arc.tgz", b"hello"]),
+            0
+        );
         let compressed = gz_sys.files.get(b"arc.tgz".as_slice()).unwrap().clone();
         gz_sys.stdin = compressed;
         gz_sys.stdout.clear();
@@ -3907,7 +7411,17 @@ mod tests {
         sys.files.insert(b"dir/a".to_vec(), b"A".to_vec());
         sys.files.insert(b"dir/b~".to_vec(), b"B".to_vec());
         assert_eq!(
-            run_tar(&mut sys, &[b"tar", b"cf", b"arc.tar", b"--exclude-backups", b"--transform=s,^dir/,top/,", b"dir"]),
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"cf",
+                    b"arc.tar",
+                    b"--exclude-backups",
+                    b"--transform=s,^dir/,top/,",
+                    b"dir"
+                ]
+            ),
             0
         );
         assert_eq!(run_tar(&mut sys, &[b"tar", b"tf", b"arc.tar"]), 0);
@@ -3916,7 +7430,10 @@ mod tests {
         // Append & delete
         sys.files.insert(b"extra".to_vec(), b"E".to_vec());
         assert_eq!(run_tar(&mut sys, &[b"tar", b"rf", b"arc.tar", b"extra"]), 0);
-        assert_eq!(run_tar(&mut sys, &[b"tar", b"--delete", b"-f", b"arc.tar", b"top/a"]), 0);
+        assert_eq!(
+            run_tar(&mut sys, &[b"tar", b"--delete", b"-f", b"arc.tar", b"top/a"]),
+            0
+        );
         sys.stdout.clear();
         assert_eq!(run_tar(&mut sys, &[b"tar", b"tf", b"arc.tar"]), 0);
         assert_eq!(sys.stdout, b"top/\nextra\n");
@@ -3931,13 +7448,23 @@ mod tests {
         sys.files.insert(b"L2".to_vec(), b"f2\n-T L1\n".to_vec());
         assert_eq!(run_tar(&mut sys, &[b"tar", b"cf", b"a.tar", b"-T", b"L1"]), 2);
         assert!(String::from_utf8_lossy(&sys.stderr).contains("already read from command line"));
+        assert!(String::from_utf8_lossy(&sys.stderr).contains("Exiting with failure status due to previous errors"));
         assert_eq!(run_tar(&mut sys, &[b"tar", b"tf", b"a.tar"]), 0);
         assert_eq!(sys.stdout, b"f1\nf2\n");
 
         // Extract with --one-top-level
         sys.stdout.clear();
         assert_eq!(
-            run_tar(&mut sys, &[b"tar", b"--one-top-level=out", b"-xvf", b"a.tar", b"--show-transformed-names"]),
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"--one-top-level=out",
+                    b"-xvf",
+                    b"a.tar",
+                    b"--show-transformed"
+                ]
+            ),
             0
         );
         assert_eq!(sys.stdout, b"out/f1\nout/f2\n");
@@ -3966,8 +7493,62 @@ mod tests {
         // --index-file sends verbose to file
         let mut sys3 = MockSys::default();
         sys3.files.insert(b"x".to_vec(), b"y".to_vec());
-        assert_eq!(run_tar(&mut sys3, &[b"tar", b"cvf", b"-", b"--index-file=idx", b"x"]), 0);
+        assert_eq!(
+            run_tar(
+                &mut sys3,
+                &[b"tar", b"cvf", b"-", b"--index-file=idx", b"x"]
+            ),
+            0
+        );
         assert!(sys3.stderr.is_empty());
         assert_eq!(sys3.files.get(b"idx".as_slice()).unwrap(), b"x\n");
+    }
+
+    #[test]
+    fn tar_pax_sparse_v1_owner_map_mode_and_exclude_vcs() {
+        let mut sys = MockSys::default();
+        let mut sp = vec![0u8; 4096];
+        sp[0..4].copy_from_slice(b"1234");
+        sp[3072..3076].copy_from_slice(b"5678");
+        sys.files.insert(b"big".to_vec(), sp.clone());
+        assert_eq!(
+            run_tar(
+                &mut sys,
+                &[
+                    b"tar",
+                    b"--posix",
+                    b"-S",
+                    b"--owner=Joe:1234",
+                    b"--group=Grp:5678",
+                    b"--mode=u=rw,go=r",
+                    b"--mtime=@0",
+                    b"-cf",
+                    b"pax.tar",
+                    b"big"
+                ]
+            ),
+            0
+        );
+        assert_eq!(run_tar(&mut sys, &[b"tar", b"-tvf", b"pax.tar"]), 0);
+        let listing = String::from_utf8_lossy(&sys.stdout);
+        assert!(listing.contains("-rw-r--r-- Joe/Grp"));
+        assert!(listing.contains(" 4096 1970-01-01 00:00 big"));
+
+        sys.stdout.clear();
+        assert_eq!(run_tar(&mut sys, &[b"tar", b"xfO", b"pax.tar"]), 0);
+        assert_eq!(sys.stdout, sp);
+
+        // Exclude VCS directory members inside subdirs (`exclude18`)
+        let mut sys_vcs = MockSys::default();
+        sys_vcs.dirs.push(b"repo".to_vec());
+        sys_vcs.dirs.push(b"repo/.git".to_vec());
+        sys_vcs.files.insert(b"repo/.git/HEAD".to_vec(), b"ref".to_vec());
+        sys_vcs.files.insert(b"repo/keep".to_vec(), b"ok".to_vec());
+        assert_eq!(run_tar(&mut sys_vcs, &[b"tar", b"cf", b"r.tar", b"repo"]), 0);
+        assert_eq!(
+            run_tar(&mut sys_vcs, &[b"tar", b"tf", b"r.tar", b"--exclude-vcs"]),
+            0
+        );
+        assert_eq!(sys_vcs.stdout, b"repo/\nrepo/keep\n");
     }
 }

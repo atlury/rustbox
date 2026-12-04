@@ -158,12 +158,18 @@ pub fn match_bracket(pattern: &[u8], start: usize, ch: u8) -> Option<(bool, usiz
 
 /// POSIX `fnmatch(pattern, text, 0)` without flags for `dircolors` `TERM`/`COLORTERM` matching.
 pub fn fnmatch_noflags(pattern: &[u8], text: &[u8]) -> bool {
+    fnmatch_opts(pattern, text, true)
+}
+
+/// POSIX `fnmatch(pattern, text, flags)` supporting slash matching control (`FNM_PATHNAME` when `!match_slash`).
+pub fn fnmatch_opts(pattern: &[u8], text: &[u8], match_slash: bool) -> bool {
     let mut pi = 0usize;
     let mut ti = 0usize;
     let mut star_pi: Option<usize> = None;
     let mut star_ti = 0usize;
 
     while ti < text.len() {
+        let ch = text[ti];
         if pi < pattern.len() {
             match pattern[pi] {
                 b'*' => {
@@ -175,18 +181,25 @@ pub fn fnmatch_noflags(pattern: &[u8], text: &[u8]) -> bool {
                     continue;
                 }
                 b'?' => {
-                    pi += 1;
-                    ti += 1;
-                    continue;
+                    if match_slash || ch != b'/' {
+                        pi += 1;
+                        ti += 1;
+                        continue;
+                    }
                 }
                 b'[' => {
-                    if let Some((ok, next_pi)) = match_bracket(pattern, pi + 1, text[ti]) {
+                    if (match_slash || ch != b'/')
+                        && let Some((ok, next_pi)) = match_bracket(pattern, pi + 1, ch)
+                    {
                         if ok {
                             pi = next_pi;
                             ti += 1;
                             continue;
                         }
                         if let Some(sp) = star_pi {
+                            if !match_slash && text[star_ti] == b'/' {
+                                return false;
+                            }
                             star_ti += 1;
                             ti = star_ti;
                             pi = sp;
@@ -194,7 +207,7 @@ pub fn fnmatch_noflags(pattern: &[u8], text: &[u8]) -> bool {
                         }
                         return false;
                     }
-                    if text[ti] == b'[' {
+                    if ch == b'[' {
                         pi += 1;
                         ti += 1;
                         continue;
@@ -206,14 +219,14 @@ pub fn fnmatch_noflags(pattern: &[u8], text: &[u8]) -> bool {
                     } else {
                         b'\\'
                     };
-                    if text[ti] == lit {
+                    if ch == lit {
                         pi += if pi + 1 < pattern.len() { 2 } else { 1 };
                         ti += 1;
                         continue;
                     }
                 }
                 lit => {
-                    if text[ti] == lit {
+                    if ch == lit {
                         pi += 1;
                         ti += 1;
                         continue;
@@ -223,6 +236,9 @@ pub fn fnmatch_noflags(pattern: &[u8], text: &[u8]) -> bool {
         }
 
         if let Some(sp) = star_pi {
+            if !match_slash && text[star_ti] == b'/' {
+                return false;
+            }
             star_ti += 1;
             ti = star_ti;
             pi = sp;
@@ -250,5 +266,10 @@ mod tests {
         assert!(!fnmatch_noflags(b"con[0-9]*x[0-9]*", b"cons25"));
         assert!(fnmatch_noflags(b"[!a]b", b"xb"));
         assert!(!fnmatch_noflags(b"[!a]b", b"ab"));
+        assert!(fnmatch_opts(b"testdir*f*1", b"testdir/dir1/file1", true));
+        assert!(!fnmatch_opts(b"testdir*f*1", b"testdir/dir1/file1", false));
+        assert!(!fnmatch_opts(b"a?b", b"a/b", false));
+        assert!(!fnmatch_opts(b"a[!x]b", b"a/b", false));
+        assert!(fnmatch_opts(b"a/*/b", b"a/dir/b", false));
     }
 }
