@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::archive_net_awk::awk_substr_span;
@@ -5212,6 +5212,7 @@ struct ParseCtx<'a> {
     sys: &'a mut dyn Sys,
     syms: &'a mut SymTable,
     src_names: &'a mut Vec<Vec<u8>>,
+    src_texts: &'a mut Vec<Vec<u8>>,
     src_is_file: &'a mut Vec<bool>,
     prog_file_ids: &'a BTreeSet<FileId>,
     included_ids: &'a mut BTreeSet<FileId>,
@@ -5668,6 +5669,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                                 };
                                 let inc_src_id = self.ctx.src_names.len();
                                 self.ctx.src_names.push(inc_path);
+                                self.ctx.src_texts.push(inc_bytes.clone());
                                 self.ctx.src_is_file.push(true);
                                 for (w_ln, w_msg) in inc_warns {
                                     prog.lex_warns.push((inc_src_id, w_ln, w_msg));
@@ -10273,6 +10275,85 @@ const REDIR_KIND_PIPE_IN: u8 = 3;
 const REDIR_KIND_TWOWAY: u8 = 4;
 const REDIR_KIND_PIPE_OUT: u8 = 5;
 
+#[derive(Clone)]
+struct DbgBreakpoint {
+    num: usize,
+    src_id: usize,
+    line: usize,
+    enabled: bool,
+}
+
+#[derive(Clone)]
+enum WatchTarget {
+    Var { sym: usize },
+    Field(isize),
+    Subscript { canon: Vec<u8>, sym: usize, subs: Vec<Vec<u8>> },
+}
+
+#[derive(Clone)]
+enum WatchVal {
+    Absent,
+    Untyped,
+    Scalar(Val),
+    Array(usize),
+}
+
+#[derive(Clone)]
+struct DbgWatchpoint {
+    num: usize,
+    label: Vec<u8>,
+    target: WatchTarget,
+    old: WatchVal,
+    cur: WatchVal,
+}
+
+#[derive(Clone)]
+struct DbgDisplay {
+    num: usize,
+    label: Vec<u8>,
+    target: WatchTarget,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DbgRunMode {
+    Continue,
+    Next { remaining: usize, start_depth: usize, start_src: usize, start_line: usize },
+    Step { remaining: usize, start_src: usize, start_line: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DbgStopReason {
+    Watch(usize),
+    Break(usize),
+    StepNext,
+}
+
+struct DbgState {
+    cmd_fd: i32,
+    is_tty: bool,
+    eof_hit: bool,
+    prog_running: bool,
+    need_restart: bool,
+    last_exit_code: i32,
+    cur_src_id: usize,
+    last_list_line: usize,
+    last_stopped_rule: Option<RuleKind>,
+    run_mode: DbgRunMode,
+    next_bp_wp_num: usize,
+    next_disp_num: usize,
+    breakpoints: Vec<DbgBreakpoint>,
+    watchpoints: Vec<DbgWatchpoint>,
+    displays: Vec<DbgDisplay>,
+    src_texts: Vec<Vec<u8>>,
+    breakable_locs: Vec<(usize, usize)>,
+    assigns: Vec<(Vec<u8>, Vec<u8>)>,
+    input_files: Vec<Vec<u8>>,
+    global_var_order: Vec<usize>,
+    short_prog: Vec<u8>,
+    pma_path: Option<Vec<u8>>,
+    eval_fatal_restart: bool,
+}
+
 struct Vm<'a> {
     sys: &'a mut dyn Sys,
     prog_name: Vec<u8>,
@@ -10373,6 +10454,13 @@ struct Vm<'a> {
     prof_counts: Vec<u64>,
     fatal_err: Option<Vec<u8>>,
     exiting: Option<Option<i32>>,
+    call_frames: Vec<(usize, Vec<u8>)>,
+    in_eval: bool,
+    dbg_in_for_header: bool,
+    dbg_restart: bool,
+    dbg_quit: bool,
+    dbg_reads_cmd_stdin: bool,
+    dbg: Option<DbgState>,
 }
 
 fn pp_string_bytes(in_str: &[u8], delim: u8) -> Vec<u8> {
@@ -11998,7 +12086,7 @@ impl<'a> Vm<'a> {
             if opened {
                 continue;
             }
-            if !self.saw_file_operand && !self.stdin_eof {
+            if !self.saw_file_operand && !self.stdin_eof && !self.dbg_reads_cmd_stdin {
                 self.stdin_eof = true;
                 self.filename = b"-".to_vec();
                 self.fnr = 0;
@@ -12283,6 +12371,12 @@ impl<'a> Vm<'a> {
             };
             if need_promote {
                 *cur_slot.borrow_mut() = SymSlot::Array(self.new_array(cur_label.clone()));
+                if self.dbg.is_some() && !self.in_eval && step_idx > 0 && steps.len() >= 2 {
+                    self.dbg_check_watchpoints();
+                    if self.dbg_restart || self.dbg_quit {
+                        return None;
+                    }
+                }
             }
             cur_label.extend_from_slice(b"[\"");
             cur_label.extend_from_slice(&key);
@@ -12294,6 +12388,18 @@ impl<'a> Vm<'a> {
                     _ => unreachable!(),
                 }
             };
+            if self.dbg.is_some()
+                && !self.in_eval
+                && for_lhs_assign
+                && steps.len() >= 2
+                && step_idx + 1 == steps.len()
+                && created
+            {
+                self.dbg_check_watchpoints();
+                if self.dbg_restart || self.dbg_quit {
+                    return None;
+                }
+            }
             cur_slot = nxt;
             last_created = created;
             is_top_param = false;
@@ -12858,7 +12964,11 @@ impl<'a> Vm<'a> {
 
     #[inline]
     fn is_aborted(&self) -> bool {
-        self.fatal_err.is_some() || self.exiting.is_some() || self.pending_jump.is_some()
+        self.fatal_err.is_some()
+            || self.exiting.is_some()
+            || self.pending_jump.is_some()
+            || self.dbg_restart
+            || self.dbg_quit
     }
 
     fn eval_keeping_elem_new(&mut self, e: &Expr) -> Val {
@@ -14149,7 +14259,9 @@ impl<'a> Vm<'a> {
                 saved_map.push((p_sym, old_slot, old_orig, old_ua));
             }
 
+            self.call_frames.push((f.def_line, f.name.clone()));
             let flow = self.exec(&f.body);
+            self.call_frames.pop();
             let ret = match flow {
                 Flow::Return(v) => v,
                 Flow::Exit(c) => {
@@ -15710,6 +15822,9 @@ impl<'a> Vm<'a> {
         if self.fatal_err.is_some() {
             return Flow::Exit(Some(2));
         }
+        if self.dbg_restart || self.dbg_quit {
+            return Flow::Exit(Some(0));
+        }
         if let Some(ec) = self.exiting {
             return Flow::Exit(ec);
         }
@@ -15728,6 +15843,18 @@ impl<'a> Vm<'a> {
                 self.cur_src = *sid;
                 self.cur_line = *ln;
                 self.last_stmt_loc = (*sid, *ln);
+                if self.dbg.is_some()
+                    && !self.in_eval
+                    && !self.dbg_in_for_header
+                    && !matches!(inner.as_ref(), Stmt::Block(_) | Stmt::Empty | Stmt::Comment(_))
+                {
+                    self.dbg_before_stmt(*sid, *ln);
+                    if self.dbg_restart || self.dbg_quit {
+                        self.cur_src = prev_src;
+                        self.cur_line = prev_ln;
+                        return Flow::Exit(Some(0));
+                    }
+                }
                 let res = self.exec(inner);
                 self.cur_src = prev_src;
                 self.cur_line = prev_ln;
@@ -15885,11 +16012,16 @@ impl<'a> Vm<'a> {
             }
             Stmt::For { init, cond, step, body, body_prof, .. } => {
                 if let Some(is) = init {
-                    match self.exec(is) {
+                    let prev_hdr = self.dbg_in_for_header;
+                    self.dbg_in_for_header = true;
+                    let flow = self.exec(is);
+                    self.dbg_in_for_header = prev_hdr;
+                    match flow {
                         Flow::None => {}
                         other => return other,
                     }
                     if self.fatal_err.is_some() { return Flow::Exit(Some(2)); }
+                    if self.dbg_restart || self.dbg_quit { return Flow::Exit(Some(0)); }
                     if let Some(ec) = self.exiting { return Flow::Exit(ec); }
                     if let Some(jmp) = self.pending_jump.take() { return jmp; }
                 }
@@ -15897,6 +16029,7 @@ impl<'a> Vm<'a> {
                     if let Some(ce) = cond {
                         let cond_true = self.eval(ce).is_true();
                         if self.fatal_err.is_some() { return Flow::Exit(Some(2)); }
+                        if self.dbg_restart || self.dbg_quit { return Flow::Exit(Some(0)); }
                         if let Some(ec) = self.exiting { return Flow::Exit(ec); }
                         if let Some(jmp) = self.pending_jump.take() { return jmp; }
                         if !cond_true {
@@ -15910,11 +16043,16 @@ impl<'a> Vm<'a> {
                         other => return other,
                     }
                     if let Some(ss) = step {
-                        match self.exec(ss) {
+                        let prev_hdr = self.dbg_in_for_header;
+                        self.dbg_in_for_header = true;
+                        let flow = self.exec(ss);
+                        self.dbg_in_for_header = prev_hdr;
+                        match flow {
                             Flow::None => {}
                             other => return other,
                         }
                         if self.fatal_err.is_some() { return Flow::Exit(Some(2)); }
+                        if self.dbg_restart || self.dbg_quit { return Flow::Exit(Some(0)); }
                         if let Some(ec) = self.exiting { return Flow::Exit(ec); }
                         if let Some(jmp) = self.pending_jump.take() { return jmp; }
                     }
@@ -18060,6 +18198,1558 @@ impl<'a> PrettyPrinter<'a> {
     }
 }
 
+fn write_stdout_bytes_raw(sys: &mut dyn Sys, data: &[u8]) {
+    let _ = sys.write_stdout(data);
+    let _ = sys.flush_stdout();
+}
+
+impl<'a> Vm<'a> {
+    fn dbg_write_out(&mut self, data: &[u8]) {
+        let _ = write_stdout_bytes_raw(self.sys, data);
+    }
+
+    fn dbg_flush_program_stdout(&mut self) {
+        if !self.stdout_buf.is_empty() {
+            let buf = core::mem::take(&mut self.stdout_buf);
+            let _ = write_stdout_bytes_raw(self.sys, &buf);
+        }
+    }
+
+    fn dbg_split_lines(src: &[u8]) -> Vec<&[u8]> {
+        if src.is_empty() {
+            return Vec::new();
+        }
+        let mut lines: Vec<&[u8]> = src
+            .split(|&b| b == b'\n')
+            .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+            .collect();
+        if src.ends_with(b"\n") {
+            lines.pop();
+        }
+        lines
+    }
+
+    fn dbg_print_lines(&mut self, sid: usize, start_line: usize, nlines: usize) -> Option<usize> {
+        let texts = self.dbg.as_ref().map(|d| d.src_texts.as_slice()).unwrap_or(&[]);
+        let Some(src) = texts.get(sid) else {
+            return None;
+        };
+        let lines = Self::dbg_split_lines(src);
+        let total = lines.len();
+        if start_line < 1 || start_line > total {
+            let sname = src_label_from(&self.src_names, sid);
+            let msg = format!("line number {start_line} out of range; `{sname}' has {total} lines\n");
+            self.dbg_write_out(msg.as_bytes());
+            return None;
+        }
+        let end = (start_line + nlines.max(1) - 1).min(total);
+        let mut out = Vec::new();
+        for ln in start_line..=end {
+            out.extend_from_slice(format!("{ln:<8}").as_bytes());
+            out.extend_from_slice(lines[ln - 1]);
+            out.push(b'\n');
+        }
+        self.dbg_write_out(&out);
+        Some(end)
+    }
+
+    fn dbg_format_val_info(&self, v: &Val) -> Vec<u8> {
+        let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
+        if v.is_uninit() {
+            b"uninitialized scalar".to_vec()
+        } else if v.is_regex {
+            let mut out = Vec::with_capacity(v.s.len() + 3);
+            out.extend_from_slice(b"@/");
+            out.extend_from_slice(&v.s);
+            out.push(b'/');
+            out
+        } else if v.has_str {
+            pp_string_bytes(&v.s, b'"')
+        } else if v.has_num {
+            v.as_str_rm(b"%.17g", rnd)
+        } else {
+            b"\"\"".to_vec()
+        }
+    }
+
+    fn dbg_format_watch_val(&self, is_sub: bool, wv: &WatchVal) -> Vec<u8> {
+        match wv {
+            WatchVal::Absent => {
+                if is_sub {
+                    b"element not in array".to_vec()
+                } else {
+                    b"untyped variable".to_vec()
+                }
+            }
+            WatchVal::Untyped => b"untyped variable".to_vec(),
+            WatchVal::Array(sz) => format!("array, {sz} elements").into_bytes(),
+            WatchVal::Scalar(v) => self.dbg_format_val_info(v),
+        }
+    }
+
+    fn dbg_read_target_watch_val(&mut self, target: &WatchTarget) -> Result<WatchVal, ()> {
+        self.sync_builtins_to_symtab();
+        match target {
+            WatchTarget::Field(idx) => {
+                let v = if *idx <= 0 {
+                    self.rec_val.clone()
+                } else {
+                    self.fields
+                        .get((*idx - 1) as usize)
+                        .cloned()
+                        .unwrap_or_else(Val::uninit_empty_field)
+                };
+                Ok(WatchVal::Scalar(v))
+            }
+            WatchTarget::Var { sym, .. } => {
+                let sym = *sym;
+                if sym < SYM_BUILTIN_SCALAR_END {
+                    return Ok(WatchVal::Scalar(self.get_var_inner(sym, false)));
+                }
+                if sym >= self.slots.len() {
+                    return Ok(WatchVal::Untyped);
+                }
+                let g = self.slots[sym].borrow();
+                match &*g {
+                    SymSlot::Untyped(_) => Ok(WatchVal::Untyped),
+                    SymSlot::Array(arr) => Ok(WatchVal::Array(arr.table_size)),
+                    SymSlot::Scalar(v) => Ok(WatchVal::Scalar(v.clone())),
+                }
+            }
+            WatchTarget::Subscript { sym, subs, .. } => {
+                let sym = *sym;
+                if sym < SYM_BUILTIN_SCALAR_END || sym >= self.slots.len() {
+                    return Err(());
+                }
+                let mut cur = self.slots[sym].clone();
+                for (si, key) in subs.iter().enumerate() {
+                    let nxt = {
+                        let g = cur.borrow();
+                        match &*g {
+                            SymSlot::Array(arr) => arr.get_slot(key),
+                            SymSlot::Untyped(_) | SymSlot::Scalar(_) => return Err(()),
+                        }
+                    };
+                    match nxt {
+                        None => return Ok(WatchVal::Absent),
+                        Some(sr) => {
+                            if si + 1 < subs.len() {
+                                if !matches!(&*sr.borrow(), SymSlot::Array(_)) {
+                                    return Err(());
+                                }
+                                cur = sr;
+                            } else {
+                                let g = sr.borrow();
+                                return Ok(match &*g {
+                                    SymSlot::Untyped(_) => WatchVal::Absent,
+                                    SymSlot::Array(arr) => WatchVal::Array(arr.table_size),
+                                    SymSlot::Scalar(v) => WatchVal::Scalar(v.clone()),
+                                });
+                            }
+                        }
+                    }
+                }
+                Ok(WatchVal::Absent)
+            }
+        }
+    }
+
+    fn dbg_vals_differ(&self, old: &WatchVal, new: &WatchVal) -> bool {
+        match (old, new) {
+            (WatchVal::Array(os), WatchVal::Array(ns)) => os != ns,
+            (WatchVal::Array(_), _) | (_, WatchVal::Array(_)) => true,
+            (WatchVal::Absent | WatchVal::Untyped, WatchVal::Absent | WatchVal::Untyped) => false,
+            (WatchVal::Absent | WatchVal::Untyped, WatchVal::Scalar(_))
+            | (WatchVal::Scalar(_), WatchVal::Absent | WatchVal::Untyped) => true,
+            (WatchVal::Scalar(a), WatchVal::Scalar(b)) => {
+                if !a.is_regex && !b.is_regex && a.is_numeric_val() && b.is_numeric_val() {
+                    if self.bignum {
+                        let ma = self.val_to_mp(a);
+                        let mb = self.val_to_mp(b);
+                        ma.cmp_sort(&mb) != core::cmp::Ordering::Equal
+                    } else {
+                        let fa = a.as_num_opts(self.posix_mode, self.non_decimal_data);
+                        let fb = b.as_num_opts(self.posix_mode, self.non_decimal_data);
+                        fa != fb
+                    }
+                } else {
+                    let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
+                    let mut ab = [0u8; 32];
+                    let mut ah = Vec::new();
+                    let mut bb = [0u8; 32];
+                    let mut bh = Vec::new();
+                    let sa = a.as_key_slice_rm(&self.convfmt, rnd, &mut ab, &mut ah);
+                    let sb = b.as_key_slice_rm(&self.convfmt, rnd, &mut bb, &mut bh);
+                    sa != sb
+                }
+            }
+        }
+    }
+
+    fn dbg_init_watch_item(&mut self, w: &mut DbgWatchpoint) -> bool {
+        w.old = WatchVal::Untyped;
+        match self.dbg_read_target_watch_val(&w.target) {
+            Ok(val) => {
+                w.cur = val;
+                true
+            }
+            Err(()) => {
+                w.cur = WatchVal::Absent;
+                self.dbg_write_out(b"error: attempt to use scalar value as array\n");
+                false
+            }
+        }
+    }
+
+    fn dbg_reinit_all_watches(&mut self) {
+        let Some(mut d) = self.dbg.take() else {
+            return;
+        };
+        for w in &mut d.watchpoints {
+            let _ = self.dbg_init_watch_item(w);
+        }
+        self.dbg = Some(d);
+    }
+
+    fn dbg_rule_name(k: RuleKind) -> &'static str {
+        match k {
+            RuleKind::Begin => "BEGIN",
+            RuleKind::BeginFile => "BEGINFILE",
+            RuleKind::Main => "Rule",
+            RuleKind::EndFile => "ENDFILE",
+            RuleKind::End => "END",
+        }
+    }
+
+    fn dbg_print_stop_banner(&mut self, reason: DbgStopReason, sid: usize, ln: usize) {
+        let Some(mut d) = self.dbg.take() else {
+            return;
+        };
+        if d.last_stopped_rule != Some(self.active_rule) {
+            let rname = Self::dbg_rule_name(self.active_rule);
+            self.dbg_write_out(format!("Stopping in {rname} ...\n").as_bytes());
+            d.last_stopped_rule = Some(self.active_rule);
+        }
+        d.cur_src_id = sid;
+        let sname = src_label_from(&self.src_names, sid).to_string();
+        let fn_name = self
+            .call_frames
+            .last()
+            .map(|(_, nm)| String::from_utf8_lossy(nm).into_owned())
+            .unwrap_or_else(|| String::from("main"));
+
+        match reason {
+            DbgStopReason::Watch(idx) => {
+                let (wnum, _is_sub, label, old_s, new_s) = {
+                    let w = &d.watchpoints[idx];
+                    let is_sub = matches!(w.target, WatchTarget::Subscript { .. });
+                    (
+                        w.num,
+                        is_sub,
+                        w.label.clone(),
+                        self.dbg_format_watch_val(is_sub, &w.old),
+                        self.dbg_format_watch_val(is_sub, &w.cur),
+                    )
+                };
+                let mut msg = format!("Watchpoint {wnum}: ").into_bytes();
+                msg.extend_from_slice(&label);
+                msg.extend_from_slice(b"\n  Old value: ");
+                msg.extend_from_slice(&old_s);
+                msg.extend_from_slice(b"\n  New value: ");
+                msg.extend_from_slice(&new_s);
+                msg.extend_from_slice(format!("\n{fn_name}() at `{sname}':{ln}\n").as_bytes());
+                self.dbg_write_out(&msg);
+            }
+            DbgStopReason::Break(bnum) => {
+                self.dbg_write_out(format!("Breakpoint {bnum}, {fn_name}() at `{sname}':{ln}\n").as_bytes());
+            }
+            DbgStopReason::StepNext => {}
+        }
+
+        self.dbg = Some(d);
+        if let Some(printed) = self.dbg_print_lines(sid, ln, 1) {
+            if let Some(ref mut d) = self.dbg {
+                d.last_list_line = printed;
+            }
+        }
+        let Some(d) = self.dbg.take() else {
+            return;
+        };
+        for disp in &d.displays {
+            let is_sub = matches!(disp.target, WatchTarget::Subscript { .. });
+            let desc = match self.dbg_read_target_watch_val(&disp.target) {
+                Ok(wv) => self.dbg_format_watch_val(is_sub, &wv),
+                Err(()) => b"element not in array".to_vec(),
+            };
+            let mut out = format!("{}: ", disp.num).into_bytes();
+            out.extend_from_slice(&disp.label);
+            out.extend_from_slice(b" = ");
+            out.extend_from_slice(&desc);
+            out.push(b'\n');
+            self.dbg_write_out(&out);
+        }
+        self.dbg = Some(d);
+    }
+
+    fn dbg_check_watch_idx(&mut self) -> Option<usize> {
+        let Some(mut d) = self.dbg.take() else {
+            return None;
+        };
+        let mut hit = None;
+        for (idx, w) in d.watchpoints.iter_mut().enumerate().rev() {
+            let new_val = match self.dbg_read_target_watch_val(&w.target) {
+                Ok(v) => v,
+                Err(()) => continue,
+            };
+            if self.dbg_vals_differ(&w.cur, &new_val) {
+                w.old = core::mem::replace(&mut w.cur, new_val);
+                hit = Some(idx);
+                break;
+            }
+        }
+        self.dbg = Some(d);
+        hit
+    }
+
+    fn dbg_resolve_break_loc(&self, req_sid: usize, req_ln: usize) -> Option<usize> {
+        let d = self.dbg.as_ref()?;
+        for &(s, l) in &d.breakable_locs {
+            if s == req_sid && l >= req_ln {
+                return Some(l);
+            }
+        }
+        None
+    }
+
+    fn dbg_check_breakpoint_at(&self, sid: usize, ln: usize) -> Option<usize> {
+        let d = self.dbg.as_ref()?;
+        for bp in d.breakpoints.iter().rev() {
+            if bp.enabled && bp.src_id == sid && bp.line == ln {
+                return Some(bp.num);
+            }
+        }
+        None
+    }
+
+    fn dbg_parse_watch_target(&mut self, raw: &[u8]) -> Result<(Vec<u8>, WatchTarget), Vec<u8>> {
+        let s = trim_ws(raw);
+        if let Some(rest) = s.strip_prefix(b"$") {
+            let num_s = core::str::from_utf8(trim_ws(rest)).unwrap_or("");
+            if let Ok(idx) = num_s.parse::<isize>() {
+                let lbl = format!("${idx}").into_bytes();
+                return Ok((lbl, WatchTarget::Field(idx)));
+            }
+            return Err(b"syntax error in field specification\n".to_vec());
+        }
+        let brk = s.iter().position(|&b| b == b'[');
+        let name_part = trim_ws(match brk {
+            Some(p) => &s[..p],
+            None => s,
+        });
+        let canon = if let Some(cp) = name_part.windows(2).position(|w| w == b"::") {
+            let ns = &name_part[..cp];
+            let sub = &name_part[cp + 2..];
+            if ns == b"awk" {
+                sub.to_vec()
+            } else {
+                name_part.to_vec()
+            }
+        } else {
+            name_part.to_vec()
+        };
+        let sym = if let Some(&id) = self.syms.map.get(&canon) {
+            id
+        } else {
+            let id = self.syms.intern(&canon);
+            self.ensure_sym_capacity(id);
+            id
+        };
+        let Some(brk_pos) = brk else {
+            return Ok((name_part.to_vec(), WatchTarget::Var { sym }));
+        };
+        let mut rest = &s[brk_pos..];
+        let mut subs: Vec<Vec<u8>> = Vec::new();
+        while !rest.is_empty() {
+            rest = trim_ws(rest);
+            if rest.is_empty() {
+                break;
+            }
+            if !rest.starts_with(b"[") {
+                return Err(b"syntax error in subscript expression\n".to_vec());
+            }
+            let mut idx = 1usize;
+            let mut in_q = false;
+            let mut esc = false;
+            let mut close_pos = None;
+            while idx < rest.len() {
+                let ch = rest[idx];
+                if esc {
+                    esc = false;
+                } else if in_q {
+                    if ch == b'\\' {
+                        esc = true;
+                    } else if ch == b'"' {
+                        in_q = false;
+                    }
+                } else if ch == b'"' {
+                    in_q = true;
+                } else if ch == b']' {
+                    close_pos = Some(idx);
+                    break;
+                }
+                idx += 1;
+            }
+            let Some(cp) = close_pos else {
+                return Err(b"unterminated `[` in subscript expression\n".to_vec());
+            };
+            let inside = &rest[1..cp];
+            let mut key_parts = Vec::new();
+            let mut cur_start = 0usize;
+            in_q = false;
+            esc = false;
+            for j in 0..=inside.len() {
+                let at_end = j == inside.len();
+                let ch = if at_end { b',' } else { inside[j] };
+                if !at_end && esc {
+                    esc = false;
+                } else if !at_end && in_q {
+                    if ch == b'\\' {
+                        esc = true;
+                    } else if ch == b'"' {
+                        in_q = false;
+                    }
+                } else if !at_end && ch == b'"' {
+                    in_q = true;
+                } else if ch == b',' {
+                    let elem = trim_ws(&inside[cur_start..j]);
+                    let kbytes = if elem.len() >= 2 && elem.starts_with(b"\"") && elem.ends_with(b"\"") {
+                        let mut dummy_w = Vec::new();
+                        unescape_cmdline_str(&elem[1..elem.len() - 1], self.posix_mode, &mut dummy_w)
+                    } else if let Some(&vsym) = self.syms.map.get(elem) {
+                        if let Some(SymSlot::Scalar(v)) = self.slots.get(vsym).map(|sr| sr.borrow().clone()) {
+                            v.as_str(&self.convfmt)
+                        } else {
+                            elem.to_vec()
+                        }
+                    } else {
+                        elem.to_vec()
+                    };
+                    key_parts.push(kbytes);
+                    cur_start = j + 1;
+                }
+            }
+            let mut full_k = Vec::new();
+            for (ki, kp) in key_parts.iter().enumerate() {
+                if ki > 0 {
+                    full_k.extend_from_slice(&self.subsep);
+                }
+                full_k.extend_from_slice(kp);
+            }
+            subs.push(full_k);
+            rest = &rest[cp + 1..];
+        }
+        let mut lbl = canon.clone();
+        for sub in &subs {
+            lbl.extend_from_slice(b"[\"");
+            lbl.extend_from_slice(sub);
+            lbl.extend_from_slice(b"\"]");
+        }
+        Ok((lbl, WatchTarget::Subscript { canon, sym, subs }))
+    }
+
+    fn dbg_print_array_recursive(&mut self, arr: &AwkArray, prefix: &[u8]) {
+        let mut out = Vec::new();
+        for (k, sref) in arr.entries() {
+            let mut elem_lbl = prefix.to_vec();
+            elem_lbl.extend_from_slice(b"[\"");
+            elem_lbl.extend_from_slice(&k);
+            elem_lbl.extend_from_slice(b"\"]");
+            let g = sref.borrow().clone();
+            match g {
+                SymSlot::Array(sub) => {
+                    if !out.is_empty() {
+                        write_stdout_bytes_raw(self.sys, &out);
+                        out.clear();
+                    }
+                    self.dbg_print_array_recursive(&sub, &elem_lbl);
+                }
+                SymSlot::Untyped(_) => {
+                    out.extend_from_slice(&elem_lbl);
+                    out.extend_from_slice(b" = untyped element\n");
+                }
+                SymSlot::Scalar(ref v) => {
+                    out.extend_from_slice(&elem_lbl);
+                    out.extend_from_slice(b" = ");
+                    out.extend_from_slice(&self.dbg_format_val_info(v));
+                    out.push(b'\n');
+                }
+            }
+        }
+        if !out.is_empty() {
+            write_stdout_bytes_raw(self.sys, &out);
+        }
+    }
+
+    fn dbg_handle_print(&mut self, args_raw: &[u8]) {
+        let mut items = Vec::new();
+        let mut st = 0usize;
+        let mut brk_d = 0usize;
+        let mut in_q = false;
+        let mut esc = false;
+        for idx in 0..=args_raw.len() {
+            let at_end = idx == args_raw.len();
+            let ch = if at_end { b',' } else { args_raw[idx] };
+            if !at_end && esc {
+                esc = false;
+            } else if !at_end && in_q {
+                if ch == b'\\' { esc = true; } else if ch == b'"' { in_q = false; }
+            } else if !at_end && ch == b'"' {
+                in_q = true;
+            } else if !at_end && ch == b'[' {
+                brk_d += 1;
+            } else if !at_end && ch == b']' && brk_d > 0 {
+                brk_d -= 1;
+            } else if at_end || (ch == b',' && brk_d == 0) {
+                let part = trim_ws(&args_raw[st..idx]);
+                if !part.is_empty() {
+                    items.push(part);
+                }
+                st = idx + 1;
+            }
+        }
+        for item in items {
+            if let Some(arr_nm) = item.strip_prefix(b"@") {
+                let arr_nm = trim_ws(arr_nm);
+                if alloc::rc::Rc::ptr_eq(&self.slots[SYM_SYMTAB], &self.slots[SYM_SYMTAB]) && arr_nm == b"SYMTAB" {
+                    self.sync_builtins_to_symtab();
+                }
+                let slot_opt = self.syms.map.get(arr_nm).and_then(|&id| self.slots.get(id)).cloned();
+                let nm_s = String::from_utf8_lossy(arr_nm);
+                match slot_opt {
+                    None => {
+                        self.dbg_write_out(format!("`{nm_s}' is not an array\n").as_bytes());
+                    }
+                    Some(sr) => {
+                        let g = sr.borrow().clone();
+                        match g {
+                            SymSlot::Array(arr) => {
+                                if arr.table_size == 0 {
+                                    self.dbg_write_out(format!("array `{nm_s}' is empty\n").as_bytes());
+                                } else {
+                                    self.dbg_print_array_recursive(&arr, arr_nm);
+                                }
+                            }
+                            _ => {
+                                self.dbg_write_out(format!("`{nm_s}' is not an array\n").as_bytes());
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            match self.dbg_parse_watch_target(item) {
+                Err(msg) => self.dbg_write_out(&msg),
+                Ok((lbl, WatchTarget::Subscript { sym, subs, canon })) => {
+                    let mut cur = match self.slots.get(sym) {
+                        Some(sr) => sr.clone(),
+                        None => {
+                            self.dbg_write_out(
+                                format!("`{}' is not an array\n", String::from_utf8_lossy(&canon)).as_bytes(),
+                            );
+                            continue;
+                        }
+                    };
+                    let mut missing_k: Option<&[u8]> = None;
+                    let mut leaf_slot: Option<SlotRef> = None;
+                    for (si, key) in subs.iter().enumerate() {
+                        let next_opt = match &*cur.borrow() {
+                            SymSlot::Array(arr) => arr.get_slot(key),
+                            _ => None,
+                        };
+                        match next_opt {
+                            None => {
+                                missing_k = Some(key);
+                                break;
+                            }
+                            Some(sr) => {
+                                if si + 1 == subs.len() {
+                                    leaf_slot = Some(sr);
+                                } else {
+                                    cur = sr;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(mk) = missing_k {
+                        self.dbg_write_out(
+                            format!(
+                                "subscript \"{}\" is not in array `{}'\n",
+                                String::from_utf8_lossy(mk),
+                                String::from_utf8_lossy(&canon)
+                            )
+                            .as_bytes(),
+                        );
+                    } else if let Some(ls) = leaf_slot {
+                        let desc = match &*ls.borrow() {
+                            SymSlot::Array(arr) => format!("array, {} elements", arr.table_size).into_bytes(),
+                            SymSlot::Untyped(_) => b"untyped element".to_vec(),
+                            SymSlot::Scalar(v) => self.dbg_format_val_info(v),
+                        };
+                        let mut line = lbl;
+                        line.extend_from_slice(b" = ");
+                        line.extend_from_slice(&desc);
+                        line.push(b'\n');
+                        self.dbg_write_out(&line);
+                    }
+                }
+                Ok((lbl, target)) => match self.dbg_read_target_watch_val(&target) {
+                    Ok(wv) => {
+                        let mut line = lbl;
+                        line.extend_from_slice(b" = ");
+                        line.extend_from_slice(&self.dbg_format_watch_val(false, &wv));
+                        line.push(b'\n');
+                        self.dbg_write_out(&line);
+                    }
+                    Err(()) => self.dbg_write_out(b"error: cannot print value\n"),
+                },
+            }
+        }
+    }
+
+    fn dbg_handle_eval(&mut self, arg_raw: &[u8]) -> bool {
+        let code_raw = {
+            let trimmed = trim_ws(arg_raw);
+            if trimmed.starts_with(b"\"") {
+                let mut pos = 1usize;
+                let mut ln = 1usize;
+                let mut ls = 0usize;
+                let mut w = Vec::new();
+                parse_escaped_body(trimmed, &mut pos, true, self.posix_mode, false, &mut ln, &mut ls, &mut w)
+                    .unwrap_or_else(|_| trimmed[1..].strip_suffix(b"\"").unwrap_or(&trimmed[1..]).to_vec())
+            } else {
+                trimmed.to_vec()
+            }
+        };
+        let mut src = Vec::with_capacity(code_raw.len() + 12);
+        src.extend_from_slice(b"BEGIN { ");
+        src.extend_from_slice(&code_raw);
+        src.extend_from_slice(b"\n}");
+
+        let sp_str = String::from_utf8_lossy(&self.prog_name).into_owned();
+        let mut lex_lint = LexLintState::default();
+        let mut lex_warns = Vec::new();
+        let toks = match tokenize(
+            &src,
+            self.posix_mode,
+            self.traditional_mode,
+            false,
+            false,
+            false,
+            &mut lex_lint,
+            &mut lex_warns,
+        ) {
+            Ok(t) => t,
+            Err(_) => {
+                emit_stderr(self.sys, format!("{sp_str}: cmd. line:1: syntax error\n").as_bytes());
+                return false;
+            }
+        };
+
+        let cmd_sid = self.src_names.len();
+        let mut tmp_names = self.src_names.clone();
+        tmp_names.push(b"cmd. line".to_vec());
+        let mut tmp_texts = vec![Vec::new(); cmd_sid];
+        tmp_texts.push(src.clone());
+        let mut tmp_is_file = vec![false; cmd_sid + 1];
+        let prog_file_ids = BTreeSet::new();
+        let mut included_ids = BTreeSet::new();
+        let mut ext_warned = BTreeSet::new();
+        let mut pot_entries = Vec::new();
+        let mut eval_prog = Program {
+            loads: Vec::new(),
+            ext_loads: Vec::new(),
+            includes: Vec::new(),
+            funcs: BTreeMap::new(),
+            rules: Vec::new(),
+            top_items: Vec::new(),
+            spaced_calls: Vec::new(),
+            global_syms: BTreeSet::new(),
+            global_var_order: Vec::new(),
+            muldim_locs: Vec::new(),
+            bare_length_locs: BTreeSet::new(),
+            lex_warns: Vec::new(),
+            outer_cmnt: None,
+            interblock_cmnt: None,
+            trailing_cmnt: None,
+            ns_chain: Vec::new(),
+            namespace_changed: false,
+            has_top_item: false,
+            next_prof_id: 1,
+        };
+        let parse_res = {
+            let mut ctx = ParseCtx {
+                sys: self.sys,
+                syms: &mut self.syms,
+                src_names: &mut tmp_names,
+                src_texts: &mut tmp_texts,
+                src_is_file: &mut tmp_is_file,
+                prog_file_ids: &prog_file_ids,
+                included_ids: &mut included_ids,
+                sp: &sp_str,
+                posix_mode: self.posix_mode,
+                traditional_mode: self.traditional_mode,
+                lint_mode: false,
+                lint_old: false,
+                collect_comments: false,
+                has_profile: false,
+                next_prof_id: 1,
+                lex_lint: &mut lex_lint,
+                ext_warned: &mut ext_warned,
+                cur_ns: b"awk".to_vec(),
+                pre_errs: Vec::new(),
+                pre_warns: Vec::new(),
+                pot_entries: &mut pot_entries,
+            };
+            let mut p = Parser {
+                src: &src,
+                src_id: cmd_sid,
+                toks: &toks,
+                pos: 0,
+                ctx: &mut ctx,
+                spaced_calls: Vec::new(),
+                muldim_locs: Vec::new(),
+                bare_length_locs: BTreeSet::new(),
+                in_rule_scope: true,
+                cur_params: Vec::new(),
+                global_syms: BTreeSet::new(),
+                global_var_order: Vec::new(),
+                trailing_comment: None,
+            };
+            let res = p.parse_program_into(&mut eval_prog);
+            if !ctx.pre_errs.is_empty() {
+                emit_stderr(ctx.sys, &ctx.pre_errs);
+            }
+            res
+        };
+        if parse_res.is_err() {
+            emit_stderr(self.sys, format!("{sp_str}: cmd. line:1: syntax error\n").as_bytes());
+            return false;
+        }
+        self.ensure_sym_capacity(self.syms.names.len().saturating_sub(1));
+        self.src_names.push(b"cmd. line".to_vec());
+        let saved_src = self.cur_src;
+        let saved_line = self.cur_line;
+        let saved_eval = self.in_eval;
+        self.cur_src = cmd_sid;
+        self.cur_line = 1;
+        self.in_eval = true;
+        for r in &eval_prog.rules {
+            let _ = self.exec(&r.body);
+            if self.fatal_err.is_some() || self.exiting.is_some() {
+                break;
+            }
+        }
+        self.in_eval = saved_eval;
+        self.cur_src = saved_src;
+        self.cur_line = saved_line;
+        self.src_names.pop();
+        self.dbg_flush_program_stdout();
+        self.exiting = None;
+
+        if let Some(ferr) = self.fatal_err.take() {
+            emit_stderr(self.sys, &ferr);
+            emit_stderr(self.sys, b"fatal error during eval, need to restart.\n");
+            true
+        } else {
+            false
+        }
+    }
+
+    fn dbg_read_cmd_line(&mut self, fd: i32) -> Option<Vec<u8>> {
+        let mut line = Vec::new();
+        let mut b = [0u8; 1];
+        loop {
+            let r = if fd == 0 {
+                self.sys.read_stdin(&mut b)
+            } else {
+                self.sys.read_fd(fd, &mut b)
+            };
+            match r {
+                Ok(0) | Err(_) => {
+                    return if line.is_empty() { None } else { Some(line) };
+                }
+                Ok(_) => {
+                    if b[0] == b'\n' {
+                        return Some(line);
+                    }
+                    if b[0] != b'\r' {
+                        line.push(b[0]);
+                    }
+                }
+            }
+        }
+    }
+
+    fn dbg_cmd_loop(&mut self, in_exec: bool) -> DbgRunMode {
+        loop {
+            let Some(d) = self.dbg.take() else {
+                return DbgRunMode::Continue;
+            };
+            let fd = d.cmd_fd;
+            if d.is_tty {
+                self.dbg_write_out(b"gawk> ");
+            }
+            let raw_line = self.dbg_read_cmd_line(fd);
+            self.dbg = Some(d);
+            let Some(line_bytes) = raw_line else {
+                if let Some(ref mut d) = self.dbg {
+                    d.eof_hit = true;
+                }
+                self.dbg_quit = true;
+                return DbgRunMode::Continue;
+            };
+            let trimmed = trim_ws(&line_bytes);
+            if trimmed.is_empty() {
+                continue;
+            }
+            let split_at = trimmed
+                .iter()
+                .position(|b| matches!(*b, b' ' | b'\t'))
+                .unwrap_or(trimmed.len());
+            let cmd = &trimmed[..split_at];
+            let arg = trim_ws(&trimmed[split_at..]);
+
+            if matches!(cmd, b"q" | b"qu" | b"qui" | b"quit") {
+                self.dbg_quit = true;
+                return DbgRunMode::Continue;
+            } else if matches!(cmd, b"r" | b"ru" | b"run") {
+                if let Some(ref d) = self.dbg {
+                    if d.prog_running || d.need_restart {
+                        self.dbg_restart = true;
+                        return DbgRunMode::Continue;
+                    }
+                }
+                return DbgRunMode::Continue;
+            } else if matches!(cmd, b"c" | b"co" | b"con" | b"cont" | b"continue") {
+                if !in_exec {
+                    self.dbg_write_out(b"The program is not running.\n");
+                    continue;
+                }
+                if let Some(ref mut d) = self.dbg {
+                    d.run_mode = DbgRunMode::Continue;
+                }
+                return DbgRunMode::Continue;
+            } else if matches!(cmd, b"n" | b"ne" | b"nex" | b"next") {
+                if !in_exec {
+                    self.dbg_write_out(b"The program is not running.\n");
+                    continue;
+                }
+                let cnt = core::str::from_utf8(arg)
+                    .ok()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&n| n > 0)
+                    .unwrap_or(1);
+                let mode = DbgRunMode::Next {
+                    remaining: cnt,
+                    start_depth: self.call_frames.len(),
+                    start_src: self.cur_src,
+                    start_line: self.cur_line,
+                };
+                if let Some(ref mut d) = self.dbg {
+                    d.run_mode = mode;
+                }
+                return mode;
+            } else if matches!(cmd, b"s" | b"st" | b"ste" | b"step") {
+                if !in_exec {
+                    self.dbg_write_out(b"The program is not running.\n");
+                    continue;
+                }
+                let cnt = core::str::from_utf8(arg)
+                    .ok()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&n| n > 0)
+                    .unwrap_or(1);
+                let mode = DbgRunMode::Step {
+                    remaining: cnt,
+                    start_src: self.cur_src,
+                    start_line: self.cur_line,
+                };
+                if let Some(ref mut d) = self.dbg {
+                    d.run_mode = mode;
+                }
+                return mode;
+            } else if matches!(cmd, b"l" | b"li" | b"lis" | b"list") {
+                let (sid, start_ln, count) = {
+                    let Some(ref d) = self.dbg else {
+                        continue;
+                    };
+                    let sid = d.cur_src_id;
+                    let arg_s = core::str::from_utf8(arg).unwrap_or("");
+                    if arg_s.is_empty() {
+                        (sid, d.last_list_line + 1, 15)
+                    } else if let Some((a, b)) = arg_s.split_once('-') {
+                        let s = a.trim().parse::<usize>().unwrap_or(1);
+                        let e = b.trim().parse::<usize>().unwrap_or(s + 14);
+                        (sid, s, e.saturating_sub(s) + 1)
+                    } else if let Ok(n) = arg_s.parse::<usize>() {
+                        (sid, n.saturating_sub(7).max(1), 15)
+                    } else {
+                        (sid, d.last_list_line + 1, 15)
+                    }
+                };
+                if let Some(printed) = self.dbg_print_lines(sid, start_ln, count) {
+                    if let Some(ref mut d) = self.dbg {
+                        d.last_list_line = printed;
+                    }
+                }
+            } else if matches!(cmd, b"b" | b"br" | b"bre" | b"brea" | b"break") {
+                let cur_sid = self.dbg.as_ref().map(|d| d.cur_src_id).unwrap_or(0);
+                let arg_s = core::str::from_utf8(arg).unwrap_or("");
+                let (target_sid, want_ln) = if let Some((f, l)) = arg_s.split_once(':') {
+                    let found_sid = self
+                        .src_names
+                        .iter()
+                        .position(|sn| sn.as_slice() == f.as_bytes() || sn.ends_with(f.as_bytes()))
+                        .unwrap_or(cur_sid);
+                    (found_sid, l.trim().parse::<usize>().unwrap_or(1))
+                } else if let Ok(n) = arg_s.trim().parse::<usize>() {
+                    (cur_sid, n)
+                } else {
+                    let fname_b = arg_s.trim().as_bytes();
+                    let func_loc = self
+                        .syms
+                        .map
+                        .get(fname_b)
+                        .and_then(|sym| self.funcs.get(sym))
+                        .map(|f| (f.def_src, f.def_line));
+                    if let Some((fs, fl)) = func_loc {
+                        (fs, fl)
+                    } else {
+                        self.dbg_write_out(format!("invalid breakpoint location: {arg_s}\n").as_bytes());
+                        continue;
+                    }
+                };
+                if let Some(resolved_ln) = self.dbg_resolve_break_loc(target_sid, want_ln) {
+                    if let Some(ref mut d) = self.dbg {
+                        let num = d.next_bp_wp_num;
+                        d.next_bp_wp_num += 1;
+                        d.breakpoints.push(DbgBreakpoint {
+                            num,
+                            src_id: target_sid,
+                            line: resolved_ln,
+                            enabled: true,
+                        });
+                        let sname = src_label_from(&self.src_names, target_sid).to_string();
+                        let msg = format!("Breakpoint {num} set at file `{sname}', line {resolved_ln}\n");
+                        let _ = write_stdout_bytes_raw(self.sys, msg.as_bytes());
+                    }
+                } else {
+                    let sname = src_label_from(&self.src_names, target_sid);
+                    self.dbg_write_out(
+                        format!("cannot find specified location {want_ln} in file `{sname}'\n").as_bytes(),
+                    );
+                }
+            } else if matches!(cmd, b"w" | b"wa" | b"wat" | b"watc" | b"watch") {
+                match self.dbg_parse_watch_target(arg) {
+                    Err(msg) => self.dbg_write_out(&msg),
+                    Ok((lbl, target)) => {
+                        let mut wp = DbgWatchpoint {
+                            num: 0,
+                            label: lbl,
+                            target,
+                            old: WatchVal::Untyped,
+                            cur: WatchVal::Untyped,
+                        };
+                        if self.dbg_init_watch_item(&mut wp) {
+                            let is_sub = matches!(wp.target, WatchTarget::Subscript { .. });
+                            let _ = is_sub;
+                            if let Some(ref mut d) = self.dbg {
+                                wp.num = d.next_bp_wp_num;
+                                d.next_bp_wp_num += 1;
+                                let mut msg = format!("Watchpoint {}: ", wp.num).into_bytes();
+                                msg.extend_from_slice(&wp.label);
+                                msg.push(b'\n');
+                                d.watchpoints.push(wp);
+                                let _ = write_stdout_bytes_raw(self.sys, &msg);
+                            }
+                        }
+                    }
+                }
+            } else if matches!(cmd, b"di" | b"dis" | b"disp" | b"displ" | b"displa" | b"display") {
+                match self.dbg_parse_watch_target(arg) {
+                    Err(msg) => self.dbg_write_out(&msg),
+                    Ok((lbl, target)) => {
+                        let is_sub = matches!(target, WatchTarget::Subscript { .. });
+                        let desc = match self.dbg_read_target_watch_val(&target) {
+                            Ok(wv) => self.dbg_format_watch_val(is_sub, &wv),
+                            Err(()) => b"element not in array".to_vec(),
+                        };
+                        if let Some(ref mut d) = self.dbg {
+                            let dnum = d.next_disp_num;
+                            d.next_disp_num += 1;
+                            let mut line = format!("{dnum}: ").into_bytes();
+                            line.extend_from_slice(&lbl);
+                            line.extend_from_slice(b" = ");
+                            line.extend_from_slice(&desc);
+                            line.push(b'\n');
+                            d.displays.push(DbgDisplay { num: dnum, label: lbl, target });
+                            let _ = write_stdout_bytes_raw(self.sys, &line);
+                        }
+                    }
+                }
+            } else if matches!(cmd, b"p" | b"pr" | b"pri" | b"prin" | b"print") {
+                self.dbg_handle_print(arg);
+            } else if matches!(cmd, b"e" | b"ev" | b"eva" | b"eval") {
+                if self.dbg_handle_eval(arg) {
+                    if let Some(ref mut d) = self.dbg {
+                        d.eval_fatal_restart = true;
+                    }
+                    self.dbg_restart = true;
+                    return DbgRunMode::Continue;
+                }
+            } else {
+                let cs = String::from_utf8_lossy(cmd);
+                self.dbg_write_out(format!("Undefined command: \"{cs}\".  Try \"help\".\n").as_bytes());
+            }
+        }
+    }
+
+    fn dbg_check_watchpoints(&mut self) {
+        if self.dbg.is_none() || self.in_eval || self.dbg_restart || self.dbg_quit {
+            return;
+        }
+        if let Some(w_idx) = self.dbg_check_watch_idx() {
+            let sid = self.cur_src;
+            let ln = self.cur_line;
+            self.dbg_flush_program_stdout();
+            self.dbg_print_stop_banner(DbgStopReason::Watch(w_idx), sid, ln);
+            let _ = self.dbg_cmd_loop(true);
+        }
+    }
+
+    fn dbg_before_rule(&mut self, sid: usize, ln: usize) {
+        if self.dbg.is_none() || self.in_eval || self.dbg_restart || self.dbg_quit {
+            return;
+        }
+        self.cur_src = sid;
+        self.cur_line = ln;
+        self.dbg_pre_hook(sid, ln);
+    }
+
+    fn dbg_before_stmt(&mut self, sid: usize, ln: usize) {
+        if self.dbg.is_none() || self.in_eval || self.dbg_restart || self.dbg_quit {
+            return;
+        }
+        self.dbg_pre_hook(sid, ln);
+    }
+
+    fn dbg_pre_hook(&mut self, sid: usize, ln: usize) {
+        if let Some(w_idx) = self.dbg_check_watch_idx() {
+            self.dbg_flush_program_stdout();
+            self.dbg_print_stop_banner(DbgStopReason::Watch(w_idx), sid, ln);
+            let mode = self.dbg_cmd_loop(true);
+            if self.dbg_restart || self.dbg_quit {
+                return;
+            }
+            if matches!(mode, DbgRunMode::Continue) {
+                if let Some(bnum) = self.dbg_check_breakpoint_at(sid, ln) {
+                    self.dbg_print_stop_banner(DbgStopReason::Break(bnum), sid, ln);
+                    let _ = self.dbg_cmd_loop(true);
+                }
+            }
+            return;
+        }
+        if let Some(bnum) = self.dbg_check_breakpoint_at(sid, ln) {
+            self.dbg_flush_program_stdout();
+            self.dbg_print_stop_banner(DbgStopReason::Break(bnum), sid, ln);
+            let _ = self.dbg_cmd_loop(true);
+            return;
+        }
+        let step_stop = match self.dbg.as_ref().map(|d| d.run_mode) {
+            Some(DbgRunMode::Next { remaining, start_depth, start_src, start_line }) => {
+                if self.call_frames.len() <= start_depth && (sid, ln) != (start_src, start_line) {
+                    Some((remaining, start_depth))
+                } else {
+                    None
+                }
+            }
+            Some(DbgRunMode::Step { remaining, start_src, start_line }) => {
+                if (sid, ln) != (start_src, start_line) {
+                    Some((remaining, self.call_frames.len()))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some((rem, depth)) = step_stop {
+            if rem > 1 {
+                if let Some(ref mut d) = self.dbg {
+                    d.run_mode = match d.run_mode {
+                        DbgRunMode::Next { .. } => DbgRunMode::Next {
+                            remaining: rem - 1,
+                            start_depth: depth,
+                            start_src: sid,
+                            start_line: ln,
+                        },
+                        DbgRunMode::Step { .. } => DbgRunMode::Step {
+                            remaining: rem - 1,
+                            start_src: sid,
+                            start_line: ln,
+                        },
+                        other => other,
+                    };
+                }
+                return;
+            }
+            self.dbg_flush_program_stdout();
+            if let Some(ref mut d) = self.dbg {
+                d.run_mode = DbgRunMode::Continue;
+            }
+            self.dbg_print_stop_banner(DbgStopReason::StepNext, sid, ln);
+            let _ = self.dbg_cmd_loop(true);
+        }
+    }
+
+    fn init_runtime_env(
+        &mut self,
+        assigns: &[(Vec<u8>, Vec<u8>)],
+        input_files: &[Vec<u8>],
+        short_prog: &[u8],
+        pma_path: Option<&[u8]>,
+        global_var_order: &[usize],
+    ) {
+        if let Some(ppath) = pma_path {
+            if let Ok(data) = self.sys.read_file(ppath) {
+                pma_load_data(&data, self);
+            }
+        }
+        if let SymSlot::Array(ref mut argv_map) = *self.slots[SYM_ARGV].borrow_mut() {
+            argv_map.insert(b"0".to_vec(), Val::str_bytes(short_prog.to_vec()));
+            for (idx, op) in input_files.iter().enumerate() {
+                argv_map.insert(
+                    format!("{}", idx + 1).into_bytes(),
+                    Val::field_str_opts(op.clone(), self.posix_mode, self.non_decimal_data),
+                );
+            }
+        }
+        let envs = self.sys.env_vars();
+        if let SymSlot::Array(ref mut env_map) = *self.slots[SYM_ENVIRON].borrow_mut() {
+            for (k, v) in envs {
+                env_map.insert(k, Val::field_str_opts(v, self.posix_mode, self.non_decimal_data));
+            }
+        }
+        let pid = self.sys.getpid();
+        let ppid = self.sys.getppid();
+        if let SymSlot::Array(ref mut pmap) = *self.slots[SYM_PROCINFO].borrow_mut() {
+            pmap.insert(b"pid".to_vec(), Val::num(pid as f64));
+            pmap.insert(b"ppid".to_vec(), Val::num(ppid as f64));
+            pmap.insert(b"strftime".to_vec(), Val::str_bytes(b"%a %b %e %H:%M:%S %Z %Y".to_vec()));
+            pmap.insert(b"version".to_vec(), Val::str_bytes(b"5.4.0".to_vec()));
+        }
+        self.update_procinfo_fs();
+
+        let mut assign_var_syms: Vec<usize> = Vec::with_capacity(assigns.len());
+        for (k, v) in assigns {
+            let val = self.make_assign_val(v);
+            let sym = self.syms.intern(k);
+            self.ensure_sym_capacity(sym);
+            self.set_var(sym, val);
+            assign_var_syms.push(sym);
+        }
+        self.populate_symtab_and_functab(&assign_var_syms, global_var_order);
+    }
+
+    fn dbg_reset_for_run(&mut self, initial_fs: &[u8]) {
+        self.close_all_streams(false);
+        self.stdout_buf.clear();
+        self.files_out_mode.clear();
+        self.files_out_lru.clear();
+        self.files_out_evicted.clear();
+        self.open_redir_order.clear();
+
+        let num_syms = self.syms.names.len();
+        self.slots = build_initial_slots(num_syms, self.bignum, self.traditional_mode);
+        self.param_origin_labels = vec![Vec::new(); num_syms];
+        self.param_untyped_alias = vec![false; num_syms];
+        self.active_params.clear();
+        self.call_frames.clear();
+        self.builtin_symtab_slots = core::array::from_fn(|_| None);
+        self.assign_var_syms.clear();
+
+        self.fields.clear();
+        self.raw_rec.clear();
+        self.rec_val = Val::uninit();
+        self.fs = initial_fs.to_vec();
+        self.fs_is_regex = false;
+        self.fpat = b"[^[:space:]]+".to_vec();
+        self.fieldwidths_str.clear();
+        self.fieldwidths_specs.clear();
+        self.splitter_mode = if self.csv_mode { SplitterMode::Csv } else { SplitterMode::Fs };
+        self.ofs = b" ".to_vec();
+        self.ors = b"\n".to_vec();
+        self.ofmt = b"%.6g".to_vec();
+        self.convfmt = b"%.6g".to_vec();
+        self.subsep = vec![0x1c];
+        self.rs = b"\n".to_vec();
+        self.rs_is_regex = false;
+        self.rt.clear();
+        self.errno_str.clear();
+        self.errno_num = 0;
+        self.prec = 53;
+        self.prec_var = Val::num(53.0);
+        self.ieee_fmt = None;
+        self.roundmode = b"N".to_vec();
+        self.textdomain = b"messages".to_vec();
+        self.rstart = 0;
+        self.rlength = 0;
+        self.binmode = 0;
+        self.ignorecase = false;
+        self.ignorecase_var = Val::num(0.0);
+        self.nr = 0;
+        self.nr_big = BigInt::zero();
+        self.fnr = 0;
+        self.fnr_big = BigInt::zero();
+        self.filename.clear();
+        self.cur_stream.clear();
+        self.cur_pos = 0;
+        self.in_file_open = false;
+        self.in_file_errored = false;
+        self.saw_file_operand = false;
+        self.stdin_eof = false;
+        self.io_err = false;
+        self.nf_dirty = false;
+        self.fatal_err = None;
+        self.exiting = None;
+        self.pending_jump = None;
+        self.active_rule = RuleKind::Begin;
+        self.dyn_re_warned.clear();
+        self.printf_warned_a = false;
+        self.printf_warned_mods = 0;
+
+        let Some((assigns, input_files, global_var_order, short_prog, pma_path)) =
+            self.dbg.as_ref().map(|d| {
+                (
+                    d.assigns.clone(),
+                    d.input_files.clone(),
+                    d.global_var_order.clone(),
+                    d.short_prog.clone(),
+                    d.pma_path.clone(),
+                )
+            })
+        else {
+            return;
+        };
+        let mut init_files = BTreeSet::new();
+        for op in &input_files {
+            if !self.disallow_var_assigns && Self::split_assign(op).is_some() {
+                continue;
+            }
+            if !op.is_empty() {
+                init_files.insert(op.clone());
+            }
+        }
+        self.initial_argv_files = init_files;
+        self.argc = 1 + input_files.len();
+        self.argind = 0;
+        self.arg_idx = 1;
+        self.init_runtime_env(
+            &assigns,
+            &input_files,
+            &short_prog,
+            pma_path.as_deref(),
+            &global_var_order,
+        );
+    }
+
+    fn exec_program_once(
+        &mut self,
+        begin_rules: &[Rule],
+        main_rules: &[Rule],
+        end_rules: &[Rule],
+    ) -> Option<i32> {
+        let mut exit_code: Option<i32> = None;
+        let mut exit_started = false;
+        self.active_rule = RuleKind::Begin;
+        for r in begin_rules {
+            self.cur_src = r.src_id;
+            self.cur_line = r.line;
+            if let Flow::Exit(c) = self.exec(&r.body) {
+                if self.dbg_restart || self.dbg_quit {
+                    break;
+                }
+                exit_started = true;
+                if let Some(code) = c {
+                    exit_code = Some(code);
+                } else if exit_code.is_none() {
+                    exit_code = Some(0);
+                }
+                break;
+            }
+            if self.dbg_restart || self.dbg_quit || self.fatal_err.is_some() {
+                break;
+            }
+        }
+
+        let mut range_active = vec![false; main_rules.len()];
+        let has_main = !main_rules.is_empty();
+        let reads_input =
+            has_main || !self.beginfile_rules.is_empty() || !self.endfile_rules.is_empty() || !end_rules.is_empty();
+
+        if !exit_started && !self.dbg_restart && !self.dbg_quit && self.fatal_err.is_none() && reads_input {
+            self.active_rule = RuleKind::Main;
+            'rec_loop: while let Some((rec, rt)) = self.next_current_record() {
+                self.rt = rt;
+                self.set_record_from_str(&rec, true);
+                if self.fatal_err.is_some() {
+                    break 'rec_loop;
+                }
+                if !has_main {
+                    continue;
+                }
+                for (ri, r) in main_rules.iter().enumerate() {
+                    self.cur_src = r.src_id;
+                    self.cur_line = r.line;
+                    if r.pattern.is_some() {
+                        self.dbg_before_rule(r.src_id, r.line);
+                        if self.dbg_restart || self.dbg_quit {
+                            break 'rec_loop;
+                        }
+                        self.bump_prof(r.pat_prof);
+                    }
+                    let matched = if let Some(ref end_pat) = r.range_end {
+                        if !range_active[ri] {
+                            let start_hit = r.pattern.as_ref().is_none_or(|p| self.eval(p).is_true());
+                            if start_hit {
+                                let end_hit = self.eval(end_pat).is_true();
+                                range_active[ri] = !end_hit;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            let end_hit = self.eval(end_pat).is_true();
+                            if end_hit {
+                                range_active[ri] = false;
+                            }
+                            true
+                        }
+                    } else {
+                        match &r.pattern {
+                            None => true,
+                            Some(p) => self.eval(p).is_true(),
+                        }
+                    };
+                    if self.dbg_restart || self.dbg_quit || self.fatal_err.is_some() {
+                        break 'rec_loop;
+                    }
+                    if let Some(c) = self.exiting {
+                        if let Some(code) = c {
+                            exit_code = Some(code);
+                        } else if exit_code.is_none() {
+                            exit_code = Some(0);
+                        }
+                        break 'rec_loop;
+                    }
+                    if let Some(jmp) = self.pending_jump.take() {
+                        match jmp {
+                            Flow::Next => break,
+                            Flow::Nextfile => {
+                                self.finish_open_file();
+                                if self.fatal_err.is_some() {
+                                    break 'rec_loop;
+                                }
+                                if let Some(c) = self.exiting {
+                                    if let Some(code) = c {
+                                        exit_code = Some(code);
+                                    } else if exit_code.is_none() {
+                                        exit_code = Some(0);
+                                    }
+                                    break 'rec_loop;
+                                }
+                                break;
+                            }
+                            Flow::Exit(c) => {
+                                self.exiting = Some(c);
+                                if let Some(code) = c {
+                                    exit_code = Some(code);
+                                } else if exit_code.is_none() {
+                                    exit_code = Some(0);
+                                }
+                                break 'rec_loop;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if matched {
+                        self.bump_prof(r.act_prof);
+                        match self.exec(&r.body) {
+                            Flow::Next => {
+                                if self.dbg_restart || self.dbg_quit {
+                                    break 'rec_loop;
+                                }
+                                break;
+                            }
+                            Flow::Nextfile => {
+                                if self.dbg_restart || self.dbg_quit {
+                                    break 'rec_loop;
+                                }
+                                self.finish_open_file();
+                                if self.fatal_err.is_some() {
+                                    break 'rec_loop;
+                                }
+                                if let Some(c) = self.exiting {
+                                    if let Some(code) = c {
+                                        exit_code = Some(code);
+                                    } else if exit_code.is_none() {
+                                        exit_code = Some(0);
+                                    }
+                                    break 'rec_loop;
+                                }
+                                break;
+                            }
+                            Flow::Exit(c) => {
+                                if self.dbg_restart || self.dbg_quit {
+                                    break 'rec_loop;
+                                }
+                                self.exiting = Some(c);
+                                if let Some(code) = c {
+                                    exit_code = Some(code);
+                                } else if exit_code.is_none() {
+                                    exit_code = Some(0);
+                                }
+                                break 'rec_loop;
+                            }
+                            _ => {
+                                if self.dbg_restart || self.dbg_quit {
+                                    break 'rec_loop;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !self.dbg_restart && !self.dbg_quit {
+                if let Some(c) = self.exiting {
+                    if let Some(code) = c {
+                        exit_code = Some(code);
+                    } else if exit_code.is_none() {
+                        exit_code = Some(0);
+                    }
+                } else if !self.io_err && self.fatal_err.is_none() {
+                    self.finish_open_file();
+                }
+            }
+            if self.io_err && exit_code.is_none() {
+                exit_code = Some(2);
+            }
+        }
+
+        if !self.io_err && !self.dbg_restart && !self.dbg_quit && self.fatal_err.is_none() {
+            self.exiting = None;
+            self.active_rule = RuleKind::End;
+            for r in end_rules {
+                self.cur_src = r.src_id;
+                self.cur_line = r.line;
+                if let Flow::Exit(c) = self.exec(&r.body) {
+                    if self.dbg_restart || self.dbg_quit {
+                        break;
+                    }
+                    if let Some(code) = c {
+                        exit_code = Some(code);
+                    } else if exit_code.is_none() {
+                        exit_code = Some(0);
+                    }
+                    break;
+                }
+                if self.dbg_restart || self.dbg_quit || self.fatal_err.is_some() {
+                    break;
+                }
+            }
+        }
+        exit_code
+    }
+}
+
+fn build_initial_slots(num_syms: usize, bignum: bool, traditional_mode: bool) -> Vec<SlotRef> {
+    (0..num_syms)
+        .map(|idx| match idx {
+            SYM_ARGV => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ARGV".to_vec(), bignum))),
+            SYM_ENVIRON => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ENVIRON".to_vec(), true))),
+            SYM_PROCINFO => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"PROCINFO".to_vec(), true))),
+            SYM_SYMTAB if !traditional_mode => {
+                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"SYMTAB".to_vec(), true)))
+            }
+            SYM_FUNCTAB if !traditional_mode => {
+                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"FUNCTAB".to_vec(), true)))
+            }
+            _ => new_slot_ref(SymSlot::Untyped(UntypedKind::Var)),
+        })
+        .collect()
+}
+
+fn collect_breakable_locs_stmt(s: &Stmt, out: &mut Vec<(usize, usize)>) {
+    match s {
+        Stmt::Empty | Stmt::Comment(_) | Stmt::Break | Stmt::Continue | Stmt::Next | Stmt::Nextfile | Stmt::Exit(_) | Stmt::Return(_) | Stmt::Delete(_, _) | Stmt::Expr(_) | Stmt::Print(_, _) | Stmt::Printf(_, _) => {}
+        Stmt::ProfStmt(_, inner) => collect_breakable_locs_stmt(inner, out),
+        Stmt::AtLine(sid, ln, inner) => {
+            if !matches!(inner.as_ref(), Stmt::Block(_) | Stmt::Empty | Stmt::Comment(_)) {
+                out.push((*sid, *ln));
+            }
+            collect_breakable_locs_stmt(inner, out);
+        }
+        Stmt::Block(list) => {
+            for item in list {
+                collect_breakable_locs_stmt(item, out);
+            }
+        }
+        Stmt::If { then_b, else_b, .. } => {
+            collect_breakable_locs_stmt(then_b, out);
+            if let Some(eb) = else_b {
+                collect_breakable_locs_stmt(eb, out);
+            }
+        }
+        Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::ForIn { body, .. } => {
+            collect_breakable_locs_stmt(body, out);
+        }
+        Stmt::For { init, step, body, .. } => {
+            if let Some(i) = init {
+                collect_breakable_locs_stmt(i, out);
+            }
+            if let Some(st) = step {
+                collect_breakable_locs_stmt(st, out);
+            }
+            collect_breakable_locs_stmt(body, out);
+        }
+        Stmt::Switch { arms, .. } => {
+            for arm in arms {
+                for st in &arm.stmts {
+                    collect_breakable_locs_stmt(st, out);
+                }
+            }
+        }
+    }
+}
+
+fn collect_breakable_locs(
+    rules: &[Rule],
+    funcs: &BTreeMap<usize, alloc::rc::Rc<AwkFunc>>,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for r in rules {
+        if r.kind == RuleKind::Main && r.pattern.is_some() {
+            out.push((r.src_id, r.line));
+        }
+        collect_breakable_locs_stmt(&r.body, &mut out);
+    }
+    for f in funcs.values() {
+        collect_breakable_locs_stmt(&f.body, &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn emit_prof_output(
     sys: &mut dyn Sys,
     sp_str: &str,
@@ -18133,6 +19823,8 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut profile_file: Option<Vec<u8>> = None;
     let mut gen_pot_mode = false;
     let mut dump_vars_file: Option<Vec<u8>> = None;
+    let mut debug_mode = false;
+    let mut debug_cmd_file: Option<Vec<u8>> = None;
     let mut end_opts = false;
 
     let mut i = 1usize;
@@ -18198,7 +19890,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 || a.starts_with(b"--dump-variables=")
                 || a == b"-D"
                 || a.starts_with(b"-D")
-                || a.starts_with(b"--debug")
+                || a.starts_with(b"--deb")
                 || a == b"-o"
                 || a.starts_with(b"-o")
                 || a.starts_with(b"--pre")
@@ -18212,6 +19904,13 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 dump_vars_file = Some(if r.is_empty() { b"awkvars.out".to_vec() } else { r.to_vec() });
             } else if let Some(r) = a.strip_prefix(b"-d") {
                 dump_vars_file = Some(r.to_vec());
+            } else if a == b"-D" {
+                debug_mode = true;
+            } else if let Some(r) = a.strip_prefix(b"-D") {
+                debug_mode = true;
+                if !r.is_empty() {
+                    debug_cmd_file = Some(r.to_vec());
+                }
             } else if a == b"-o" {
                 pretty_file = Some(b"awkprof.out".to_vec());
                 pretty_print_only = true;
@@ -18227,6 +19926,11 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 } else if b"--profile".starts_with(opt) && opt.len() >= 5 {
                     profile_file = Some(if val.is_empty() { b"awkprof.out".to_vec() } else { val.to_vec() });
                     has_profile = true;
+                } else if b"--debug".starts_with(opt) && opt.len() >= 5 {
+                    debug_mode = true;
+                    if !val.is_empty() {
+                        debug_cmd_file = Some(val.to_vec());
+                    }
                 } else {
                     let text = format_usage(&sp_str);
                     emit_stderr(sys, text.as_bytes());
@@ -18244,7 +19948,9 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             } else if b"--profile".starts_with(a) && a.len() >= 5 {
                 profile_file = Some(b"awkprof.out".to_vec());
                 has_profile = true;
-            } else if !(a == b"-D" || a.starts_with(b"-D") || a.starts_with(b"--debug")) {
+            } else if b"--debug".starts_with(a) && a.len() >= 5 {
+                debug_mode = true;
+            } else {
                 let text = format_usage(&sp_str);
                 emit_stderr(sys, text.as_bytes());
                 return 1;
@@ -18509,6 +20215,11 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         input_files = rest_operands;
     }
 
+    if debug_mode && !cli_srcs.iter().any(|cs| matches!(cs, CliSrc::File(_) | CliSrc::Include(_))) {
+        let _ = write_stdout_bytes_raw(sys, b"Can only debug programs provided with the `-f' option.\n");
+        return 1;
+    }
+
     // Pre-resolve -f program files so both -f then -i and -i then -f reject mixing program & include files.
     let mut prog_file_ids: BTreeSet<FileId> = BTreeSet::new();
     let mut prog_file_paths: BTreeMap<FileId, Vec<u8>> = BTreeMap::new();
@@ -18572,6 +20283,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut pot_entries: Vec<(usize, usize, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
 
     let mut src_names: Vec<Vec<u8>> = Vec::new();
+    let mut src_texts: Vec<Vec<u8>> = Vec::new();
     let mut src_is_file: Vec<bool> = Vec::new();
     let mut included_ids: BTreeSet<FileId> = BTreeSet::new();
     let mut parse_err_bytes: Vec<u8> = Vec::new();
@@ -18652,6 +20364,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
         let src_id = src_names.len();
         src_names.push(sname_b.clone());
+        src_texts.push(unit_src.clone());
         src_is_file.push(is_file_unit);
         let sname = String::from_utf8_lossy(&sname_b);
         let mut lex_warns = Vec::new();
@@ -18723,6 +20436,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 sys,
                 syms: &mut syms,
                 src_names: &mut src_names,
+                src_texts: &mut src_texts,
                 src_is_file: &mut src_is_file,
                 prog_file_ids: &prog_file_ids,
                 included_ids: &mut included_ids,
@@ -19034,22 +20748,10 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let pma_path = sys.env_var(b"GAWK_PERSIST_FILE").filter(|v| !v.is_empty());
 
     let num_syms = syms.names.len();
-    let slots: Vec<SlotRef> = (0..num_syms)
-        .map(|idx| match idx {
-            SYM_ARGV => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ARGV".to_vec(), bignum))),
-            SYM_ENVIRON => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ENVIRON".to_vec(), true))),
-            SYM_PROCINFO => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"PROCINFO".to_vec(), true))),
-            SYM_SYMTAB if !traditional_mode => {
-                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"SYMTAB".to_vec(), true)))
-            }
-            SYM_FUNCTAB if !traditional_mode => {
-                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"FUNCTAB".to_vec(), true)))
-            }
-            _ => new_slot_ref(SymSlot::Untyped(UntypedKind::Var)),
-        })
-        .collect();
+    let slots = build_initial_slots(num_syms, bignum, traditional_mode);
     let param_origin_labels = vec![Vec::new(); num_syms];
     let param_untyped_alias = vec![false; num_syms];
+    let global_var_order = program.global_var_order;
 
     let mut begin_rules = Vec::new();
     let mut beginfile_rules = Vec::new();
@@ -19076,6 +20778,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
+    let initial_fs = fs.clone();
     let mut vm = Vm {
         sys,
         prog_name: short_prog.to_vec(),
@@ -19176,230 +20879,170 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         prof_counts,
         fatal_err: None,
         exiting: None,
+        call_frames: Vec::new(),
+        in_eval: false,
+        dbg_in_for_header: false,
+        dbg_restart: false,
+        dbg_quit: false,
+        dbg_reads_cmd_stdin: false,
+        dbg: None,
     };
 
-    if let Some(ref ppath) = pma_path {
-        if let Ok(data) = vm.sys.read_file(ppath) {
-            pma_load_data(&data, &mut vm);
-        }
-    }
+    vm.init_runtime_env(
+        &assigns,
+        &input_files,
+        short_prog,
+        pma_path.as_deref(),
+        &global_var_order,
+    );
 
-    {
-        if let SymSlot::Array(ref mut argv_map) = *vm.slots[SYM_ARGV].borrow_mut() {
-            argv_map.insert(b"0".to_vec(), Val::str_bytes(short_prog.to_vec()));
-            for (idx, op) in input_files.iter().enumerate() {
-                argv_map.insert(
-                    format!("{}", idx + 1).into_bytes(),
-                    Val::field_str_opts(op.clone(), posix_mode, non_decimal_data),
-                );
+    if debug_mode {
+        let cmd_fd = if let Some(ref f) = debug_cmd_file {
+            match vm.sys.open_file_read(f) {
+                Ok(fd) => fd,
+                Err(errno) => {
+                    let mut ebuf = Vec::new();
+                    append_strerror(&mut ebuf, errno);
+                    let mut msg = format!("{sp_str}: fatal: cannot open `").into_bytes();
+                    msg.extend_from_slice(f);
+                    msg.extend_from_slice(b"' for reading: ");
+                    msg.extend_from_slice(&ebuf);
+                    msg.push(b'\n');
+                    emit_stderr(vm.sys, &msg);
+                    return 2;
+                }
             }
-        }
-    }
+        } else {
+            0
+        };
+        let is_tty = vm.sys.is_tty(cmd_fd);
+        vm.dbg_reads_cmd_stdin = cmd_fd == 0;
+        let mut all_rules = Vec::with_capacity(
+            begin_rules.len()
+                + vm.beginfile_rules.len()
+                + main_rules.len()
+                + vm.endfile_rules.len()
+                + end_rules.len(),
+        );
+        all_rules.extend(begin_rules.iter().cloned());
+        all_rules.extend(vm.beginfile_rules.iter().cloned());
+        all_rules.extend(main_rules.iter().cloned());
+        all_rules.extend(vm.endfile_rules.iter().cloned());
+        all_rules.extend(end_rules.iter().cloned());
+        let breakable_locs = collect_breakable_locs(&all_rules, &vm.funcs);
+        let cur_src_id = src_is_file.iter().position(|&b| b).unwrap_or(0);
+        vm.dbg = Some(DbgState {
+            cmd_fd,
+            is_tty,
+            eof_hit: false,
+            prog_running: false,
+            need_restart: false,
+            last_exit_code: 0,
+            cur_src_id,
+            last_list_line: 0,
+            last_stopped_rule: None,
+            run_mode: DbgRunMode::Continue,
+            next_bp_wp_num: 1,
+            next_disp_num: 1,
+            breakpoints: Vec::new(),
+            watchpoints: Vec::new(),
+            displays: Vec::new(),
+            src_texts,
+            breakable_locs,
+            assigns,
+            input_files,
+            global_var_order,
+            short_prog: short_prog.to_vec(),
+            pma_path,
+            eval_fatal_restart: false,
+        });
 
-    {
-        let envs = vm.sys.env_vars();
-        if let SymSlot::Array(ref mut env_map) = *vm.slots[SYM_ENVIRON].borrow_mut() {
-            for (k, v) in envs {
-                env_map.insert(k, Val::field_str_opts(v, posix_mode, non_decimal_data));
+        let mut in_pre_run = true;
+        while !vm.dbg_quit {
+            if in_pre_run {
+                let _ = vm.dbg_cmd_loop(false);
+                if vm.dbg_quit {
+                    break;
+                }
             }
-        }
-    }
-
-    {
-        let pid = vm.sys.getpid();
-        let ppid = vm.sys.getppid();
-        if let SymSlot::Array(ref mut pmap) = *vm.slots[SYM_PROCINFO].borrow_mut() {
-            pmap.insert(b"pid".to_vec(), Val::num(pid as f64));
-            pmap.insert(b"ppid".to_vec(), Val::num(ppid as f64));
-            pmap.insert(b"strftime".to_vec(), Val::str_bytes(b"%a %b %e %H:%M:%S %Z %Y".to_vec()));
-            pmap.insert(b"version".to_vec(), Val::str_bytes(b"5.4.0".to_vec()));
-        }
-        vm.update_procinfo_fs();
-    }
-
-    let mut assign_var_syms: Vec<usize> = Vec::with_capacity(assigns.len());
-    for (k, v) in assigns {
-        let val = vm.make_assign_val(&v);
-        let sym = vm.syms.intern(&k);
-        vm.ensure_sym_capacity(sym);
-        vm.set_var(sym, val);
-        assign_var_syms.push(sym);
-    }
-
-    vm.populate_symtab_and_functab(&assign_var_syms, &program.global_var_order);
-
-    let mut exit_code: Option<i32> = None;
-    let mut exit_started = false;
-    vm.active_rule = RuleKind::Begin;
-    for r in &begin_rules {
-        vm.cur_src = r.src_id;
-        vm.cur_line = r.line;
-        if let Flow::Exit(c) = vm.exec(&r.body) {
-            exit_started = true;
-            if let Some(code) = c {
-                exit_code = Some(code);
-            } else if exit_code.is_none() {
-                exit_code = Some(0);
-            }
-            break;
-        }
-        if vm.fatal_err.is_some() {
-            break;
-        }
-    }
-
-    let mut range_active = vec![false; main_rules.len()];
-    let has_main = !main_rules.is_empty();
-    let reads_input =
-        has_main || !vm.beginfile_rules.is_empty() || !vm.endfile_rules.is_empty() || !end_rules.is_empty();
-
-    if !exit_started && vm.fatal_err.is_none() && reads_input {
-        vm.active_rule = RuleKind::Main;
-        'rec_loop: while let Some((rec, rt)) = vm.next_current_record() {
-            vm.rt = rt;
-            vm.set_record_from_str(&rec, true);
-            if vm.fatal_err.is_some() {
-                break 'rec_loop;
-            }
-            if !has_main {
+            if vm.dbg.as_ref().is_some_and(|d| d.eval_fatal_restart) {
+                vm.dbg_reset_for_run(&initial_fs);
+                vm.dbg_reinit_all_watches();
+                if let Some(ref mut d) = vm.dbg {
+                    d.last_stopped_rule = None;
+                    d.prog_running = false;
+                    d.need_restart = false;
+                    d.eval_fatal_restart = false;
+                    d.run_mode = DbgRunMode::Continue;
+                }
+                vm.dbg_restart = false;
+                vm.dbg_write_out(b"Restarting ...\n");
+                in_pre_run = true;
                 continue;
             }
-            for (ri, r) in main_rules.iter().enumerate() {
-                vm.cur_src = r.src_id;
-                vm.cur_line = r.line;
-                if r.pattern.is_some() {
-                    vm.bump_prof(r.pat_prof);
+            let do_restart = vm.dbg_restart
+                || vm.dbg.as_ref().is_some_and(|d| d.need_restart || d.prog_running);
+            if do_restart {
+                vm.dbg_reset_for_run(&initial_fs);
+                vm.dbg_reinit_all_watches();
+                if let Some(ref mut d) = vm.dbg {
+                    d.last_stopped_rule = None;
+                    d.need_restart = false;
+                    d.run_mode = DbgRunMode::Continue;
                 }
-                let matched = if let Some(ref end_pat) = r.range_end {
-                    if !range_active[ri] {
-                        let start_hit = r.pattern.as_ref().is_none_or(|p| vm.eval(p).is_true());
-                        if start_hit {
-                            let end_hit = vm.eval(end_pat).is_true();
-                            range_active[ri] = !end_hit;
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        let end_hit = vm.eval(end_pat).is_true();
-                        if end_hit {
-                            range_active[ri] = false;
-                        }
-                        true
-                    }
-                } else {
-                    match &r.pattern {
-                        None => true,
-                        Some(p) => vm.eval(p).is_true(),
-                    }
-                };
-                if vm.fatal_err.is_some() {
-                    break 'rec_loop;
-                }
-                if let Some(c) = vm.exiting {
-                    if let Some(code) = c {
-                        exit_code = Some(code);
-                    } else if exit_code.is_none() {
-                        exit_code = Some(0);
-                    }
-                    break 'rec_loop;
-                }
-                if let Some(jmp) = vm.pending_jump.take() {
-                    match jmp {
-                        Flow::Next => break,
-                        Flow::Nextfile => {
-                            vm.finish_open_file();
-                            if vm.fatal_err.is_some() {
-                                break 'rec_loop;
-                            }
-                            if let Some(c) = vm.exiting {
-                                if let Some(code) = c {
-                                    exit_code = Some(code);
-                                } else if exit_code.is_none() {
-                                    exit_code = Some(0);
-                                }
-                                break 'rec_loop;
-                            }
-                            break;
-                        }
-                        Flow::Exit(c) => {
-                            vm.exiting = Some(c);
-                            if let Some(code) = c {
-                                exit_code = Some(code);
-                            } else if exit_code.is_none() {
-                                exit_code = Some(0);
-                            }
-                            break 'rec_loop;
-                        }
-                        _ => {}
-                    }
-                }
-                if matched {
-                    vm.bump_prof(r.act_prof);
-                    match vm.exec(&r.body) {
-                        Flow::Next => break,
-                        Flow::Nextfile => {
-                            vm.finish_open_file();
-                            if vm.fatal_err.is_some() {
-                                break 'rec_loop;
-                            }
-                            if let Some(c) = vm.exiting {
-                                if let Some(code) = c {
-                                    exit_code = Some(code);
-                                } else if exit_code.is_none() {
-                                    exit_code = Some(0);
-                                }
-                                break 'rec_loop;
-                            }
-                            break;
-                        }
-                        Flow::Exit(c) => {
-                            vm.exiting = Some(c);
-                            if let Some(code) = c {
-                                exit_code = Some(code);
-                            } else if exit_code.is_none() {
-                                exit_code = Some(0);
-                            }
-                            break 'rec_loop;
-                        }
-                        _ => {}
-                    }
-                }
+                vm.dbg_restart = false;
+                vm.dbg_write_out(b"Restarting ...\n");
             }
-        }
-        if let Some(c) = vm.exiting {
-            if let Some(code) = c {
-                exit_code = Some(code);
-            } else if exit_code.is_none() {
-                exit_code = Some(0);
+            vm.dbg_write_out(b"Starting program:\n");
+            if let Some(ref mut d) = vm.dbg {
+                d.prog_running = true;
             }
-        } else if !vm.io_err && vm.fatal_err.is_none() {
-            vm.finish_open_file();
+            let ec = vm.exec_program_once(&begin_rules, &main_rules, &end_rules);
+            vm.dbg_flush_program_stdout();
+            if vm.dbg_quit {
+                break;
+            }
+            if vm.dbg_restart {
+                in_pre_run = false;
+                continue;
+            }
+            if let Some(ferr) = vm.fatal_err.take() {
+                vm.close_all_streams(false);
+                emit_stderr(vm.sys, &ferr);
+                if let Some(ref mut d) = vm.dbg {
+                    d.prog_running = false;
+                    d.need_restart = true;
+                    d.last_exit_code = 2;
+                }
+                vm.dbg_write_out(b"Program exited abnormally with exit value: 2\n");
+            } else {
+                vm.close_all_streams(true);
+                let code = ec.unwrap_or(if vm.io_err { 2 } else { 0 });
+                if let Some(ref mut d) = vm.dbg {
+                    d.prog_running = false;
+                    d.need_restart = true;
+                    d.last_exit_code = code;
+                }
+                vm.dbg_write_out(format!("Program exited normally with exit value: {code}\n").as_bytes());
+            }
+            in_pre_run = true;
         }
-        if vm.io_err && exit_code.is_none() {
-            exit_code = Some(2);
-        }
+        let dbg_rc = if let Some(d) = vm.dbg.take() {
+            if d.cmd_fd > 0 {
+                let _ = vm.sys.close_fd(d.cmd_fd);
+            }
+            if d.eof_hit && !d.is_tty {
+                2
+            } else {
+                d.last_exit_code
+            }
+        } else {
+            0
+        };
+        return finish_stdout(sys, prog, dbg_rc, 1);
     }
 
-    if !vm.io_err && vm.fatal_err.is_none() {
-        vm.exiting = None;
-        vm.active_rule = RuleKind::End;
-        for r in &end_rules {
-            vm.cur_src = r.src_id;
-            vm.cur_line = r.line;
-            if let Flow::Exit(c) = vm.exec(&r.body) {
-                if let Some(code) = c {
-                    exit_code = Some(code);
-                } else if exit_code.is_none() {
-                    exit_code = Some(0);
-                }
-                break;
-            }
-            if vm.fatal_err.is_some() {
-                break;
-            }
-        }
-    }
+    let exit_code = vm.exec_program_once(&begin_rules, &main_rules, &end_rules);
 
     if let Some(ferr) = vm.fatal_err.take() {
         vm.close_all_streams(false);
@@ -20177,5 +21820,40 @@ mod tests {
         );
         assert_eq!(rc_b, 0);
         assert_eq!(out_b, b"362 1721847945 1234 1044388881\n");
+    }
+
+    #[test]
+    fn debug_cli_watch_break_eval_and_arrays() {
+        let mut sys_nf = MockSys::default();
+        let rc_nf = run_gawk(&mut sys_nf, &[b"gawk", b"-D", b"BEGIN { print 1 }"]);
+        assert_eq!(rc_nf, 1);
+        assert_eq!(
+            String::from_utf8_lossy(&sys_nf.stdout),
+            "Can only debug programs provided with the `-f' option.\n"
+        );
+
+        let mut sys = MockSys::default();
+        sys.files.insert(
+            b"prog.awk".to_vec(),
+            b"BEGIN {\n\tx = 10\n\ty = x + 5\n\ta[1][2] = 99\n\tprint y\n}\n".to_vec(),
+        );
+        sys.stdin = b"watch x\nbreak 4\nrun\ncont\neval \"print x, y\"\ncont\nprint @a\nquit\n".to_vec();
+        let rc = run_gawk(&mut sys, &[b"gawk", b"-D", b"-f", b"prog.awk"]);
+        assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&sys.stderr));
+        let out = String::from_utf8_lossy(&sys.stdout);
+        assert!(out.contains("Watchpoint 1: x\n"));
+        assert!(out.contains("Breakpoint 2 set at file `prog.awk', line 4\n"));
+        assert!(out.contains("Starting program:\nStopping in BEGIN ...\nWatchpoint 1: x\n  Old value: untyped variable\n  New value: 10\n"));
+        assert!(out.contains("Breakpoint 2, main() at `prog.awk':4\n"));
+        assert!(out.contains("10 15\n"));
+        assert!(out.contains("a[\"1\"][\"2\"] = 99\n"));
+
+        let mut sys_eof = MockSys::default();
+        sys_eof.files.insert(b"p.awk".to_vec(), b"BEGIN { a = 1 }\n".to_vec());
+        sys_eof.stdin = b"eval \"unknown_fn()\"\neval \"print 7\"\n".to_vec();
+        let rc_eof = run_gawk(&mut sys_eof, &[b"gawk", b"-D", b"-f", b"p.awk"]);
+        assert_eq!(rc_eof, 2);
+        assert!(String::from_utf8_lossy(&sys_eof.stderr).contains("gawk: cmd. line:1: fatal: function `unknown_fn' not defined\nfatal error during eval, need to restart.\n"));
+        assert_eq!(String::from_utf8_lossy(&sys_eof.stdout), "Restarting ...\n7\n");
     }
 }
