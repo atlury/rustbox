@@ -1024,6 +1024,15 @@ pub trait Sys {
     fn ficlone_fd(&mut self, _dst_fd: i32, _src_fd: i32) -> Result<(), i32> {
         Err(95)
     }
+
+    fn fork_process(&mut self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
+        let ents = self.read_dir(path)?;
+        Ok(ents.into_iter().map(|(n, dt)| (0, n, dt)).collect())
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

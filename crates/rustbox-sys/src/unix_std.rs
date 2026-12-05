@@ -533,6 +533,32 @@ impl Sys for UnixStdSys {
         Ok(out)
     }
 
+    fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
+        use std::os::unix::fs::{DirEntryExt, MetadataExt};
+        let p = Path::new(OsStr::from_bytes(path));
+        let dir_ino = std::fs::metadata(p).map(|m| m.ino()).unwrap_or(0);
+        let parent_ino = std::fs::metadata(p.join("..")).map(|m| m.ino()).unwrap_or(dir_ino);
+        let rd = std::fs::read_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        let mut out = vec![(dir_ino, b".".to_vec(), 4), (parent_ino, b"..".to_vec(), 4)];
+        for ent in rd {
+            let ent = ent.map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            let ino = ent.ino();
+            let name = ent.file_name().as_bytes().to_vec();
+            let ft = ent.file_type().map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            let d_type = if ft.is_symlink() {
+                10
+            } else if ft.is_dir() {
+                4
+            } else if ft.is_file() {
+                8
+            } else {
+                0
+            };
+            out.push((ino, name, d_type));
+        }
+        Ok(out)
+    }
+
     fn open_shred_write(&mut self, _path: &[u8], _force: bool) -> Result<i32, i32> {
         Err(95)
     }

@@ -1127,7 +1127,7 @@ fn parse_ascii_i32(bytes: &[u8]) -> Option<i32> {
     trimmed.parse::<i32>().ok()
 }
 
-fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+fn read_dir_entries_from_raw_fd(fd: i32, keep_dots: bool) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
@@ -1151,16 +1151,31 @@ fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
             if reclen < 19 || off + reclen > n {
                 break;
             }
+            let d_ino = u64::from_le_bytes([
+                buf[off],
+                buf[off + 1],
+                buf[off + 2],
+                buf[off + 3],
+                buf[off + 4],
+                buf[off + 5],
+                buf[off + 6],
+                buf[off + 7],
+            ]);
             let d_type = buf[off + 18];
             let name_slice = &buf[off + 19..off + reclen];
             let name = cstr_field(name_slice);
-            if name != b"." && name != b".." {
-                out.push((name, d_type));
+            if keep_dots || (name != b"." && name != b"..") {
+                out.push((d_ino, name, d_type));
             }
             off += reclen;
         }
     }
     Ok(out)
+}
+
+fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+    read_dir_entries_from_raw_fd(fd, false)
+        .map(|ents| ents.into_iter().map(|(_, name, dt)| (name, dt)).collect())
 }
 
 impl Sys for LinuxX86_64Sys {
@@ -2218,6 +2233,22 @@ impl Sys for LinuxX86_64Sys {
             )
         })? as i32;
         let res = read_dir_from_raw_fd(fd);
+        let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        res
+    }
+
+    fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
+        let c_path = to_c_path(path)?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+                0,
+            )
+        })? as i32;
+        let res = read_dir_entries_from_raw_fd(fd, true);
         let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
         res
     }
@@ -8550,6 +8581,10 @@ impl Sys for LinuxX86_64Sys {
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    fn fork_process(&mut self) -> Result<i32, i32> {
+        cvt(unsafe { syscall0(SYS_FORK) }).map(|v| v as i32)
     }
 }
 

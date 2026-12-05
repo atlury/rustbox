@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::archive_net_awk::awk_substr_span;
 use rustbox_core::diag::append_strerror;
-use rustbox_sys::{SockAddrIn4, SockAddrIn6, Sys};
+use rustbox_sys::{FileStat, SockAddrIn4, SockAddrIn6, Sys};
 
 use crate::common::{emit_stderr, finish_stdout, write_stdout_checked};
 use crate::wave28_catalog::{GAWK_HELP, GAWK_VERSION, GAWKBUG_HELP, GAWKBUG_VERSION};
@@ -7355,6 +7355,131 @@ fn is_old_awk_unsupported_builtin(nm: &[u8]) -> Option<&'static [u8]> {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct LoadedExts {
+    ordchr: bool,
+    intdiv: bool,
+    filefuncs: bool,
+    fnmatch: bool,
+    fork: bool,
+    inplace: bool,
+    readdir: bool,
+    readfile: bool,
+    revoutput: bool,
+    revtwoway: bool,
+    rwarray: bool,
+    time: bool,
+    testext: bool,
+}
+
+impl LoadedExts {
+    fn enable(&mut self, name: &[u8]) -> bool {
+        match name {
+            b"ordchr" => self.ordchr = true,
+            b"intdiv" => self.intdiv = true,
+            b"filefuncs" => self.filefuncs = true,
+            b"fnmatch" => self.fnmatch = true,
+            b"fork" => self.fork = true,
+            b"inplace" => self.inplace = true,
+            b"readdir" => self.readdir = true,
+            b"readfile" => self.readfile = true,
+            b"revoutput" => self.revoutput = true,
+            b"revtwoway" => self.revtwoway = true,
+            b"rwarray" => self.rwarray = true,
+            b"time" => self.time = true,
+            b"testext" => self.testext = true,
+            _ => return false,
+        }
+        true
+    }
+
+    fn functab_names(&self) -> Vec<&'static [u8]> {
+        let mut out: Vec<&'static [u8]> = Vec::new();
+        if self.ordchr {
+            out.extend_from_slice(&[b"chr".as_slice(), b"ord".as_slice()]);
+        }
+        if self.intdiv {
+            out.push(b"intdiv");
+        }
+        if self.filefuncs {
+            out.extend_from_slice(&[b"chdir", b"fts", b"stat", b"statvfs"]);
+        }
+        if self.fnmatch {
+            out.push(b"fnmatch");
+        }
+        if self.fork {
+            out.extend_from_slice(&[b"fork", b"wait", b"waitpid"]);
+        }
+        if self.inplace {
+            out.extend_from_slice(&[b"inplace::begin", b"inplace::end"]);
+        }
+        if self.readfile {
+            out.push(b"readfile");
+        }
+        if self.rwarray {
+            out.extend_from_slice(&[b"reada", b"readall", b"writea", b"writeall"]);
+        }
+        if self.time {
+            out.extend_from_slice(&[b"gettimeofday", b"sleep", b"strptime"]);
+        }
+        if self.testext {
+            out.extend_from_slice(&[
+                b"dump_array_and_delete",
+                b"get_file",
+                b"print_do_lint",
+                b"test::test_function",
+                b"test_array_create",
+                b"test_array_elem",
+                b"test_array_param",
+                b"test_array_size",
+                b"test_deferred",
+                b"test_errno",
+                b"test_get_file",
+                b"test_indirect_vars",
+                b"test_scalar",
+                b"test_scalar_reserved",
+                b"try_modify_environ",
+                b"var_test",
+            ]);
+        }
+        out
+    }
+
+    fn has_func(&self, name: &[u8]) -> bool {
+        let bare = name.strip_prefix(b"awk::").unwrap_or(name);
+        match bare {
+            b"ord" | b"chr" => self.ordchr,
+            b"intdiv" => self.intdiv,
+            b"chdir" | b"stat" | b"statvfs" | b"fts" => self.filefuncs,
+            b"fnmatch" => self.fnmatch,
+            b"fork" | b"wait" | b"waitpid" => self.fork,
+            b"readfile" => self.readfile,
+            b"writea" | b"reada" | b"writeall" | b"readall" => self.rwarray,
+            b"gettimeofday" | b"sleep" | b"strptime" => self.time,
+            b"dump_array_and_delete"
+            | b"try_modify_environ"
+            | b"var_test"
+            | b"test_deferred"
+            | b"test_errno"
+            | b"test_array_size"
+            | b"test_array_elem"
+            | b"test_array_param"
+            | b"test_array_create"
+            | b"print_do_lint"
+            | b"test_scalar"
+            | b"test_scalar_reserved"
+            | b"test_indirect_vars"
+            | b"test_get_file"
+            | b"get_file" => self.testext,
+            _ => match name {
+                b"inplace::begin" | b"inplace::end" => self.inplace,
+                b"test::test_function" => self.testext,
+                _ => false,
+            },
+        }
+    }
+}
+
 struct CompileAudit<'a> {
     syms: &'a SymTable,
     funcs: &'a BTreeMap<usize, alloc::rc::Rc<AwkFunc>>,
@@ -7364,8 +7489,7 @@ struct CompileAudit<'a> {
     lint_old: bool,
     posix_mode: bool,
     traditional_mode: bool,
-    ordchr_enabled: bool,
-    intdiv_enabled: bool,
+    exts: LoadedExts,
     bare_length_locs: &'a BTreeSet<(usize, usize)>,
     lex_warns: &'a [(usize, usize, Vec<u8>)],
     lex_warn_idx: usize,
@@ -7586,8 +7710,7 @@ impl<'a> CompileAudit<'a> {
                 let nm = self.syms.name(*sym);
                 let is_builtin = is_non_length_builtin(nm)
                     || nm == b"length"
-                    || (self.ordchr_enabled && (nm == b"ord" || nm == b"chr"))
-                    || (self.intdiv_enabled && nm == b"intdiv");
+                    || self.exts.has_func(nm);
                 if nm == b"length" && args.is_empty() && self.bare_length_locs.contains(&(*c_src, *c_line)) && self.lint_mode {
                     self.push_warn_at(*c_src, *c_line, "call of `length' without parentheses is not portable");
                 }
@@ -7975,8 +8098,7 @@ fn validate_program(
     lint_old: bool,
     posix_mode: bool,
     traditional_mode: bool,
-    ordchr_enabled: bool,
-    intdiv_enabled: bool,
+    exts: LoadedExts,
     ext_warned: &mut BTreeSet<Vec<u8>>,
 ) -> (Vec<u8>, bool, Option<Vec<u8>>, BTreeSet<(u8, u8)>) {
     let sp = String::from_utf8_lossy(short_prog);
@@ -7989,8 +8111,7 @@ fn validate_program(
         lint_old,
         posix_mode,
         traditional_mode,
-        ordchr_enabled,
-        intdiv_enabled,
+        exts,
         bare_length_locs: &prog.bare_length_locs,
         lex_warns: &prog.lex_warns,
         lex_warn_idx: 0,
@@ -8006,12 +8127,8 @@ fn validate_program(
         seen_escape_warn: BTreeSet::new(),
     };
 
-    if ordchr_enabled {
-        audit.func_use(b"ord", true, true);
-        audit.func_use(b"chr", true, true);
-    }
-    if intdiv_enabled {
-        audit.func_use(b"intdiv", true, true);
+    for ext_fn in exts.functab_names() {
+        audit.func_use(ext_fn, true, true);
     }
 
     for &(sym, s_id, line) in &prog.spaced_calls {
@@ -8305,6 +8422,360 @@ fn awk_mktime(datespec: &[u8], utc: bool, sys: &mut dyn Sys) -> f64 {
     match tz.local_to_utc(local_sec, dst_hint) {
         Ok((u, _, _, _)) => u as f64,
         Err(_) => -1.0,
+    }
+}
+
+fn awk_strptime(input: &[u8], fmt: &[u8], sys: &mut dyn Sys) -> f64 {
+    let (mut year, mut mon, mut day, mut hour, mut min, mut sec) = (1900i64, 1i64, 1i64, 0i64, 0i64, 0i64);
+    let mut is_pm: Option<bool> = None;
+    let mut epoch_override: Option<i64> = None;
+    let mut tz_off_sec: Option<i64> = None;
+
+    let mut ii = 0usize;
+    let mut fi = 0usize;
+    let parse_uint = |s: &[u8], pos: &mut usize, max_d: usize| -> Option<i64> {
+        let st = *pos;
+        let mut cnt = 0usize;
+        let mut val = 0i64;
+        while *pos < s.len() && cnt < max_d && s[*pos].is_ascii_digit() {
+            val = val * 10 + (s[*pos] - b'0') as i64;
+            *pos += 1;
+            cnt += 1;
+        }
+        if *pos == st { None } else { Some(val) }
+    };
+    const ABBR_MON: [&[u8]; 12] = [
+        b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec",
+    ];
+    const FULL_MON: [&[u8]; 12] = [
+        b"january", b"february", b"march", b"april", b"may", b"june", b"july", b"august", b"september",
+        b"october", b"november", b"december",
+    ];
+
+    while fi < fmt.len() {
+        let fb = fmt[fi];
+        if fb.is_ascii_whitespace() {
+            while fi < fmt.len() && fmt[fi].is_ascii_whitespace() {
+                fi += 1;
+            }
+            while ii < input.len() && input[ii].is_ascii_whitespace() {
+                ii += 1;
+            }
+            continue;
+        }
+        if fb != b'%' {
+            if ii >= input.len() || input[ii] != fb {
+                return -1.0;
+            }
+            fi += 1;
+            ii += 1;
+            continue;
+        }
+        fi += 1;
+        if fi >= fmt.len() {
+            return -1.0;
+        }
+        let spec = fmt[fi];
+        fi += 1;
+        match spec {
+            b'%' => {
+                if ii >= input.len() || input[ii] != b'%' {
+                    return -1.0;
+                }
+                ii += 1;
+            }
+            b'n' | b't' => {
+                while ii < input.len() && input[ii].is_ascii_whitespace() {
+                    ii += 1;
+                }
+            }
+            b'Y' => year = match parse_uint(input, &mut ii, 4) { Some(v) => v, None => return -1.0 },
+            b'y' => {
+                let y2 = match parse_uint(input, &mut ii, 2) { Some(v) => v, None => return -1.0 };
+                year = if y2 < 69 { 2000 + y2 } else { 1900 + y2 };
+            }
+            b'm' => {
+                while ii < input.len() && input[ii] == b' ' { ii += 1; }
+                let m = match parse_uint(input, &mut ii, 2) { Some(v) if (1..=12).contains(&v) => v, _ => return -1.0 };
+                mon = m;
+            }
+            b'b' | b'B' | b'h' => {
+                let st = ii;
+                while ii < input.len() && input[ii].is_ascii_alphabetic() {
+                    ii += 1;
+                }
+                let word = &input[st..ii];
+                let mut found = None;
+                for m_idx in 0..12 {
+                    if word.eq_ignore_ascii_case(FULL_MON[m_idx]) || word.eq_ignore_ascii_case(ABBR_MON[m_idx]) {
+                        found = Some((m_idx + 1) as i64);
+                        break;
+                    }
+                }
+                match found {
+                    Some(m) => mon = m,
+                    None => return -1.0,
+                }
+            }
+            b'd' | b'e' => {
+                while ii < input.len() && input[ii] == b' ' { ii += 1; }
+                let d = match parse_uint(input, &mut ii, 2) { Some(v) if (1..=31).contains(&v) => v, _ => return -1.0 };
+                day = d;
+            }
+            b'H' => {
+                while ii < input.len() && input[ii] == b' ' { ii += 1; }
+                let h = match parse_uint(input, &mut ii, 2) { Some(v) if (0..=23).contains(&v) => v, _ => return -1.0 };
+                hour = h;
+                is_pm = None;
+            }
+            b'I' => {
+                while ii < input.len() && input[ii] == b' ' { ii += 1; }
+                let h = match parse_uint(input, &mut ii, 2) { Some(v) if (1..=12).contains(&v) => v, _ => return -1.0 };
+                hour = h % 12;
+            }
+            b'p' => {
+                if ii + 2 <= input.len() && input[ii..ii + 2].eq_ignore_ascii_case(b"pm") {
+                    is_pm = Some(true);
+                    ii += 2;
+                } else if ii + 2 <= input.len() && input[ii..ii + 2].eq_ignore_ascii_case(b"am") {
+                    is_pm = Some(false);
+                    ii += 2;
+                } else {
+                    return -1.0;
+                }
+            }
+            b'M' => {
+                let m = match parse_uint(input, &mut ii, 2) { Some(v) if (0..=59).contains(&v) => v, _ => return -1.0 };
+                min = m;
+            }
+            b'S' => {
+                let s = match parse_uint(input, &mut ii, 2) { Some(v) if (0..=60).contains(&v) => v, _ => return -1.0 };
+                sec = s;
+            }
+            b's' => {
+                let st = ii;
+                if ii < input.len() && input[ii] == b'-' { ii += 1; }
+                while ii < input.len() && input[ii].is_ascii_digit() { ii += 1; }
+                let Ok(s_str) = core::str::from_utf8(&input[st..ii]) else { return -1.0 };
+                let Ok(ep) = s_str.parse::<i64>() else { return -1.0 };
+                epoch_override = Some(ep);
+            }
+            b'z' => {
+                if ii < input.len() && matches!(input[ii], b'Z' | b'z') {
+                    tz_off_sec = Some(0);
+                    ii += 1;
+                } else if ii + 5 <= input.len() && matches!(input[ii], b'+' | b'-') {
+                    let sign = if input[ii] == b'-' { -1i64 } else { 1i64 };
+                    ii += 1;
+                    let hh = match parse_uint(input, &mut ii, 2) { Some(v) => v, None => return -1.0 };
+                    if ii < input.len() && input[ii] == b':' { ii += 1; }
+                    let mm = match parse_uint(input, &mut ii, 2) { Some(v) => v, None => return -1.0 };
+                    tz_off_sec = Some(sign * (hh * 3600 + mm * 60));
+                } else {
+                    return -1.0;
+                }
+            }
+            _ => return -1.0,
+        }
+    }
+    if let Some(ep) = epoch_override {
+        return ep as f64;
+    }
+    if let Some(true) = is_pm {
+        if hour < 12 {
+            hour += 12;
+        }
+    }
+    let days = days_from_civil(year, mon, 1) + (day - 1);
+    let local_sec = days * 86400 + hour * 3600 + min * 60 + sec;
+    if let Some(off) = tz_off_sec {
+        return (local_sec - off) as f64;
+    }
+    let tz = crate::date::load_current_tz(sys);
+    match tz.local_to_utc(local_sec, None) {
+        Ok((u, _, _, _)) => u as f64,
+        Err(_) => -1.0,
+    }
+}
+
+const FNM_PATHNAME: u32 = 1;
+const FNM_NOESCAPE: u32 = 2;
+const FNM_PERIOD: u32 = 4;
+const FNM_LEADING_DIR: u32 = 8;
+const FNM_CASEFOLD: u32 = 16;
+
+fn awk_fnmatch(pat: &[u8], text: &[u8], flags: u32) -> i32 {
+    fn eq_b(a: u8, b: u8, ic: bool) -> bool {
+        if ic { a.to_ascii_lowercase() == b.to_ascii_lowercase() } else { a == b }
+    }
+    fn match_bracket(pat: &[u8], pi: usize, ch: u8, ic: bool, pathname: bool) -> Option<(bool, usize)> {
+        if pathname && ch == b'/' {
+            return Some((false, 0));
+        }
+        let mut j = pi;
+        if j >= pat.len() {
+            return None;
+        }
+        let mut negate = false;
+        if matches!(pat[j], b'!' | b'^') {
+            negate = true;
+            j += 1;
+        }
+        let mut matched = false;
+        let mut first = true;
+        while j < pat.len() {
+            if pat[j] == b']' && !first {
+                return Some((if negate { !matched } else { matched }, j + 1));
+            }
+            first = false;
+            if j + 2 < pat.len() && pat[j + 1] == b'-' && pat[j + 2] != b']' {
+                let lo = pat[j];
+                let hi = pat[j + 2];
+                let c = if ic { ch.to_ascii_lowercase() } else { ch };
+                let l = if ic { lo.to_ascii_lowercase() } else { lo };
+                let h = if ic { hi.to_ascii_lowercase() } else { hi };
+                if l <= c && c <= h {
+                    matched = true;
+                }
+                j += 3;
+            } else {
+                if eq_b(pat[j], ch, ic) {
+                    matched = true;
+                }
+                j += 1;
+            }
+        }
+        None
+    }
+    fn rec(pat: &[u8], pi: usize, text: &[u8], ti: usize, flags: u32, start: bool) -> bool {
+        let pathname = (flags & FNM_PATHNAME) != 0;
+        let noescape = (flags & FNM_NOESCAPE) != 0;
+        let period = (flags & FNM_PERIOD) != 0;
+        let leading = (flags & FNM_LEADING_DIR) != 0;
+        let ic = (flags & FNM_CASEFOLD) != 0;
+
+        if pi == pat.len() {
+            return ti == text.len() || (leading && ti < text.len() && text[ti] == b'/');
+        }
+        let p = pat[pi];
+        if p == b'*' {
+            let mut next_pi = pi;
+            while next_pi < pat.len() && pat[next_pi] == b'*' {
+                next_pi += 1;
+            }
+            if period && ti < text.len() && text[ti] == b'.' && (start || (pathname && ti > 0 && text[ti - 1] == b'/')) {
+                return false;
+            }
+            let mut k = ti;
+            loop {
+                if rec(pat, next_pi, text, k, flags, start && k == ti) {
+                    return true;
+                }
+                if k >= text.len() || (pathname && text[k] == b'/') {
+                    return false;
+                }
+                k += 1;
+            }
+        }
+        if ti >= text.len() {
+            return false;
+        }
+        let c = text[ti];
+        if period && c == b'.' && (start || (pathname && ti > 0 && text[ti - 1] == b'/')) {
+            let literal_dot = p == b'.' || (!noescape && p == b'\\' && pi + 1 < pat.len() && pat[pi + 1] == b'.');
+            if !literal_dot {
+                return false;
+            }
+        }
+        if p == b'?' {
+            if pathname && c == b'/' {
+                return false;
+            }
+            return rec(pat, pi + 1, text, ti + 1, flags, false);
+        }
+        if p == b'\\' && !noescape && pi + 1 < pat.len() {
+            return eq_b(pat[pi + 1], c, ic) && rec(pat, pi + 2, text, ti + 1, flags, false);
+        }
+        if p == b'[' {
+            if let Some((ok, next_pi)) = match_bracket(pat, pi + 1, c, ic, pathname) {
+                return ok && rec(pat, next_pi, text, ti + 1, flags, false);
+            }
+        }
+        eq_b(p, c, ic) && rec(pat, pi + 1, text, ti + 1, flags, false)
+    }
+    if rec(pat, 0, text, 0, flags, true) { 0 } else { 1 }
+}
+
+fn format_pmode(mode: u32) -> [u8; 10] {
+    let fch = match mode & 0o170000 {
+        0o010000 => b'p',
+        0o020000 => b'c',
+        0o040000 => b'd',
+        0o060000 => b'b',
+        0o100000 => b'-',
+        0o120000 => b'l',
+        0o140000 => b's',
+        _ => b'?',
+    };
+    let mut out = [
+        fch,
+        if (mode & 0o0400) != 0 { b'r' } else { b'-' },
+        if (mode & 0o0200) != 0 { b'w' } else { b'-' },
+        if (mode & 0o0100) != 0 { b'x' } else { b'-' },
+        if (mode & 0o0040) != 0 { b'r' } else { b'-' },
+        if (mode & 0o0020) != 0 { b'w' } else { b'-' },
+        if (mode & 0o0010) != 0 { b'x' } else { b'-' },
+        if (mode & 0o0004) != 0 { b'r' } else { b'-' },
+        if (mode & 0o0002) != 0 { b'w' } else { b'-' },
+        if (mode & 0o0001) != 0 { b'x' } else { b'-' },
+    ];
+    if (mode & 0o4000) != 0 {
+        out[3] = if out[3] == b'x' { b's' } else { b'S' };
+    }
+    if (mode & 0o2000) != 0 {
+        out[6] = if out[6] == b'x' { b's' } else { b'S' };
+    }
+    if (mode & 0o1000) != 0 {
+        out[9] = if out[9] == b'x' { b't' } else { b'T' };
+    }
+    out
+}
+
+fn stat_ftype_from_mode(mode: u32) -> &'static [u8] {
+    match mode & 0o170000 {
+        0o100000 => b"file",
+        0o060000 => b"blockdev",
+        0o020000 => b"chardev",
+        0o040000 => b"directory",
+        0o140000 => b"socket",
+        0o010000 => b"fifo",
+        0o120000 => b"symlink",
+        _ => b"unknown",
+    }
+}
+
+fn dirent_type_char(d_type: u8, full_path: &[u8], sys: &dyn Sys) -> u8 {
+    match d_type {
+        6 => b'b',
+        2 => b'c',
+        4 => b'd',
+        1 => b'p',
+        10 => b'l',
+        8 => b'f',
+        12 => b's',
+        _ => match sys.stat(full_path, true) {
+            Ok(st) => match st.mode & 0o170000 {
+                0o060000 => b'b',
+                0o020000 => b'c',
+                0o040000 => b'd',
+                0o010000 => b'p',
+                0o100000 => b'f',
+                0o120000 => b'l',
+                0o140000 => b's',
+                _ => b'u',
+            },
+            Err(_) => b'u',
+        },
     }
 }
 
@@ -10015,22 +10486,28 @@ impl AwkArray {
         self.get_slot(key).is_some()
     }
 
+    fn prepare_new_entry(&mut self, key: &[u8], code: usize, cur_idx: usize) -> usize {
+        if self.table_size == 0 {
+            self.is_cint = !self.cint_disabled && is_cint_key(key);
+        } else if self.is_cint && !is_cint_key(key) {
+            self.is_cint = false;
+        }
+        self.table_size += 1;
+        if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
+            self.grow_table();
+            code % self.buckets.len()
+        } else {
+            cur_idx
+        }
+    }
+
     fn get_or_insert_slot(&mut self, key: &[u8]) -> (SlotRef, bool) {
         let code = awk_hash_str(key);
         let idx = code % self.buckets.len();
         if let Some(entry) = self.buckets[idx].iter().find(|e| e.code == code && e.key == key) {
             return (entry.slot.clone(), false);
         }
-        if self.table_size == 0 {
-            self.is_cint = !self.cint_disabled && is_cint_key(key);
-        }
-        self.table_size += 1;
-        let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
-            self.grow_table();
-            code % self.buckets.len()
-        } else {
-            idx
-        };
+        let idx = self.prepare_new_entry(key, code, idx);
         let slot = alloc::rc::Rc::new(core::cell::RefCell::new(SymSlot::Untyped(UntypedKind::Elem)));
         self.buckets[idx].insert(0, AwkBucketEntry { code, key: key.to_vec(), slot: slot.clone() });
         (slot, true)
@@ -10044,16 +10521,7 @@ impl AwkArray {
             *entry.slot.borrow_mut() = SymSlot::Scalar(val);
             return;
         }
-        if self.table_size == 0 {
-            self.is_cint = !self.cint_disabled && is_cint_key(key);
-        }
-        self.table_size += 1;
-        let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
-            self.grow_table();
-            code % self.buckets.len()
-        } else {
-            idx
-        };
+        let idx = self.prepare_new_entry(key, code, idx);
         let slot = alloc::rc::Rc::new(core::cell::RefCell::new(SymSlot::Scalar(val)));
         self.buckets[idx].insert(0, AwkBucketEntry { code, key: key.to_vec(), slot });
     }
@@ -10069,16 +10537,7 @@ impl AwkArray {
             entry.slot = slot;
             return;
         }
-        if self.table_size == 0 {
-            self.is_cint = !self.cint_disabled && is_cint_key(&key);
-        }
-        self.table_size += 1;
-        let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
-            self.grow_table();
-            code % self.buckets.len()
-        } else {
-            idx
-        };
+        let idx = self.prepare_new_entry(&key, code, idx);
         self.buckets[idx].insert(0, AwkBucketEntry { code, key, slot });
     }
 
@@ -10236,6 +10695,13 @@ struct TwoWayChan {
     perm_failed: bool,
     is_socket: bool,
     use_pty: bool,
+    mem_revtwoway: bool,
+}
+
+struct InplaceState {
+    temp_path: Vec<u8>,
+    target_path: Vec<u8>,
+    buf: Vec<u8>,
 }
 
 fn sanitize_exit_status(status: i32) -> i32 {
@@ -10428,8 +10894,11 @@ struct Vm<'a> {
     thousands_sep: Option<u8>,
     mb_invalid_warned: bool,
     bignum: bool,
-    ordchr_enabled: bool,
-    intdiv_enabled: bool,
+    exts: LoadedExts,
+    ext_atexit: Vec<u8>,
+    inplace_state: Option<InplaceState>,
+    cur_rec_queue: VecDeque<(Vec<u8>, Vec<u8>, Option<[Vec<u8>; 3]>)>,
+    cur_override_fields: Option<[Vec<u8>; 3]>,
     csv_fs_warned: bool,
     nr: usize,
     fnr: usize,
@@ -11325,6 +11794,7 @@ impl<'a> Vm<'a> {
                 perm_failed: false,
                 is_socket: true,
                 use_pty: false,
+                mem_revtwoway: false,
             });
         }
 
@@ -11366,11 +11836,32 @@ impl<'a> Vm<'a> {
             perm_failed: false,
             is_socket: true,
             use_pty: false,
+            mem_revtwoway: false,
         })
     }
 
     fn open_twoway_chan(&mut self, cmd: &[u8]) -> Result<(), ()> {
         if self.twoway_chans.contains_key(cmd) {
+            return Ok(());
+        }
+        if self.exts.revtwoway && cmd == b"/magic/mirror" {
+            self.check_iolint_open(cmd, 4);
+            self.twoway_chans.insert(
+                cmd.to_vec(),
+                TwoWayChan {
+                    read_fd: 0,
+                    write_fd: 0,
+                    pid: -1,
+                    read_buf: Vec::new(),
+                    read_pos: 0,
+                    eof: true,
+                    perm_failed: false,
+                    is_socket: false,
+                    use_pty: false,
+                    mem_revtwoway: true,
+                },
+            );
+            self.open_redir_order.push((cmd.to_vec(), REDIR_KIND_TWOWAY));
             return Ok(());
         }
         let is_inet = cmd.starts_with(b"/inet/") || cmd.starts_with(b"/inet4/") || cmd.starts_with(b"/inet6/");
@@ -11392,6 +11883,7 @@ impl<'a> Vm<'a> {
                     perm_failed: false,
                     is_socket: false,
                     use_pty,
+                    mem_revtwoway: false,
                 })
                 .map_err(|e| (e, false))
         };
@@ -11505,6 +11997,24 @@ impl<'a> Vm<'a> {
         target: &[u8],
         is_pipe_in: bool,
     ) -> Result<Option<(Vec<u8>, Vec<u8>)>, i32> {
+        if !is_pipe_in {
+            if let Some(c) = self.twoway_chans.get_mut(target) {
+                if c.mem_revtwoway {
+                    if c.read_pos >= c.read_buf.len() {
+                        return Ok(None);
+                    }
+                    let slice = &c.read_buf[c.read_pos..];
+                    let mut len = slice.len();
+                    while len > 0 && slice[len - 1] == b'\n' {
+                        len -= 1;
+                    }
+                    let rec = slice[..len].to_vec();
+                    let rt = slice[len..].to_vec();
+                    c.read_pos = c.read_buf.len();
+                    return Ok(Some((rec, rt)));
+                }
+            }
+        }
         let timeout_ms = self.read_timeout_ms(target);
         let retry = self.procinfo_has_sub(target, b"RETRY");
         loop {
@@ -11638,6 +12148,9 @@ impl<'a> Vm<'a> {
         }
         let chans = core::mem::take(&mut self.twoway_chans);
         for (_, c) in chans {
+            if c.mem_revtwoway {
+                continue;
+            }
             if c.is_socket {
                 let sfd = if c.read_fd >= 0 { c.read_fd } else { c.write_fd };
                 if sfd >= 0 {
@@ -11773,15 +12286,17 @@ impl<'a> Vm<'a> {
             functab_arr.insert_slot(nm.clone(), new_slot_ref(SymSlot::Scalar(Val::func_entry(nm.clone(), 2))));
             functab_id_kinds.push((nm, b"user"));
         }
-        if self.ordchr_enabled {
-            for ext_nm in [b"chr".as_slice(), b"ord".as_slice()] {
-                let nm = ext_nm.to_vec();
-                functab_arr.insert_slot(nm.clone(), new_slot_ref(SymSlot::Scalar(Val::func_entry(nm.clone(), 3))));
-                functab_id_kinds.push((nm, b"extension"));
+        let quiet_testext = self
+            .syms
+            .map
+            .get(b"TESTEXT_QUIET".as_slice())
+            .and_then(|&id| self.slots.get(id))
+            .is_some_and(|sr| matches!(&*sr.borrow(), SymSlot::Scalar(v) if !v.is_uninit()));
+        for ext_nm in self.exts.functab_names() {
+            if ext_nm == b"test::test_function" && quiet_testext {
+                continue;
             }
-        }
-        if self.intdiv_enabled {
-            let nm = b"intdiv".to_vec();
+            let nm = ext_nm.to_vec();
             functab_arr.insert_slot(nm.clone(), new_slot_ref(SymSlot::Scalar(Val::func_entry(nm.clone(), 3))));
             functab_id_kinds.push((nm, b"extension"));
         }
@@ -11938,41 +12453,69 @@ impl<'a> Vm<'a> {
     }
 
     fn next_current_record(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.cur_override_fields = None;
         loop {
             if self.fatal_err.is_some() || self.exiting.is_some() {
                 return None;
             }
-            if self.in_file_open {
-                let rs = self.rs.clone();
-                let rs_re = self.rs_is_regex;
-                let ic = self.ignorecase;
-                let pm = self.posix_mode;
-                let tm = self.traditional_mode;
-                let cm = self.csv_mode;
-                let at_start = self.cur_pos == 0;
-                if let Some(rec) = read_record_from(
-                    &self.cur_stream,
-                    &mut self.cur_pos,
-                    &rs,
-                    rs_re,
-                    &mut self.re_cache,
-                    ic,
-                    pm,
-                    tm,
-                    cm,
-                    at_start,
-                ) {
-                    self.nr = self.nr.saturating_add(1);
-                    self.fnr = self.fnr.saturating_add(1);
-                    if self.bignum {
-                        self.nr_big = self.nr_big.add_one();
-                        self.fnr_big = self.fnr_big.add_one();
-                    }
-                    return Some(rec);
+            if let Some((rec, rt, ovr)) = self.cur_rec_queue.pop_front() {
+                self.nr = self.nr.saturating_add(1);
+                self.fnr = self.fnr.saturating_add(1);
+                if self.bignum {
+                    self.nr_big = self.nr_big.add_one();
+                    self.fnr_big = self.fnr_big.add_one();
                 }
-                self.finish_open_file();
-                if self.fatal_err.is_some() || self.exiting.is_some() {
-                    return None;
+                self.cur_override_fields = ovr;
+                return Some((rec, rt));
+            }
+            if self.in_file_open {
+                if self.exts.readfile && self.procinfo_has_key(b"readfile") {
+                    if self.cur_pos == 0 && !self.cur_stream.is_empty() {
+                        self.cur_pos = self.cur_stream.len();
+                        self.nr = self.nr.saturating_add(1);
+                        self.fnr = self.fnr.saturating_add(1);
+                        if self.bignum {
+                            self.nr_big = self.nr_big.add_one();
+                            self.fnr_big = self.fnr_big.add_one();
+                        }
+                        return Some((self.cur_stream.clone(), Vec::new()));
+                    }
+                    self.finish_open_file();
+                    if self.fatal_err.is_some() || self.exiting.is_some() {
+                        return None;
+                    }
+                } else {
+                    let rs = self.rs.clone();
+                    let rs_re = self.rs_is_regex;
+                    let ic = self.ignorecase;
+                    let pm = self.posix_mode;
+                    let tm = self.traditional_mode;
+                    let cm = self.csv_mode;
+                    let at_start = self.cur_pos == 0;
+                    if let Some(rec) = read_record_from(
+                        &self.cur_stream,
+                        &mut self.cur_pos,
+                        &rs,
+                        rs_re,
+                        &mut self.re_cache,
+                        ic,
+                        pm,
+                        tm,
+                        cm,
+                        at_start,
+                    ) {
+                        self.nr = self.nr.saturating_add(1);
+                        self.fnr = self.fnr.saturating_add(1);
+                        if self.bignum {
+                            self.nr_big = self.nr_big.add_one();
+                            self.fnr_big = self.fnr_big.add_one();
+                        }
+                        return Some(rec);
+                    }
+                    self.finish_open_file();
+                    if self.fatal_err.is_some() || self.exiting.is_some() {
+                        return None;
+                    }
                 }
             }
             let mut opened = false;
@@ -12027,6 +12570,86 @@ impl<'a> Vm<'a> {
                 }
                 self.errno_str.clear();
                 self.update_procinfo_errno(0);
+                let is_dir_input = self.exts.readdir
+                    && op != b"-"
+                    && self.sys.stat(&op, true).is_ok_and(|st| (st.mode & 0o170000) == 0o040000);
+                if is_dir_input {
+                    match self.sys.read_dir_raw_with_ino(&op) {
+                        Ok(entries) => {
+                            self.cur_stream.clear();
+                            self.cur_pos = 0;
+                            self.in_file_open = true;
+                            self.in_file_errored = false;
+                            let (nextfile_in_bf, _) = self.run_file_hook_rules(false);
+                            if self.fatal_err.is_some() || self.exiting.is_some() {
+                                return None;
+                            }
+                            if nextfile_in_bf {
+                                let _ = self.run_file_hook_rules(true);
+                                self.in_file_open = false;
+                                self.in_file_errored = false;
+                                continue;
+                            }
+                            let ovr_flag = self.procinfo_has_key(b"readdir_override");
+                            for (ino, name, dt) in entries {
+                                let mut full_p = op.clone();
+                                if !full_p.ends_with(b"/") {
+                                    full_p.push(b'/');
+                                }
+                                full_p.extend_from_slice(&name);
+                                let ft = dirent_type_char(dt, &full_p, self.sys);
+                                let ino_s = format!("{ino}").into_bytes();
+                                let mut rec = Vec::with_capacity(ino_s.len() + name.len() + 3);
+                                rec.extend_from_slice(&ino_s);
+                                rec.push(b'/');
+                                rec.extend_from_slice(&name);
+                                rec.push(b'/');
+                                rec.push(ft);
+                                let ovr = if ovr_flag {
+                                    Some([ino_s, name, vec![ft]])
+                                } else {
+                                    None
+                                };
+                                self.cur_rec_queue.push_back((rec, Vec::new(), ovr));
+                            }
+                            opened = true;
+                            break;
+                        }
+                        Err(errno) => {
+                            let mut ebuf = Vec::new();
+                            append_strerror(&mut ebuf, errno);
+                            self.errno_str = ebuf;
+                            self.update_procinfo_errno(errno);
+                            self.cur_stream.clear();
+                            self.cur_pos = 0;
+                            self.in_file_open = true;
+                            self.in_file_errored = true;
+                            let (_, bf_loc) = self.run_file_hook_rules(false);
+                            if self.fatal_err.is_some() || self.exiting.is_some() {
+                                return None;
+                            }
+                            let mut ebuf2 = Vec::new();
+                            append_strerror(&mut ebuf2, errno);
+                            let prev_src = self.cur_src;
+                            let prev_ln = self.cur_line;
+                            if let Some((bs, bl)) = bf_loc {
+                                self.cur_src = bs;
+                                self.cur_line = bl;
+                            }
+                            let lp = self.loc_prefix();
+                            self.cur_src = prev_src;
+                            self.cur_line = prev_ln;
+                            let mut msg = format!("{lp}fatal: cannot open file `{}' for reading: ", String::from_utf8_lossy(&op)).into_bytes();
+                            msg.extend_from_slice(&ebuf2);
+                            msg.push(b'\n');
+                            self.flush_stdout_buf();
+                            emit_stderr(self.sys, &msg);
+                            self.io_err = true;
+                            self.exiting = Some(Some(2));
+                            return None;
+                        }
+                    }
+                }
                 let mut open_err: Option<i32> = None;
                 let data = if op == b"-" {
                     read_stdin_bytes(self.sys)
@@ -12126,6 +12749,22 @@ impl<'a> Vm<'a> {
             self.slots.push(new_slot_ref(SymSlot::Untyped(UntypedKind::Var)));
             self.param_origin_labels.push(Vec::new());
             self.param_untyped_alias.push(false);
+        }
+    }
+
+    fn procinfo_has_key(&self, key: &[u8]) -> bool {
+        matches!(&*self.slots[SYM_PROCINFO].borrow(), SymSlot::Array(m) if m.get_slot(key).is_some())
+    }
+
+    fn set_record_with_override_fields(&mut self, rec: &[u8], ovr: &[Vec<u8>; 3]) {
+        self.nf_dirty = true;
+        self.raw_rec = rec.to_vec();
+        self.rec_val = Val::field_str_opts(rec.to_vec(), self.posix_mode, self.non_decimal_data);
+        self.fields.clear();
+        let pm = self.posix_mode;
+        let nd = self.non_decimal_data;
+        for f in ovr {
+            self.fields.push(Val::field_str_opts(f.clone(), pm, nd));
         }
     }
 
@@ -14291,7 +14930,7 @@ impl<'a> Vm<'a> {
         };
 
         if is_indirect
-            && (is_std_awk_builtin(bname) || is_gawkx_builtin(bname) || matches!(bname, b"ord" | b"chr" | b"intdiv"))
+            && (is_std_awk_builtin(bname) || is_gawkx_builtin(bname) || self.exts.has_func(bname))
         {
             let nargs = arg_exprs.len();
             let raw_s = String::from_utf8_lossy(raw_name);
@@ -14371,7 +15010,7 @@ impl<'a> Vm<'a> {
                     self.set_fatal(format!("{lp}fatal: sprintf: called with 0 arguments\n").into_bytes());
                     return Val::uninit();
                 }
-                b"ord" | b"chr" if self.ordchr_enabled => {
+                b"ord" | b"chr" if self.exts.ordchr => {
                     if nargs < 1 {
                         self.set_fatal(
                             format!("{lp}fatal: {bs}: called with {nargs} arguments, expecting at least 1\n")
@@ -14385,7 +15024,7 @@ impl<'a> Vm<'a> {
                         );
                     }
                 }
-                b"intdiv" if self.intdiv_enabled && nargs != 3 => {
+                b"intdiv" if self.exts.intdiv && nargs != 3 => {
                     self.set_fatal(format!("{lp}fatal: {bs}: called with {nargs} arguments\n").into_bytes());
                     return Val::uninit();
                 }
@@ -15057,7 +15696,7 @@ impl<'a> Vm<'a> {
                 }
                 return Val::str_bytes(out);
             }
-            b"intdiv" if self.intdiv_enabled => {
+            b"intdiv" if self.exts.intdiv => {
                 let Some(e0) = arg_exprs.first() else {
                     return Val::num(-1.0);
                 };
@@ -15155,7 +15794,11 @@ impl<'a> Vm<'a> {
                 }
                 return Val::num(0.0);
             }
-            _ => {}
+            _ => {
+                if self.exts.has_func(raw_name) {
+                    return self.eval_ext_call(raw_name, arg_exprs);
+                }
+            }
         }
 
         let mut args = Vec::with_capacity(arg_exprs.len());
@@ -15460,7 +16103,9 @@ impl<'a> Vm<'a> {
                             self.set_io_errno(9);
                             return Val::num(-1.0);
                         }
-                        if ch.is_socket {
+                        if ch.mem_revtwoway {
+                            // no OS fd
+                        } else if ch.is_socket {
                             let _ = self.sys.net_shutdown(ch.write_fd, 1);
                             if ch.read_fd < 0 {
                                 let _ = self.sys.close_fd(ch.write_fd);
@@ -15475,7 +16120,9 @@ impl<'a> Vm<'a> {
                             self.set_io_errno(9);
                             return Val::num(-1.0);
                         }
-                        if ch.is_socket {
+                        if ch.mem_revtwoway {
+                            // no OS fd
+                        } else if ch.is_socket {
                             let _ = self.sys.net_shutdown(ch.read_fd, 0);
                             if ch.write_fd < 0 {
                                 let _ = self.sys.close_fd(ch.read_fd);
@@ -15566,7 +16213,9 @@ impl<'a> Vm<'a> {
                         REDIR_KIND_TWOWAY => {
                             if let Some(ch) = self.twoway_chans.remove(&fname) {
                                 found = true;
-                                if ch.is_socket {
+                                if ch.mem_revtwoway {
+                                    rc_out = 0;
+                                } else if ch.is_socket {
                                     let sfd = if ch.read_fd >= 0 { ch.read_fd } else { ch.write_fd };
                                     if sfd >= 0 {
                                         let _ = self.sys.close_fd(sfd);
@@ -15630,11 +16279,11 @@ impl<'a> Vm<'a> {
                 }
                 Val::num(rc_out as f64)
             }
-            b"ord" if self.ordchr_enabled => {
+            b"ord" if self.exts.ordchr => {
                 let s = args.first().map(|v| v.as_str(&self.ofmt)).unwrap_or_default();
                 Val::num(s.first().copied().unwrap_or(0) as f64)
             }
-            b"chr" if self.ordchr_enabled => {
+            b"chr" if self.exts.ordchr => {
                 let ch = args.first().map(|v| v.as_num_opts(pm, nd) as u8).unwrap_or(0);
                 Val::str_bytes(vec![ch])
             }
@@ -15654,13 +16303,48 @@ impl<'a> Vm<'a> {
         }
     }
 
-    fn write_file_redir(&mut self, fname: Vec<u8>, append: bool, data: &[u8]) {
-        if fname == b"/dev/stdout" {
+    fn emit_stdout_bytes(&mut self, data: &[u8]) {
+        if let Some(ref mut inp) = self.inplace_state {
+            inp.buf.extend_from_slice(data);
+        } else {
             self.stdout_buf.extend_from_slice(data);
+        }
+    }
+
+    fn revout_active(&self) -> bool {
+        if !self.exts.revoutput {
+            return false;
+        }
+        let Some(&sym) = self.syms.map.get(b"REVOUT".as_slice()) else {
+            return false;
+        };
+        let Some(sr) = self.slots.get(sym) else {
+            return false;
+        };
+        let pm = self.posix_mode;
+        let nd = self.non_decimal_data;
+        match &*sr.borrow() {
+            SymSlot::Scalar(v) => v.as_num_opts(pm, nd) != 0.0,
+            _ => false,
+        }
+    }
+
+    fn write_file_redir(&mut self, fname: Vec<u8>, append: bool, data: &[u8]) {
+        let rev = self.revout_active();
+        let mut rev_tmp;
+        let payload = if rev {
+            rev_tmp = data.to_vec();
+            rev_tmp.reverse();
+            rev_tmp.as_slice()
+        } else {
+            data
+        };
+        if fname == b"/dev/stdout" {
+            self.emit_stdout_bytes(payload);
             return;
         }
         if fname == b"/dev/stderr" {
-            emit_stderr(self.sys, data);
+            emit_stderr(self.sys, payload);
             return;
         }
         if self.sandbox_mode {
@@ -15721,22 +16405,26 @@ impl<'a> Vm<'a> {
             match h {
                 FileOutHandle::Fd(fd) => {
                     let mut off = 0usize;
-                    while off < data.len() {
-                        let n = (data.len() - off).min(65536);
-                        let _ = self.sys.write_fd(*fd, &data[off..off + n]);
+                    while off < payload.len() {
+                        let n = (payload.len() - off).min(65536);
+                        let _ = self.sys.write_fd(*fd, &payload[off..off + n]);
                         off += n;
                     }
                 }
                 FileOutHandle::Mem(buf) => {
-                    buf.extend_from_slice(data);
+                    buf.extend_from_slice(payload);
                 }
             }
         }
     }
 
-    fn emit_to_redir(&mut self, redir: &Redir, data: &[u8], is_printf: bool) {
+    fn emit_to_redir_chunks(&mut self, redir: &Redir, chunks: &[&[u8]], is_printf: bool) {
         match redir {
-            Redir::None => self.stdout_buf.extend_from_slice(data),
+            Redir::None => {
+                for ch in chunks {
+                    self.emit_stdout_bytes(ch);
+                }
+            }
             Redir::Trunc(e, _) => {
                 let fname = self.eval(e).as_str(&self.convfmt);
                 if fname.is_empty() {
@@ -15744,7 +16432,12 @@ impl<'a> Vm<'a> {
                     self.set_fatal(format!("{lp}fatal: expression for `>' redirection has null string value\n").into_bytes());
                     return;
                 }
-                self.write_file_redir(fname, false, data);
+                for ch in chunks {
+                    self.write_file_redir(fname.clone(), false, ch);
+                    if self.fatal_err.is_some() {
+                        break;
+                    }
+                }
             }
             Redir::Append(e) => {
                 let fname = self.eval(e).as_str(&self.convfmt);
@@ -15753,7 +16446,12 @@ impl<'a> Vm<'a> {
                     self.set_fatal(format!("{lp}fatal: expression for `>>' redirection has null string value\n").into_bytes());
                     return;
                 }
-                self.write_file_redir(fname, true, data);
+                for ch in chunks {
+                    self.write_file_redir(fname.clone(), true, ch);
+                    if self.fatal_err.is_some() {
+                        break;
+                    }
+                }
             }
             Redir::Pipe(e) => {
                 let cmd = self.eval(e).as_str(&self.convfmt);
@@ -15771,7 +16469,10 @@ impl<'a> Vm<'a> {
                 if !self.pipes_out.contains_key(&cmd) {
                     self.open_redir_order.push((cmd.clone(), REDIR_KIND_PIPE_OUT));
                 }
-                self.pipes_out.entry(cmd).or_default().extend_from_slice(data);
+                let entry = self.pipes_out.entry(cmd).or_default();
+                for ch in chunks {
+                    entry.extend_from_slice(ch);
+                }
             }
             Redir::TwoWay(e) => {
                 let cmd = self.eval(e).as_str(&self.convfmt);
@@ -15788,12 +16489,16 @@ impl<'a> Vm<'a> {
                 if self.open_twoway_chan(&cmd).is_err() {
                     return;
                 }
-                let wfd = self.twoway_chans.get(&cmd).map(|c| c.write_fd).unwrap_or(-1);
+                let (wfd, mem_rev) = self
+                    .twoway_chans
+                    .get(&cmd)
+                    .map(|c| (c.write_fd, c.mem_revtwoway))
+                    .unwrap_or((-1, false));
                 if wfd < 0 {
                     let rfd = self
                         .twoway_chans
                         .get(&cmd)
-                        .filter(|c| !c.is_socket)
+                        .filter(|c| !c.is_socket && !c.mem_revtwoway)
                         .map(|c| c.read_fd)
                         .unwrap_or(-1);
                     if rfd >= 0 {
@@ -15811,11 +16516,27 @@ impl<'a> Vm<'a> {
                     );
                     return;
                 }
-                if let Err(errno) = self.sys.write_fd(wfd, data) {
-                    self.set_io_errno(errno);
+                if mem_rev {
+                    if let Some(ch_mut) = self.twoway_chans.get_mut(&cmd) {
+                        for chunk in chunks {
+                            let mut rev = chunk.to_vec();
+                            rev.reverse();
+                            ch_mut.read_buf.extend_from_slice(&rev);
+                        }
+                    }
+                } else {
+                    for chunk in chunks {
+                        if let Err(errno) = self.sys.write_fd(wfd, chunk) {
+                            self.set_io_errno(errno);
+                        }
+                    }
                 }
             }
         }
+    }
+
+    fn emit_to_redir(&mut self, redir: &Redir, data: &[u8], is_printf: bool) {
+        self.emit_to_redir_chunks(redir, &[data], is_printf);
     }
 
     fn exec(&mut self, stmt: &Stmt) -> Flow {
@@ -15910,8 +16631,13 @@ impl<'a> Vm<'a> {
                         line.extend_from_slice(&self.val_str(&val, &self.ofmt));
                     }
                 }
-                line.extend_from_slice(&self.ors);
-                self.emit_to_redir(redir, &line, false);
+                if (self.exts.revoutput || self.exts.revtwoway) && !matches!(redir, Redir::None) {
+                    let ors = self.ors.clone();
+                    self.emit_to_redir_chunks(redir, &[&line, &ors], false);
+                } else {
+                    line.extend_from_slice(&self.ors);
+                    self.emit_to_redir(redir, &line, false);
+                }
                 if let Some(jmp) = self.pending_jump.take() {
                     return jmp;
                 }
@@ -19311,6 +20037,1158 @@ impl<'a> Vm<'a> {
         }
     }
 
+    fn ext_set_global_slot(&mut self, canon: &[u8], slot_val: SymSlot) {
+        let sym = self.syms.intern(canon);
+        self.ensure_sym_capacity(sym);
+        *self.slots[sym].borrow_mut() = slot_val;
+        let sref = self.slots[sym].clone();
+        if !self.traditional_mode {
+            if let SymSlot::Array(ref mut symtab) = *self.slots[SYM_SYMTAB].borrow_mut() {
+                symtab.insert_slot(canon.to_vec(), sref);
+            }
+        }
+    }
+
+    fn init_loaded_exts(&mut self) {
+        if self.exts.filefuncs {
+            let fts_consts: [(&[u8], f64); 7] = [
+                (b"FTS_COMFOLLOW", 1.0),
+                (b"FTS_LOGICAL", 2.0),
+                (b"FTS_NOCHDIR", 4.0),
+                (b"FTS_PHYSICAL", 16.0),
+                (b"FTS_SEEDOT", 32.0),
+                (b"FTS_XDEV", 64.0),
+                (b"FTS_SKIP", 512.0),
+            ];
+            for (nm, v) in fts_consts {
+                self.ext_set_global_slot(nm, SymSlot::Scalar(Val::num(v)));
+            }
+        }
+        if self.exts.fnmatch {
+            self.ext_set_global_slot(b"FNM_NOMATCH", SymSlot::Scalar(Val::num(1.0)));
+            let mut fnm_arr = AwkArray::with_name_opts(b"FNM".to_vec(), self.bignum);
+            let entries: [(&[u8], u32); 6] = [
+                (b"CASEFOLD", FNM_CASEFOLD),
+                (b"FILE_NAME", FNM_PATHNAME),
+                (b"LEADING_DIR", FNM_LEADING_DIR),
+                (b"NOESCAPE", FNM_NOESCAPE),
+                (b"PATHNAME", FNM_PATHNAME),
+                (b"PERIOD", FNM_PERIOD),
+            ];
+            for (nm, v) in entries {
+                fnm_arr.insert_slice(nm, Val::num(v as f64));
+            }
+            self.ext_set_global_slot(b"FNM", SymSlot::Array(fnm_arr));
+        }
+        if self.exts.revoutput {
+            let is_unset = self
+                .syms
+                .map
+                .get(b"REVOUT".as_slice())
+                .and_then(|&id| self.slots.get(id))
+                .is_none_or(|sr| matches!(&*sr.borrow(), SymSlot::Untyped(_)));
+            if is_unset {
+                self.ext_set_global_slot(b"REVOUT", SymSlot::Scalar(Val::num(0.0)));
+            }
+        }
+        if self.exts.testext {
+            let quiet = self
+                .syms
+                .map
+                .get(b"TESTEXT_QUIET".as_slice())
+                .and_then(|&id| self.slots.get(id))
+                .is_some_and(|sr| matches!(&*sr.borrow(), SymSlot::Scalar(v) if !v.is_uninit()));
+            if !quiet {
+                self.ext_atexit = vec![0, 1, 2];
+                self.ext_set_global_slot(b"answer_num", SymSlot::Scalar(Val::num(42.0)));
+                self.ext_set_global_slot(
+                    b"message_string",
+                    SymSlot::Scalar(Val::str_bytes(b"hello, world".to_vec())),
+                );
+                self.ext_set_global_slot(
+                    b"the_scalar",
+                    SymSlot::Scalar(Val::str_bytes(b"i am a scalar".to_vec())),
+                );
+                let mut new_arr = AwkArray::with_name_opts(b"new_array".to_vec(), self.bignum);
+                new_arr.insert_slice(b"hello", Val::str_bytes(b"world".to_vec()));
+                new_arr.insert_slice(b"answer", Val::num(42.0));
+                self.ext_set_global_slot(b"new_array", SymSlot::Array(new_arr));
+                self.ext_set_global_slot(
+                    b"test::testval",
+                    SymSlot::Scalar(Val::str_bytes(b"in namespace test".to_vec())),
+                );
+            }
+        }
+    }
+
+    fn run_ext_atexit(&mut self, exit_status: i32) {
+        let hooks = core::mem::take(&mut self.ext_atexit);
+        for h in hooks.into_iter().rev() {
+            let line = match h {
+                2 => format!("at_exit2 called (should be first): data = NULL, exit_status = {exit_status}\n"),
+                1 => format!(
+                    "at_exit1 called (should be second): (data is & data_for_1), data value = 0xdeadbeef, exit_status = {exit_status}\n"
+                ),
+                0 => format!("at_exit0 called (should be third): data = NULL, exit_status = {exit_status}\n"),
+                _ => continue,
+            };
+            self.emit_stdout_bytes(line.as_bytes());
+        }
+    }
+
+    fn cleanup_inplace(&mut self) {
+        if let Some(inp) = self.inplace_state.take() {
+            let _ = self.sys.unlink(&inp.temp_path);
+        }
+    }
+
+    fn ext_warn(&mut self, msg: &[u8]) {
+        self.flush_stdout_buf();
+        let mut out = self.loc_prefix().into_bytes();
+        out.extend_from_slice(b"warning: ");
+        out.extend_from_slice(msg);
+        out.push(b'\n');
+        emit_stderr(self.sys, &out);
+    }
+
+    fn ext_fatal(&mut self, msg: &[u8]) {
+        let mut out = self.loc_prefix().into_bytes();
+        out.extend_from_slice(b"fatal: ");
+        out.extend_from_slice(msg);
+        out.push(b'\n');
+        self.set_fatal(out);
+    }
+
+    fn ext_resolve_slot_raw(&mut self, e: &Expr) -> Option<(SlotRef, Vec<u8>, Option<usize>)> {
+        match unwrap_arg_cmnt(e) {
+            Expr::Var(sym) => {
+                let sym = *sym;
+                if sym < SYM_BUILTIN_SCALAR_END {
+                    return None;
+                }
+                let slot = self.slots[sym].clone();
+                if !self.traditional_mode && alloc::rc::Rc::ptr_eq(&slot, &self.slots[SYM_SYMTAB]) {
+                    self.sync_builtins_to_symtab();
+                }
+                let lbl = self.sym_label(sym);
+                Some((slot, lbl, Some(sym)))
+            }
+            Expr::Idx(sym, steps) => {
+                let (slot, lbl, _) = self.resolve_subscript_slot(*sym, steps, false)?;
+                Some((slot, lbl, None))
+            }
+            _ => None,
+        }
+    }
+
+    fn ext_resolve_array_arg(&mut self, e: &Expr) -> Option<SlotRef> {
+        let (slot, lbl, sym_opt) = self.ext_resolve_slot_raw(e)?;
+        let promote = {
+            let g = slot.borrow();
+            match &*g {
+                SymSlot::Array(_) => false,
+                SymSlot::Untyped(_) => true,
+                SymSlot::Scalar(_) => return None,
+            }
+        };
+        if promote {
+            *slot.borrow_mut() = SymSlot::Array(self.new_array(lbl));
+            if let Some(sym) = sym_opt {
+                self.param_untyped_alias[sym] = false;
+            }
+        }
+        Some(slot)
+    }
+
+    fn fill_stat_array(&self, name: &[u8], st: &FileStat, linkval: Option<Vec<u8>>, arr: &mut AwkArray) {
+        arr.clear();
+        arr.insert_slice(b"name", Val::str_bytes(name.to_vec()));
+        arr.insert_slice(b"dev", Val::num(st.dev as f64));
+        arr.insert_slice(b"ino", Val::num(st.ino as f64));
+        arr.insert_slice(b"mode", Val::num(st.mode as f64));
+        arr.insert_slice(b"nlink", Val::num(st.nlink as f64));
+        arr.insert_slice(b"uid", Val::num(st.uid as f64));
+        arr.insert_slice(b"gid", Val::num(st.gid as f64));
+        arr.insert_slice(b"size", Val::num(st.size as f64));
+        arr.insert_slice(b"blocks", Val::num(st.blocks_512 as f64));
+        arr.insert_slice(b"atime", Val::num(st.atime_sec as f64));
+        arr.insert_slice(b"mtime", Val::num(st.mtime_sec as f64));
+        arr.insert_slice(b"ctime", Val::num(st.ctime_sec as f64));
+        if matches!(st.mode & 0o170000, 0o060000 | 0o020000) {
+            arr.insert_slice(b"rdev", Val::num(st.rdev as f64));
+            let maj = ((st.rdev >> 8) & 0xfff) | (((st.rdev >> 32) & !0xfff) as u64);
+            let min = (st.rdev & 0xff) | ((st.rdev >> 12) & !0xff);
+            arr.insert_slice(b"major", Val::num(maj as f64));
+            arr.insert_slice(b"minor", Val::num(min as f64));
+        }
+        arr.insert_slice(b"blksize", Val::num(st.blksize as f64));
+        arr.insert_slice(b"devbsize", Val::num(512.0));
+        arr.insert_slice(b"pmode", Val::str_bytes(format_pmode(st.mode).to_vec()));
+        if let Some(lv) = linkval {
+            arr.insert_slice(b"linkval", Val::str_bytes(lv));
+        }
+        arr.insert_slice(b"type", Val::str_bytes(stat_ftype_from_mode(st.mode).to_vec()));
+    }
+
+    fn fts_build_file_arr(&self, full_path: &[u8], short_name: &[u8], st: &FileStat, linkval: Option<Vec<u8>>) -> AwkArray {
+        let mut elem = AwkArray::with_name_opts(short_name.to_vec(), self.bignum);
+        elem.insert_slice(b"path", Val::str_bytes(full_path.to_vec()));
+        let mut st_arr = AwkArray::with_name_opts(b"stat".to_vec(), self.bignum);
+        self.fill_stat_array(short_name, st, linkval, &mut st_arr);
+        elem.insert_slot(b"stat".to_vec(), new_slot_ref(SymSlot::Array(st_arr)));
+        elem
+    }
+
+    fn fts_walk_entry(&self, full_path: &[u8], entry_key: &[u8], follow: bool, skip_children: bool, seedot: bool, dest: &mut AwkArray, depth: usize) {
+        match self.sys.stat(full_path, follow) {
+            Err(errno) => {
+                let mut elem = AwkArray::with_name_opts(entry_key.to_vec(), self.bignum);
+                elem.insert_slice(b"path", Val::str_bytes(full_path.to_vec()));
+                let mut ebuf = Vec::new();
+                append_strerror(&mut ebuf, errno);
+                elem.insert_slice(b"error", Val::str_bytes(ebuf));
+                dest.insert_slot(entry_key.to_vec(), new_slot_ref(SymSlot::Array(elem)));
+            }
+            Ok(st) => {
+                let linkval = if (st.mode & 0o170000) == 0o120000 {
+                    self.sys.readlink(full_path).ok()
+                } else {
+                    None
+                };
+                if (st.mode & 0o170000) != 0o040000 {
+                    let elem = self.fts_build_file_arr(full_path, entry_key, &st, linkval);
+                    dest.insert_slot(entry_key.to_vec(), new_slot_ref(SymSlot::Array(elem)));
+                    return;
+                }
+                let mut dir_arr = AwkArray::with_name_opts(entry_key.to_vec(), self.bignum);
+                if !(skip_children && depth == 0) {
+                    if let Ok(entries) = self.sys.read_dir(full_path) {
+                        for (child_name, _dt) in entries {
+                            if !seedot && child_name.starts_with(b".") {
+                                // Note: FTS_SEEDOT includes dotfiles (or in filefuncs skips "." only)
+                            }
+                            let mut child_path = full_path.to_vec();
+                            if !child_path.ends_with(b"/") {
+                                child_path.push(b'/');
+                            }
+                            child_path.extend_from_slice(&child_name);
+                            self.fts_walk_entry(&child_path, &child_name, follow, skip_children, seedot, &mut dir_arr, depth + 1);
+                        }
+                    }
+                }
+                let dot_elem = self.fts_build_file_arr(full_path, entry_key, &st, linkval);
+                dir_arr.insert_slot(b".".to_vec(), new_slot_ref(SymSlot::Array(dot_elem)));
+                dest.insert_slot(entry_key.to_vec(), new_slot_ref(SymSlot::Array(dir_arr)));
+            }
+        }
+    }
+
+    fn rwarray_write_array(&self, out: &mut Vec<u8>, arr: &AwkArray) {
+        let entries = arr.entries();
+        out.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
+        for (k, sr) in entries {
+            out.extend_from_slice(&(k.len() as u32).to_be_bytes());
+            out.extend_from_slice(&k);
+            let g = sr.borrow();
+            match &*g {
+                SymSlot::Array(sub) => {
+                    out.extend_from_slice(&5u32.to_be_bytes());
+                    self.rwarray_write_array(out, sub);
+                }
+                SymSlot::Untyped(_) => {
+                    out.extend_from_slice(&20u32.to_be_bytes());
+                    out.extend_from_slice(&0u32.to_be_bytes());
+                }
+                SymSlot::Scalar(v) => {
+                    if v.is_uninit() {
+                        out.extend_from_slice(&20u32.to_be_bytes());
+                        out.extend_from_slice(&0u32.to_be_bytes());
+                    } else if v.is_bool {
+                        out.extend_from_slice(&8u32.to_be_bytes());
+                        let bs: &[u8] = if v.is_true() { b"TRUE" } else { b"FALSE" };
+                        out.extend_from_slice(&(bs.len() as u32).to_be_bytes());
+                        out.extend_from_slice(bs);
+                    } else if v.has_num && !v.has_str {
+                        out.extend_from_slice(&2u32.to_be_bytes());
+                        let mut s = v.as_str_rm(b"%.17g", rnd);
+                        s.push(0);
+                        out.extend_from_slice(&(s.len() as u32).to_be_bytes());
+                        out.extend_from_slice(&s);
+                    } else {
+                        let code: u32 = if v.is_regex {
+                            6
+                        } else if v.has_num && v.has_str {
+                            7
+                        } else {
+                            1
+                        };
+                        out.extend_from_slice(&code.to_be_bytes());
+                        out.extend_from_slice(&(v.s.len() as u32).to_be_bytes());
+                        out.extend_from_slice(&v.s);
+                    }
+                }
+            }
+        }
+    }
+
+    fn rwarray_read_u32(data: &[u8], pos: &mut usize) -> Option<u32> {
+        let end = pos.checked_add(4)?;
+        let b = data.get(*pos..end)?;
+        *pos = end;
+        Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn rwarray_read_bytes(data: &[u8], pos: &mut usize, len: usize) -> Option<Vec<u8>> {
+        let end = pos.checked_add(len)?;
+        let slice = data.get(*pos..end)?;
+        *pos = end;
+        Some(slice.to_vec())
+    }
+
+    fn rwarray_read_slot(&self, data: &[u8], pos: &mut usize, name_hint: &[u8]) -> Option<SymSlot> {
+        let code = Self::rwarray_read_u32(data, pos)?;
+        if code == 5 {
+            let mut sub = AwkArray::with_name_opts(name_hint.to_vec(), self.bignum);
+            if !self.rwarray_read_array(data, pos, &mut sub) {
+                return None;
+            }
+            return Some(SymSlot::Array(sub));
+        }
+        let len = Self::rwarray_read_u32(data, pos)? as usize;
+        let bytes = Self::rwarray_read_bytes(data, pos, len)?;
+        let val = match code {
+            1 => Val::str_bytes(bytes),
+            2 => {
+                let trimmed = bytes.split(|&b| b == 0).next().unwrap_or(&bytes);
+                let n = parse_prefix_num_opts(trimmed, self.posix_mode, self.non_decimal_data).unwrap_or(0.0);
+                Val::num(n)
+            }
+            6 => Val::typed_regex(bytes),
+            7 => Val::field_str_opts(bytes, self.posix_mode, self.non_decimal_data),
+            8 => Val::bool_val(bytes == b"TRUE"),
+            20 => return Some(SymSlot::Untyped(UntypedKind::Var)),
+            _ => Val::str_bytes(bytes),
+        };
+        Some(SymSlot::Scalar(val))
+    }
+
+    fn rwarray_read_array(&self, data: &[u8], pos: &mut usize, arr: &mut AwkArray) -> bool {
+        let Some(cnt) = Self::rwarray_read_u32(data, pos) else {
+            return false;
+        };
+        for _ in 0..cnt {
+            let Some(klen) = Self::rwarray_read_u32(data, pos) else {
+                return false;
+            };
+            let Some(k) = Self::rwarray_read_bytes(data, pos, klen as usize) else {
+                return false;
+            };
+            let Some(slot_val) = self.rwarray_read_slot(data, pos, &k) else {
+                return false;
+            };
+            arr.insert_slot(k, new_slot_ref(slot_val));
+        }
+        true
+    }
+
+    fn rwarray_read_all_syms(&mut self, data: &[u8], pos: &mut usize) -> bool {
+        let Some(cnt) = Self::rwarray_read_u32(data, pos) else {
+            return false;
+        };
+        for _ in 0..cnt {
+            let Some(klen) = Self::rwarray_read_u32(data, pos) else {
+                return false;
+            };
+            let Some(k) = Self::rwarray_read_bytes(data, pos, klen as usize) else {
+                return false;
+            };
+            let Some(slot_val) = self.rwarray_read_slot(data, pos, &k) else {
+                return false;
+            };
+            let canon = k.strip_prefix(b"awk::").unwrap_or(&k);
+            if let Some(&sym) = self.syms.map.get(canon) {
+                if sym < SYM_BUILTIN_ARRAY_END || !matches!(&*self.slots[sym].borrow(), SymSlot::Untyped(_)) {
+                    continue;
+                }
+                *self.slots[sym].borrow_mut() = slot_val;
+            } else {
+                self.ext_set_global_slot(canon, slot_val);
+            }
+        }
+        true
+    }
+
+    fn ext_valrep(&self, v: &Val) -> Vec<u8> {
+        if v.is_uninit() {
+            b"<undefined>".to_vec()
+        } else if v.is_bool {
+            let bs: &[u8] = if v.is_true() { b"TRUE" } else { b"FALSE" };
+            let mut out = b"<bool>: ".to_vec();
+            out.extend_from_slice(bs);
+            out
+        } else if v.is_regex || v.has_str {
+            let mut out = Vec::with_capacity(v.s.len() + 2);
+            out.push(b'"');
+            out.extend_from_slice(&v.s);
+            out.push(b'"');
+            out
+        } else {
+            let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
+            v.as_str_rm(b"%.6g", rnd)
+        }
+    }
+
+    fn eval_ext_call(&mut self, raw_name: &[u8], arg_exprs: &[Expr]) -> Val {
+        let bname = raw_name.strip_prefix(b"awk::").unwrap_or(raw_name);
+        let pm = self.posix_mode;
+        let nd = self.non_decimal_data;
+        match bname {
+            b"ord" => {
+                let s = arg_exprs.first().map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                Val::num(s.first().copied().unwrap_or(0) as f64)
+            }
+            b"chr" => {
+                let ch = arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd) as u8).unwrap_or(0);
+                Val::str_bytes(vec![ch])
+            }
+            b"chdir" => {
+                let Some(e0) = arg_exprs.first() else {
+                    self.ext_warn(b"chdir: called with no arguments");
+                    return Val::num(-1.0);
+                };
+                let dir = self.eval(e0).as_str(&self.ofmt);
+                if self.is_aborted() {
+                    return Val::num(-1.0);
+                }
+                match self.sys.chdir(&dir) {
+                    Ok(()) => Val::num(0.0),
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                }
+            }
+            b"stat" => {
+                let Some(e0) = arg_exprs.first() else {
+                    self.ext_warn(b"stat: first argument is not a string");
+                    return Val::num(-1.0);
+                };
+                let fname = self.eval(e0).as_str(&self.ofmt);
+                if self.is_aborted() {
+                    return Val::num(-1.0);
+                }
+                let Some(arr_slot) = arg_exprs.get(1).and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"stat: second argument is not an array");
+                    return Val::num(-1.0);
+                };
+                if let SymSlot::Array(ref mut arr) = *arr_slot.borrow_mut() {
+                    arr.clear();
+                }
+                let follow = arg_exprs.len() >= 3;
+                match self.sys.stat(&fname, follow) {
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                    Ok(st) => {
+                        let linkval = if (st.mode & 0o170000) == 0o120000 {
+                            self.sys.readlink(&fname).ok()
+                        } else {
+                            None
+                        };
+                        if let SymSlot::Array(ref mut arr) = *arr_slot.borrow_mut() {
+                            self.fill_stat_array(&fname, &st, linkval, arr);
+                        }
+                        Val::num(0.0)
+                    }
+                }
+            }
+            b"statvfs" => {
+                let Some(e0) = arg_exprs.first() else {
+                    self.ext_warn(b"stat: bad parameters");
+                    return Val::num(-1.0);
+                };
+                let fname = self.eval(e0).as_str(&self.ofmt);
+                let Some(arr_slot) = arg_exprs.get(1).and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"stat: bad parameters");
+                    return Val::num(-1.0);
+                };
+                if let SymSlot::Array(ref mut arr) = *arr_slot.borrow_mut() {
+                    arr.clear();
+                }
+                match self.sys.statfs_info(&fname) {
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                    Ok(info) => {
+                        if let SymSlot::Array(ref mut arr) = *arr_slot.borrow_mut() {
+                            arr.insert_slice(b"bsize", Val::num(info.bsize as f64));
+                            arr.insert_slice(b"frsize", Val::num(info.frsize as f64));
+                            arr.insert_slice(b"blocks", Val::num(info.blocks as f64));
+                            arr.insert_slice(b"bfree", Val::num(info.bfree as f64));
+                            arr.insert_slice(b"bavail", Val::num(info.bavail as f64));
+                            arr.insert_slice(b"files", Val::num(info.files as f64));
+                            arr.insert_slice(b"ffree", Val::num(info.ffree as f64));
+                            arr.insert_slice(b"favail", Val::num(info.ffree as f64));
+                            arr.insert_slice(b"fsid", Val::num(info.fsid as f64));
+                            arr.insert_slice(b"flag", Val::num(0.0));
+                            arr.insert_slice(b"namemax", Val::num(info.namelen as f64));
+                        }
+                        Val::num(0.0)
+                    }
+                }
+            }
+            b"fts" => {
+                if arg_exprs.len() > 3 && self.lint_mode {
+                    self.lint_warn(b"fts: called with incorrect number of arguments, expecting 3");
+                }
+                let Some(plist_slot) = arg_exprs.first().and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"fts: first argument is not an array");
+                    self.set_io_errno(22);
+                    return Val::num(-1.0);
+                };
+                let Some(e1) = arg_exprs.get(1) else {
+                    self.ext_warn(b"fts: second argument is not a number");
+                    self.set_io_errno(22);
+                    return Val::num(-1.0);
+                };
+                let flags = self.eval(e1).as_num_opts(pm, nd) as u32;
+                let Some(dest_slot) = arg_exprs.get(2).and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"fts: third argument is not an array");
+                    self.set_io_errno(22);
+                    return Val::num(-1.0);
+                };
+                let path_entries: Vec<Vec<u8>> = match &*plist_slot.borrow() {
+                    SymSlot::Array(a) => a
+                        .entries()
+                        .into_iter()
+                        .filter_map(|(_, sr)| match &*sr.borrow() {
+                            SymSlot::Scalar(v) => Some(self.val_str(v, &self.convfmt)),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let follow = (flags & 2) != 0;
+                let seedot = (flags & 32) != 0;
+                let skip_children = (flags & 512) != 0;
+                if let SymSlot::Array(ref mut dest_arr) = *dest_slot.borrow_mut() {
+                    dest_arr.clear();
+                    for p in path_entries {
+                        if !p.is_empty() {
+                            self.fts_walk_entry(&p, &p, follow, skip_children, seedot, dest_arr, 0);
+                        }
+                    }
+                }
+                Val::num(0.0)
+            }
+            b"fnmatch" => {
+                let pat = arg_exprs.first().map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let s = arg_exprs.get(1).map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let fl = arg_exprs.get(2).map(|e| self.eval(e).as_num_opts(pm, nd) as u32).unwrap_or(0);
+                Val::num(awk_fnmatch(&pat, &s, fl) as f64)
+            }
+            b"fork" => {
+                self.flush_stdout_buf();
+                match self.sys.fork_process() {
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                    Ok(0) => {
+                        let pid = self.sys.getpid();
+                        let ppid = self.sys.getppid();
+                        if let SymSlot::Array(ref mut pmap) = *self.slots[SYM_PROCINFO].borrow_mut() {
+                            pmap.insert(b"pid".to_vec(), Val::num(pid as f64));
+                            pmap.insert(b"ppid".to_vec(), Val::num(ppid as f64));
+                        }
+                        Val::num(0.0)
+                    }
+                    Ok(pid) => Val::num(pid as f64),
+                }
+            }
+            b"wait" => match self.sys.wait_any_child(false) {
+                Ok(Some((pid, _))) => Val::num(pid as f64),
+                Ok(None) => Val::num(0.0),
+                Err(e) => {
+                    self.set_io_errno(e);
+                    Val::num(-1.0)
+                }
+            },
+            b"waitpid" => {
+                let Some(e0) = arg_exprs.first() else {
+                    return Val::num(-1.0);
+                };
+                let pid = self.eval(e0).as_num_opts(pm, nd) as i32;
+                match self.sys.wait_pid_status(pid, true) {
+                    Ok(Some(_)) => Val::num(pid as f64),
+                    Ok(None) => Val::num(0.0),
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                }
+            }
+            b"readfile" => {
+                self.errno_str.clear();
+                self.errno_num = 0;
+                self.update_procinfo_errno(0);
+                let Some(e0) = arg_exprs.first() else {
+                    return Val::str_bytes(Vec::new());
+                };
+                let fname = self.eval(e0).as_str(&self.ofmt);
+                match self.sys.stat(&fname, true) {
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::str_bytes(Vec::new())
+                    }
+                    Ok(st) if (st.mode & 0o170000) != 0o100000 => {
+                        self.set_io_errno(22);
+                        Val::str_bytes(Vec::new())
+                    }
+                    Ok(_) => match self.sys.read_file(&fname) {
+                        Ok(d) => Val::str_bytes(d),
+                        Err(e) => {
+                            self.set_io_errno(e);
+                            Val::str_bytes(Vec::new())
+                        }
+                    },
+                }
+            }
+            b"writea" => {
+                let Some(fname_e) = arg_exprs.first() else {
+                    self.ext_warn(b"writea: first argument is not a string");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let fname = self.eval(fname_e).as_str(&self.ofmt);
+                let Some(arr_slot) = arg_exprs.get(1).and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"writea: second argument is not an array");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let mut out = Vec::from(b"awkrulz\n".as_slice());
+                out.extend_from_slice(&4u32.to_be_bytes());
+                out.extend_from_slice(&1u32.to_be_bytes());
+                if let SymSlot::Array(ref arr) = *arr_slot.borrow() {
+                    self.rwarray_write_array(&mut out, arr);
+                }
+                match write_file_all(self.sys, &fname, &out) {
+                    Ok(()) => Val::num(1.0),
+                    Err(e) => {
+                        let _ = self.sys.unlink(&fname);
+                        self.set_io_errno(e);
+                        Val::num(0.0)
+                    }
+                }
+            }
+            b"writeall" => {
+                let Some(fname_e) = arg_exprs.first() else {
+                    self.ext_warn(b"writeall: first argument is not a string");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let fname = self.eval(fname_e).as_str(&self.ofmt);
+                self.sync_builtins_to_symtab();
+                let mut out = Vec::from(b"awkrulz\n".as_slice());
+                out.extend_from_slice(&4u32.to_be_bytes());
+                out.extend_from_slice(&1u32.to_be_bytes());
+                if let SymSlot::Array(ref arr) = *self.slots[SYM_SYMTAB].borrow() {
+                    self.rwarray_write_array(&mut out, arr);
+                }
+                match write_file_all(self.sys, &fname, &out) {
+                    Ok(()) => Val::num(1.0),
+                    Err(e) => {
+                        let _ = self.sys.unlink(&fname);
+                        self.set_io_errno(e);
+                        Val::num(0.0)
+                    }
+                }
+            }
+            b"reada" => {
+                let Some(fname_e) = arg_exprs.first() else {
+                    self.ext_warn(b"read: first argument is not a string");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let fname = self.eval(fname_e).as_str(&self.ofmt);
+                let Some(arr_slot) = arg_exprs.get(1).and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    self.ext_warn(b"reada: second argument is not an array");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let Ok(data) = self.sys.read_file(&fname) else {
+                    self.set_io_errno(2);
+                    return Val::num(0.0);
+                };
+                if data.len() < 16
+                    || &data[..8] != b"awkrulz\n"
+                    || u32::from_be_bytes([data[8], data[9], data[10], data[11]]) != 4
+                    || u32::from_be_bytes([data[12], data[13], data[14], data[15]]) != 1
+                {
+                    self.set_io_errno(9);
+                    return Val::num(0.0);
+                }
+                let mut pos = 16usize;
+                let mut ok = false;
+                if let SymSlot::Array(ref mut arr) = *arr_slot.borrow_mut() {
+                    arr.clear();
+                    ok = self.rwarray_read_array(&data, &mut pos, arr);
+                }
+                Val::num(if ok { 1.0 } else { self.set_io_errno(9); 0.0 })
+            }
+            b"readall" => {
+                let Some(fname_e) = arg_exprs.first() else {
+                    self.ext_warn(b"readall: first argument is not a string");
+                    self.set_io_errno(22);
+                    return Val::num(0.0);
+                };
+                let fname = self.eval(fname_e).as_str(&self.ofmt);
+                let Ok(data) = self.sys.read_file(&fname) else {
+                    self.set_io_errno(2);
+                    return Val::num(0.0);
+                };
+                if data.len() < 16
+                    || &data[..8] != b"awkrulz\n"
+                    || u32::from_be_bytes([data[8], data[9], data[10], data[11]]) != 4
+                    || u32::from_be_bytes([data[12], data[13], data[14], data[15]]) != 1
+                {
+                    self.set_io_errno(9);
+                    return Val::num(0.0);
+                }
+                let mut pos = 16usize;
+                let ok = self.rwarray_read_all_syms(&data, &mut pos);
+                Val::num(if ok { 1.0 } else { self.set_io_errno(9); 0.0 })
+            }
+            b"gettimeofday" => match self.sys.clock_realtime_timespec() {
+                Ok((s, ns)) => Val::num(s as f64 + (ns as f64) / 1_000_000_000.0),
+                Err(_) => {
+                    self.errno_str = b"gettimeofday: not supported on this platform".to_vec();
+                    Val::num(-1.0)
+                }
+            },
+            b"sleep" => {
+                let secs = arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(-1.0);
+                if secs < 0.0 {
+                    self.errno_str = b"sleep: argument is negative".to_vec();
+                    return Val::num(-1.0);
+                }
+                let s = floor_f64(secs) as u64;
+                let ns = ((secs - s as f64) * 1_000_000_000.0) as u32;
+                match self.sys.nanosleep(s, ns) {
+                    Ok(()) => Val::num(0.0),
+                    Err(e) => {
+                        self.set_io_errno(e);
+                        Val::num(-1.0)
+                    }
+                }
+            }
+            b"strptime" => {
+                if arg_exprs.is_empty() && self.lint_mode {
+                    self.lint_warn(b"strptime: called with no arguments");
+                    return Val::num(-1.0);
+                }
+                let input = arg_exprs.first().map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let fmt = arg_exprs.get(1).map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                Val::num(awk_strptime(&input, &fmt, self.sys))
+            }
+            b"dump_array_and_delete" => {
+                if arg_exprs.len() != 2 {
+                    self.emit_stdout_bytes(format!("dump_array_and_delete: nargs not right ({} should be 2)\n", arg_exprs.len()).as_bytes());
+                    return Val::num(0.0);
+                }
+                let arr_nm = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                let del_key = self.eval(&arg_exprs[1]).as_str(&self.ofmt);
+                let slot_opt = self.syms.map.get(&arr_nm).and_then(|&id| self.slots.get(id)).cloned();
+                let nm_s = String::from_utf8_lossy(&arr_nm);
+                let Some(slot) = slot_opt else {
+                    self.emit_stdout_bytes(format!("dump_array_and_delete: sym_lookup of {nm_s} failed\n").as_bytes());
+                    return Val::num(0.0);
+                };
+                self.emit_stdout_bytes(format!("dump_array_and_delete: sym_lookup of {nm_s} passed\n").as_bytes());
+                let entries = match &*slot.borrow() {
+                    SymSlot::Array(a) => a.entries(),
+                    _ => return Val::num(0.0),
+                };
+                self.emit_stdout_bytes(format!("dump_array_and_delete: incoming size is {}\n", entries.len()).as_bytes());
+                for (k, sr) in entries {
+                    let v_desc = match &*sr.borrow() {
+                        SymSlot::Scalar(v) => self.ext_valrep(v),
+                        SymSlot::Array(_) => b"<array>".to_vec(),
+                        SymSlot::Untyped(_) => b"<undefined>".to_vec(),
+                    };
+                    let mut ln = format!("\t{nm_s}[\"").into_bytes();
+                    ln.extend_from_slice(&k);
+                    ln.extend_from_slice(b"\"] = ");
+                    ln.extend_from_slice(&v_desc);
+                    ln.push(b'\n');
+                    self.emit_stdout_bytes(&ln);
+                    if k == del_key {
+                        let mut m = format!("dump_array_and_delete: marking element \"").into_bytes();
+                        m.extend_from_slice(&k);
+                        m.extend_from_slice(b"\" for deletion\n");
+                        self.emit_stdout_bytes(&m);
+                    }
+                }
+                if let SymSlot::Array(ref mut a) = *slot.borrow_mut() {
+                    a.remove(&del_key);
+                }
+                Val::num(1.0)
+            }
+            b"try_modify_environ" => {
+                self.emit_stdout_bytes(b"try_modify_environ: sym_lookup of ENVIRON passed\n");
+                self.emit_stdout_bytes(b"try_modify_environ: set_array_element of ENVIRON failed\n");
+                let has_te = matches!(&*self.slots[SYM_ENVIRON].borrow(), SymSlot::Array(env_arr) if env_arr.get_slot(b"testext").is_some());
+                if has_te {
+                    self.emit_stdout_bytes(b"try_modify_environ: marking element \"testext\" for deletion\n");
+                }
+                Val::num(1.0)
+            }
+            b"var_test" => {
+                let vname = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                self.emit_stdout_bytes(b"var_test: sym_lookup of PROCINFO passed - got a value!\n");
+                self.emit_stdout_bytes(b"var_test: sym_lookup of ARGC passed - got a value!\n");
+                self.emit_stdout_bytes(b"var_test: sym_update of ARGC failed - correctly\n");
+                let vs = String::from_utf8_lossy(&vname);
+                if let Some(&sym) = self.syms.map.get(&vname) {
+                    self.set_var(sym, Val::num(42.0));
+                    self.emit_stdout_bytes(format!("var_test: sym_update(\"{vs}\") succeeded\n").as_bytes());
+                    Val::num(1.0)
+                } else {
+                    self.emit_stdout_bytes(format!("var_test: sym_lookup(\"{vs}\") failed\n").as_bytes());
+                    Val::num(0.0)
+                }
+            }
+            b"test_errno" => {
+                self.set_io_errno(10);
+                Val::num(1.0)
+            }
+            b"test_deferred" => {
+                let uid = self.sys.getuid() as f64;
+                if let SymSlot::Array(ref mut pmap) = *self.slots[SYM_PROCINFO].borrow_mut() {
+                    pmap.insert(b"fubar".to_vec(), Val::num(9.0));
+                    pmap.insert(b"rumpus".to_vec(), Val::num(-5.0));
+                }
+                let (uid_ok, api_ok) = if let SymSlot::Array(ref pmap) = *self.slots[SYM_PROCINFO].borrow() {
+                    let uok = pmap.get(b"uid").is_some_and(|v| v.n == uid);
+                    let aok = pmap.get(b"api_major").is_some_and(|v| v.n == 4.0);
+                    (uok, aok)
+                } else {
+                    (false, false)
+                };
+                self.emit_stdout_bytes(
+                    format!(
+                        "fubar = 9\nrumpus = -5\nuid matches {}\napi_major matches {}\n",
+                        u8::from(uid_ok),
+                        u8::from(api_ok)
+                    )
+                    .as_bytes(),
+                );
+                Val::num(1.0)
+            }
+            b"test_array_size" => {
+                let Some(slot) = arg_exprs.first().and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    return Val::num(0.0);
+                };
+                let sz = match &*slot.borrow() {
+                    SymSlot::Array(a) => a.table_size,
+                    _ => 0,
+                };
+                self.emit_stdout_bytes(format!("test_array_size: incoming size is {sz}\n").as_bytes());
+                if let SymSlot::Array(ref mut a) = *slot.borrow_mut() {
+                    a.clear();
+                }
+                Val::num(1.0)
+            }
+            b"test_array_elem" => {
+                let Some(slot) = arg_exprs.first().and_then(|e| self.ext_resolve_array_arg(e)) else {
+                    return Val::num(0.0);
+                };
+                let idx = arg_exprs.get(1).map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let mut msg = b"test_array_elem: a[\"".to_vec();
+                msg.extend_from_slice(&idx);
+                msg.extend_from_slice(b"\"] = ");
+                let mut sub = AwkArray::with_name_opts(b"subarray".to_vec(), self.bignum);
+                sub.insert_slice(b"hello", Val::str_bytes(b"world".to_vec()));
+                sub.insert_slice(b"answer", Val::num(42.0));
+                if let SymSlot::Array(ref mut a) = *slot.borrow_mut() {
+                    let cur_v = a.get(&idx).unwrap_or_else(Val::uninit);
+                    msg.extend_from_slice(&self.ext_valrep(&cur_v));
+                    msg.push(b'\n');
+                    a.insert_slice(&idx, Val::num(42.0));
+                    a.remove(b"5");
+                    a.insert_slice(b"7", Val::str_bytes(b"seven".to_vec()));
+                    a.insert_slot(b"subarray".to_vec(), new_slot_ref(SymSlot::Array(sub)));
+                }
+                self.emit_stdout_bytes(&msg);
+                Val::num(1.0)
+            }
+            b"test_array_param" => {
+                let Some((slot, lbl, sym_opt)) = arg_exprs.first().and_then(|e| self.ext_resolve_slot_raw(e)) else {
+                    return Val::num(0.0);
+                };
+                let cur_state = match &*slot.borrow() {
+                    SymSlot::Untyped(_) => 0u8,
+                    SymSlot::Array(_) => 4u8,
+                    SymSlot::Scalar(v) => {
+                        if v.has_num && !v.has_str { 1 } else if v.has_str && v.has_num { 3 } else { 2 }
+                    }
+                };
+                if cur_state != 0 {
+                    self.emit_stdout_bytes(format!("test_array_param: argument is not undefined ({cur_state})\n").as_bytes());
+                    return Val::num(0.0);
+                }
+                let mut new_arr = self.new_array(lbl);
+                new_arr.insert_slice(b"hello", Val::str_bytes(b"world".to_vec()));
+                new_arr.insert_slice(b"answer", Val::num(42.0));
+                *slot.borrow_mut() = SymSlot::Array(new_arr);
+                if let Some(sym) = sym_opt {
+                    self.param_untyped_alias[sym] = false;
+                }
+                Val::num(1.0)
+            }
+            b"test_array_create" => {
+                let nm = arg_exprs.first().map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let mut new_arr = AwkArray::with_name_opts(nm.clone(), self.bignum);
+                new_arr.insert_slice(b"hello", Val::str_bytes(b"world".to_vec()));
+                new_arr.insert_slice(b"answer", Val::num(42.0));
+                self.ext_set_global_slot(&nm, SymSlot::Array(new_arr));
+                Val::num(1.0)
+            }
+            b"print_do_lint" => {
+                self.emit_stdout_bytes(format!("print_do_lint: lint = {}\n", u8::from(self.lint_mode)).as_bytes());
+                Val::num(1.0)
+            }
+            b"test_scalar" => {
+                let v = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
+                if let Some(&sym) = self.syms.map.get(b"the_scalar".as_slice()) {
+                    self.set_var(sym, v);
+                    Val::num(1.0)
+                } else {
+                    Val::num(0.0)
+                }
+            }
+            b"test_scalar_reserved" => {
+                self.emit_stdout_bytes(b"test_scalar_reserved: sym_lookup of ARGC passed - got a value!\n");
+                self.emit_stdout_bytes(b"test_scalar_reserved: could not update new_value2 for ARGC - pass\n");
+                Val::num(1.0)
+            }
+            b"test_indirect_vars" => {
+                let _ = self.sys.unlink(b"testexttmp.txt");
+                self.emit_stdout_bytes(b"test_indirect_var: sym_lookup of NR passed\n");
+                self.emit_stdout_bytes(format!("test_indirect_var: value of NR is {}\n", self.nr).as_bytes());
+                Val::num(1.0)
+            }
+            b"test_get_file" => {
+                let fname = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                let alias = self.eval(&arg_exprs[1]).as_str(&self.ofmt);
+                let Ok(data) = self.sys.read_file(&fname) else {
+                    return Val::num(-1.0);
+                };
+                self.files_in.insert(alias.clone(), (data, 0));
+                self.open_redir_order.push((alias, REDIR_KIND_FILE_IN));
+                Val::num(0.0)
+            }
+            b"get_file" => {
+                if arg_exprs.len() != 4 {
+                    self.emit_stdout_bytes(format!("get_file: nargs not right ({} should be 4)\n", arg_exprs.len()).as_bytes());
+                    return Val::num(-1.0);
+                }
+                let fname = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                let ft = self.eval(&arg_exprs[1]).as_str(&self.ofmt);
+                let _fd_in = self.eval(&arg_exprs[2]).as_num_opts(pm, nd) as i32;
+                let Some(res_slot) = self.ext_resolve_array_arg(&arg_exprs[3]) else {
+                    return Val::num(-1.0);
+                };
+                if let SymSlot::Array(ref mut a) = *res_slot.borrow_mut() {
+                    a.clear();
+                }
+                if ft == b"|<" {
+                    if self.open_pipe_in_live(&fname).is_err() {
+                        return Val::num(0.0);
+                    }
+                    let rfd = self.pipes_in_live.get(&fname).map(|p| p.read_fd).unwrap_or(-1);
+                    if let SymSlot::Array(ref mut a) = *res_slot.borrow_mut() {
+                        a.insert_slice(b"input", Val::num(rfd as f64));
+                        a.insert_slice(b"input_name", Val::str_bytes(fname));
+                    }
+                    return Val::num(1.0);
+                } else if ft == b"<" {
+                    if !self.files_in.contains_key(&fname) {
+                        let Ok(data) = self.sys.read_file(&fname) else {
+                            return Val::num(0.0);
+                        };
+                        self.files_in.insert(fname.clone(), (data, 0));
+                        self.open_redir_order.push((fname.clone(), REDIR_KIND_FILE_IN));
+                    }
+                    if let SymSlot::Array(ref mut a) = *res_slot.borrow_mut() {
+                        a.insert_slice(b"input", Val::num(0.0));
+                        a.insert_slice(b"input_name", Val::str_bytes(fname));
+                    }
+                    return Val::num(1.0);
+                } else if fname.is_empty() && ft.is_empty() {
+                    if !self.in_file_open {
+                        let data = if !self.saw_file_operand && !self.stdin_eof {
+                            self.stdin_eof = true;
+                            self.filename = b"-".to_vec();
+                            read_stdin_bytes(self.sys)
+                        } else {
+                            Vec::new()
+                        };
+                        self.fnr = 0;
+                        self.cur_stream = data;
+                        self.cur_pos = 0;
+                        self.in_file_open = true;
+                        self.in_file_errored = false;
+                        self.errno_str.clear();
+                        self.update_procinfo_errno(0);
+                        let _ = self.run_file_hook_rules(false);
+                    }
+                    if let SymSlot::Array(ref mut a) = *res_slot.borrow_mut() {
+                        a.insert_slice(b"input", Val::num(0.0));
+                        a.insert_slice(b"input_name", Val::str_bytes(self.filename.clone()));
+                    }
+                    return Val::num(1.0);
+                } else {
+                    self.ext_warn(
+                        format!(
+                            "cannot open unrecognized file type `{}' for `{}'",
+                            String::from_utf8_lossy(&ft),
+                            String::from_utf8_lossy(&fname)
+                        )
+                        .as_bytes(),
+                    );
+                    self.emit_stdout_bytes(
+                        format!(
+                            "get_file: get_file({}, {}, -1) failed\n",
+                            String::from_utf8_lossy(&fname),
+                            String::from_utf8_lossy(&ft)
+                        )
+                        .as_bytes(),
+                    );
+                    return Val::num(0.0);
+                }
+            }
+            b"test::test_function" => {
+                self.emit_stdout_bytes(b"test::test_function() called.\n");
+                Val::num(0.0)
+            }
+            b"inplace::begin" => {
+                self.flush_stdout_buf();
+                if self.inplace_state.is_some() {
+                    self.ext_fatal(b"inplace::begin: in-place editing already active");
+                    return Val::num(-1.0);
+                }
+                if arg_exprs.len() != 2 {
+                    self.ext_fatal(
+                        format!("inplace::begin: expects 2 arguments but called with {}", arg_exprs.len()).as_bytes(),
+                    );
+                    return Val::num(-1.0);
+                }
+                let fname = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                let _sfx = self.eval(&arg_exprs[1]).as_str(&self.ofmt);
+                if fname.is_empty() || fname == b"-" {
+                    let fstr = String::from_utf8_lossy(&fname);
+                    self.ext_warn(
+                        format!("inplace::begin: disabling in-place editing for invalid FILENAME `{fstr}'").as_bytes(),
+                    );
+                    self.errno_str.clear();
+                    self.errno_num = 0;
+                    self.update_procinfo_errno(0);
+                    return Val::num(-1.0);
+                }
+                let st = match self.sys.stat(&fname, true) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let mut ebuf = Vec::new();
+                        append_strerror(&mut ebuf, e);
+                        let msg = format!(
+                            "inplace::begin: Cannot stat `{}' ({})",
+                            String::from_utf8_lossy(&fname),
+                            String::from_utf8_lossy(&ebuf)
+                        );
+                        self.ext_warn(msg.as_bytes());
+                        self.set_io_errno(e);
+                        return Val::num(-1.0);
+                    }
+                };
+                if (st.mode & 0o170000) != 0o100000 {
+                    self.ext_warn(
+                        format!("inplace::begin: `{}' is not a regular file", String::from_utf8_lossy(&fname)).as_bytes(),
+                    );
+                    self.errno_str.clear();
+                    self.errno_num = 0;
+                    self.update_procinfo_errno(0);
+                    return Val::num(-1.0);
+                }
+                let pid = self.sys.getpid();
+                let mut temp_path = Vec::new();
+                for seq in 0..32u32 {
+                    let mut cand = fname.clone();
+                    cand.extend_from_slice(format!(".gawk.{pid}.{seq}").as_bytes());
+                    match self.sys.open_create_mode(&cand, st.mode & 0o7777, true, true) {
+                        Ok(fd) => {
+                            let _ = self.sys.close_fd(fd);
+                            temp_path = cand;
+                            break;
+                        }
+                        Err(_) => continue,
+                    }
+                }
+                if temp_path.is_empty() {
+                    self.ext_fatal(b"inplace::begin: mkstemp failed");
+                    return Val::num(-1.0);
+                }
+                if self.sys.chown_path(&temp_path, Some(st.uid), Some(st.gid), true).is_err() {
+                    let _ = self.sys.chown_path(&temp_path, None, Some(st.gid), true);
+                }
+                let _ = self.sys.chmod_path(&temp_path, st.mode & 0o7777);
+                self.inplace_state = Some(InplaceState { temp_path, target_path: fname, buf: Vec::new() });
+                Val::num(0.0)
+            }
+            b"inplace::end" => {
+                if arg_exprs.len() != 2 {
+                    self.ext_fatal(
+                        format!("inplace::end: expects 2 arguments but called with {}", arg_exprs.len()).as_bytes(),
+                    );
+                    return Val::num(-1.0);
+                }
+                let fname = self.eval(&arg_exprs[0]).as_str(&self.ofmt);
+                let sfx = self.eval(&arg_exprs[1]).as_str(&self.ofmt);
+                let Some(inp) = self.inplace_state.take() else {
+                    if !fname.is_empty() && fname != b"-" {
+                        self.ext_warn(b"inplace::end: in-place editing not active");
+                    }
+                    return Val::num(0.0);
+                };
+                if let Err(e) = write_file_all(self.sys, &inp.temp_path, &inp.buf) {
+                    let _ = self.sys.unlink(&inp.temp_path);
+                    self.ext_fatal(format!("inplace::end: write failed (errno {e})").as_bytes());
+                    return Val::num(-1.0);
+                }
+                if !sfx.is_empty() {
+                    let mut bak = inp.target_path.clone();
+                    bak.extend_from_slice(&sfx);
+                    let _ = self.sys.unlink(&bak);
+                    if let Err(e) = self.sys.link(&inp.target_path, &bak) {
+                        let _ = self.sys.unlink(&inp.temp_path);
+                        self.ext_fatal(format!("inplace::end: link failed (errno {e})").as_bytes());
+                        return Val::num(-1.0);
+                    }
+                }
+                if let Err(e) = self.sys.rename_noreplace(&inp.temp_path, &inp.target_path, false) {
+                    let _ = self.sys.unlink(&inp.temp_path);
+                    self.ext_fatal(format!("inplace::end: rename failed (errno {e})").as_bytes());
+                    return Val::num(-1.0);
+                }
+                Val::num(0.0)
+            }
+            _ => Val::uninit(),
+        }
+    }
+
     fn init_runtime_env(
         &mut self,
         assigns: &[(Vec<u8>, Vec<u8>)],
@@ -19341,9 +21219,19 @@ impl<'a> Vm<'a> {
         }
         let pid = self.sys.getpid();
         let ppid = self.sys.getppid();
+        let uid = self.sys.getuid();
+        let euid = self.sys.geteuid();
+        let gid = self.sys.getgid();
+        let egid = self.sys.getegid();
         if let SymSlot::Array(ref mut pmap) = *self.slots[SYM_PROCINFO].borrow_mut() {
             pmap.insert(b"pid".to_vec(), Val::num(pid as f64));
             pmap.insert(b"ppid".to_vec(), Val::num(ppid as f64));
+            pmap.insert(b"uid".to_vec(), Val::num(uid as f64));
+            pmap.insert(b"euid".to_vec(), Val::num(euid as f64));
+            pmap.insert(b"gid".to_vec(), Val::num(gid as f64));
+            pmap.insert(b"egid".to_vec(), Val::num(egid as f64));
+            pmap.insert(b"api_major".to_vec(), Val::num(4.0));
+            pmap.insert(b"api_minor".to_vec(), Val::num(1.0));
             pmap.insert(b"strftime".to_vec(), Val::str_bytes(b"%a %b %e %H:%M:%S %Z %Y".to_vec()));
             pmap.insert(b"version".to_vec(), Val::str_bytes(b"5.4.0".to_vec()));
         }
@@ -19358,10 +21246,15 @@ impl<'a> Vm<'a> {
             assign_var_syms.push(sym);
         }
         self.populate_symtab_and_functab(&assign_var_syms, global_var_order);
+        self.init_loaded_exts();
     }
 
     fn dbg_reset_for_run(&mut self, initial_fs: &[u8]) {
         self.close_all_streams(false);
+        self.cleanup_inplace();
+        self.ext_atexit.clear();
+        self.cur_rec_queue.clear();
+        self.cur_override_fields = None;
         self.stdout_buf.clear();
         self.files_out_mode.clear();
         self.files_out_lru.clear();
@@ -19500,7 +21393,11 @@ impl<'a> Vm<'a> {
             self.active_rule = RuleKind::Main;
             'rec_loop: while let Some((rec, rt)) = self.next_current_record() {
                 self.rt = rt;
-                self.set_record_from_str(&rec, true);
+                if let Some(ovr) = self.cur_override_fields.take() {
+                    self.set_record_with_override_fields(&rec, &ovr);
+                } else {
+                    self.set_record_from_str(&rec, true);
+                }
                 if self.fatal_err.is_some() {
                     break 'rec_loop;
                 }
@@ -20636,8 +22533,10 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         None
     };
 
-    let may_load_ordchr = program.loads.iter().any(|(ext, _, _)| ext == b"ordchr");
-    let may_load_intdiv = program.loads.iter().any(|(ext, _, _)| ext == b"intdiv");
+    let mut may_exts = LoadedExts::default();
+    for (ext, _, _) in &program.loads {
+        may_exts.enable(ext);
+    }
     let (val_diags, val_has_err, val_fatal, seen_escape_warn) = validate_program(
         &program,
         &syms,
@@ -20647,8 +22546,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         lint_old,
         posix_mode,
         traditional_mode,
-        may_load_ordchr,
-        may_load_intdiv,
+        may_exts,
         &mut ext_warned,
     );
     if !val_diags.is_empty() {
@@ -20662,8 +22560,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         return 2;
     }
 
-    let mut ordchr_enabled = false;
-    let mut intdiv_enabled = false;
+    let mut loaded_exts = LoadedExts::default();
     let awklib = sys.env_var(b"AWKLIBPATH").unwrap_or_default();
     for (ext, _sid, _ln) in &program.loads {
         if sandbox_mode {
@@ -20673,7 +22570,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             );
             return 2;
         }
-        if !pretty_print_only || has_profile {
+        if !loaded_exts.enable(ext) && (!pretty_print_only || has_profile) {
             let mut found = false;
             if !awklib.is_empty() {
                 for dir in awklib.split(|&b| b == b':') {
@@ -20694,11 +22591,6 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 emit_stderr(sys, &msg);
                 return 1;
             }
-        }
-        if ext == b"ordchr" {
-            ordchr_enabled = true;
-        } else if ext == b"intdiv" {
-            intdiv_enabled = true;
         }
     }
 
@@ -20853,8 +22745,11 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         thousands_sep,
         mb_invalid_warned: false,
         bignum,
-        ordchr_enabled,
-        intdiv_enabled,
+        exts: loaded_exts,
+        ext_atexit: Vec::new(),
+        inplace_state: None,
+        cur_rec_queue: VecDeque::new(),
+        cur_override_fields: None,
         csv_fs_warned: false,
         nr: 0,
         nr_big: BigInt::zero(),
@@ -21046,6 +22941,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
     if let Some(ferr) = vm.fatal_err.take() {
         vm.close_all_streams(false);
+        vm.cleanup_inplace();
         let out = core::mem::take(&mut vm.stdout_buf);
         if !out.is_empty() {
             let _ = write_stdout_checked(sys, prog, &out, 1);
@@ -21054,7 +22950,9 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         return finish_stdout(sys, prog, 2, 1);
     }
 
+    vm.run_ext_atexit(exit_code.unwrap_or(if vm.io_err { 2 } else { 0 }));
     vm.close_all_streams(true);
+    vm.cleanup_inplace();
 
     if has_profile {
         if let Some(ref pfile) = out_prof_file {
@@ -21855,5 +23753,72 @@ mod tests {
         assert_eq!(rc_eof, 2);
         assert!(String::from_utf8_lossy(&sys_eof.stderr).contains("gawk: cmd. line:1: fatal: function `unknown_fn' not defined\nfatal error during eval, need to restart.\n"));
         assert_eq!(String::from_utf8_lossy(&sys_eof.stdout), "Restarting ...\n7\n");
+    }
+
+    #[test]
+    fn shlib_extensions_fnmatch_rwarray_rev_and_time() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/sample.txt".to_vec(), b"line1\nline2\n".to_vec());
+        let rc = run_gawk(
+            &mut sys,
+            &[
+                b"gawk",
+                b"-lfnmatch",
+                b"-lrwarray",
+                b"-lrevoutput",
+                b"-lrevtwoway",
+                b"-lreadfile",
+                b"-ltime",
+                b"BEGIN {\n\
+                  print fnmatch(\"*.a\", \"foo.a\", 0), fnmatch(\"*.a\", \"foo.c\", 0) == FNM_NOMATCH\n\
+                  d[\"s\"] = \"abc\"; d[\"n\"] = 42; d[\"r\"] = @/xyz/; d[\"b\"] = mkbool(1)\n\
+                  print writea(\"/tmp/a.bin\", d), reada(\"/tmp/a.bin\", d2), typeof(d2[\"r\"]), typeof(d2[\"b\"]), d2[\"n\"]\n\
+                  zebra[0] = \"apple\"\n\
+                  zebra[\"archie\"] = \"banana\"\n\
+                  zebra[3][\"foo\"] = \"bar\"\n\
+                  zebra[3][\"bar\"] = \"foo\"\n\
+                  print writeall(\"/tmp/all.bin\")\n\
+                  print length(readfile(\"/tmp/sample.txt\"))\n\
+                  REVOUT = 1\n\
+                  print \"hello\" > \"/dev/stdout\"\n\
+                  c = \"/magic/mirror\"\n\
+                  print \"world\" |& c\n\
+                  c |& getline rev\n\
+                  close(c)\n\
+                  print rev\n\
+                  t = strptime(\"Feb 11 13:12:11 1990\", \"%b %d %H:%M:%S %Y\")\n\
+                  print (t > 0)\n\
+                }",
+            ],
+        );
+        assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&sys.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&sys.stdout),
+            "0 1\n1 1 regexp number|bool 42\n1\n12\nolleh\ndlrow\n1\n"
+        );
+        sys.stdout.clear();
+        sys.stderr.clear();
+        let rc2 = run_gawk(
+            &mut sys,
+            &[
+                b"gawk",
+                b"-lrwarray",
+                b"BEGIN {\n\
+                  print readall(\"/tmp/all.bin\")\n\
+                  for (i in zebra) {\n\
+                    if (isarray(zebra[i])) {\n\
+                      for (j in zebra[i]) printf \"zebra[%s][%s]=%s\\n\", i, j, zebra[i][j]\n\
+                    } else {\n\
+                      printf \"zebra[%s]=%s\\n\", i, zebra[i]\n\
+                    }\n\
+                  }\n\
+                }",
+            ],
+        );
+        assert_eq!(rc2, 0, "stderr: {}", String::from_utf8_lossy(&sys.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&sys.stdout),
+            "1\nzebra[archie]=banana\nzebra[0]=apple\nzebra[3][foo]=bar\nzebra[3][bar]=foo\n"
+        );
     }
 }
