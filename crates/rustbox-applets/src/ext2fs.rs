@@ -15,7 +15,19 @@ use rustbox_sys::{FileKind, Sys};
 pub const EXT2_SUPER_MAGIC: u16 = 0xEF53;
 pub const EXT3_EXT_MAGIC: u16 = 0xF30A;
 pub const JBD2_MAGIC_NUMBER: u32 = 0xC03B_3998;
+pub const JBD2_DESCRIPTOR_BLOCK: u32 = 1;
+pub const JBD2_COMMIT_BLOCK: u32 = 2;
+pub const JBD2_SUPERBLOCK_V1: u32 = 3;
 pub const JBD2_SUPERBLOCK_V2: u32 = 4;
+pub const JBD2_REVOKE_BLOCK: u32 = 5;
+pub const JBD2_FEATURE_INCOMPAT_REVOKE: u32 = 0x0000_0001;
+pub const JBD2_FEATURE_INCOMPAT_64BIT: u32 = 0x0000_0002;
+pub const JBD2_FEATURE_INCOMPAT_CSUM_V2: u32 = 0x0000_0008;
+pub const JBD2_FEATURE_INCOMPAT_CSUM_V3: u32 = 0x0000_0010;
+pub const JBD2_FLAG_ESCAPE: u32 = 1;
+pub const JBD2_FLAG_SAME_UUID: u32 = 2;
+pub const JBD2_FLAG_DELETED: u32 = 4;
+pub const JBD2_FLAG_LAST_TAG: u32 = 8;
 
 pub const EXT4_MMP_MAGIC: u32 = 0x004D_4D50;
 pub const EXT4_MMP_SEQ_CLEAN: u32 = 0xFF4D_4D50;
@@ -93,10 +105,19 @@ pub const INCOMPAT_INLINE_DATA: u32 = 0x8000;
 
 pub const EXT2_EXT_ATTR_MAGIC: u32 = 0xEA02_0000;
 pub const EXT2_FLAGS_SIGNED_HASH: u32 = 0x0001;
+pub const EXT2_FLAGS_UNSIGNED_HASH: u32 = 0x0002;
 pub const EXT2_IMMUTABLE_FL: u32 = 0x0000_0010;
 pub const EXT4_EXTENTS_FL: u32 = 0x0008_0000;
+pub const EXT4_EA_INODE_FL: u32 = 0x0020_0000;
 pub const EXT4_INLINE_DATA_FL: u32 = 0x1000_0000;
 pub const EXT4_INDEX_FL: u32 = 0x0000_1000;
+
+pub const EXT2_HASH_LEGACY: u8 = 0;
+pub const EXT2_HASH_HALF_MD4: u8 = 1;
+pub const EXT2_HASH_TEA: u8 = 2;
+pub const EXT2_HASH_LEGACY_UNSIGNED: u8 = 3;
+pub const EXT2_HASH_HALF_MD4_UNSIGNED: u8 = 4;
+pub const EXT2_HASH_TEA_UNSIGNED: u8 = 5;
 
 pub const BG_INODE_UNINIT: u16 = 0x0001;
 pub const BG_BLOCK_UNINIT: u16 = 0x0002;
@@ -767,10 +788,61 @@ impl SuperBlock {
             crc32c_le(!0u32, &self.uuid())
         }
     }
+    pub fn raw_csum_seed(&self) -> u32 {
+        r32(&self.raw, 0x270)
+    }
+    pub fn set_csum_seed(&mut self, v: u32) {
+        w32(&mut self.raw, 0x270, v);
+    }
+    pub fn mtime_64(&self) -> u64 {
+        (self.mtime() as u64) | ((self.raw[0x275] as u64) << 32)
+    }
+    pub fn lastcheck_64(&self) -> u64 {
+        (self.lastcheck() as u64) | ((self.raw[0x277] as u64) << 32)
+    }
+    pub fn def_hash_version(&self) -> u8 {
+        self.raw[0xFC]
+    }
+    pub fn set_def_hash_version(&mut self, v: u8) {
+        self.raw[0xFC] = v;
+    }
+    pub fn hash_seed(&self) -> [u32; 4] {
+        [
+            r32(&self.raw, 0xEC),
+            r32(&self.raw, 0xF0),
+            r32(&self.raw, 0xF4),
+            r32(&self.raw, 0xF8),
+        ]
+    }
+    pub fn set_hash_seed(&mut self, seed: &[u32; 4]) {
+        for (i, &w) in seed.iter().enumerate() {
+            w32(&mut self.raw, 0xEC + i * 4, w);
+        }
+    }
+    pub fn jnl_backup_type(&self) -> u8 {
+        self.raw[0xFD]
+    }
+    pub fn set_jnl_backup_type(&mut self, v: u8) {
+        self.raw[0xFD] = v;
+    }
+    pub fn jnl_blocks(&self) -> [u32; 17] {
+        let mut out = [0u32; 17];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = r32(&self.raw, 0x10C + i * 4);
+        }
+        out
+    }
+    pub fn set_jnl_blocks(&mut self, blocks: &[u32; 17]) {
+        for (i, &v) in blocks.iter().enumerate() {
+            w32(&mut self.raw, 0x10C + i * 4, v);
+        }
+    }
     pub fn update_checksum(&mut self) {
         if self.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
             let csum = crc32c_le(!0u32, &self.raw[..0x3FC]);
             w32(&mut self.raw, 0x3FC, csum);
+        } else {
+            w32(&mut self.raw, 0x3FC, 0);
         }
     }
     pub fn group_count(&self) -> usize {
@@ -2192,7 +2264,7 @@ impl<'a> Ext2Fs<'a> {
         Ok(bm)
     }
 
-    fn write_inode_bitmap(&mut self, group: usize, bm: &[u8]) -> Result<(), i32> {
+    pub fn write_inode_bitmap(&mut self, group: usize, bm: &[u8]) -> Result<(), i32> {
         if (self.groups[group].flags & BG_INODE_UNINIT) != 0 {
             self.groups[group].flags &= !BG_INODE_UNINIT;
             self.dirty_gdt = true;
@@ -2378,7 +2450,7 @@ impl<'a> Ext2Fs<'a> {
                 for i in 0..it_len {
                     self.zero_block(it_start + i as u64)?;
                 }
-                self.groups[g].flags |= BG_INODE_ZEROED;
+                self.groups[g].flags &= !(BG_INODE_ZEROED & 0);
             }
             let mut bm = self.read_inode_bitmap(g)?;
             for i in 0..ipg {
@@ -4713,7 +4785,7 @@ impl<'a> Ext2Fs<'a> {
 
     // ---- Directories & Paths ----
 
-    fn update_dir_block_csum(&self, blk: &mut [u8], dir_ino: u32, dir_gen: u32) {
+    pub fn update_dir_block_csum(&self, blk: &mut [u8], dir_ino: u32, dir_gen: u32) {
         if !self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) || blk.len() < 12 {
             return;
         }
@@ -4723,7 +4795,1152 @@ impl<'a> Ext2Fs<'a> {
             crc = crc32c_le(crc, &dir_gen.to_le_bytes());
             crc = crc32c_le(crc, &blk[..tail]);
             w32(blk, tail + 8, crc);
+            return;
         }
+        let _ = self.update_dx_block_csum(blk, dir_ino, dir_gen);
+    }
+
+    fn dx_countlimit_offset(blk: &[u8]) -> Option<usize> {
+        if blk.len() < 40 {
+            return None;
+        }
+        // dx_root has '.' (rec_len == 12, name == ".") and '..' (rec_len == bsize - 12, name == "..")
+        if r32(blk, 0) != 0
+            && r16(blk, 4) == 12
+            && blk[6] == 1
+            && blk[8] == b'.'
+            && r16(blk, 16) as usize == blk.len() - 12
+            && blk[18] == 2
+            && &blk[20..22] == b".."
+            && r32(blk, 24) == 0
+            && blk[29] == 8
+        {
+            return Some(32);
+        }
+        // dx_node has fake dirent (inode == 0, rec_len == bsize)
+        if r32(blk, 0) == 0 && r16(blk, 4) as usize == blk.len() {
+            let limit = r16(blk, 8) as usize;
+            let count = r16(blk, 10) as usize;
+            if limit > 0 && count <= limit && 8 + limit * 8 <= blk.len() {
+                return Some(8);
+            }
+        }
+        None
+    }
+
+    fn update_dx_block_csum(&self, blk: &mut [u8], dir_ino: u32, dir_gen: u32) -> bool {
+        let Some(coff) = Self::dx_countlimit_offset(blk) else {
+            return false;
+        };
+        let limit = r16(blk, coff) as usize;
+        let count = r16(blk, coff + 2) as usize;
+        let tail_off = coff + limit * 8;
+        if count > limit || tail_off + 8 > blk.len() {
+            return false;
+        }
+        let size = coff + count * 8;
+        w32(blk, tail_off, 0);
+        let mut crc = crc32c_le(self.sb.csum_seed(), &dir_ino.to_le_bytes());
+        crc = crc32c_le(crc, &dir_gen.to_le_bytes());
+        crc = crc32c_le(crc, &blk[..size]);
+        crc = crc32c_le(crc, &blk[tail_off..tail_off + 4]);
+        crc = crc32c_le(crc, &[0u8; 4]);
+        w32(blk, tail_off + 4, crc);
+        true
+    }
+
+    pub fn dirhash(&self, name: &[u8]) -> (u32, u32) {
+        let unsigned = (self.sb.flags() & EXT2_FLAGS_UNSIGNED_HASH) != 0;
+        let mut ver = self.sb.def_hash_version();
+        if ver == 0 {
+            ver = EXT2_HASH_HALF_MD4;
+        }
+        let seed_words = self.sb.hash_seed();
+        let seed = if seed_words == [0u32; 4] {
+            [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476]
+        } else {
+            seed_words
+        };
+
+        let str2hashbuf = |msg: &[u8], num: usize, buf: &mut [u32], unsigned_flag: bool| {
+            let pad = (msg.len() as u32 & 0xFF) * 0x0101_0101;
+            let mut val = pad;
+            let mut count = 0usize;
+            for (idx, &b) in msg.iter().take(num * 4).enumerate() {
+                if (idx % 4) == 0 {
+                    val = pad;
+                }
+                let bv = if unsigned_flag {
+                    b as u32
+                } else {
+                    (b as i8 as i32) as u32
+                };
+                val = bv.wrapping_add(val << 8);
+                if (idx % 4) == 3 {
+                    buf[count] = val;
+                    count += 1;
+                }
+            }
+            if count < num {
+                buf[count] = val;
+                count += 1;
+                while count < num {
+                    buf[count] = pad;
+                    count += 1;
+                }
+            }
+        };
+
+        match ver {
+            EXT2_HASH_LEGACY | EXT2_HASH_LEGACY_UNSIGNED => {
+                let u = unsigned || ver == EXT2_HASH_LEGACY_UNSIGNED;
+                let mut h0: u32 = 0x12A3_FE2D;
+                let mut h1: u32 = 0x37AB_E8F9;
+                for &b in name {
+                    let c = if u { b as i32 } else { b as i8 as i32 };
+                    let h = h1.wrapping_add(h0 ^ ((c as u32).wrapping_mul(715_2373)));
+                    let h = if (h & 0x8000_0000) != 0 {
+                        h.wrapping_sub(0x7FFF_FFFF)
+                    } else {
+                        h
+                    };
+                    h1 = h0;
+                    h0 = h;
+                }
+                ((h0 << 1) & !1, 0)
+            }
+            EXT2_HASH_HALF_MD4 | EXT2_HASH_HALF_MD4_UNSIGNED => {
+                let u = unsigned || ver == EXT2_HASH_HALF_MD4_UNSIGNED;
+                let mut buf = seed;
+                let mut chunk_in = [0u32; 8];
+                let mut pos = 0usize;
+                let f_fn = |x: u32, y: u32, z: u32| -> u32 { z ^ (x & (y ^ z)) };
+                let g_fn = |x: u32, y: u32, z: u32| -> u32 { (x & y) | (x & z) | (y & z) };
+                let h_fn = |x: u32, y: u32, z: u32| -> u32 { x ^ y ^ z };
+                loop {
+                    let rem = &name[pos..];
+                    str2hashbuf(rem, 8, &mut chunk_in, u);
+                    let (mut a, mut b, mut c, mut d) = (buf[0], buf[1], buf[2], buf[3]);
+                    // Round 1
+                    for &(idx, sh) in &[(0, 3), (1, 7), (2, 11), (3, 19), (4, 3), (5, 7), (6, 11), (7, 19)] {
+                        let tmp = a.wrapping_add(f_fn(b, c, d)).wrapping_add(chunk_in[idx]).rotate_left(sh);
+                        a = d;
+                        d = c;
+                        c = b;
+                        b = tmp;
+                    }
+                    // Round 2
+                    for &(idx, sh) in &[(1, 3), (3, 5), (5, 9), (7, 13), (0, 3), (2, 5), (4, 9), (6, 13)] {
+                        let tmp = a
+                            .wrapping_add(g_fn(b, c, d))
+                            .wrapping_add(chunk_in[idx])
+                            .wrapping_add(0x5A82_7999)
+                            .rotate_left(sh);
+                        a = d;
+                        d = c;
+                        c = b;
+                        b = tmp;
+                    }
+                    // Round 3
+                    for &(idx, sh) in &[(3, 3), (7, 9), (2, 11), (6, 15), (1, 3), (5, 9), (0, 11), (4, 15)] {
+                        let tmp = a
+                            .wrapping_add(h_fn(b, c, d))
+                            .wrapping_add(chunk_in[idx])
+                            .wrapping_add(0x6ED9_EBA1)
+                            .rotate_left(sh);
+                        a = d;
+                        d = c;
+                        c = b;
+                        b = tmp;
+                    }
+                    buf[0] = buf[0].wrapping_add(a);
+                    buf[1] = buf[1].wrapping_add(b);
+                    buf[2] = buf[2].wrapping_add(c);
+                    buf[3] = buf[3].wrapping_add(d);
+                    if rem.len() <= 32 {
+                        break;
+                    }
+                    pos += 32;
+                }
+                (buf[1] & !1, buf[2])
+            }
+            _ => {
+                // TEA / TEA_UNSIGNED
+                let u = unsigned || ver == EXT2_HASH_TEA_UNSIGNED;
+                let mut buf = seed;
+                let mut chunk_in = [0u32; 4];
+                let mut pos = 0usize;
+                loop {
+                    let rem = &name[pos..];
+                    str2hashbuf(rem, 4, &mut chunk_in, u);
+                    let mut x = buf[0];
+                    let mut y = buf[1];
+                    let (a, b, c, d) = (chunk_in[0], chunk_in[1], chunk_in[2], chunk_in[3]);
+                    let mut sum = 0u32;
+                    let delta = 0x9E37_79B9u32;
+                    for _ in 0..16 {
+                        sum = sum.wrapping_add(delta);
+                        x = x.wrapping_add(
+                            (y << 4).wrapping_add(a) ^ y.wrapping_add(sum) ^ (y >> 5).wrapping_add(b),
+                        );
+                        y = y.wrapping_add(
+                            (x << 4).wrapping_add(c) ^ x.wrapping_add(sum) ^ (x >> 5).wrapping_add(d),
+                        );
+                    }
+                    buf[0] = buf[0].wrapping_add(x);
+                    buf[1] = buf[1].wrapping_add(y);
+                    if rem.len() <= 16 {
+                        break;
+                    }
+                    pos += 16;
+                }
+                (buf[0] & !1, buf[1])
+            }
+        }
+    }
+
+    /// Rewrite checksum tails on a directory's blocks (`add_csum`: insert/update, `strip_csum`: remove).
+    /// Returns `Ok(true)` if any block had insufficient space for a checksum tail (caller should request `e2fsck -fD`).
+    pub fn rewrite_dir_csums(&mut self, dir_ino: u32, add_csum: bool, strip_csum: bool) -> Result<bool, i32> {
+        let iv = self.read_inode(dir_ino)?;
+        if !iv.is_dir() || (iv.flags & EXT4_INLINE_DATA_FL) != 0 || iv.size == 0 {
+            return Ok(false);
+        }
+        let bsize = self.block_size();
+        if bsize < 24 {
+            return Ok(false);
+        }
+        let nblks = (iv.size as usize).div_ceil(bsize);
+        let mut blk = vec![0u8; bsize];
+        let mut needs_fsck = false;
+        let is_dx = (iv.flags & EXT4_INDEX_FL) != 0;
+
+        for lblk in 0..nblks {
+            let pblk = self.inode_bmap(&iv, lblk as u64)?;
+            if pblk == 0 {
+                continue;
+            }
+            self.read_block(pblk, &mut blk)?;
+
+            if is_dx {
+                if let Some(coff) = Self::dx_countlimit_offset(&blk) {
+                    let max_entries = (bsize - coff) / 8;
+                    let limit = r16(&blk, coff) as usize;
+                    let count = r16(&blk, coff + 2) as usize;
+                    if add_csum {
+                        if limit == max_entries {
+                            if count < max_entries {
+                                w16(&mut blk, coff, (max_entries - 1) as u16);
+                                self.update_dx_block_csum(&mut blk, dir_ino, iv.generation);
+                                self.write_block(pblk, &blk)?;
+                            } else {
+                                needs_fsck = true;
+                            }
+                        } else if limit < max_entries {
+                            self.update_dx_block_csum(&mut blk, dir_ino, iv.generation);
+                            self.write_block(pblk, &blk)?;
+                        } else {
+                            needs_fsck = true;
+                        }
+                    } else if strip_csum {
+                        let tail_off = coff + limit * 8;
+                        if limit + 1 == max_entries && tail_off + 8 <= bsize {
+                            w16(&mut blk, coff, max_entries as u16);
+                            blk[tail_off..tail_off + 8].fill(0);
+                            self.write_block(pblk, &blk)?;
+                        }
+                    }
+                    continue;
+                }
+            }
+
+            // Linear leaf directory block
+            let tail_off = bsize - 12;
+            let has_tail = r32(&blk, tail_off) == 0
+                && r16(&blk, tail_off + 4) == 12
+                && r16(&blk, tail_off + 6) == 0xDE00;
+            if add_csum {
+                if has_tail {
+                    self.update_dir_block_csum(&mut blk, dir_ino, iv.generation);
+                    self.write_block(pblk, &blk)?;
+                    continue;
+                }
+                // Walk entries to find last entry spanning to bsize
+                let mut off = 0usize;
+                let mut last_off = None;
+                let mut valid = true;
+                while off + 8 <= bsize {
+                    let rec_len = r16(&blk, off + 4) as usize;
+                    if rec_len < 8 || (rec_len & 3) != 0 || off + rec_len > bsize {
+                        valid = false;
+                        break;
+                    }
+                    last_off = Some(off);
+                    off += rec_len;
+                }
+                if !valid || off != bsize {
+                    needs_fsck = true;
+                    continue;
+                }
+                let Some(loff) = last_off else {
+                    needs_fsck = true;
+                    continue;
+                };
+                let l_ino = r32(&blk, loff);
+                let l_rec = r16(&blk, loff + 4) as usize;
+                let l_name = blk[loff + 6] as usize;
+                let min_need = if l_ino == 0 {
+                    0
+                } else {
+                    (8 + l_name + 3) & !3
+                };
+                if l_ino == 0 && l_rec == 12 {
+                    w32(&mut blk, tail_off, 0);
+                    w16(&mut blk, tail_off + 4, 12);
+                    w16(&mut blk, tail_off + 6, 0xDE00);
+                    self.update_dir_block_csum(&mut blk, dir_ino, iv.generation);
+                    self.write_block(pblk, &blk)?;
+                } else if l_ino != 0 && l_rec > min_need + 12 {
+                    w16(&mut blk, loff + 4, (l_rec - 12) as u16);
+                    w32(&mut blk, tail_off, 0);
+                    w16(&mut blk, tail_off + 4, 12);
+                    w16(&mut blk, tail_off + 6, 0xDE00);
+                    self.update_dir_block_csum(&mut blk, dir_ino, iv.generation);
+                    self.write_block(pblk, &blk)?;
+                } else if l_ino == 0 && l_rec >= 20 {
+                    w16(&mut blk, loff + 4, (l_rec - 12) as u16);
+                    w32(&mut blk, tail_off, 0);
+                    w16(&mut blk, tail_off + 4, 12);
+                    w16(&mut blk, tail_off + 6, 0xDE00);
+                    self.update_dir_block_csum(&mut blk, dir_ino, iv.generation);
+                    self.write_block(pblk, &blk)?;
+                } else {
+                    needs_fsck = true;
+                }
+            } else if strip_csum && has_tail {
+                let mut off = 0usize;
+                let mut last_off = None;
+                while off + 8 <= tail_off {
+                    let rec_len = r16(&blk, off + 4) as usize;
+                    if rec_len < 8 || (rec_len & 3) != 0 || off + rec_len > tail_off {
+                        break;
+                    }
+                    last_off = Some(off);
+                    off += rec_len;
+                }
+                if off == tail_off {
+                    if let Some(loff) = last_off {
+                        let l_rec = r16(&blk, loff + 4) as usize;
+                        w16(&mut blk, loff + 4, (l_rec + 12) as u16);
+                        blk[tail_off..bsize].fill(0);
+                        self.write_block(pblk, &blk)?;
+                    }
+                }
+            }
+        }
+        Ok(needs_fsck)
+    }
+
+    pub fn rehash_directory(&mut self, dir_ino: u32) -> Result<(), i32> {
+        let mut dir_inode = self.read_inode(dir_ino)?;
+        if !dir_inode.is_dir() || (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 || dir_inode.size == 0 {
+            return Ok(());
+        }
+        let bsize = self.block_size();
+        let has_csum = self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+        let has_ft = self.sb.has_incompat(INCOMPAT_FILETYPE);
+        let ft_dir = if has_ft { EXT2_FT_DIR } else { 0 };
+        let usable = if has_csum { bsize - 12 } else { bsize };
+
+        let mut all_entries = self.dir_list(dir_ino)?;
+        let parent_ino = all_entries
+            .iter()
+            .find(|e| e.name.as_slice() == b"..")
+            .map(|e| e.inode)
+            .unwrap_or(dir_ino);
+        all_entries.retain(|e| e.name.as_slice() != b"." && e.name.as_slice() != b"..");
+
+        // Collect existing physical blocks so we can reuse in place and free surplus
+        let old_nblks = (dir_inode.size as usize).div_ceil(bsize);
+        let mut old_pblks = Vec::with_capacity(old_nblks);
+        for lblk in 0..old_nblks {
+            if let Ok(p) = self.inode_bmap(&dir_inode, lblk as u64) {
+                if p != 0 {
+                    old_pblks.push(p);
+                }
+            }
+        }
+
+        let lpf_ino = self
+            .dir_lookup(EXT2_ROOT_INO, b"lost+found")
+            .ok()
+            .flatten()
+            .map(|e| e.inode);
+
+        // Helper to write directory blocks: reuse old_pblks in-place (preserving extent layout),
+        // append newly allocated blocks at the end, and shrink surplus unless dir is lost+found.
+        let write_new_dir_blocks = |this: &mut Self,
+                                    inode: &mut Inode,
+                                    old_pblks: &[u64],
+                                    blocks: &mut Vec<Vec<u8>>|
+         -> Result<(), i32> {
+            if Some(dir_ino) == lpf_ino && blocks.len() < old_pblks.len() {
+                while blocks.len() < old_pblks.len() {
+                    let mut eb = vec![0u8; bsize];
+                    w16(&mut eb, 4, usable as u16);
+                    if has_csum {
+                        w32(&mut eb, usable, 0);
+                        w16(&mut eb, usable + 4, 12);
+                        w16(&mut eb, usable + 6, 0xDE00);
+                        this.update_dir_block_csum(&mut eb, dir_ino, inode.generation);
+                    }
+                    blocks.push(eb);
+                }
+            }
+            let common = old_pblks.len().min(blocks.len());
+            for lblk in 0..common {
+                this.write_block(old_pblks[lblk], &blocks[lblk])?;
+            }
+            if blocks.len() > old_pblks.len() {
+                let mut goal_blk = *old_pblks.last().unwrap_or(&(this.sb.first_data_block() as u64));
+                for (lblk, data) in blocks.iter().enumerate().skip(old_pblks.len()) {
+                    let pblk = this.alloc_block_from_goal(goal_blk, false)?;
+                    this.inode_map_block(dir_ino, inode, lblk as u64, pblk)?;
+                    this.write_block(pblk, data)?;
+                    goal_blk = pblk.saturating_add(1);
+                }
+            } else if blocks.len() < old_pblks.len() {
+                let (_, tree_meta) = this.collect_inode_blocks(inode).unwrap_or_default();
+                for &mb in &tree_meta {
+                    if mb != inode.file_acl {
+                        let _ = this.free_block(mb);
+                    }
+                }
+                for &p in &old_pblks[blocks.len()..] {
+                    let _ = this.free_block(p);
+                }
+                let spb = (bsize / 512) as u64;
+                let ea_secs = if inode.file_acl != 0 { spb } else { 0 };
+                inode.block = [0u32; 15];
+                inode.blocks_512 = ea_secs;
+                if this.sb.has_incompat(INCOMPAT_EXTENTS) {
+                    inode.flags |= EXT4_EXTENTS_FL;
+                    inode.init_extent_root();
+                } else {
+                    inode.flags &= !EXT4_EXTENTS_FL;
+                }
+                for (lblk, &pblk) in old_pblks[..common].iter().enumerate() {
+                    this.inode_map_block(dir_ino, inode, lblk as u64, pblk)?;
+                }
+            }
+            inode.size = (blocks.len() * bsize) as u64;
+            this.write_inode(dir_ino, inode)?;
+            Ok(())
+        };
+
+        // Check if '.', '..', plus all entries fit cleanly in 1 block
+        let total_entry_bytes: usize = all_entries.iter().map(|e| (8 + e.name.len() + 3) & !3).sum();
+        if 24 + total_entry_bytes <= usable || !self.sb.has_compat(COMPAT_DIR_INDEX) {
+            let mut out_blocks = Vec::new();
+            let mut blk = self.init_dir_block_data(dir_ino, parent_ino, dir_inode.generation);
+            let mut idx = 0usize;
+            while idx < all_entries.len() {
+                let e = &all_entries[idx];
+                let ft = if has_ft { e.file_type } else { 0 };
+                if Self::insert_dirent_in_slice(&mut blk, usable, e.inode, ft, &e.name) {
+                    idx += 1;
+                } else {
+                    break;
+                }
+            }
+            self.update_dir_block_csum(&mut blk, dir_ino, dir_inode.generation);
+            out_blocks.push(blk);
+            while idx < all_entries.len() {
+                let mut nb = vec![0u8; bsize];
+                let e0 = &all_entries[idx];
+                w32(&mut nb, 0, e0.inode);
+                w16(&mut nb, 4, usable as u16);
+                nb[6] = e0.name.len() as u8;
+                nb[7] = if has_ft { e0.file_type } else { 0 };
+                nb[8..8 + e0.name.len()].copy_from_slice(&e0.name);
+                idx += 1;
+                while idx < all_entries.len() {
+                    let e = &all_entries[idx];
+                    let ft = if has_ft { e.file_type } else { 0 };
+                    if Self::insert_dirent_in_slice(&mut nb, usable, e.inode, ft, &e.name) {
+                        idx += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if has_csum {
+                    w32(&mut nb, usable, 0);
+                    w16(&mut nb, usable + 4, 12);
+                    w16(&mut nb, usable + 6, 0xDE00);
+                }
+                self.update_dir_block_csum(&mut nb, dir_ino, dir_inode.generation);
+                out_blocks.push(nb);
+            }
+            dir_inode.flags &= !EXT4_INDEX_FL;
+            return write_new_dir_blocks(self, &mut dir_inode, &old_pblks, &mut out_blocks);
+        }
+
+        // HTree build (Pass 3A style)
+        let mut hashed: Vec<(u32, u32, DirEntry)> = all_entries
+            .into_iter()
+            .map(|e| {
+                let (h, mh) = self.dirhash(&e.name);
+                (h, mh, e)
+            })
+            .collect();
+        hashed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.name.cmp(&b.2.name)));
+
+        let slack_limit = ((usable * 4) / 5).max(32);
+        let mut leaves: Vec<(u32, Vec<u8>)> = Vec::new();
+        let mut cur_idx = 0usize;
+        while cur_idx < hashed.len() {
+            let mut blk = vec![0u8; bsize];
+            let min_hash = hashed[cur_idx].0;
+            let (h0, _, ref e0) = hashed[cur_idx];
+            let _ = h0;
+            w32(&mut blk, 0, e0.inode);
+            w16(&mut blk, 4, usable as u16);
+            blk[6] = e0.name.len() as u8;
+            blk[7] = if has_ft { e0.file_type } else { 0 };
+            blk[8..8 + e0.name.len()].copy_from_slice(&e0.name);
+            let mut used = (8 + e0.name.len() + 3) & !3;
+            cur_idx += 1;
+            while cur_idx < hashed.len() {
+                let need = (8 + hashed[cur_idx].2.name.len() + 3) & !3;
+                if used + need > slack_limit && used > 0 {
+                    break;
+                }
+                let ft = if has_ft { hashed[cur_idx].2.file_type } else { 0 };
+                if Self::insert_dirent_in_slice(&mut blk, usable, hashed[cur_idx].2.inode, ft, &hashed[cur_idx].2.name) {
+                    used += need;
+                    cur_idx += 1;
+                } else {
+                    break;
+                }
+            }
+            if has_csum {
+                w32(&mut blk, usable, 0);
+                w16(&mut blk, usable + 4, 12);
+                w16(&mut blk, usable + 6, 0xDE00);
+                self.update_dir_block_csum(&mut blk, dir_ino, dir_inode.generation);
+            }
+            leaves.push((min_hash, blk));
+        }
+
+        // Fix duplicate hashes across leaf boundaries by setting LSB = 1 if needed
+        for k in 1..leaves.len() {
+            if leaves[k].0 == leaves[k - 1].0 {
+                leaves[k].0 |= 1;
+            }
+        }
+
+        let tail_reserve = if has_csum { 8 } else { 0 };
+        let root_limit = (bsize - 32 - tail_reserve) / 8;
+        let node_limit = (bsize - 8 - tail_reserve) / 8;
+        let hash_ver = {
+            let v = self.sb.def_hash_version();
+            if v == 0 { EXT2_HASH_HALF_MD4 } else { v }
+        };
+
+        let mut out_blocks = Vec::new();
+        let mut root = vec![0u8; bsize];
+        // '.' entry
+        w32(&mut root, 0, dir_ino);
+        w16(&mut root, 4, 12);
+        root[6] = 1;
+        root[7] = ft_dir;
+        root[8] = b'.';
+        // '..' entry spanning rest of block
+        w32(&mut root, 12, parent_ino);
+        w16(&mut root, 16, (bsize - 12) as u16);
+        root[18] = 2;
+        root[19] = ft_dir;
+        root[20..22].copy_from_slice(b"..");
+        // dx_root_info at offset 24
+        root[28] = hash_ver;
+        root[29] = 8;
+
+        if leaves.len() <= root_limit {
+            root[30] = 0; // indirect_levels = 0
+            w16(&mut root, 32, root_limit as u16);
+            w16(&mut root, 34, leaves.len() as u16);
+            for (k, (h, _)) in leaves.iter().enumerate() {
+                let off = 32 + k * 8;
+                if k == 0 {
+                    // dx_root entry 0 stores countlimit at [32..36] and block at [36..40]
+                    w32(&mut root, 36, 1);
+                } else {
+                    w32(&mut root, off, *h);
+                    w32(&mut root, off + 4, (k + 1) as u32);
+                }
+            }
+            if has_csum {
+                self.update_dx_block_csum(&mut root, dir_ino, dir_inode.generation);
+            }
+            out_blocks.push(root);
+            for (_, lblk_buf) in leaves {
+                out_blocks.push(lblk_buf);
+            }
+        } else {
+            // indirect_levels = 1: leaves at lblk 1..=leaves.len(), dx_node blocks right after
+            let mut node_blocks = Vec::new();
+            let mut root_entries: Vec<(u32, u32)> = Vec::new();
+            let mut l_idx = 0usize;
+            while l_idx < leaves.len() {
+                let take = (leaves.len() - l_idx).min(node_limit);
+                let node_lblk = (1 + leaves.len() + node_blocks.len()) as u32;
+                let mut node = vec![0u8; bsize];
+                w32(&mut node, 0, 0);
+                w16(&mut node, 4, bsize as u16);
+                w16(&mut node, 8, node_limit as u16);
+                w16(&mut node, 10, take as u16);
+                root_entries.push((leaves[l_idx].0, node_lblk));
+                for j in 0..take {
+                    let (lh, _) = &leaves[l_idx + j];
+                    if j == 0 {
+                        w32(&mut node, 12, (l_idx + j + 1) as u32);
+                    } else {
+                        w32(&mut node, 8 + j * 8, *lh);
+                        w32(&mut node, 12 + j * 8, (l_idx + j + 1) as u32);
+                    }
+                }
+                if has_csum {
+                    self.update_dx_block_csum(&mut node, dir_ino, dir_inode.generation);
+                }
+                node_blocks.push(node);
+                l_idx += take;
+            }
+            root[30] = 1;
+            w16(&mut root, 32, root_limit as u16);
+            w16(&mut root, 34, root_entries.len().min(root_limit) as u16);
+            for (k, (nh, nblk)) in root_entries.iter().take(root_limit).enumerate() {
+                if k == 0 {
+                    w32(&mut root, 36, *nblk);
+                } else {
+                    w32(&mut root, 32 + k * 8, *nh);
+                    w32(&mut root, 36 + k * 8, *nblk);
+                }
+            }
+            if has_csum {
+                self.update_dx_block_csum(&mut root, dir_ino, dir_inode.generation);
+            }
+            out_blocks.push(root);
+            for (_, lblk_buf) in leaves {
+                out_blocks.push(lblk_buf);
+            }
+            out_blocks.extend(node_blocks);
+        }
+
+        dir_inode.flags |= EXT4_INDEX_FL;
+        write_new_dir_blocks(self, &mut dir_inode, &old_pblks, &mut out_blocks)
+    }
+
+    pub fn dir_blocks_csum_ok(&mut self, dir_ino: u32) -> bool {
+        if !self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+            return true;
+        }
+        let Ok(iv) = self.read_inode(dir_ino) else {
+            return false;
+        };
+        if !iv.is_dir() || (iv.flags & EXT4_INLINE_DATA_FL) != 0 || iv.size == 0 {
+            return true;
+        }
+        let bsize = self.block_size();
+        let nblks = (iv.size as usize).div_ceil(bsize);
+        let mut blk = vec![0u8; bsize];
+        let seed = self.sb.csum_seed();
+        let is_dx = (iv.flags & EXT4_INDEX_FL) != 0;
+        for lblk in 0..nblks {
+            let Ok(pblk) = self.inode_bmap(&iv, lblk as u64) else {
+                return false;
+            };
+            if pblk == 0 || self.read_block(pblk, &mut blk).is_err() {
+                return false;
+            }
+            if is_dx {
+                if let Some(coff) = Self::dx_countlimit_offset(&blk) {
+                    let limit = r16(&blk, coff) as usize;
+                    let count = r16(&blk, coff + 2) as usize;
+                    let tail_off = coff + limit * 8;
+                    if count > limit || tail_off + 8 > bsize {
+                        return false;
+                    }
+                    let size = coff + count * 8;
+                    let mut crc = crc32c_le(seed, &dir_ino.to_le_bytes());
+                    crc = crc32c_le(crc, &iv.generation.to_le_bytes());
+                    crc = crc32c_le(crc, &blk[..size]);
+                    crc = crc32c_le(crc, &blk[tail_off..tail_off + 4]);
+                    crc = crc32c_le(crc, &[0u8; 4]);
+                    if r32(&blk, tail_off + 4) != crc {
+                        return false;
+                    }
+                    continue;
+                }
+            }
+            if bsize < 12 {
+                return false;
+            }
+            let tail = bsize - 12;
+            if r32(&blk, tail) != 0 || r16(&blk, tail + 4) != 12 || r16(&blk, tail + 6) != 0xDE00 {
+                return false;
+            }
+            let mut crc = crc32c_le(seed, &dir_ino.to_le_bytes());
+            crc = crc32c_le(crc, &iv.generation.to_le_bytes());
+            crc = crc32c_le(crc, &blk[..tail]);
+            if r32(&blk, tail + 8) != crc {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn reload_super_and_gdt(&mut self) -> Result<(), i32> {
+        let mut raw_sb = [0u8; 1024];
+        pread_exact(self.sys, self.fd, &mut raw_sb, self.dev_offset + 1024)?;
+        self.sb.raw.copy_from_slice(&raw_sb);
+        let ng = self.sb.group_count();
+        let bsize = self.sb.block_size();
+        let desc_sz = self.sb.desc_size();
+        let mut groups = vec![GroupDesc::default(); ng];
+        let gdt_blks = self.sb.gdt_blocks();
+        let mut gdt_buf = vec![0u8; gdt_blks * bsize];
+        let fdb = self.sb.first_data_block() as u64;
+        for i in 0..gdt_blks {
+            let pblk = self.sb.descriptor_block_loc(fdb, i);
+            let off = i * bsize;
+            self.read_block(pblk, &mut gdt_buf[off..off + bsize])?;
+        }
+        for (g, gd) in groups.iter_mut().enumerate() {
+            let off = g * desc_sz;
+            if off + 32 <= gdt_buf.len() {
+                *gd = GroupDesc::decode(&gdt_buf[off..off + desc_sz], desc_sz >= 64);
+            }
+        }
+        self.groups = groups;
+        self.dirty_sb = false;
+        self.dirty_gdt = false;
+        Ok(())
+    }
+
+    pub fn journal_bmap(&mut self, j_inode: &Inode, j_lblk: u64) -> Result<u64, i32> {
+        self.inode_bmap(j_inode, j_lblk)
+    }
+
+    pub fn write_journal_transaction(&mut self, writes: &[(u64, Vec<u8>)], revokes: &[u64]) -> Result<(), i32> {
+        if !self.rw {
+            return Err(30);
+        }
+        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || self.sb.journal_inum() == 0 {
+            return Err(22);
+        }
+        let j_ino = self.sb.journal_inum();
+        let j_inode = self.read_inode(j_ino)?;
+        let j_sb_pblk = self.journal_bmap(&j_inode, 0)?;
+        if j_sb_pblk == 0 {
+            return Err(5);
+        }
+        let bsize = self.block_size();
+        let mut jsb = vec![0u8; bsize];
+        self.read_block(j_sb_pblk, &mut jsb)?;
+        if r32be(&jsb, 0) != JBD2_MAGIC_NUMBER {
+            return Err(5);
+        }
+        let j_bsize = r32be(&jsb, 12) as usize;
+        let s_maxlen = r32be(&jsb, 16) as u64;
+        let s_first = r32be(&jsb, 20) as u64;
+        let mut seq = r32be(&jsb, 24);
+        let s_start = r32be(&jsb, 28) as u64;
+        let incompat = r32be(&jsb, 40);
+        if j_bsize != bsize || s_maxlen <= s_first {
+            return Err(22);
+        }
+        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let mut j_uuid = [0u8; 16];
+        j_uuid.copy_from_slice(&jsb[48..64]);
+        let j_seed = crc32c_le(!0u32, &j_uuid);
+
+        let wrap = |b: u64| -> u64 {
+            if b >= s_maxlen {
+                s_first + (b - s_maxlen)
+            } else {
+                b
+            }
+        };
+
+        // Find end of any previously open journal transactions starting at s_start
+        let mut cur = if s_start == 0 { s_first } else { s_start };
+        if s_start != 0 {
+            let mut probe = vec![0u8; bsize];
+            let mut steps = 0u64;
+            let max_steps = s_maxlen - s_first;
+            while steps < max_steps {
+                let pblk = self.journal_bmap(&j_inode, cur)?;
+                if pblk == 0 {
+                    break;
+                }
+                self.read_block(pblk, &mut probe)?;
+                if r32be(&probe, 0) != JBD2_MAGIC_NUMBER || r32be(&probe, 8) != seq {
+                    break;
+                }
+                let btype = r32be(&probe, 4);
+                cur = wrap(cur + 1);
+                steps += 1;
+                if btype == JBD2_DESCRIPTOR_BLOCK {
+                    let mut off = 12usize;
+                    let tsz = if is_v3 {
+                        16
+                    } else if is_64bit {
+                        12
+                    } else {
+                        8
+                    };
+                    let limit = if is_v2 || is_v3 { bsize - 4 } else { bsize };
+                    while off + tsz <= limit {
+                        let tflags = if is_v3 {
+                            r32be(&probe, off + 4)
+                        } else {
+                            let v = u16::from_be_bytes([probe[off + 6], probe[off + 7]]);
+                            v as u32
+                        };
+                        cur = wrap(cur + 1);
+                        steps += 1;
+                        off += tsz;
+                        if (tflags & JBD2_FLAG_SAME_UUID) == 0 {
+                            off += 16;
+                        }
+                        if (tflags & JBD2_FLAG_LAST_TAG) != 0 {
+                            break;
+                        }
+                    }
+                } else if btype == JBD2_COMMIT_BLOCK {
+                    seq = seq.wrapping_add(1);
+                }
+            }
+        }
+        let start_pos = if s_start == 0 { s_first } else { s_start };
+
+        // Write descriptor + data blocks if any
+        if !writes.is_empty() {
+            let desc_jblk = cur;
+            cur = wrap(cur + 1);
+            let mut desc = vec![0u8; bsize];
+            w32be(&mut desc, 0, JBD2_MAGIC_NUMBER);
+            w32be(&mut desc, 4, JBD2_DESCRIPTOR_BLOCK);
+            w32be(&mut desc, 8, seq);
+            let mut off = 12usize;
+            for (idx, (fs_blk, raw_data)) in writes.iter().enumerate() {
+                let mut dblk = vec![0u8; bsize];
+                let n = raw_data.len().min(bsize);
+                dblk[..n].copy_from_slice(&raw_data[..n]);
+                let mut flags = if idx == 0 { 0 } else { JBD2_FLAG_SAME_UUID };
+                if idx + 1 == writes.len() {
+                    flags |= JBD2_FLAG_LAST_TAG;
+                }
+                if r32be(&dblk, 0) == JBD2_MAGIC_NUMBER {
+                    flags |= JBD2_FLAG_ESCAPE;
+                    w32be(&mut dblk, 0, 0);
+                }
+                let data_jblk = cur;
+                cur = wrap(cur + 1);
+                let data_pblk = self.journal_bmap(&j_inode, data_jblk)?;
+                if data_pblk == 0 {
+                    return Err(28);
+                }
+                self.write_block(data_pblk, &dblk)?;
+
+                let data_csum = if is_v2 || is_v3 {
+                    let mut c = crc32c_le(j_seed, &seq.to_be_bytes());
+                    c = crc32c_le(c, &dblk);
+                    c
+                } else {
+                    0
+                };
+                if is_v3 {
+                    w32be(&mut desc, off, *fs_blk as u32);
+                    w32be(&mut desc, off + 4, flags);
+                    w32be(&mut desc, off + 8, (*fs_blk >> 32) as u32);
+                    w32be(&mut desc, off + 12, data_csum);
+                    off += 16;
+                } else {
+                    w32be(&mut desc, off, *fs_blk as u32);
+                    desc[off + 4..off + 6].copy_from_slice(&(data_csum as u16).to_be_bytes());
+                    desc[off + 6..off + 8].copy_from_slice(&(flags as u16).to_be_bytes());
+                    off += 8;
+                    if is_64bit {
+                        w32be(&mut desc, off, (*fs_blk >> 32) as u32);
+                        off += 4;
+                    }
+                }
+                if (flags & JBD2_FLAG_SAME_UUID) == 0 {
+                    desc[off..off + 16].copy_from_slice(&j_uuid);
+                    off += 16;
+                }
+            }
+            if is_v2 || is_v3 {
+                w32be(&mut desc, bsize - 4, 0);
+                let csum = crc32c_le(j_seed, &desc);
+                w32be(&mut desc, bsize - 4, csum);
+            }
+            let desc_pblk = self.journal_bmap(&j_inode, desc_jblk)?;
+            self.write_block(desc_pblk, &desc)?;
+        }
+
+        // Write revoke block if any
+        if !revokes.is_empty() {
+            let rev_jblk = cur;
+            cur = wrap(cur + 1);
+            let mut rblk = vec![0u8; bsize];
+            w32be(&mut rblk, 0, JBD2_MAGIC_NUMBER);
+            w32be(&mut rblk, 4, JBD2_REVOKE_BLOCK);
+            w32be(&mut rblk, 8, seq);
+            let mut roff = 16usize;
+            for &b in revokes {
+                if is_64bit {
+                    if roff + 8 > bsize - 4 {
+                        break;
+                    }
+                    rblk[roff..roff + 8].copy_from_slice(&b.to_be_bytes());
+                    roff += 8;
+                } else {
+                    if roff + 4 > bsize - 4 {
+                        break;
+                    }
+                    w32be(&mut rblk, roff, b as u32);
+                    roff += 4;
+                }
+            }
+            w32be(&mut rblk, 12, roff as u32);
+            if is_v2 || is_v3 {
+                w32be(&mut rblk, bsize - 4, 0);
+                let csum = crc32c_le(j_seed, &rblk);
+                w32be(&mut rblk, bsize - 4, csum);
+            }
+            let rev_pblk = self.journal_bmap(&j_inode, rev_jblk)?;
+            self.write_block(rev_pblk, &rblk)?;
+        }
+
+        // Write commit block
+        let commit_jblk = cur;
+        let mut cblk = vec![0u8; bsize];
+        w32be(&mut cblk, 0, JBD2_MAGIC_NUMBER);
+        w32be(&mut cblk, 4, JBD2_COMMIT_BLOCK);
+        w32be(&mut cblk, 8, seq);
+        let commit_pblk = self.journal_bmap(&j_inode, commit_jblk)?;
+        self.write_block(commit_pblk, &cblk)?;
+
+        // Update journal superblock s_start & set INCOMPAT_RECOVER
+        w32be(&mut jsb, 28, start_pos as u32);
+        if (incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0 {
+            w32be(&mut jsb, 0xFC, 0);
+            let csum = crc32c_le(!0u32, &jsb[..1024]);
+            w32be(&mut jsb, 0xFC, csum);
+        }
+        self.write_block(j_sb_pblk, &jsb)?;
+        let inc = self.sb.feature_incompat() | INCOMPAT_RECOVER;
+        self.sb.set_feature_incompat(inc);
+        self.dirty_sb = true;
+        self.flush()?;
+        Ok(())
+    }
+
+    /// Replay a dirty internal JBD2 journal onto disk blocks and clear `INCOMPAT_RECOVER`.
+    /// Returns `Ok(true)` if the filesystem had a journal to check/replay.
+    pub fn recover_journal(&mut self) -> Result<bool, i32> {
+        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || !self.sb.has_incompat(INCOMPAT_RECOVER) {
+            return Ok(false);
+        }
+        let j_ino = self.sb.journal_inum();
+        if j_ino == 0 {
+            return Ok(false);
+        }
+        let j_inode = self.read_inode(j_ino)?;
+        let j_sb_pblk = self.journal_bmap(&j_inode, 0)?;
+        if j_sb_pblk == 0 {
+            return Err(5);
+        }
+        let bsize = self.block_size();
+        let mut jsb = vec![0u8; bsize];
+        self.read_block(j_sb_pblk, &mut jsb)?;
+        if r32be(&jsb, 0) != JBD2_MAGIC_NUMBER {
+            return Err(5);
+        }
+        let h_btype = r32be(&jsb, 4);
+        if h_btype != JBD2_SUPERBLOCK_V1 && h_btype != JBD2_SUPERBLOCK_V2 {
+            return Err(22);
+        }
+        let j_bsize = r32be(&jsb, 12) as usize;
+        let s_maxlen = r32be(&jsb, 16) as u64;
+        let s_first = r32be(&jsb, 20) as u64;
+        let s_sequence = r32be(&jsb, 24);
+        let s_start = r32be(&jsb, 28) as u64;
+        let incompat = if h_btype == JBD2_SUPERBLOCK_V2 { r32be(&jsb, 40) } else { 0 };
+        if j_bsize != bsize || s_maxlen <= s_first {
+            return Err(22);
+        }
+        if s_start == 0 {
+            let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
+            self.sb.set_feature_incompat(inc);
+            self.dirty_sb = true;
+            self.flush()?;
+            return Ok(true);
+        }
+
+        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let wrap = |b: u64| -> u64 {
+            if b >= s_maxlen {
+                s_first + (b - s_maxlen)
+            } else {
+                b
+            }
+        };
+
+        // PASS_SCAN
+        let mut next_commit_id = s_sequence;
+        let mut cur = s_start;
+        let mut committed_txns: Vec<(u32, Vec<(u64, u64, bool)>)> = Vec::new();
+        let mut revoke_map: Vec<(u64, u32)> = Vec::new();
+        let mut cur_writes: Vec<(u64, u64, bool)> = Vec::new();
+        let mut cur_revokes: Vec<u64> = Vec::new();
+        let mut blk = vec![0u8; bsize];
+        let mut steps = 0u64;
+        let max_steps = s_maxlen - s_first;
+
+        while steps < max_steps {
+            let pblk = self.journal_bmap(&j_inode, cur)?;
+            if pblk == 0 {
+                break;
+            }
+            self.read_block(pblk, &mut blk)?;
+            if r32be(&blk, 0) != JBD2_MAGIC_NUMBER || r32be(&blk, 8) != next_commit_id {
+                break;
+            }
+            let btype = r32be(&blk, 4);
+            cur = wrap(cur + 1);
+            steps += 1;
+            match btype {
+                JBD2_DESCRIPTOR_BLOCK => {
+                    let mut off = 12usize;
+                    let limit = if is_v2 || is_v3 { bsize - 4 } else { bsize };
+                    let tsz = if is_v3 { 16 } else if is_64bit { 12 } else { 8 };
+                    while off + tsz <= limit {
+                        let (fs_blk, flags) = if is_v3 {
+                            let lo = r32be(&blk, off) as u64;
+                            let f = r32be(&blk, off + 4);
+                            let hi = r32be(&blk, off + 8) as u64;
+                            off += 16;
+                            (lo | (hi << 32), f)
+                        } else {
+                            let lo = r32be(&blk, off) as u64;
+                            let f = u16::from_be_bytes([blk[off + 6], blk[off + 7]]) as u32;
+                            off += 8;
+                            let hi = if is_64bit {
+                                let h = r32be(&blk, off) as u64;
+                                off += 4;
+                                h
+                            } else {
+                                0
+                            };
+                            (lo | (hi << 32), f)
+                        };
+                        if (flags & JBD2_FLAG_SAME_UUID) == 0 {
+                            off += 16;
+                        }
+                        let data_jblk = cur;
+                        cur = wrap(cur + 1);
+                        steps += 1;
+                        if (flags & JBD2_FLAG_DELETED) == 0 {
+                            cur_writes.push((fs_blk, data_jblk, (flags & JBD2_FLAG_ESCAPE) != 0));
+                        }
+                        if (flags & JBD2_FLAG_LAST_TAG) != 0 {
+                            break;
+                        }
+                    }
+                }
+                JBD2_REVOKE_BLOCK => {
+                    let rcount = (r32be(&blk, 12) as usize).min(bsize);
+                    let mut roff = 16usize;
+                    let esz = if is_64bit { 8 } else { 4 };
+                    while roff + esz <= rcount {
+                        let b = if is_64bit {
+                            u64::from_be_bytes([
+                                blk[roff],
+                                blk[roff + 1],
+                                blk[roff + 2],
+                                blk[roff + 3],
+                                blk[roff + 4],
+                                blk[roff + 5],
+                                blk[roff + 6],
+                                blk[roff + 7],
+                            ])
+                        } else {
+                            r32be(&blk, roff) as u64
+                        };
+                        cur_revokes.push(b);
+                        roff += esz;
+                    }
+                }
+                JBD2_COMMIT_BLOCK => {
+                    let txn_id = next_commit_id;
+                    committed_txns.push((txn_id, core::mem::take(&mut cur_writes)));
+                    for rb in cur_revokes.drain(..) {
+                        if let Some(slot) = revoke_map.iter_mut().find(|(b, _)| *b == rb) {
+                            slot.1 = txn_id;
+                        } else {
+                            revoke_map.push((rb, txn_id));
+                        }
+                    }
+                    next_commit_id = next_commit_id.wrapping_add(1);
+                }
+                _ => break,
+            }
+        }
+
+        // PASS_REPLAY (in transaction order)
+        for (txn_id, writes) in &committed_txns {
+            for &(fs_blk, data_jblk, escaped) in writes {
+                if let Some(&(_, rev_tid)) = revoke_map.iter().find(|(b, _)| *b == fs_blk) {
+                    if (rev_tid.wrapping_sub(*txn_id) as i32) >= 0 {
+                        continue;
+                    }
+                }
+                let src_pblk = self.journal_bmap(&j_inode, data_jblk)?;
+                if src_pblk == 0 {
+                    continue;
+                }
+                self.read_block(src_pblk, &mut blk)?;
+                if escaped {
+                    w32be(&mut blk, 0, JBD2_MAGIC_NUMBER);
+                }
+                self.write_block(fs_blk, &blk)?;
+            }
+        }
+
+        // Mark journal clean on disk
+        w32be(&mut jsb, 24, next_commit_id);
+        w32be(&mut jsb, 28, 0);
+        if (incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0 {
+            w32be(&mut jsb, 0xFC, 0);
+            let csum = crc32c_le(!0u32, &jsb[..1024]);
+            w32be(&mut jsb, 0xFC, csum);
+        }
+        self.write_block(j_sb_pblk, &jsb)?;
+
+        // Reload potentially replayed superblock and GDT, clear INCOMPAT_RECOVER, and flush
+        self.reload_super_and_gdt()?;
+        let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
+        self.sb.set_feature_incompat(inc);
+        self.dirty_sb = true;
+        self.flush()?;
+        Ok(true)
     }
 
     fn parse_dirent_slice(slice: &[u8], limit: usize, has_ft: bool, out: &mut Vec<DirEntry>) {
@@ -5852,11 +7069,12 @@ pub fn apply_feature_list(
             if tok.is_empty() {
                 continue;
             }
-            let (clear, name) = if let Some(rest) = tok.strip_prefix(b"^") {
+            let (clear, raw_name) = if let Some(rest) = tok.strip_prefix(b"^") {
                 (true, rest)
             } else {
                 (false, tok)
             };
+            let lower_name = raw_name.to_ascii_lowercase();
             let set_or_clr = |word: &mut u32, bit: u32| {
                 if clear {
                     *word &= !bit;
@@ -5864,7 +7082,7 @@ pub fn apply_feature_list(
                     *word |= bit;
                 }
             };
-            match name {
+            match lower_name.as_slice() {
                 b"dir_prealloc" => set_or_clr(compat, COMPAT_DIR_PREALLOC),
                 b"has_journal" => set_or_clr(compat, COMPAT_HAS_JOURNAL),
                 b"ext_attr" => set_or_clr(compat, COMPAT_EXT_ATTR),
@@ -5876,7 +7094,7 @@ pub fn apply_feature_list(
                 b"64bit" => set_or_clr(incompat, INCOMPAT_64BIT),
                 b"mmp" => set_or_clr(incompat, INCOMPAT_MMP),
                 b"flex_bg" => set_or_clr(incompat, INCOMPAT_FLEX_BG),
-                b"csum_seed" => set_or_clr(incompat, INCOMPAT_CSUM_SEED),
+                b"metadata_csum_seed" | b"csum_seed" => set_or_clr(incompat, INCOMPAT_CSUM_SEED),
                 b"sparse_super" => set_or_clr(ro_compat, RO_COMPAT_SPARSE_SUPER),
                 b"large_file" => set_or_clr(ro_compat, RO_COMPAT_LARGE_FILE),
                 b"huge_file" => set_or_clr(ro_compat, RO_COMPAT_HUGE_FILE),
@@ -5889,7 +7107,7 @@ pub fn apply_feature_list(
                     *incompat = 0;
                     *ro_compat = 0;
                 }
-                _ => return Err(name.to_vec()),
+                _ => return Err(raw_name.to_vec()),
             }
         }
     }
@@ -6296,7 +7514,11 @@ pub fn create_internal_journal(fs: &mut Ext2Fs<'_>, jblks: u32) -> Result<(), i3
     if fs.sb.has_incompat(INCOMPAT_EXTENTS) {
         j_inode.init_extent_root();
     }
-    let goal_g = midpoint_journal_group(fs);
+    let goal_g = if fs.sb.has_incompat(INCOMPAT_EXTENTS) {
+        midpoint_journal_group(fs)
+    } else {
+        0
+    };
     let mut first_pblk = 0u64;
     let mut max_pblk = 0u64;
     for lblk in 0..jblks {
@@ -6329,6 +7551,12 @@ pub fn create_internal_journal(fs: &mut Ext2Fs<'_>, jblks: u32) -> Result<(), i3
     fs.sb.set_feature_compat(fs.sb.feature_compat() | COMPAT_HAS_JOURNAL);
     fs.sb.set_journal_inum(EXT2_JOURNAL_INO);
     fs.sb.raw[0xD0..0xE0].fill(0);
+    fs.sb.set_jnl_backup_type(1);
+    let mut jb = [0u32; 17];
+    jb[..15].copy_from_slice(&j_inode.block);
+    jb[15] = (j_inode.size >> 32) as u32;
+    jb[16] = j_inode.size as u32;
+    fs.sb.set_jnl_blocks(&jb);
     fs.dirty_sb = true;
     Ok(())
 }
@@ -6342,6 +7570,7 @@ pub struct FsckOpts {
     pub no: bool,
     pub force: bool,
     pub verbose: bool,
+    pub optimize_dirs: bool,
     pub pre_fixed: bool,
     pub superblock: Option<u64>,
     pub blocksize: Option<usize>,
@@ -6371,6 +7600,8 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
                         Some(&m[..m.len() - 6])
                     } else if m.ends_with(b". Fix") {
                         Some(&m[..m.len() - 5])
+                    } else if m.ends_with(b"\nFix") {
+                        Some(&m[..m.len() - 4])
                     } else {
                         None
                     };
@@ -6382,6 +7613,14 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
                                 fixed = true;
                             } else {
                                 log.extend_from_slice(b".  Fix? no\n\n");
+                                uncorrected = true;
+                            }
+                        } else if m.ends_with(b"\nFix") {
+                            if $do_fix && fix {
+                                log.extend_from_slice(b"\nFix? yes\n\n");
+                                fixed = true;
+                            } else {
+                                log.extend_from_slice(b"\nFix? no\n\n");
                                 uncorrected = true;
                             }
                         } else if $do_fix && fix {
@@ -6565,21 +7804,30 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
         0
     };
 
-    // Mark reserved inodes 1..first_ino
+    // Mark reserved inodes 1..first_ino unconditionally in seen_inodes
     for ino in 1..first_ino {
         if let Some((g, off)) = fs.group_of_inode(ino) {
-            if ino == EXT2_ROOT_INO
-                || (ino == EXT2_JOURNAL_INO && fs.sb.has_compat(COMPAT_HAS_JOURNAL))
-                || (ino == EXT2_RESIZE_INO && fs.sb.has_compat(COMPAT_RESIZE_INODE))
-                || (ino == usr_q_ino && usr_q_ino != 0)
-                || (ino == grp_q_ino && grp_q_ino != 0)
-            {
-                set_bit(&mut seen_inodes[g], off);
-            } else {
-                let disk_used = fs.test_inode_used(ino).unwrap_or(false);
-                if disk_used {
-                    set_bit(&mut seen_inodes[g], off);
+            set_bit(&mut seen_inodes[g], off);
+        }
+    }
+
+    // Pre-Pass 1: Journal inode block backup (matching e2fsck/journal.c PR_0_BACKUP_JNL)
+    if fix && fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 {
+        let j_ino = fs.sb.journal_inum();
+        if let Ok(j_inode) = fs.read_inode(j_ino) {
+            let mut j_blocks_cur = [0u32; 17];
+            j_blocks_cur[..15].copy_from_slice(&j_inode.block);
+            j_blocks_cur[15] = (j_inode.size >> 32) as u32;
+            j_blocks_cur[16] = j_inode.size as u32;
+            let need_backup = fs.sb.jnl_backup_type() == 0
+                || (fs.sb.jnl_backup_type() == 1 && fs.sb.jnl_blocks()[..15] != j_blocks_cur[..15]);
+            if need_backup {
+                if !opts.preen {
+                    log.extend_from_slice(b"Backing up journal inode block information.\n\n");
                 }
+                fs.sb.set_jnl_backup_type(1);
+                fs.sb.set_jnl_blocks(&j_blocks_cur);
+                fs.dirty_sb = true;
             }
         }
     }
@@ -7138,6 +8386,119 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
         }
     }
 
+    // Pass 3A: Optimizing directories (matching e2fsck -D / pass1.c:3717 / rehash.c)
+    let mut rehash_dirs: Vec<u32> = Vec::new();
+    if opts.optimize_dirs {
+        rehash_dirs = dir_list_inos.clone();
+    } else if fix && fs.sb.has_compat(COMPAT_DIR_INDEX) {
+        let lpf_ino = fs
+            .dir_lookup(EXT2_ROOT_INO, b"lost+found")
+            .ok()
+            .flatten()
+            .map(|e| e.inode)
+            .unwrap_or(0);
+        for &dir_ino in &dir_list_inos {
+            if lpf_ino != 0 && dir_ino == lpf_ino {
+                continue;
+            }
+            if let Ok(iv) = fs.read_inode(dir_ino) {
+                if iv.is_dir()
+                    && (iv.flags & EXT4_INLINE_DATA_FL) == 0
+                    && (((iv.flags & EXT4_INDEX_FL) == 0 && (iv.size / (bsize as u64)) >= 3)
+                        || !fs.dir_blocks_csum_ok(dir_ino))
+                {
+                    rehash_dirs.push(dir_ino);
+                }
+            }
+        }
+    }
+    if !rehash_dirs.is_empty() {
+        if opts.verbose {
+            log.extend_from_slice(b"Pass 3A: Optimizing directories\n");
+        }
+        if fix {
+            // Matching e2fsck/pass1.c:950 + pass3.c:138: if root dir checksum is invalid
+            // (so lost+found lookup failed in Pass 1), reserve one repair block across Pass 3A.
+            let mut lnf_repair_blk: Option<u64> = None;
+            if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && !fs.dir_blocks_csum_ok(EXT2_ROOT_INO) {
+                'outer: for g in 0..ng {
+                    let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                    for c in 0..g_cl {
+                        if !test_bit(&seen_blocks[g], c) {
+                            let cand = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
+                            if fs.mark_block(cand, true).is_ok() {
+                                lnf_repair_blk = Some(cand);
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+            let mut touched_any = false;
+            for &dir_ino in &rehash_dirs {
+                let Ok(old_iv) = fs.read_inode(dir_ino) else {
+                    continue;
+                };
+                if !old_iv.is_dir() || old_iv.size == 0 || (old_iv.flags & EXT4_INLINE_DATA_FL) != 0 {
+                    continue;
+                }
+                let old_nblks = (old_iv.size as usize).div_ceil(bsize);
+                let mut old_pblks = Vec::with_capacity(old_nblks);
+                for lblk in 0..old_nblks {
+                    if let Ok(p) = fs.inode_bmap(&old_iv, lblk as u64) {
+                        if p != 0 {
+                            old_pblks.push(p);
+                        }
+                    }
+                }
+                if fs.rehash_directory(dir_ino).is_ok() {
+                    touched_any = true;
+                    // Clear old dir blocks from seen_blocks
+                    for pblk in old_pblks {
+                        if pblk >= fdb {
+                            let rel = pblk - fdb;
+                            let bg = (rel / bpg) as usize;
+                            let cidx = ((rel % bpg) >> cr_bits) as usize;
+                            if bg < ng && cidx < bsize * 8 {
+                                let byte = cidx >> 3;
+                                if byte < seen_blocks[bg].len() {
+                                    seen_blocks[bg][byte] &= !(1u8 << (cidx & 7));
+                                }
+                            }
+                        }
+                    }
+                    // Mark new dir blocks in seen_blocks
+                    if let Ok(new_iv) = fs.read_inode(dir_ino) {
+                        let new_nblks = (new_iv.size as usize).div_ceil(bsize);
+                        for lblk in 0..new_nblks {
+                            if let Ok(pblk) = fs.inode_bmap(&new_iv, lblk as u64) {
+                                if pblk >= fdb {
+                                    let rel = pblk - fdb;
+                                    let bg = (rel / bpg) as usize;
+                                    let cidx = ((rel % bpg) >> cr_bits) as usize;
+                                    if bg < ng && cidx < bsize * 8 {
+                                        let byte = cidx >> 3;
+                                        if byte < seen_blocks[bg].len() {
+                                            seen_blocks[bg][byte] |= 1u8 << (cidx & 7);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(rb) = lnf_repair_blk {
+                let _ = fs.free_block(rb);
+            }
+            if touched_any {
+                fixed = true;
+                fs.dirty_sb = true;
+                fs.dirty_gdt = true;
+            }
+        }
+    }
+
     // Pass 4: Check reference counts
     if opts.verbose {
         log.extend_from_slice(b"Pass 4: Checking reference counts\n");
@@ -7227,20 +8588,112 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
         total_free_inodes += free_i;
     }
 
+    let mut blk_ranges: Vec<(bool, u64, u64)> = Vec::new();
+    let mut blk_diff_groups: Vec<usize> = Vec::new();
+    let mut blk_pad_groups: Vec<usize> = Vec::new();
+    let fdb = fs.sb.first_data_block() as u64;
+    let blk_step = 1u64 << cr_bits;
+
     for g in 0..ng {
         let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
-        let free_b = grp_free_b[g];
-        let disk_bbm = fs.read_block_bitmap(g)?;
+        let mut disk_bbm = fs.read_block_bitmap(g)?;
         let bbm_diff = bitmaps_differ(&disk_bbm, &seen_blocks[g], g_clusters);
         if bbm_diff {
-            note!(
-                format!("Block bitmap differences in group {g}. Fix").as_bytes(),
-                true,
-            );
-            if fix {
-                fs.write_block_bitmap(g, &seen_blocks[g])?;
+            blk_diff_groups.push(g);
+            for c in 0..g_clusters {
+                let d_bit = (disk_bbm[c >> 3] & (1u8 << (c & 7))) != 0;
+                let s_bit = (seen_blocks[g][c >> 3] & (1u8 << (c & 7))) != 0;
+                if d_bit != s_bit {
+                    let is_add = s_bit;
+                    let bnum = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
+                    if let Some(last) = blk_ranges.last_mut() {
+                        if last.0 == is_add && last.2 + blk_step == bnum {
+                            last.2 = bnum;
+                            continue;
+                        }
+                    }
+                    blk_ranges.push((is_add, bnum, bnum));
+                }
             }
         }
+        if (fs.groups[g].flags & BG_BLOCK_UNINIT) == 0 && check_and_fix_padding_bits(&mut disk_bbm, g_clusters, false) {
+            blk_pad_groups.push(g);
+        }
+    }
+    if !blk_ranges.is_empty() {
+        let mut msg = b"Block bitmap differences: ".to_vec();
+        for &(is_add, s, e) in &blk_ranges {
+            let sign = if is_add { "+" } else { "-" };
+            if s == e {
+                msg.extend_from_slice(format!(" {sign}{s}").as_bytes());
+            } else {
+                msg.extend_from_slice(format!(" {sign}({s}--{e})").as_bytes());
+            }
+        }
+        msg.extend_from_slice(b"\nFix");
+        note!(&msg, true);
+        if fix {
+            for &g in &blk_diff_groups {
+                let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                let mut fixed_bm = seen_blocks[g].clone();
+                let _ = check_and_fix_padding_bits(&mut fixed_bm, g_clusters, true);
+                fs.write_block_bitmap(g, &fixed_bm)?;
+            }
+        }
+    }
+    if !blk_pad_groups.is_empty() {
+        if !opts.preen {
+            log.extend_from_slice(if fix {
+                b"Padding at end of block bitmap is not set. Fix? yes\n\n"
+            } else {
+                b"Padding at end of block bitmap is not set. Fix? no\n\n"
+            });
+        }
+        if fix {
+            fixed = true;
+            for &g in &blk_pad_groups {
+                let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                let mut bm = if blk_diff_groups.contains(&g) {
+                    seen_blocks[g].clone()
+                } else {
+                    fs.read_block_bitmap(g)?
+                };
+                check_and_fix_padding_bits(&mut bm, g_clusters, true);
+                fs.write_block_bitmap(g, &bm)?;
+            }
+        } else {
+            uncorrected = true;
+        }
+    }
+    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (blk_diff_groups.is_empty() && blk_pad_groups.is_empty())) {
+        let seed = fs.sb.csum_seed();
+        let bbm_len = (fs.sb.clusters_per_group() as usize).div_ceil(8).min(bsize);
+        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
+        for g in 0..ng {
+            if (fs.groups[g].flags & BG_BLOCK_UNINIT) != 0
+                || blk_diff_groups.contains(&g)
+                || blk_pad_groups.contains(&g)
+            {
+                continue;
+            }
+            let bbm = fs.read_block_bitmap(g)?;
+            let calc = crc32c_le(seed, &bbm[..bbm_len]);
+            if (calc & mask) != (fs.groups[g].block_bitmap_csum & mask) {
+                log.extend_from_slice(format!("Block bitmap for group {g} checksum mismatch. ").as_bytes());
+                if fix {
+                    fs.groups[g].block_bitmap_csum = calc;
+                    fs.dirty_gdt = true;
+                    fixed = true;
+                    log.extend_from_slice(b"FIXED.\n");
+                } else {
+                    uncorrected = true;
+                    log.extend_from_slice(b"\n");
+                }
+            }
+        }
+    }
+    for g in 0..ng {
+        let free_b = grp_free_b[g];
         if fs.groups[g].free_blocks_count != free_b {
             note!(
                 format!(
@@ -7271,24 +8724,110 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
         }
     }
 
+    let mut ino_ranges: Vec<(bool, u64, u64)> = Vec::new();
+    let mut ino_diff_groups: Vec<usize> = Vec::new();
+    let mut ino_pad_groups: Vec<usize> = Vec::new();
+    for g in 0..ng {
+        let free_i = grp_free_i[g];
+        if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 && free_i == ipg as u32 {
+            continue;
+        }
+        let mut disk_ibm = fs.read_inode_bitmap(g)?;
+        if bitmaps_differ(&disk_ibm, &seen_inodes[g], ipg) {
+            ino_diff_groups.push(g);
+            for bit in 0..ipg {
+                let d_bit = (disk_ibm[bit >> 3] & (1u8 << (bit & 7))) != 0;
+                let s_bit = (seen_inodes[g][bit >> 3] & (1u8 << (bit & 7))) != 0;
+                if d_bit != s_bit {
+                    let is_add = s_bit;
+                    let inum = (g * ipg + bit + 1) as u64;
+                    if let Some(last) = ino_ranges.last_mut() {
+                        if last.0 == is_add && last.2 + 1 == inum {
+                            last.2 = inum;
+                            continue;
+                        }
+                    }
+                    ino_ranges.push((is_add, inum, inum));
+                }
+            }
+        }
+        if (fs.groups[g].flags & BG_INODE_UNINIT) == 0 && check_and_fix_padding_bits(&mut disk_ibm, ipg, false) {
+            ino_pad_groups.push(g);
+        }
+    }
+    if !ino_ranges.is_empty() {
+        let mut msg = b"Inode bitmap differences: ".to_vec();
+        for &(is_add, s, e) in &ino_ranges {
+            let sign = if is_add { "+" } else { "-" };
+            if s == e {
+                msg.extend_from_slice(format!(" {sign}{s}").as_bytes());
+            } else {
+                msg.extend_from_slice(format!(" {sign}({s}--{e})").as_bytes());
+            }
+        }
+        msg.extend_from_slice(b"\nFix");
+        note!(&msg, true);
+        if fix {
+            for &g in &ino_diff_groups {
+                let mut fixed_bm = seen_inodes[g].clone();
+                let _ = check_and_fix_padding_bits(&mut fixed_bm, ipg, true);
+                fs.write_inode_bitmap(g, &fixed_bm)?;
+            }
+        }
+    }
+    if !ino_pad_groups.is_empty() {
+        if !opts.preen {
+            log.extend_from_slice(if fix {
+                b"Padding at end of inode bitmap is not set. Fix? yes\n\n"
+            } else {
+                b"Padding at end of inode bitmap is not set. Fix? no\n\n"
+            });
+        }
+        if fix {
+            fixed = true;
+            for &g in &ino_pad_groups {
+                let mut bm = if ino_diff_groups.contains(&g) {
+                    seen_inodes[g].clone()
+                } else {
+                    fs.read_inode_bitmap(g)?
+                };
+                check_and_fix_padding_bits(&mut bm, ipg, true);
+                fs.write_inode_bitmap(g, &bm)?;
+            }
+        } else {
+            uncorrected = true;
+        }
+    }
+    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (ino_diff_groups.is_empty() && ino_pad_groups.is_empty())) {
+        let seed = fs.sb.csum_seed();
+        let ibm_len = ipg.div_ceil(8).min(bsize);
+        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
+        for g in 0..ng {
+            if (fs.groups[g].flags & BG_INODE_UNINIT) != 0
+                || ino_diff_groups.contains(&g)
+                || ino_pad_groups.contains(&g)
+            {
+                continue;
+            }
+            let ibm = fs.read_inode_bitmap(g)?;
+            let calc = crc32c_le(seed, &ibm[..ibm_len]);
+            if (calc & mask) != (fs.groups[g].inode_bitmap_csum & mask) {
+                log.extend_from_slice(format!("Inode bitmap for group {g} checksum mismatch. ").as_bytes());
+                if fix {
+                    fs.groups[g].inode_bitmap_csum = calc;
+                    fs.dirty_gdt = true;
+                    fixed = true;
+                    log.extend_from_slice(b"FIXED.\n");
+                } else {
+                    uncorrected = true;
+                    log.extend_from_slice(b"\n");
+                }
+            }
+        }
+    }
     for g in 0..ng {
         let free_i = grp_free_i[g];
         let used_dirs = grp_used_dirs[g];
-        let ibm_diff = if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 && free_i == ipg as u32 {
-            false
-        } else {
-            let disk_ibm = fs.read_inode_bitmap(g)?;
-            bitmaps_differ(&disk_ibm, &seen_inodes[g], ipg)
-        };
-        if ibm_diff {
-            note!(
-                format!("Inode bitmap differences in group {g}. Fix").as_bytes(),
-                true,
-            );
-            if fix {
-                fs.write_inode_bitmap(g, &seen_inodes[g])?;
-            }
-        }
         if fs.groups[g].free_inodes_count != free_i {
             note!(
                 format!(
@@ -7332,6 +8871,25 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
             fs.dirty_sb = true;
         }
     }
+    if fix && fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM | RO_COMPAT_METADATA_CSUM) {
+        for g in 0..ng {
+            let mut max_used_plus_1 = 0usize;
+            for bit in 0..ipg {
+                if (seen_inodes[g][bit >> 3] & (1u8 << (bit & 7))) != 0 {
+                    max_used_plus_1 = bit + 1;
+                }
+            }
+            let unused = (ipg - max_used_plus_1) as u32;
+            if fs.groups[g].itable_unused != unused {
+                fs.groups[g].itable_unused = unused;
+                fs.dirty_gdt = true;
+            }
+            if max_used_plus_1 == 0 && (fs.groups[g].flags & BG_INODE_UNINIT) == 0 {
+                fs.groups[g].flags |= BG_INODE_UNINIT;
+                fs.dirty_gdt = true;
+            }
+        }
+    }
     if (fs.sb.state() & EXT2_VALID_FS) == 0 || (fs.sb.state() & EXT2_ERROR_FS) != 0 {
         if fix {
             fs.sb.set_state(EXT2_VALID_FS);
@@ -7339,10 +8897,13 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
         }
     }
 
-    if fix && (fixed || fs.dirty_sb || fs.dirty_gdt) {
+    if fix {
         let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
         fs.sb.set_lastcheck(now);
-        fs.sb.set_state(EXT2_VALID_FS);
+        fs.sb.set_mnt_count(0);
+        if !uncorrected {
+            fs.sb.set_state(EXT2_VALID_FS);
+        }
         fs.dirty_sb = true;
         fs.flush()?;
     }
