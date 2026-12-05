@@ -17,18 +17,22 @@ use crate::wave30_catalog::{
 };
 use ext2fs::{
     BG_BLOCK_UNINIT, BG_INODE_UNINIT, BG_INODE_ZEROED, COMPAT_DIR_INDEX, COMPAT_EXT_ATTR,
-    COMPAT_HAS_JOURNAL, COMPAT_RESIZE_INODE, EXT2_DYNAMIC_REV, EXT2_ERRORS_CONTINUE,
-    EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_EXT_ATTR_MAGIC,
+    COMPAT_HAS_JOURNAL, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2, EXT2_DYNAMIC_REV,
+    EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_ET_MAGIC_E2IMAGE,
     EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV, EXT2_JOURNAL_INO,
-    EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_VALID_FS, EXT3_EXT_MAGIC,
-    EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, Ext2Fs, FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS, INCOMPAT_FILETYPE,
-    INCOMPAT_FLEX_BG, INCOMPAT_META_BG, INCOMPAT_MMP, Inode, JBD2_MAGIC_NUMBER, JBD2_SUPERBLOCK_V2,
-    RO_COMPAT_DIR_NLINK, RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM, RO_COMPAT_LARGE_FILE,
-    RO_COMPAT_METADATA_CSUM, RO_COMPAT_SPARSE_SUPER, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO,
-    S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, apply_feature_list, crc32c_le,
+    EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_USR_QUOTA_INO, EXT2_GRP_QUOTA_INO,
+    EXT2_VALID_FS, EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, EXT4_MMP_MAGIC,
+    EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, Ext2Fs, FormatOpts, FsType, FsckOpts, GroupDesc,
+    INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS, INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG,
+    INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV, INCOMPAT_META_BG, INCOMPAT_MMP, Inode,
+    JBD2_MAGIC_NUMBER, JBD2_SUPERBLOCK_V2, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
+    RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM, RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM,
+    RO_COMPAT_PROJECT, RO_COMPAT_QUOTA, RO_COMPAT_SPARSE_SUPER, S_IFBLK, S_IFCHR, S_IFDIR,
+    S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, apply_feature_list, crc32c_le,
     create_internal_journal, device_size_bytes, estimate_min_blocks, format_uuid, freefrag_report,
-    fsck_fs, has_super_backup, mmp_status_report, parse_uuid, pread_exact, pwrite_exact, r16, r32,
-    r64, resize_fs, set_bit, test_bit, w16, w32, w32be, w64,
+    fsck_fs, has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact, r16, r32,
+    r64, resize_fs, set_bit, set_bits_to_end, check_and_fix_padding_bits, test_bit, w16, w32,
+    w32be, w64,
 };
 use rustbox_core::diag::short_program_name;
 use rustbox_core::e2fs_magic::ext2_group_count;
@@ -1257,7 +1261,6 @@ fn join_path(dir: &[u8], name: &[u8]) -> Vec<u8> {
 // ---- Extended ext2/3/4 helpers (superblock dump, features, checksums, fast format) ----
 
 const COMPAT_IMAGIC_INODES_E2: u32 = 0x0002;
-const COMPAT_SPARSE_SUPER2: u32 = 0x0200;
 const COMPAT_FAST_COMMIT: u32 = 0x0400;
 const COMPAT_ORPHAN_FILE: u32 = 0x1000;
 
@@ -1268,16 +1271,12 @@ const INCOMPAT_META_BG_E2: u32 = 0x0010;
 const INCOMPAT_EA_INODE: u32 = 0x0400;
 const INCOMPAT_DIRDATA: u32 = 0x1000;
 const INCOMPAT_LARGEDIR: u32 = 0x4000;
-const INCOMPAT_INLINE_DATA: u32 = 0x8000;
 const INCOMPAT_ENCRYPT: u32 = 0x10000;
 const INCOMPAT_CASEFOLD: u32 = 0x20000;
 
 const RO_COMPAT_HUGE_FILE_E2: u32 = 0x0008;
-const RO_COMPAT_QUOTA: u32 = 0x0100;
-const RO_COMPAT_BIGALLOC: u32 = 0x0200;
 const RO_COMPAT_REPLICA: u32 = 0x0800;
 const RO_COMPAT_READONLY: u32 = 0x1000;
-const RO_COMPAT_PROJECT: u32 = 0x2000;
 const RO_COMPAT_VERITY: u32 = 0x8000;
 
 fn fmt_unix_time(ts: u32) -> alloc::string::String {
@@ -1786,6 +1785,21 @@ fn dump_superblock_info_full(sb: &SuperBlock) -> Vec<u8> {
             format!("Next check after:         {}\n", fmt_unix_time(sb.lastcheck().saturating_add(ci))).as_bytes(),
         );
     }
+    let kb_written = r64(&sb.raw, 0x178);
+    if kb_written != 0 {
+        let lw_s = if kb_written < (1u64 << 13) {
+            format!("{kb_written} kB")
+        } else if kb_written < (1u64 << 23) {
+            format!("{} MB", (kb_written + (1u64 << 9)) >> 10)
+        } else if kb_written < (1u64 << 33) {
+            format!("{} GB", (kb_written + (1u64 << 19)) >> 20)
+        } else if kb_written < (1u64 << 43) {
+            format!("{} TB", (kb_written + (1u64 << 29)) >> 30)
+        } else {
+            format!("{} PB", (kb_written + (1u64 << 39)) >> 40)
+        };
+        out.extend_from_slice(format!("Lifetime writes:          {lw_s}\n").as_bytes());
+    }
     out.extend_from_slice(
         format!(
             "Reserved blocks uid:      {} (user unknown)\n\
@@ -1870,6 +1884,36 @@ fn dump_superblock_info_full(sb: &SuperBlock) -> Vec<u8> {
     out
 }
 
+fn format_mmp_block_info(fs: &mut Ext2Fs<'_>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mmp_blk = fs.sb.mmp_block();
+    if let Ok(buf) = fs.read_mmp_block(mmp_blk) {
+        let magic = r32(&buf, 0x00);
+        let seq = r32(&buf, 0x04);
+        let time = r64(&buf, 0x08);
+        let node_end = buf[0x10..0x50].iter().position(|&b| b == 0).unwrap_or(64);
+        let bdev_end = buf[0x50..0x70].iter().position(|&b| b == 0).unwrap_or(32);
+        let interval = r16(&buf, 0x70);
+        out.extend_from_slice(
+            format!(
+                "MMP_block:\n\
+                 \x20   mmp_magic: 0x{magic:x}\n\
+                 \x20   mmp_check_interval: {interval}\n\
+                 \x20   mmp_sequence: {seq:#010x}\n\
+                 \x20   mmp_update_date: {}\n\
+                 \x20   mmp_update_time: {time}\n\
+                 \x20   mmp_node_name: {}\n\
+                 \x20   mmp_device_name: {}\n",
+                fmt_unix_time(time as u32),
+                String_lossy(&buf[0x10..0x10 + node_end]),
+                String_lossy(&buf[0x50..0x50 + bdev_end]),
+            )
+            .as_bytes(),
+        );
+    }
+    out
+}
+
 fn dump_info_full(
     fs: &mut Ext2Fs<'_>,
     header_only: bool,
@@ -1923,7 +1967,16 @@ fn dump_info_full(
     }
 
     let mut out = dump_superblock_info_full(&fs.sb);
-    if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 {
+    if fs.sb.has_incompat(INCOMPAT_JOURNAL_DEV) {
+        let j_blk = fs.sb.first_data_block() as u64 + 1;
+        let mut jsb = vec![0u8; fs.block_size().max(1024)];
+        if fs.read_block(j_blk, &mut jsb).is_ok() {
+            let has_fc = (fs.sb.feature_compat() & COMPAT_FAST_COMMIT) != 0;
+            out.extend_from_slice(&dump_journal_super_info(&jsb, fs.block_size(), has_fc));
+        }
+        return Ok(out);
+    }
+    if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 && !fs.is_image_file {
         let j_ino = fs.sb.journal_inum();
         if let Ok(j_inode) = fs.read_inode(j_ino) {
             if let Ok(j_blk0) = fs.inode_bmap(&j_inode, 0) {
@@ -1936,6 +1989,9 @@ fn dump_info_full(
                 }
             }
         }
+    }
+    if fs.sb.has_incompat(INCOMPAT_MMP) && fs.sb.mmp_block() != 0 {
+        out.extend_from_slice(&format_mmp_block_info(fs));
     }
     if !header_only {
         out.push(b'\n');
@@ -2135,6 +2191,8 @@ fn recompute_fs_checksums(fs: &mut Ext2Fs<'_>) {
         let bbm_len = (fs.sb.clusters_per_group() as usize).div_ceil(8).min(bsize);
         let ibm_len = (fs.sb.inodes_per_group() as usize).div_ceil(8).min(bsize);
         let ng = fs.groups.len();
+        let ipg = fs.sb.inodes_per_group() as usize;
+        let inodes_count = fs.sb.inodes_count();
         for g in 0..ng {
             let mut bbm = vec![0u8; bsize];
             if fs.read_block(fs.groups[g].block_bitmap, &mut bbm).is_ok() {
@@ -2144,13 +2202,17 @@ fn recompute_fs_checksums(fs: &mut Ext2Fs<'_>) {
             if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_ok() {
                 fs.groups[g].inode_bitmap_csum = crc32c_le(seed, &ibm[..ibm_len]);
             }
-        }
-        // Re-encode active inodes so their CRC32C checksums match new seed/features
-        let inodes_count = fs.sb.inodes_count();
-        for ino in 1..=inodes_count {
-            if fs.test_inode_used(ino).unwrap_or(false) {
-                if let Ok(iv) = fs.read_inode(ino) {
-                    let _ = fs.write_inode(ino, &iv);
+            // Re-encode active inodes in group using cached inode bitmap (avoids re-reading ibm per inode)
+            let base_ino = g * ipg + 1;
+            for bit in 0..ipg {
+                let ino = (base_ino + bit) as u32;
+                if ino > inodes_count {
+                    break;
+                }
+                if (ibm[bit >> 3] & (1u8 << (bit & 7))) != 0 {
+                    if let Ok(iv) = fs.read_inode(ino) {
+                        let _ = fs.write_inode(ino, &iv);
+                    }
                 }
             }
         }
@@ -2215,7 +2277,16 @@ fn create_fast_journal_extents(fs: &mut Ext2Fs<'_>, jblks: u32) -> Result<(), i3
                 }
                 let run_clusters = (i - run_start) as u32;
                 let run_blks = (run_clusters * cr as u32).min(rem_blks);
-                runs.push((g_start + ((run_start as u64) << cr_bits), run_blks));
+                let run_pblk = g_start + ((run_start as u64) << cr_bits);
+                if let Some(last) = runs.last_mut() {
+                    if last.0 + last.1 as u64 == run_pblk && last.1 + run_blks <= 32768 {
+                        last.1 += run_blks;
+                    } else {
+                        runs.push((run_pblk, run_blks));
+                    }
+                } else {
+                    runs.push((run_pblk, run_blks));
+                }
                 rem_clusters -= run_clusters;
                 rem_blks -= run_blks;
                 fs.groups[g].free_blocks_count -= run_clusters;
@@ -2326,7 +2397,11 @@ fn create_fast_journal_extents(fs: &mut Ext2Fs<'_>, jblks: u32) -> Result<(), i3
     w32be(&mut jsb, 0x14, 1);
     w32be(&mut jsb, 0x18, 1);
     w32be(&mut jsb, 0x1C, 0);
-    let jincompat = if fs.sb.has_incompat(INCOMPAT_64BIT) { 2 } else { 0 };
+    let jincompat = if runs.iter().any(|&(p, l)| p + l as u64 >= (1u64 << 32)) {
+        2
+    } else {
+        0
+    };
     w32be(&mut jsb, 0x28, jincompat);
     let fsuuid = fs.sb.uuid();
     jsb[0x30..0x40].copy_from_slice(&fsuuid);
@@ -2364,48 +2439,1139 @@ fn parse_os_id(val: &[u8]) -> Option<u32> {
     }
 }
 
+fn parse_num_blocks_bsize(s: &[u8], bsize: usize) -> Option<u64> {
+    if s.is_empty() {
+        return None;
+    }
+    let last = *s.last()?;
+    let (num_part, unit_bytes): (&[u8], u128) = match last {
+        b'k' | b'K' => (&s[..s.len() - 1], 1024),
+        b'm' | b'M' => (&s[..s.len() - 1], 1024 * 1024),
+        b'g' | b'G' => (&s[..s.len() - 1], 1024 * 1024 * 1024),
+        b't' | b'T' => (&s[..s.len() - 1], 1024u128 * 1024 * 1024 * 1024),
+        b'p' | b'P' => (&s[..s.len() - 1], 1024u128 * 1024 * 1024 * 1024 * 1024),
+        b's' => (&s[..s.len() - 1], 512),
+        b'b' | b'B' => (&s[..s.len() - 1], 1),
+        _ => return parse_u64(s),
+    };
+    let val = parse_u64(num_part)? as u128;
+    let blks = (val * unit_bytes) / (bsize as u128).max(1);
+    Some(blks as u64)
+}
+
+fn posix_acl_xattr_to_ext4_disk(val: &[u8]) -> Option<Vec<u8>> {
+    if val.len() < 4 || (val.len() - 4) % 8 != 0 {
+        return None;
+    }
+    let ver = u32::from_le_bytes([val[0], val[1], val[2], val[3]]);
+    if ver != 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(val.len());
+    out.extend_from_slice(&1u32.to_le_bytes()); // EXT4_ACL_VERSION
+    for ent in val[4..].chunks_exact(8) {
+        let tag = u16::from_le_bytes([ent[0], ent[1]]);
+        out.extend_from_slice(&ent[..4]);
+        match tag {
+            0x01 | 0x04 | 0x10 | 0x20 => {}
+            _ => out.extend_from_slice(&ent[4..8]),
+        }
+    }
+    Some(out)
+}
+
+fn copy_host_xattrs_e2(
+    fs: &mut Ext2Fs<'_>,
+    host_path: &[u8],
+    ino: u32,
+    follow: bool,
+) {
+    let Ok(names) = fs.sys.xattr_list(host_path, follow) else {
+        return;
+    };
+    if names.is_empty() {
+        return;
+    }
+    let Ok(mut iv) = fs.read_inode(ino) else {
+        return;
+    };
+    let mut eas = fs.ea_read_all(&iv, false);
+    let mut changed = false;
+    for name in names {
+        if Ext2Fs::ea_split_name(&name).is_none() {
+            continue;
+        }
+        if let Ok(mut val) = fs.sys.xattr_get(host_path, &name, follow) {
+            if name == b"system.posix_acl_access" || name == b"system.posix_acl_default" {
+                if let Some(disk_acl) = posix_acl_xattr_to_ext4_disk(&val) {
+                    val = disk_acl;
+                }
+            }
+            if let Some(p) = eas.iter().position(|(k, _)| k == &name) {
+                eas[p].1 = val;
+            } else {
+                eas.push((name, val));
+            }
+            changed = true;
+        }
+    }
+    if changed {
+        let _ = fs.ea_write_all(ino, &mut iv, &eas);
+    }
+}
+
+fn encode_rdev_to_inode(iv: &mut Inode, maj: u32, min: u32) {
+    iv.block = [0u32; 15];
+    if maj < 256 && min < 256 {
+        iv.block[0] = (maj << 8) | min;
+    } else {
+        iv.block[1] = (min & 0xff) | (maj << 8) | ((min & !0xff) << 12);
+    }
+}
+
+fn apply_stat_meta(iv: &mut Inode, st: &rustbox_sys::FileStat) {
+    iv.mode = st.mode as u16;
+    iv.uid = st.uid;
+    iv.gid = st.gid;
+    iv.atime = st.atime_sec as u32;
+    iv.mtime = st.mtime_sec as u32;
+    iv.ctime = st.ctime_sec as u32;
+    iv.atime_extra = 0;
+    iv.mtime_extra = 0;
+    iv.ctime_extra = 0;
+    iv.generation = 0;
+}
+
+fn write_sparse_stream_fd_e2(
+    fs: &mut Ext2Fs<'_>,
+    ino: u32,
+    host_fd: i32,
+    file_size: u64,
+    mode: u16,
+    uid: u32,
+    gid: u32,
+    atime: u32,
+    mtime: u32,
+    ctime: u32,
+) -> Result<(), i32> {
+    let bsize = fs.block_size();
+    let use_extents = fs.sb.has_incompat(INCOMPAT_EXTENTS);
+    if file_size <= bsize as u64 {
+        let mut small = vec![0u8; file_size as usize];
+        let mut got = 0usize;
+        while got < small.len() {
+            let n = fs.sys.pread_fd(host_fd, &mut small[got..], got as i64)?;
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        small.truncate(got);
+        if fs.sb.has_incompat(INCOMPAT_INLINE_DATA) {
+            if let Ok(true) = fs.write_inline_file(ino, &small) {
+                let mut iv = fs.read_inode(ino)?;
+                iv.mode = S_IFREG | (mode & 0o7777);
+                iv.uid = uid;
+                iv.gid = gid;
+                iv.links_count = 1;
+                iv.atime = atime;
+                iv.mtime = mtime;
+                iv.ctime = ctime;
+                iv.atime_extra = 0;
+                iv.mtime_extra = 0;
+                iv.ctime_extra = 0;
+                iv.generation = 0;
+                fs.write_inode(ino, &iv)?;
+                return Ok(());
+            }
+        }
+        let mut iv = fs.read_inode(ino)?;
+        if use_extents {
+            iv.init_extent_root();
+        }
+        iv.mode = S_IFREG | (mode & 0o7777);
+        iv.uid = uid;
+        iv.gid = gid;
+        iv.links_count = 1;
+        iv.generation = 0;
+        fs.write_inode(ino, &iv)?;
+        if !small.is_empty() {
+            fs.write_file_data(ino, &small)?;
+        }
+        let mut iv = fs.read_inode(ino)?;
+        iv.mode = S_IFREG | (mode & 0o7777);
+        iv.uid = uid;
+        iv.gid = gid;
+        iv.links_count = 1;
+        iv.atime = atime;
+        iv.mtime = mtime;
+        iv.ctime = ctime;
+        iv.atime_extra = 0;
+        iv.mtime_extra = 0;
+        iv.ctime_extra = 0;
+        iv.generation = 0;
+        fs.write_inode(ino, &iv)?;
+        return Ok(());
+    }
+
+    let mut iv = fs.read_inode(ino)?;
+    if use_extents {
+        iv.init_extent_root();
+    } else {
+        iv.flags &= !EXT4_EXTENTS_FL;
+        iv.block = [0u32; 15];
+    }
+    iv.flags &= !EXT4_INLINE_DATA_FL;
+    iv.links_count = 1;
+    let goal_g = fs.group_of_inode(ino).map(|(g, _)| g).unwrap_or(0);
+    let chunk_sz = (512 * 1024usize).max(bsize);
+    let mut chunk = vec![0u8; chunk_sz];
+    let mut blk_buf = vec![0u8; bsize];
+    let mut file_off = 0u64;
+    while file_off < file_size {
+        let want = ((file_size - file_off) as usize).min(chunk_sz);
+        let mut got = 0usize;
+        while got < want {
+            let n = fs.sys.pread_fd(host_fd, &mut chunk[got..want], (file_off + got as u64) as i64)?;
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        if got == 0 {
+            break;
+        }
+        let mut pos = 0usize;
+        while pos < got {
+            let take = (got - pos).min(bsize);
+            let slice = &chunk[pos..pos + take];
+            let is_nonzero = slice
+                .chunks_exact(8)
+                .any(|w| u64::from_ne_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]) != 0)
+                || slice[slice.len() & !7..].iter().any(|&b| b != 0);
+            if is_nonzero {
+                let lblk = (file_off + pos as u64) / bsize as u64;
+                let pblk = fs.inode_alloc_block_at(ino, &mut iv, lblk, goal_g)?;
+                blk_buf.fill(0);
+                blk_buf[..take].copy_from_slice(slice);
+                fs.write_block(pblk, &blk_buf)?;
+            }
+            pos += take;
+        }
+        file_off += got as u64;
+    }
+    iv.mode = S_IFREG | (mode & 0o7777);
+    iv.uid = uid;
+    iv.gid = gid;
+    iv.links_count = 1;
+    iv.size = file_size;
+    iv.atime = atime;
+    iv.mtime = mtime;
+    iv.ctime = ctime;
+    iv.atime_extra = 0;
+    iv.mtime_extra = 0;
+    iv.ctime_extra = 0;
+    iv.generation = 0;
+    if file_size >= 0x8000_0000 && !fs.sb.has_ro_compat(RO_COMPAT_LARGE_FILE) {
+        let rc = fs.sb.feature_ro_compat() | RO_COMPAT_LARGE_FILE;
+        fs.sb.set_feature_ro_compat(rc);
+        fs.dirty_sb = true;
+    }
+    fs.write_inode(ino, &iv)?;
+    Ok(())
+}
+
 fn populate_from_host_dir_e2(
     fs: &mut Ext2Fs<'_>,
     host_dir: &[u8],
     dir_ino: u32,
+    hardlinks: &mut Vec<(u64, u64, u32)>,
 ) -> Result<(), i32> {
     let mut entries = fs.sys.read_dir(host_dir)?;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    for (name, dtype) in entries {
+    for (name, kind) in entries {
         if name.as_slice() == b"." || name.as_slice() == b".." {
             continue;
         }
         let child_host = join_path(host_dir, &name);
-        let kind = match dtype {
-            4 => FileKind::Dir,
-            10 => FileKind::Symlink,
-            8 => FileKind::Other,
-            _ => fs.sys.lstat_kind(&child_host).unwrap_or(FileKind::Other),
-        };
-        match kind {
-            FileKind::Dir => {
-                let st = fs.sys.stat(&child_host, false).ok();
-                let mode = st.as_ref().map(|s| (s.mode & 0o7777) as u16).unwrap_or(0o755);
-                let uid = st.as_ref().map(|s| s.uid).unwrap_or(0);
-                let gid = st.as_ref().map(|s| s.gid).unwrap_or(0);
-                let sub_ino = fs.mkdir_entry(dir_ino, &name, mode, uid, gid)?;
-                populate_from_host_dir_e2(fs, &child_host, sub_ino)?;
+        if kind == 10 {
+            let target = fs.sys.readlink(&child_host)?;
+            let st = fs.sys.stat(&child_host, false).ok();
+            let uid = st.map(|s| s.uid).unwrap_or(0);
+            let gid = st.map(|s| s.gid).unwrap_or(0);
+            let ino = fs.symlink_entry(dir_ino, &name, &target, uid, gid)?;
+            copy_host_xattrs_e2(fs, &child_host, ino, false);
+            if let (Some(st), Ok(mut iv)) = (st, fs.read_inode(ino)) {
+                iv.atime = st.atime_sec as u32;
+                iv.mtime = st.mtime_sec as u32;
+                iv.ctime = st.ctime_sec as u32;
+                iv.generation = 0;
+                let _ = fs.write_inode(ino, &iv);
             }
-            FileKind::Symlink => {
-                let target = fs.sys.readlink(&child_host)?;
-                let _ = fs.symlink_entry(dir_ino, &name, &target, 0, 0)?;
+            continue;
+        }
+        let st = fs.sys.stat(&child_host, false)?;
+        let ftype_bits = st.mode & 0o170000;
+        let perm = (st.mode & 0o7777) as u16;
+        if ftype_bits == 0o040000 {
+            let sub_ino = if dir_ino == EXT2_ROOT_INO && name.as_slice() == b"lost+found" {
+                match fs.dir_lookup(EXT2_ROOT_INO, b"lost+found")? {
+                    Some(e) => e.inode,
+                    None => fs.mkdir_entry(dir_ino, &name, perm, st.uid, st.gid)?,
+                }
+            } else {
+                fs.mkdir_entry(dir_ino, &name, perm, st.uid, st.gid)?
+            };
+            populate_from_host_dir_e2(fs, &child_host, sub_ino, hardlinks)?;
+            copy_host_xattrs_e2(fs, &child_host, sub_ino, false);
+            if let Ok(mut iv) = fs.read_inode(sub_ino) {
+                apply_stat_meta(&mut iv, &st);
+                let _ = fs.write_inode(sub_ino, &iv);
             }
-            FileKind::Other => {
-                let st = fs.sys.stat(&child_host, false).unwrap_or_default();
-                let mode = if (st.mode & 0o7777) != 0 {
-                    (st.mode & 0o7777) as u16
-                } else {
-                    0o644
-                };
-                let data = fs.sys.read_file(&child_host)?;
-                let _ = fs.write_new_file(dir_ino, &name, mode, st.uid, st.gid, &data)?;
+            continue;
+        }
+
+        if ftype_bits != 0o120000 && st.nlink > 1 {
+            if let Some(&(_, _, target_ino)) = hardlinks
+                .iter()
+                .find(|&&(d, i, _)| d == st.dev && i == st.ino)
+            {
+                fs.link_entry(dir_ino, &name, target_ino, true)?;
+                continue;
             }
         }
+
+        let created_ino = if ftype_bits == 0o120000 {
+            let target = fs.sys.readlink(&child_host)?;
+            let ino = fs.symlink_entry(dir_ino, &name, &target, st.uid, st.gid)?;
+            copy_host_xattrs_e2(fs, &child_host, ino, false);
+            if let Ok(mut iv) = fs.read_inode(ino) {
+                iv.atime = st.atime_sec as u32;
+                iv.mtime = st.mtime_sec as u32;
+                iv.ctime = st.ctime_sec as u32;
+                iv.generation = 0;
+                let _ = fs.write_inode(ino, &iv);
+            }
+            ino
+        } else if matches!(ftype_bits, 0o020000 | 0o060000 | 0o010000 | 0o140000) {
+            let goal_g = fs.group_of_inode(dir_ino).map(|(g, _)| g).unwrap_or(0);
+            let ino = fs.alloc_inode(goal_g, false)?;
+            let mut iv = Inode {
+                mode: st.mode as u16,
+                uid: st.uid,
+                gid: st.gid,
+                links_count: 1,
+                atime: st.atime_sec as u32,
+                ctime: st.ctime_sec as u32,
+                mtime: st.mtime_sec as u32,
+                crtime: st.mtime_sec as u32,
+                generation: 0,
+                ..Default::default()
+            };
+            if ftype_bits == 0o020000 || ftype_bits == 0o060000 {
+                let maj = (((st.rdev >> 8) & 0xfff) | ((st.rdev >> 32) & !0xfff)) as u32;
+                let min = ((st.rdev & 0xff) | ((st.rdev >> 12) & !0xff)) as u32;
+                encode_rdev_to_inode(&mut iv, maj, min);
+            }
+            fs.write_inode(ino, &iv)?;
+            let ft = iv.dir_file_type();
+            fs.dir_add_entry(dir_ino, &name, ino, ft)?;
+            copy_host_xattrs_e2(fs, &child_host, ino, false);
+            ino
+        } else if ftype_bits == 0o100000 {
+            let goal_g = fs.group_of_inode(dir_ino).map(|(g, _)| g).unwrap_or(0);
+            let ino = fs.alloc_inode(goal_g, false)?;
+            let host_fd = fs.sys.open_file_read(&child_host)?;
+            let res = write_sparse_stream_fd_e2(
+                fs,
+                ino,
+                host_fd,
+                st.size.max(0) as u64,
+                perm,
+                st.uid,
+                st.gid,
+                st.atime_sec as u32,
+                st.mtime_sec as u32,
+                st.ctime_sec as u32,
+            );
+            let _ = fs.sys.close_fd(host_fd);
+            res?;
+            fs.dir_add_entry(dir_ino, &name, ino, 1)?;
+            copy_host_xattrs_e2(fs, &child_host, ino, false);
+            ino
+        } else {
+            continue;
+        };
+
+        if st.nlink > 1 {
+            hardlinks.push((st.dev, st.ino, created_ino));
+        }
+    }
+    Ok(())
+}
+
+fn parse_tar_octal(field: &[u8]) -> u64 {
+    if !field.is_empty() && (field[0] & 0x80) != 0 {
+        let mut val = (field[0] & 0x7f) as u64;
+        for &b in &field[1..] {
+            val = (val << 8) | b as u64;
+        }
+        return val;
+    }
+    let mut val = 0u64;
+    for &b in field {
+        if b == 0 || b == b' ' {
+            if val > 0 {
+                break;
+            }
+            continue;
+        }
+        if (b'0'..=b'7').contains(&b) {
+            val = (val << 3) | (b - b'0') as u64;
+        }
+    }
+    val
+}
+
+fn tar_cstr(field: &[u8]) -> &[u8] {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    &field[..end]
+}
+
+fn parse_pax_records(
+    data: &[u8],
+    path_ov: &mut Option<Vec<u8>>,
+    link_ov: &mut Option<Vec<u8>>,
+    size_ov: &mut Option<u64>,
+    uid_ov: &mut Option<u32>,
+    gid_ov: &mut Option<u32>,
+    mtime_ov: &mut Option<u32>,
+    atime_ov: &mut Option<u32>,
+    ctime_ov: &mut Option<u32>,
+    xattrs: &mut Vec<(Vec<u8>, Vec<u8>)>,
+) {
+    let mut pos = 0usize;
+    while pos < data.len() {
+        let Some(sp) = data[pos..].iter().position(|&b| b == b' ') else {
+            break;
+        };
+        let len = parse_u64(&data[pos..pos + sp]).unwrap_or(0) as usize;
+        if len < sp + 2 || pos + len > data.len() {
+            break;
+        }
+        let rec = &data[pos + sp + 1..pos + len];
+        let rec = rec.strip_suffix(b"\n").unwrap_or(rec);
+        if let Some(eq) = rec.iter().position(|&b| b == b'=') {
+            let key = &rec[..eq];
+            let val = &rec[eq + 1..];
+            if key == b"path" {
+                *path_ov = Some(val.to_vec());
+            } else if key == b"linkpath" {
+                *link_ov = Some(val.to_vec());
+            } else if key == b"size" {
+                *size_ov = parse_u64(val);
+            } else if key == b"uid" {
+                *uid_ov = parse_u64(val).map(|v| v as u32);
+            } else if key == b"gid" {
+                *gid_ov = parse_u64(val).map(|v| v as u32);
+            } else if key == b"mtime" {
+                let sec = val.split(|&b| b == b'.').next().and_then(parse_u64);
+                *mtime_ov = sec.map(|v| v as u32);
+            } else if key == b"atime" {
+                let sec = val.split(|&b| b == b'.').next().and_then(parse_u64);
+                *atime_ov = sec.map(|v| v as u32);
+            } else if key == b"ctime" {
+                let sec = val.split(|&b| b == b'.').next().and_then(parse_u64);
+                *ctime_ov = sec.map(|v| v as u32);
+            } else if let Some(xname) = key.strip_prefix(b"SCHILY.xattr.") {
+                if xname == b"security.capability" || xname == b"gnu.translator" {
+                    xattrs.push((xname.to_vec(), val.to_vec()));
+                }
+            }
+        }
+        pos += len;
+    }
+}
+
+fn clean_tar_rel_path(raw: &[u8]) -> Vec<u8> {
+    let mut s = raw;
+    while s.starts_with(b"/") || s.starts_with(b"./") {
+        if s.starts_with(b"/") {
+            s = &s[1..];
+        } else {
+            s = &s[2..];
+        }
+    }
+    while s.ends_with(b"/") {
+        s = &s[..s.len() - 1];
+    }
+    s.to_vec()
+}
+
+fn populate_from_tar_e2(fs: &mut Ext2Fs<'_>, tar_bytes: &[u8]) -> Result<(), i32> {
+    let mut pos = 0usize;
+    let mut gnu_longname: Option<Vec<u8>> = None;
+    let mut gnu_longlink: Option<Vec<u8>> = None;
+    let mut pax_path: Option<Vec<u8>> = None;
+    let mut pax_link: Option<Vec<u8>> = None;
+    let mut pax_size: Option<u64> = None;
+    let mut pax_uid: Option<u32> = None;
+    let mut pax_gid: Option<u32> = None;
+    let mut pax_mtime: Option<u32> = None;
+    let mut pax_atime: Option<u32> = None;
+    let mut pax_ctime: Option<u32> = None;
+    let mut pax_xattrs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+
+    while pos + 512 <= tar_bytes.len() {
+        let hdr = &tar_bytes[pos..pos + 512];
+        pos += 512;
+        if hdr.iter().all(|&b| b == 0) {
+            break;
+        }
+        let typeflag = if hdr[156] == 0 { b'0' } else { hdr[156] };
+        let hdr_size = parse_tar_octal(&hdr[124..136]);
+        let size = pax_size.unwrap_or(hdr_size) as usize;
+        let data_blocks = size.div_ceil(512);
+        let data_end = (pos + size).min(tar_bytes.len());
+        let data = &tar_bytes[pos..data_end];
+        pos = (pos + data_blocks * 512).min(tar_bytes.len());
+
+        if typeflag == b'L' {
+            let trimmed = data.strip_suffix(b"\0").unwrap_or(data);
+            gnu_longname = Some(trimmed.to_vec());
+            continue;
+        } else if typeflag == b'K' {
+            let trimmed = data.strip_suffix(b"\0").unwrap_or(data);
+            gnu_longlink = Some(trimmed.to_vec());
+            continue;
+        } else if typeflag == b'x' {
+            parse_pax_records(
+                data,
+                &mut pax_path,
+                &mut pax_link,
+                &mut pax_size,
+                &mut pax_uid,
+                &mut pax_gid,
+                &mut pax_mtime,
+                &mut pax_atime,
+                &mut pax_ctime,
+                &mut pax_xattrs,
+            );
+            continue;
+        } else if typeflag == b'g' {
+            continue;
+        }
+
+        let name_ov = pax_path.take().or_else(|| gnu_longname.take());
+        let link_ov = pax_link.take().or_else(|| gnu_longlink.take());
+        let uid = pax_uid.take().unwrap_or_else(|| parse_tar_octal(&hdr[108..116]) as u32);
+        let gid = pax_gid.take().unwrap_or_else(|| parse_tar_octal(&hdr[116..124]) as u32);
+        let mode = (parse_tar_octal(&hdr[100..108]) as u16) & 0o7777;
+        let mtime = pax_mtime.take().unwrap_or_else(|| parse_tar_octal(&hdr[136..148]) as u32);
+        let atime = pax_atime.take().unwrap_or(mtime);
+        let ctime = pax_ctime.take().unwrap_or(mtime);
+        pax_size = None;
+        let entry_xattrs = core::mem::take(&mut pax_xattrs);
+
+        let full_path = if let Some(p) = name_ov {
+            p
+        } else {
+            let prefix = tar_cstr(&hdr[345..500]);
+            let name = tar_cstr(&hdr[0..100]);
+            if !prefix.is_empty() && &hdr[257..262] == b"ustar" {
+                let mut v = prefix.to_vec();
+                v.push(b'/');
+                v.extend_from_slice(name);
+                v
+            } else {
+                name.to_vec()
+            }
+        };
+        let rel = clean_tar_rel_path(&full_path);
+        let linkname = link_ov.unwrap_or_else(|| tar_cstr(&hdr[157..257]).to_vec());
+
+        if rel.is_empty() || rel.as_slice() == b"." {
+            if let Ok(mut iv) = fs.read_inode(EXT2_ROOT_INO) {
+                iv.mode = S_IFDIR | mode;
+                iv.uid = uid;
+                iv.gid = gid;
+                iv.atime = atime;
+                iv.mtime = mtime;
+                iv.ctime = ctime;
+                iv.generation = 0;
+                let _ = fs.write_inode(EXT2_ROOT_INO, &iv);
+                if !entry_xattrs.is_empty() {
+                    let _ = fs.ea_write_all(EXT2_ROOT_INO, &mut iv, &entry_xattrs);
+                }
+            }
+            continue;
+        }
+
+        let mut comps: Vec<&[u8]> = rel.split(|&b| b == b'/').filter(|c| !c.is_empty()).collect();
+        let Some(leaf) = comps.pop() else {
+            continue;
+        };
+        let mut parent_ino = EXT2_ROOT_INO;
+        for dir_comp in comps {
+            parent_ino = match fs.dir_lookup(parent_ino, dir_comp)? {
+                Some(ent) => ent.inode,
+                None => fs.mkdir_entry(parent_ino, dir_comp, 0o755, 0, 0)?,
+            };
+        }
+
+        if let Some(existing) = fs.dir_lookup(parent_ino, leaf)? {
+            if typeflag == b'5' {
+                if let Ok(mut iv) = fs.read_inode(existing.inode) {
+                    if iv.is_dir() {
+                        iv.mode = S_IFDIR | mode;
+                        iv.uid = uid;
+                        iv.gid = gid;
+                        iv.atime = atime;
+                        iv.mtime = mtime;
+                        iv.ctime = ctime;
+                        iv.generation = 0;
+                        let _ = fs.write_inode(existing.inode, &iv);
+                        if !entry_xattrs.is_empty() {
+                            let _ = fs.ea_write_all(existing.inode, &mut iv, &entry_xattrs);
+                        }
+                        continue;
+                    }
+                }
+            }
+            let _ = fs.remove_entry(parent_ino, leaf, false);
+        }
+
+        let target_ino = match typeflag {
+            b'5' => {
+                let ino = fs.mkdir_entry(parent_ino, leaf, mode, uid, gid)?;
+                let mut iv = fs.read_inode(ino)?;
+                iv.atime = atime;
+                iv.mtime = mtime;
+                iv.ctime = ctime;
+                iv.generation = 0;
+                fs.write_inode(ino, &iv)?;
+                Some(ino)
+            }
+            b'1' => {
+                let tgt = clean_tar_rel_path(&linkname);
+                if let Ok(tino) = fs.lookup_path(EXT2_ROOT_INO, &tgt) {
+                    fs.link_entry(parent_ino, leaf, tino, true)?;
+                }
+                None
+            }
+            b'2' => {
+                let ino = fs.symlink_entry(parent_ino, leaf, &linkname, uid, gid)?;
+                let mut iv = fs.read_inode(ino)?;
+                iv.atime = atime;
+                iv.mtime = mtime;
+                iv.ctime = ctime;
+                iv.generation = 0;
+                fs.write_inode(ino, &iv)?;
+                Some(ino)
+            }
+            b'3' | b'4' | b'6' => {
+                let goal_g = fs.group_of_inode(parent_ino).map(|(g, _)| g).unwrap_or(0);
+                let ino = fs.alloc_inode(goal_g, false)?;
+                let ftype_mode = match typeflag {
+                    b'3' => S_IFCHR,
+                    b'4' => S_IFBLK,
+                    _ => S_IFIFO,
+                };
+                let mut iv = Inode {
+                    mode: ftype_mode | mode,
+                    uid,
+                    gid,
+                    links_count: 1,
+                    atime,
+                    ctime,
+                    mtime,
+                    crtime: mtime,
+                    generation: 0,
+                    ..Default::default()
+                };
+                if typeflag == b'3' || typeflag == b'4' {
+                    let maj = parse_tar_octal(&hdr[329..337]) as u32;
+                    let min = parse_tar_octal(&hdr[337..345]) as u32;
+                    encode_rdev_to_inode(&mut iv, maj, min);
+                }
+                fs.write_inode(ino, &iv)?;
+                let ft = iv.dir_file_type();
+                fs.dir_add_entry(parent_ino, leaf, ino, ft)?;
+                Some(ino)
+            }
+            _ => {
+                let goal_g = fs.group_of_inode(parent_ino).map(|(g, _)| g).unwrap_or(0);
+                let ino = fs.alloc_inode(goal_g, false)?;
+                let mut iv = Inode {
+                    mode: S_IFREG | mode,
+                    uid,
+                    gid,
+                    links_count: 1,
+                    atime,
+                    ctime,
+                    mtime,
+                    crtime: mtime,
+                    generation: 0,
+                    ..Default::default()
+                };
+                if fs.sb.has_incompat(INCOMPAT_EXTENTS) {
+                    iv.init_extent_root();
+                }
+                fs.write_inode(ino, &iv)?;
+                let wrote_inline = if fs.sb.has_incompat(INCOMPAT_INLINE_DATA) {
+                    fs.write_inline_file(ino, data).unwrap_or(false)
+                } else {
+                    false
+                };
+                if !wrote_inline && !data.is_empty() {
+                    fs.write_file_data(ino, data)?;
+                }
+                let mut iv = fs.read_inode(ino)?;
+                iv.mode = S_IFREG | mode;
+                iv.uid = uid;
+                iv.gid = gid;
+                iv.atime = atime;
+                iv.mtime = mtime;
+                iv.ctime = ctime;
+                iv.generation = 0;
+                fs.write_inode(ino, &iv)?;
+                fs.dir_add_entry(parent_ino, leaf, ino, 1)?;
+                Some(ino)
+            }
+        };
+
+        if let Some(ino) = target_ino {
+            if !entry_xattrs.is_empty() {
+                if let Ok(mut iv) = fs.read_inode(ino) {
+                    let _ = fs.ea_write_all(ino, &mut iv, &entry_xattrs);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn populate_fs_e2(fs: &mut Ext2Fs<'_>, source: &[u8]) -> Result<(), i32> {
+    let is_stdin = source == b"-";
+    let is_reg = if !is_stdin {
+        matches!(fs.sys.stat(source, true), Ok(st) if (st.mode & 0o170000) == 0o100000)
+    } else {
+        false
+    };
+    if is_stdin || is_reg {
+        let tar_bytes = if is_stdin {
+            let mut all = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = fs.sys.read_stdin(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                all.extend_from_slice(&buf[..n]);
+            }
+            all
+        } else {
+            fs.sys.read_file(source)?
+        };
+        return populate_from_tar_e2(fs, &tar_bytes);
+    }
+    copy_host_xattrs_e2(fs, source, EXT2_ROOT_INO, true);
+    let mut hardlinks = Vec::new();
+    populate_from_host_dir_e2(fs, source, EXT2_ROOT_INO, &mut hardlinks)
+}
+
+fn mk_hugefiles_e2(
+    fs: &mut Ext2Fs<'_>,
+    profile: &Mke2fsProfile,
+    fs_types: &[alloc::string::String],
+    quiet: bool,
+    verbose: bool,
+    summary: &mut Vec<u8>,
+) -> Result<(), i32> {
+    if !profile.get_bool(fs_types, "make_hugefiles", false) {
+        return Ok(());
+    }
+    if !fs.sb.has_incompat(INCOMPAT_EXTENTS) {
+        return Err(22);
+    }
+    let bsize = fs.block_size();
+    let cr = fs.sb.cluster_ratio();
+    let spb = (bsize / 512) as u64;
+    let total_blks = fs.sb.blocks_count();
+    let uid = profile.get_i64(fs_types, "hugefiles_uid", 0) as u32;
+    let gid = profile.get_i64(fs_types, "hugefiles_gid", 0) as u32;
+    let umask = profile.get_i64(fs_types, "hugefiles_umask", 0o77) as u16;
+    let mut num_files = profile.get_i64(fs_types, "num_hugefiles", 0).max(0) as u64;
+    let slack_str = profile.get_str(fs_types, "hugefiles_slack", Some("1M")).unwrap_or("1M");
+    let mut num_slack = parse_num_blocks_bsize(slack_str.as_bytes(), bsize).unwrap_or(0);
+    let size_str = profile.get_str(fs_types, "hugefiles_size", Some("0")).unwrap_or("0");
+    let mut num_blocks = parse_num_blocks_bsize(size_str.as_bytes(), bsize).unwrap_or(0);
+    let align_str = profile.get_str(fs_types, "hugefiles_align", Some("0")).unwrap_or("0");
+    let align = parse_num_blocks_bsize(align_str.as_bytes(), bsize).unwrap_or(0);
+    let zero_hugefile = profile.get_bool(fs_types, "zero_hugefiles", false);
+    if align > 0 && num_blocks > 0 && num_blocks % align != 0 {
+        num_blocks += align - (num_blocks % align);
+    }
+
+    let dir_name = profile.get_str(fs_types, "hugefiles_dir", Some("/")).unwrap_or("/");
+    let mut dir_ino = EXT2_ROOT_INO;
+    for comp in dir_name.as_bytes().split(|&b| b == b'/') {
+        if comp.is_empty() || comp == b"." {
+            continue;
+        }
+        dir_ino = match fs.dir_lookup(dir_ino, comp)? {
+            Some(ent) => ent.inode,
+            None => fs.mkdir_entry(dir_ino, comp, 0o777 & !umask, uid, gid)?,
+        };
+    }
+
+    let fn_prefix = profile.get_str(fs_types, "hugefiles_name", Some("hugefile")).unwrap_or("hugefile");
+    let idx_digits = profile.get_i64(fs_types, "hugefiles_digits", 5).max(0) as usize;
+
+    let calc_ovh = |nblks: u64| -> u64 {
+        let extents = nblks.div_ceil(32768);
+        if extents <= 4 {
+            return 0;
+        }
+        let exts_per_blk = (((bsize - 12) / 12) / 2).saturating_sub(1).max(1) as u64;
+        let e1 = extents.div_ceil(exts_per_blk);
+        let e2 = e1.div_ceil(exts_per_blk);
+        let e3 = e2.div_ceil(exts_per_blk);
+        let e4 = e3.div_ceil(exts_per_blk);
+        (e1 + e2 + e3 + e4) * cr
+    };
+
+    let mut fs_blocks = fs.sb.free_blocks_count();
+    if fs_blocks < num_slack + align {
+        return Err(28);
+    }
+    fs_blocks -= num_slack + align;
+    if num_blocks > 0 && num_blocks > fs_blocks {
+        return Err(28);
+    }
+    if num_blocks == 0 && num_files == 0 {
+        num_files = 1;
+    }
+    if num_files == 0 && num_blocks > 0 {
+        num_files = fs_blocks / num_blocks;
+        fs_blocks = fs_blocks.saturating_sub((num_files / 16) + 1 + calc_ovh(num_blocks) * num_files);
+        num_files = fs_blocks / num_blocks;
+    }
+    if num_blocks == 0 && num_files > 1 {
+        num_blocks = fs_blocks / num_files;
+        fs_blocks = fs_blocks.saturating_sub((num_files / 16) + 1 + calc_ovh(num_blocks) * num_files);
+        num_blocks = fs_blocks / num_files;
+    }
+
+    let each_blks = if num_blocks > 0 { num_blocks } else { fs_blocks };
+    num_slack += calc_ovh(each_blks) * num_files + (num_files / 16) + 1;
+
+    // Fast get_start_block skipping leading metadata/allocated blocks and leaving num_slack free blocks
+    let mut goal = fs.sb.first_data_block() as u64;
+    let mut rem_slack = num_slack;
+    'slack_scan: for g in 0..fs.groups.len() {
+        let g_start = fs.group_first_block(g);
+        let g_blocks = fs.group_blocks_count(g) as u64;
+        let g_clusters = (g_blocks >> fs.sb.cluster_ratio_bits()) as usize;
+        if fs.groups[g].free_blocks_count == 0 {
+            continue;
+        }
+        let bm = fs.read_block_bitmap(g)?;
+        let mut i = 0usize;
+        while i < g_clusters {
+            if !test_bit(&bm, i) {
+                let s = i;
+                while i < g_clusters && !test_bit(&bm, i) {
+                    i += 1;
+                }
+                let run_blks = ((i - s) as u64) * cr;
+                let run_start = g_start + (s as u64) * cr;
+                if run_blks > rem_slack {
+                    goal = run_start + rem_slack;
+                    break 'slack_scan;
+                }
+                rem_slack -= run_blks;
+                goal = run_start + run_blks;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    if align > 0 && goal % align != 0 {
+        goal += align - (goal % align);
+    }
+
+    if each_blks > (0x8000_0000u64 / bsize as u64) {
+        let rc = fs.sb.feature_ro_compat() | RO_COMPAT_LARGE_FILE;
+        fs.sb.set_feature_ro_compat(rc);
+        fs.dirty_sb = true;
+    }
+
+    if !quiet {
+        if zero_hugefile && verbose {
+            summary.extend_from_slice(b"Huge files will be zero'ed\n");
+        }
+        summary.extend_from_slice(format!("Creating {num_files} huge file(s) ").as_bytes());
+        if num_blocks > 0 {
+            summary.extend_from_slice(format!("with {num_blocks} blocks each").as_bytes());
+        }
+        summary.extend_from_slice(b": ");
+    }
+
+    let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
+    let max_per_blk = (bsize - 16) / 12;
+    let seed = fs.sb.csum_seed();
+    let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+
+    let mut ino_goal_g = 0usize;
+    let mut batch_dirents: Vec<(Vec<u8>, u32, u8)> = Vec::with_capacity(num_files as usize);
+    for idx in 0..num_files {
+        let ino = fs.alloc_inode(ino_goal_g, false)?;
+        if let Some((g, _)) = fs.group_of_inode(ino) {
+            ino_goal_g = g;
+        }
+        let mut iv = Inode {
+            mode: S_IFREG | (0o666 & !umask),
+            uid,
+            gid,
+            links_count: 1,
+            atime: now,
+            ctime: now,
+            mtime: now,
+            crtime: now,
+            generation: 0,
+            flags: EXT4_EXTENTS_FL,
+            ..Default::default()
+        };
+        let mut runs: Vec<(u32, u64, u32)> = Vec::new();
+        let mut lblk = 0u64;
+        let mut count = 0u64;
+        if num_blocks == 0 {
+            // Find largest single contiguous run or all free runs from goal..total_blks
+            if let Some(g0) = fs.group_of_block(goal) {
+                let mut cur_start: Option<u64> = None;
+                let mut cur_len = 0u64;
+                for g in g0..fs.groups.len() {
+                    let g_start = fs.group_first_block(g);
+                    let g_blocks = fs.group_blocks_count(g) as u64;
+                    let g_clusters = (g_blocks >> fs.sb.cluster_ratio_bits()) as usize;
+                    let start_c = if g == g0 {
+                        ((goal - g_start) >> fs.sb.cluster_ratio_bits()) as usize
+                    } else {
+                        0
+                    };
+                    if start_c == 0 && (fs.groups[g].free_blocks_count as usize) == g_clusters {
+                        let p = g_start;
+                        let l = (g_clusters as u64) * cr;
+                        if let Some(cs) = cur_start {
+                            if cs + cur_len == p {
+                                cur_len += l;
+                            } else {
+                                let mut off = 0u64;
+                                while off < cur_len {
+                                    let step = (cur_len - off).min(32768) as u32;
+                                    runs.push((lblk as u32, cs + off, step));
+                                    lblk += step as u64;
+                                    off += step as u64;
+                                }
+                                fs.mark_block_range_allocated(cs, cur_len)?;
+                                count += cur_len;
+                                cur_start = Some(p);
+                                cur_len = l;
+                            }
+                        } else {
+                            cur_start = Some(p);
+                            cur_len = l;
+                        }
+                        continue;
+                    }
+                    let bm = fs.read_block_bitmap(g)?;
+                    let mut c = start_c;
+                    while c < g_clusters {
+                        if !test_bit(&bm, c) {
+                            let s = c;
+                            while c < g_clusters && !test_bit(&bm, c) {
+                                c += 1;
+                            }
+                            let p = g_start + (s as u64) * cr;
+                            let l = ((c - s) as u64) * cr;
+                            if let Some(cs) = cur_start {
+                                if cs + cur_len == p {
+                                    cur_len += l;
+                                    continue;
+                                }
+                                let mut off = 0u64;
+                                while off < cur_len {
+                                    let step = (cur_len - off).min(32768) as u32;
+                                    runs.push((lblk as u32, cs + off, step));
+                                    lblk += step as u64;
+                                    off += step as u64;
+                                }
+                                fs.mark_block_range_allocated(cs, cur_len)?;
+                                count += cur_len;
+                            }
+                            cur_start = Some(p);
+                            cur_len = l;
+                        } else {
+                            c += 1;
+                        }
+                    }
+                }
+                if let Some(cs) = cur_start {
+                    let mut off = 0u64;
+                    while off < cur_len {
+                        let step = (cur_len - off).min(32768) as u32;
+                        runs.push((lblk as u32, cs + off, step));
+                        lblk += step as u64;
+                        off += step as u64;
+                    }
+                    fs.mark_block_range_allocated(cs, cur_len)?;
+                    count += cur_len;
+                    goal = (cs + cur_len).min(total_blks);
+                }
+            }
+        } else {
+            let mut left = num_blocks;
+            while left > 0 && goal < total_blks {
+                let Some(g) = fs.group_of_block(goal) else {
+                    break;
+                };
+                let g_start = fs.group_first_block(g);
+                let g_blocks = fs.group_blocks_count(g) as u64;
+                let g_clusters = (g_blocks >> fs.sb.cluster_ratio_bits()) as usize;
+                let c_start = ((goal - g_start) >> fs.sb.cluster_ratio_bits()) as usize;
+                let bm = fs.read_block_bitmap(g)?;
+                let mut c = c_start;
+                while c < g_clusters && test_bit(&bm, c) {
+                    c += 1;
+                }
+                if c >= g_clusters {
+                    goal = g_start + g_blocks;
+                    continue;
+                }
+                let run_s = c;
+                let mut take = 0u64;
+                while c < g_clusters && !test_bit(&bm, c) && take < left {
+                    c += 1;
+                    take += cr;
+                }
+                let actual_take = take.min(left);
+                let p = g_start + (run_s as u64) * cr;
+                fs.mark_block_range_allocated(p, actual_take)?;
+                let mut off = 0u64;
+                while off < actual_take {
+                    let step = (actual_take - off).min(32768) as u32;
+                    runs.push((lblk as u32, p + off, step));
+                    lblk += step as u64;
+                    off += step as u64;
+                }
+                count += actual_take;
+                left -= actual_take;
+                goal = p + actual_take;
+            }
+        }
+
+        iv.blocks_512 += count * spb;
+        // Build extent tree from `runs` cleanly supporting depth 0, 1, or 2
+        if runs.len() <= 4 {
+            let mut raw = [0u8; 60];
+            w16(&mut raw, 0, EXT3_EXT_MAGIC);
+            w16(&mut raw, 2, runs.len() as u16);
+            w16(&mut raw, 4, 4);
+            w16(&mut raw, 6, 0);
+            for (ridx, &(rb, rp, rl)) in runs.iter().enumerate() {
+                let off = 12 + ridx * 12;
+                w32(&mut raw, off, rb);
+                w16(&mut raw, off + 4, rl as u16);
+                w16(&mut raw, off + 6, (rp >> 32) as u16);
+                w32(&mut raw, off + 8, rp as u32);
+            }
+            iv.set_inline_bytes(&raw);
+        } else {
+            // Level 0 leaves
+            let mut leaves: Vec<(u32, u64)> = Vec::new();
+            for chunk in runs.chunks(max_per_blk) {
+                let leaf_blk = fs.alloc_block(0)?;
+                iv.blocks_512 += cr * spb;
+                let mut lbuf = vec![0u8; bsize];
+                w16(&mut lbuf, 0, EXT3_EXT_MAGIC);
+                w16(&mut lbuf, 2, chunk.len() as u16);
+                w16(&mut lbuf, 4, max_per_blk as u16);
+                w16(&mut lbuf, 6, 0);
+                for (eidx, &(rb, rp, rl)) in chunk.iter().enumerate() {
+                    let off = 12 + eidx * 12;
+                    w32(&mut lbuf, off, rb);
+                    w16(&mut lbuf, off + 4, rl as u16);
+                    w16(&mut lbuf, off + 6, (rp >> 32) as u16);
+                    w32(&mut lbuf, off + 8, rp as u32);
+                }
+                if has_mcsum {
+                    let mut crc = crc32c_le(seed, &ino.to_le_bytes());
+                    crc = crc32c_le(crc, &iv.generation.to_le_bytes());
+                    crc = crc32c_le(crc, &lbuf[..bsize - 4]);
+                    w32(&mut lbuf, bsize - 4, crc);
+                }
+                fs.write_block(leaf_blk, &lbuf)?;
+                leaves.push((chunk[0].0, leaf_blk));
+            }
+            let mut cur_nodes = leaves;
+            let mut depth = 1u16;
+            while cur_nodes.len() > 4 {
+                let mut next_nodes = Vec::new();
+                for chunk in cur_nodes.chunks(max_per_blk) {
+                    let iblk = fs.alloc_block(0)?;
+                    iv.blocks_512 += cr * spb;
+                    let mut ibuf = vec![0u8; bsize];
+                    w16(&mut ibuf, 0, EXT3_EXT_MAGIC);
+                    w16(&mut ibuf, 2, chunk.len() as u16);
+                    w16(&mut ibuf, 4, max_per_blk as u16);
+                    w16(&mut ibuf, 6, depth);
+                    for (eidx, &(cb, cp)) in chunk.iter().enumerate() {
+                        let off = 12 + eidx * 12;
+                        w32(&mut ibuf, off, cb);
+                        w32(&mut ibuf, off + 4, cp as u32);
+                        w16(&mut ibuf, off + 8, (cp >> 32) as u16);
+                    }
+                    if has_mcsum {
+                        let mut crc = crc32c_le(seed, &ino.to_le_bytes());
+                        crc = crc32c_le(crc, &iv.generation.to_le_bytes());
+                        crc = crc32c_le(crc, &ibuf[..bsize - 4]);
+                        w32(&mut ibuf, bsize - 4, crc);
+                    }
+                    fs.write_block(iblk, &ibuf)?;
+                    next_nodes.push((chunk[0].0, iblk));
+                }
+                cur_nodes = next_nodes;
+                depth += 1;
+            }
+            let mut root = [0u8; 60];
+            w16(&mut root, 0, EXT3_EXT_MAGIC);
+            w16(&mut root, 2, cur_nodes.len() as u16);
+            w16(&mut root, 4, 4);
+            w16(&mut root, 6, depth);
+            for (ridx, &(cb, cp)) in cur_nodes.iter().enumerate() {
+                let off = 12 + ridx * 12;
+                w32(&mut root, off, cb);
+                w32(&mut root, off + 4, cp as u32);
+                w16(&mut root, off + 8, (cp >> 32) as u16);
+            }
+            iv.set_inline_bytes(&root);
+        }
+
+        iv.size = count * bsize as u64;
+        fs.write_inode(ino, &iv)?;
+        let fname = if idx_digits > 0 {
+            format!("{fn_prefix}{idx:0w$}", w = idx_digits)
+        } else if num_files > 1 {
+            format!("{fn_prefix}{idx}")
+        } else {
+            alloc::string::String::from(fn_prefix)
+        };
+        batch_dirents.push((fname.into_bytes(), ino, 1));
+    }
+    fs.dir_add_entries_batch(dir_ino, &batch_dirents)?;
+
+    if !quiet {
+        summary.extend_from_slice(b"done\n");
     }
     Ok(())
 }
@@ -2665,9 +3831,6 @@ fn list_backups(g: usize, sparse: bool, gcount: usize) -> Vec<usize> {
 
 fn create_resize_inode_e2(fs: &mut Ext2Fs<'_>) -> Result<(), i32> {
     let rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
-    if rsv_gdt == 0 {
-        return Ok(());
-    }
     let bsize = fs.block_size();
     let apb = bsize / 4;
     let gdt_blocks = fs.sb.gdt_blocks();
@@ -2744,6 +3907,13 @@ struct Mke2fsExt {
     reserved_ratio: Option<f64>,
     journal_mb: Option<u64>,
     lazy_itable_init: Option<bool>,
+    itable_zeroed: bool,
+    journal_lazy_init: bool,
+    stride: u16,
+    stripe_width: u32,
+    mmp_update_interval: Option<u16>,
+    num_backup_sb: Option<u32>,
+    packed_meta_blocks: Option<bool>,
     root_owner: Option<(u32, u32)>,
     explicit_fs_type: Option<alloc::string::String>,
     usage_types: Option<Vec<u8>>,
@@ -2983,6 +4153,100 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         compat &= !COMPAT_RESIZE_INODE;
     }
 
+    if (incompat & INCOMPAT_JOURNAL_DEV) != 0 {
+        let log_bsize = bsize.trailing_zeros() - 10;
+        let now = sys.clock_realtime_sec().unwrap_or(0) as u32;
+        let mut uuid = opts.uuid.unwrap_or([0u8; 16]);
+        if opts.uuid.is_none() {
+            let _ = sys.getrandom(&mut uuid);
+            uuid[6] = (uuid[6] & 0x0F) | 0x40;
+            uuid[8] = (uuid[8] & 0x3F) | 0x80;
+        }
+        let j_ro = ro_compat & RO_COMPAT_METADATA_CSUM;
+        let first_data_block = if bsize == 1024 { 1u32 } else { 0u32 };
+        let mut sb = SuperBlock::default();
+        sb.set_feature_compat(0);
+        sb.set_feature_incompat(INCOMPAT_JOURNAL_DEV);
+        sb.set_feature_ro_compat(j_ro);
+        sb.set_blocks_count(blocks_count);
+        sb.set_first_data_block(first_data_block);
+        sb.set_log_block_size(log_bsize);
+        w32(&mut sb.raw, 0x1C, log_bsize);
+        sb.set_blocks_per_group((bsize * 8) as u32);
+        sb.set_clusters_per_group((bsize * 8) as u32);
+        sb.set_max_mnt_count(-1);
+        sb.set_magic(EXT2_SUPER_MAGIC);
+        sb.set_state(EXT2_VALID_FS);
+        sb.set_errors(errors);
+        sb.set_lastcheck(now);
+        sb.set_wtime(now);
+        sb.set_mkfs_time(now);
+        sb.set_creator_os(creator_os);
+        sb.set_rev_level(EXT2_DYNAMIC_REV);
+        sb.set_uuid(&uuid);
+        sb.set_volume_name(&opts.label);
+        if !opts.last_mounted.is_empty() {
+            sb.set_last_mounted(&opts.last_mounted);
+        }
+        if j_ro != 0 {
+            sb.set_checksum_type(1);
+        }
+        sb.update_checksum();
+
+        let mut summary = Vec::new();
+        if !opts.quiet || opts.dry_run {
+            summary.extend_from_slice(
+                format!(
+                    "Creating filesystem with {blocks_count} {}k blocks and 0 inodes\n",
+                    bsize >> 10
+                )
+                .as_bytes(),
+            );
+            if opts.verbose {
+                summary.extend_from_slice(
+                    format!("Filesystem UUID: {}\n", String_lossy(&format_uuid(&uuid))).as_bytes(),
+                );
+            }
+            summary.extend_from_slice(b"Superblock backups stored on blocks: \n\n");
+        }
+        if !opts.dry_run {
+            let zeros_blk = vec![0u8; bsize];
+            pwrite_exact(sys, fd, &zeros_blk, ext.dev_offset)
+                .map_err(|e| (e, b"Write failed".to_vec()))?;
+            let mut sb_blk = vec![0u8; bsize];
+            sb_blk[..1024].copy_from_slice(&sb.raw);
+            pwrite_exact(sys, fd, &sb.raw, ext.dev_offset + 1024)
+                .map_err(|e| (e, b"Write superblock failed".to_vec()))?;
+            let jsb_blk = if bsize == 1024 { 2u64 } else { 1u64 };
+            if !ext.journal_lazy_init {
+                let chunk_blks = 64usize;
+                let zchunk = vec![0u8; chunk_blks * bsize];
+                let mut cur = jsb_blk + 1;
+                while cur < blocks_count {
+                    let n = ((blocks_count - cur) as usize).min(chunk_blks);
+                    pwrite_exact(sys, fd, &zchunk[..n * bsize], ext.dev_offset + cur * bsize as u64)
+                        .map_err(|e| (e, b"Zero journal device failed".to_vec()))?;
+                    cur += n as u64;
+                }
+            }
+            let mut jsb = vec![0u8; bsize];
+            w32be(&mut jsb, 0x00, JBD2_MAGIC_NUMBER);
+            w32be(&mut jsb, 0x04, JBD2_SUPERBLOCK_V2);
+            w32be(&mut jsb, 0x0C, bsize as u32);
+            w32be(&mut jsb, 0x10, blocks_count as u32);
+            w32be(&mut jsb, 0x14, (jsb_blk + 1) as u32);
+            w32be(&mut jsb, 0x18, 1);
+            jsb[0x30..0x40].copy_from_slice(&uuid);
+            w32be(&mut jsb, 0x40, 0);
+            pwrite_exact(sys, fd, &jsb, ext.dev_offset + jsb_blk * bsize as u64)
+                .map_err(|e| (e, b"Write journal superblock failed".to_vec()))?;
+            if !opts.quiet {
+                summary.extend_from_slice(b"Zeroing journal device:          \x08\x08\x08\x08\x08\x08\x08\x08\x08\n");
+            }
+        }
+        return Ok(summary);
+    }
+
     let csize = if (ro_compat & RO_COMPAT_BIGALLOC) != 0 {
         let cs = ext
             .cluster_size
@@ -3004,13 +4268,28 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let cr_bits = log_csize.saturating_sub(log_bsize);
     let cr = 1u64 << cr_bits;
 
+    let prof_isize = if let Some(cli_isz) = opts.inode_size {
+        cli_isz as i64
+    } else {
+        profile.get_i64(&fs_types, "inode_size", 0)
+    };
+    let mut pre_summary = Vec::new();
     let inode_size = if ext.rev_level == EXT2_GOOD_OLD_REV {
         128
     } else {
-        opts.inode_size.unwrap_or_else(|| {
-            let p_isz = profile.get_i64(&fs_types, "inode_size", 0);
-            if p_isz > 0 { p_isz as u16 } else { 128 }
-        })
+        if prof_isize == 128
+            && creator_os != 1
+            && profile.get_bool(&fs_types, "warn_y2038_dates", true)
+        {
+            pre_summary.extend_from_slice(
+                b"128-byte inodes cannot handle dates beyond 2038 and are deprecated\n",
+            );
+        }
+        if prof_isize > 0 {
+            prof_isize as u16
+        } else {
+            128
+        }
     };
     if !inode_size.is_power_of_two() || inode_size < 128 || inode_size as usize > bsize {
         return Err((22, b"Invalid inode size".to_vec()));
@@ -3054,7 +4333,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
 
     let ipb = (bsize / inode_size as usize) as u32;
     let sparse = (ro_compat & RO_COMPAT_SPARSE_SUPER) != 0;
-    let has_meta_bg = (incompat & INCOMPAT_META_BG) != 0;
+    let mut has_meta_bg = (incompat & INCOMPAT_META_BG) != 0;
     let first_meta_bg = if has_meta_bg {
         sys.env_var(b"MKE2FS_FIRST_META_BG")
             .and_then(|v| parse_u64(&v))
@@ -3062,6 +4341,9 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     } else {
         0
     };
+    let num_bk = ext
+        .num_backup_sb
+        .unwrap_or_else(|| profile.get_i64(&fs_types, "num_backup_sb", 2).max(0) as u32);
 
     let mut gcount;
     let mut inodes_count;
@@ -3070,6 +4352,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let mut itable_blocks;
     let mut rsv_gdt;
     loop {
+        has_meta_bg = (incompat & INCOMPAT_META_BG) != 0;
         gcount = ext2_group_count(blocks_count as usize, first_data_block as usize, bpg as usize);
         if gcount == 0 {
             return Err((22, b"Zero block groups".to_vec()));
@@ -3122,7 +4405,12 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             ));
         }
 
-        let last_has_super = has_super_backup(gcount - 1, sparse);
+        let last_has_super = if (compat & COMPAT_SPARSE_SUPER2) != 0 {
+            let lg = gcount - 1;
+            lg == 0 || (num_bk >= 1 && lg == 1) || (num_bk >= 2 && lg >= 2)
+        } else {
+            has_super_backup(gcount - 1, sparse)
+        };
         let mut last_ovh = 2 + itable_blocks;
         if last_has_super {
             last_ovh += 1 + gdt_blocks + rsv_gdt;
@@ -3211,6 +4499,25 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let _ = sys.getrandom(&mut hseed);
     sb.raw[0xEC..0xFC].copy_from_slice(&hseed);
     sb.set_flags(sb.flags() | EXT2_FLAGS_SIGNED_HASH);
+    if (compat & COMPAT_SPARSE_SUPER2) != 0 {
+        let b0 = if num_bk >= 1 && gcount > 1 { 1 } else { 0 };
+        let b1 = if num_bk >= 2 && gcount > 2 {
+            (gcount - 1) as u32
+        } else {
+            0
+        };
+        sb.set_backup_bgs(b0, b1);
+    }
+    if ext.stride > 0 {
+        sb.set_raid_stride(ext.stride);
+    }
+    if ext.stripe_width > 0 {
+        sb.set_raid_stripe_width(ext.stripe_width);
+    }
+    if (ro_compat & RO_COMPAT_QUOTA) != 0 {
+        sb.set_usr_quota_inum(EXT2_USR_QUOTA_INO);
+        sb.set_grp_quota_inum(EXT2_GRP_QUOTA_INO);
+    }
     if (incompat & INCOMPAT_FLEX_BG) != 0
         || (ro_compat
             & (RO_COMPAT_HUGE_FILE_E2
@@ -3266,9 +4573,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             mark_b(&mut sub_bm, nblk);
             had_sb_or_gd = true;
         }
-        for b in g_blocks..(sub_bm_bytes * 8) {
-            set_bit(&mut sub_bm, b);
-        }
+        set_bits_to_end(&mut sub_bm, g_blocks);
         sub_bms.push(sub_bm);
         grp_had_sb.push(had_sb_or_gd);
     }
@@ -3363,97 +4668,174 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             .or_else(|| find_free_range_in(bms, first_data_block as u64, flex_end, elem_size))
     };
 
-    for g in 0..gcount {
-        let g_start = first_data_block as u64 + g as u64 * bpg as u64;
-        let g_end = g_start + (blocks_count - g_start).min(bpg as u64) - 1;
-        let last_grp = if fbg_sz > 0 {
-            (g | (fbg_sz - 1)).min(gcount - 1)
-        } else {
-            g
-        };
-        let last_blk = if fbg_sz > 0 {
-            let ls = first_data_block as u64 + last_grp as u64 * bpg as u64;
-            ls + (blocks_count - ls).min(bpg as u64) - 1
-        } else {
-            g_end
-        };
-        let rem_grps = last_grp - g + 1;
-        let table_offset = if fbg_sz > 0 && last_grp == gcount - 1 {
-            let rem = last_grp & (fbg_sz - 1);
-            if rem == 0 { fbg_sz } else { rem + 1 }
-        } else {
-            fbg_sz
-        };
-
-        // Block bitmap
-        let bbm_s = if fbg_sz > 0 {
-            let prev = if g % fbg_sz != 0 { bbm_locs[g - 1] + 1 } else { 0 };
-            flexbg_search(&sub_bms, g, prev, rem_grps, 1).unwrap_or(g_start)
-        } else {
-            g_start
-        };
-        let bbm_b = find_free_range_in(&sub_bms, bbm_s, last_blk, 1)
-            .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, 1))
-            .ok_or((28, b"Not enough space for block bitmap".to_vec()))?;
-        mark_alloc_range(&mut sub_bms, &mut block_uninit, bbm_b, 1);
-        bbm_locs[g] = bbm_b;
-
-        // Inode bitmap
-        let ibm_s = if fbg_sz > 0 {
-            let prev = if g % fbg_sz != 0 {
-                ibm_locs[g - 1] + 1
+    let packed_meta = fbg_sz > 0
+        && ext
+            .packed_meta_blocks
+            .unwrap_or_else(|| profile.get_bool(&fs_types, "packed_meta_blocks", false));
+    if packed_meta {
+        let max_blk = blocks_count - 1;
+        let mut cur_blk = first_data_block as u64;
+        for g in 0..gcount {
+            let b = find_free_range_in(&sub_bms, cur_blk, max_blk, 1)
+                .or_else(|| find_free_range_in(&sub_bms, first_data_block as u64, max_blk, 1))
+                .ok_or((28, b"Not enough space for block bitmap".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, b, 1);
+            bbm_locs[g] = b;
+            cur_blk = b + 1;
+        }
+        for g in 0..gcount {
+            let b = find_free_range_in(&sub_bms, cur_blk, max_blk, 1)
+                .or_else(|| find_free_range_in(&sub_bms, first_data_block as u64, max_blk, 1))
+                .ok_or((28, b"Not enough space for inode bitmap".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, b, 1);
+            ibm_locs[g] = b;
+            cur_blk = b + 1;
+        }
+        for g in 0..gcount {
+            let b = find_free_range_in(&sub_bms, cur_blk, max_blk, itable_blocks)
+                .or_else(|| {
+                    find_free_range_in(&sub_bms, first_data_block as u64, max_blk, itable_blocks)
+                })
+                .ok_or((28, b"Not enough space for inode table".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, b, itable_blocks);
+            it_locs[g] = b;
+            cur_blk = b + itable_blocks as u64;
+        }
+    } else {
+        for g in 0..gcount {
+            let g_start = first_data_block as u64 + g as u64 * bpg as u64;
+            let g_end = g_start + (blocks_count - g_start).min(bpg as u64) - 1;
+            let last_grp = if fbg_sz > 0 {
+                (g | (fbg_sz - 1)).min(gcount - 1)
             } else {
-                bbm_locs[g] + table_offset as u64
+                g
             };
-            flexbg_search(&sub_bms, g, prev, rem_grps, 1).unwrap_or(g_start)
-        } else {
-            g_start
-        };
-        let ibm_b = find_free_range_in(&sub_bms, ibm_s, last_blk, 1)
-            .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, 1))
-            .ok_or((28, b"Not enough space for inode bitmap".to_vec()))?;
-        mark_alloc_range(&mut sub_bms, &mut block_uninit, ibm_b, 1);
-        ibm_locs[g] = ibm_b;
-
-        // Inode table
-        let it_s = if fbg_sz > 0 {
-            let prev = if g % fbg_sz != 0 {
-                it_locs[g - 1] + itable_blocks as u64
+            let last_blk = if fbg_sz > 0 {
+                let ls = first_data_block as u64 + last_grp as u64 * bpg as u64;
+                ls + (blocks_count - ls).min(bpg as u64) - 1
             } else {
-                ibm_locs[g] + table_offset as u64
+                g_end
             };
-            flexbg_search(&sub_bms, g, prev, rem_grps, itable_blocks).unwrap_or(g_start)
-        } else {
-            g_start
-        };
-        let it_b = find_free_range_in(&sub_bms, it_s, last_blk, itable_blocks)
-            .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, itable_blocks))
-            .ok_or((28, b"Not enough space for inode table".to_vec()))?;
-        mark_alloc_range(&mut sub_bms, &mut block_uninit, it_b, itable_blocks);
-        it_locs[g] = it_b;
+            let rem_grps = last_grp - g + 1;
+            let table_offset = if fbg_sz > 0 && last_grp == gcount - 1 {
+                let rem = last_grp & (fbg_sz - 1);
+                if rem == 0 { fbg_sz } else { rem + 1 }
+            } else {
+                fbg_sz
+            };
+
+            let first_free = if fbg_sz == 0 && ext.stride > 0 {
+                (0..(g_end - g_start + 1) as usize)
+                    .find(|&idx| !test_bit(&sub_bms[g], idx))
+                    .map(|idx| g_start + idx as u64)
+                    .unwrap_or(g_start)
+            } else {
+                g_start
+            };
+
+            // Block bitmap
+            let bbm_s = if fbg_sz > 0 {
+                let prev = if g % fbg_sz != 0 { bbm_locs[g - 1] + 1 } else { 0 };
+                flexbg_search(&sub_bms, g, prev, rem_grps, 1).unwrap_or(g_start)
+            } else if ext.stride > 0 {
+                let mut s = first_free + itable_blocks as u64;
+                if s <= last_blk {
+                    s += ((ext.stride as u64) * (g as u64)) % (last_blk - s + 1);
+                    if s > last_blk {
+                        s = g_start;
+                    }
+                    s
+                } else {
+                    g_start
+                }
+            } else {
+                g_start
+            };
+            let bbm_b = find_free_range_in(&sub_bms, bbm_s, last_blk, 1)
+                .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, 1))
+                .ok_or((28, b"Not enough space for block bitmap".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, bbm_b, 1);
+            bbm_locs[g] = bbm_b;
+
+            // Inode bitmap
+            let ibm_s = if fbg_sz > 0 {
+                let prev = if g % fbg_sz != 0 {
+                    ibm_locs[g - 1] + 1
+                } else {
+                    bbm_locs[g] + table_offset as u64
+                };
+                flexbg_search(&sub_bms, g, prev, rem_grps, 1).unwrap_or(g_start)
+            } else if ext.stride > 0 {
+                if bbm_b + 1 <= last_blk {
+                    bbm_b + 1
+                } else {
+                    g_start
+                }
+            } else {
+                g_start
+            };
+            let ibm_b = find_free_range_in(&sub_bms, ibm_s, last_blk, 1)
+                .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, 1))
+                .ok_or((28, b"Not enough space for inode bitmap".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, ibm_b, 1);
+            ibm_locs[g] = ibm_b;
+
+            // Inode table
+            let it_s = if fbg_sz > 0 {
+                let prev = if g % fbg_sz != 0 {
+                    it_locs[g - 1] + itable_blocks as u64
+                } else {
+                    ibm_locs[g] + table_offset as u64
+                };
+                flexbg_search(&sub_bms, g, prev, rem_grps, itable_blocks).unwrap_or(g_start)
+            } else if ext.stride > 0 {
+                first_free
+            } else {
+                g_start
+            };
+            let it_b = find_free_range_in(&sub_bms, it_s, last_blk, itable_blocks)
+                .or_else(|| find_free_range_in(&sub_bms, g_start, last_blk, itable_blocks))
+                .ok_or((28, b"Not enough space for inode table".to_vec()))?;
+            mark_alloc_range(&mut sub_bms, &mut block_uninit, it_b, itable_blocks);
+            it_locs[g] = it_b;
+        }
     }
 
-    let mut grp_bms: Vec<Vec<u8>> = Vec::with_capacity(gcount);
     let cr_usize = cr as usize;
-    for g in 0..gcount {
-        let g_start = first_data_block as u64 + (g as u64) * (bpg as u64);
-        let g_blocks = (blocks_count - g_start).min(bpg as u64) as usize;
-        let g_clusters = (g_blocks as u64 >> cr_bits) as usize;
-        let mut bm = vec![0u8; bsize];
-        for c in 0..g_clusters {
-            let base = c * cr_usize;
-            for sub in 0..cr_usize {
-                if base + sub < g_blocks && test_bit(&sub_bms[g], base + sub) {
-                    set_bit(&mut bm, c);
-                    break;
+    let grp_bms: Vec<Vec<u8>> = if cr_usize == 1 {
+        sub_bms
+            .into_iter()
+            .map(|mut bm| {
+                if bm.len() < bsize {
+                    bm.resize(bsize, 0xFF);
+                } else if bm.len() > bsize {
+                    bm.truncate(bsize);
+                }
+                bm
+            })
+            .collect()
+    } else {
+        let mut out = Vec::with_capacity(gcount);
+        for g in 0..gcount {
+            let g_start = first_data_block as u64 + (g as u64) * (bpg as u64);
+            let g_blocks = (blocks_count - g_start).min(bpg as u64) as usize;
+            let g_clusters = (g_blocks as u64 >> cr_bits) as usize;
+            let mut bm = vec![0u8; bsize];
+            for c in 0..g_clusters {
+                let base = c * cr_usize;
+                for sub in 0..cr_usize {
+                    if base + sub < g_blocks && test_bit(&sub_bms[g], base + sub) {
+                        set_bit(&mut bm, c);
+                        break;
+                    }
                 }
             }
+            set_bits_to_end(&mut bm, g_clusters);
+            out.push(bm);
         }
-        for c in g_clusters..(bsize * 8) {
-            set_bit(&mut bm, c);
-        }
-        grp_bms.push(bm);
-    }
+        drop(sub_bms);
+        out
+    };
 
     let mut groups = Vec::with_capacity(gcount);
     let mut total_free_blocks = 0u64;
@@ -3461,7 +4843,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     for g in 0..gcount {
         let g_blocks = (blocks_count - (first_data_block as u64 + g as u64 * bpg as u64)).min(bpg as u64) as usize;
         let g_clusters = (g_blocks as u64 >> cr_bits) as usize;
-        let free_c = (0..g_clusters).filter(|&i| !test_bit(&grp_bms[g], i)).count() as u32;
+        let free_c: u32 = grp_bms[g].iter().map(|b| b.count_zeros()).sum();
         initial_used_clusters += (g_clusters as u32 - free_c) as u64;
         total_free_blocks += (free_c as u64) << cr_bits;
         let mut flags = 0u16;
@@ -3471,7 +4853,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
                 flags |= BG_BLOCK_UNINIT;
             }
         }
-        if !lazy_itable || g == 0 {
+        if !lazy_itable || ext.itable_zeroed {
             flags |= BG_INODE_ZEROED;
         }
         groups.push(GroupDesc {
@@ -3490,7 +4872,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     sb.set_free_inodes_count(inodes_count);
 
     // Output show_stats (exact mke2fs.c:726-806 formatting)
-    let mut summary = Vec::new();
+    let mut summary = pre_summary;
     if !opts.quiet || opts.dry_run {
         summary.extend_from_slice(
             format!(
@@ -3513,8 +4895,8 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
                     bks.push(first_data_block as u64 + g as u64 * bpg as u64);
                 }
             }
+            summary.extend_from_slice(b"Superblock backups stored on blocks: ");
             if !bks.is_empty() {
-                summary.extend_from_slice(b"Superblock backups stored on blocks: ");
                 let mut col_left = 0usize;
                 for (idx, blk) in bks.iter().enumerate() {
                     if idx > 0 {
@@ -3550,13 +4932,21 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             buf.extend_from_slice(msg.as_bytes());
         }
     };
-    emit_progress(&mut summary, "Allocating group tables: ", "done                            \n");
+    if packed_meta {
+        if !opts.quiet {
+            summary.extend_from_slice(b"Allocating group tables: done                            \n");
+        }
+    } else {
+        emit_progress(&mut summary, "Allocating group tables: ", "done                            \n");
+    }
 
     let zeros_blk = vec![0u8; bsize];
     pwrite_exact(sys, fd, &zeros_blk, ext.dev_offset).map_err(|e| (e, b"Write failed".to_vec()))?;
 
     let chunk_blks = itable_blocks.min(64).max(1);
     let zeros_chunk = vec![0u8; chunk_blks * bsize];
+    let mut ibm_template = vec![0u8; bsize];
+    set_bits_to_end(&mut ibm_template, ipg as usize);
     for g in 0..gcount {
         pwrite_exact(
             sys,
@@ -3566,14 +4956,10 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         )
         .map_err(|e| (e, b"Write block bitmap failed".to_vec()))?;
 
-        let mut ibm = vec![0u8; bsize];
-        for idx in (ipg as usize)..(bsize * 8) {
-            set_bit(&mut ibm, idx);
-        }
         pwrite_exact(
             sys,
             fd,
-            &ibm,
+            &ibm_template,
             ext.dev_offset + groups[g].inode_bitmap * bsize as u64,
         )
         .map_err(|e| (e, b"Write inode bitmap failed".to_vec()))?;
@@ -3606,6 +4992,9 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         groups,
         dirty_sb: true,
         dirty_gdt: true,
+        is_image_file: false,
+        image_block_bmaps: None,
+        image_inode_bmaps: None,
     };
 
     let (ruid, rgid) = ext.root_owner.unwrap_or((0, 0));
@@ -3726,34 +5115,78 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             overhead += (jblks as u64).div_ceil(cr);
         }
     }
+    if fs.sb.has_incompat(INCOMPAT_MMP) {
+        let mmp_blk = fs
+            .alloc_block(0)
+            .map_err(|e| (e, b"Alloc MMP block failed".to_vec()))?;
+        let interval = ext.mmp_update_interval.unwrap_or(5);
+        fs.sb.set_mmp_block(mmp_blk);
+        fs.sb.set_mmp_update_interval(interval);
+        let nodename = fs.sys.uname().map(|u| u.nodename).unwrap_or_default();
+        fs.write_mmp_block(
+            mmp_blk,
+            EXT4_MMP_SEQ_CLEAN,
+            0,
+            &nodename,
+            &ext.dev_name,
+            interval,
+        )
+        .map_err(|e| (e, b"Write MMP block failed".to_vec()))?;
+        if !opts.quiet {
+            summary.extend_from_slice(
+                format!("Multiple mount protection is enabled with update interval {interval} seconds.\n")
+                    .as_bytes(),
+            );
+        }
+    }
     fs.sb.set_overhead_clusters(overhead as u32);
+
+    if fs.sb.has_ro_compat(RO_COMPAT_QUOTA | RO_COMPAT_PROJECT) {
+        fs.write_quota_inodes(now)
+            .map_err(|e| (e, b"Create quota inodes failed".to_vec()))?;
+    }
+
+    mk_hugefiles_e2(&mut fs, &profile, &fs_types, opts.quiet, opts.verbose, &mut summary)
+        .map_err(|e| (e, b"Create huge files failed".to_vec()))?;
+
+    if let Some(ref root_dir) = opts.root_dir {
+        if !opts.quiet {
+            summary.extend_from_slice(b"Copying files into the device: ");
+        }
+        populate_fs_e2(&mut fs, root_dir)
+            .map_err(|e| (e, b"Copy root directory failed".to_vec()))?;
+        if !opts.quiet {
+            summary.extend_from_slice(b"done\n");
+        }
+    }
 
     if csum_flag {
         for g in 0..gcount {
-            let ibm = fs.read_inode_bitmap(g).unwrap_or_default();
-            let mut max_used_plus_1 = 0usize;
-            for idx in 0..ipg as usize {
-                if test_bit(&ibm, idx) {
-                    max_used_plus_1 = idx + 1;
+            let max_used_plus_1 = if (fs.groups[g].flags & BG_INODE_UNINIT) != 0
+                && fs.groups[g].free_inodes_count == ipg
+            {
+                0usize
+            } else {
+                let ibm = fs.read_inode_bitmap(g).unwrap_or_default();
+                let mut m = 0usize;
+                for idx in 0..ipg as usize {
+                    if test_bit(&ibm, idx) {
+                        m = idx + 1;
+                    }
                 }
-            }
+                m
+            };
             fs.groups[g].itable_unused = (ipg as usize - max_used_plus_1) as u32;
             if max_used_plus_1 == 0 {
                 fs.groups[g].flags |= BG_INODE_UNINIT;
             } else {
                 fs.groups[g].flags &= !BG_INODE_UNINIT;
             }
-            // Match ext2fs_initialize: keep BG_BLOCK_UNINIT if group still has only unused state
             if !block_uninit[g] {
                 fs.groups[g].flags &= !BG_BLOCK_UNINIT;
             }
         }
         fs.dirty_gdt = true;
-    }
-
-    if let Some(ref root_dir) = opts.root_dir {
-        populate_from_host_dir_e2(&mut fs, root_dir, EXT2_ROOT_INO)
-            .map_err(|e| (e, b"Copy root directory failed".to_vec()))?;
     }
 
     if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
@@ -3783,6 +5216,13 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         reserved_ratio: None,
         journal_mb: None,
         lazy_itable_init: None,
+        itable_zeroed: false,
+        journal_lazy_init: false,
+        stride: 0,
+        stripe_width: 0,
+        mmp_update_interval: None,
+        num_backup_sb: None,
+        packed_meta_blocks: None,
         root_owner: None,
         explicit_fs_type: None,
         usage_types: None,
@@ -3850,6 +5290,30 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                     ext.lazy_itable_init = Some(true);
                                 } else if kv == b"lazy_itable_init=0" {
                                     ext.lazy_itable_init = Some(false);
+                                } else if kv == b"itable_zeroed" || kv == b"itable_zeroed=1" {
+                                    ext.itable_zeroed = true;
+                                } else if kv == b"itable_zeroed=0" {
+                                    ext.itable_zeroed = false;
+                                } else if kv == b"lazy_journal_init" || kv == b"lazy_journal_init=1" {
+                                    ext.journal_lazy_init = true;
+                                } else if kv == b"lazy_journal_init=0" {
+                                    ext.journal_lazy_init = false;
+                                } else if let Some(v) = kv.strip_prefix(b"stride=") {
+                                    ext.stride = parse_u64(v).unwrap_or(0) as u16;
+                                } else if let Some(v) = kv
+                                    .strip_prefix(b"stripe-width=")
+                                    .or_else(|| kv.strip_prefix(b"stripe_width="))
+                                {
+                                    ext.stripe_width = parse_u64(v).unwrap_or(0) as u32;
+                                } else if let Some(v) = kv.strip_prefix(b"mmp_update_interval=") {
+                                    ext.mmp_update_interval = parse_u64(v).map(|x| x as u16);
+                                } else if let Some(v) = kv.strip_prefix(b"num_backup_sb=") {
+                                    ext.num_backup_sb = parse_u64(v).map(|x| x as u32);
+                                } else if kv == b"packed_meta_blocks" || kv == b"packed_meta_blocks=1"
+                                {
+                                    ext.packed_meta_blocks = Some(true);
+                                } else if kv == b"packed_meta_blocks=0" {
+                                    ext.packed_meta_blocks = Some(false);
                                 } else if let Some(ro) = kv.strip_prefix(b"root_owner=") {
                                     if let Some(colon) = ro.iter().position(|&b| b == b':') {
                                         let u = parse_u64(&ro[..colon]).unwrap_or(0) as u32;
@@ -4128,6 +5592,7 @@ fn fsck_enhanced(
     sys: &mut dyn Sys,
     fd: i32,
     dev_name: &[u8],
+    display_dev: Option<&[u8]>,
     opts: &FsckOpts,
 ) -> Result<(i32, Vec<u8>), i32> {
     let dev_s = String_lossy(dev_name);
@@ -4217,128 +5682,18 @@ fn fsck_enhanced(
                 }
             }
 
-            let g_blocks = fs.group_blocks_count(g);
-            let mut bbm = vec![0u8; bsize];
-            if fs.read_block(fs.groups[g].block_bitmap, &mut bbm).is_ok() {
-                let mut pad_bad = false;
-                for idx in g_blocks..(bsize * 8) {
-                    if !test_bit(&bbm, idx) {
-                        pad_bad = true;
-                        if allow_fix {
-                            set_bit(&mut bbm, idx);
-                        }
-                    }
-                }
-                if pad_bad {
-                    pre_log.extend_from_slice(
-                        format!("Padding at end of block bitmap for group {g} is not set. ").as_bytes(),
-                    );
-                    if allow_fix {
-                        let _ = fs.write_block(fs.groups[g].block_bitmap, &bbm);
-                        pre_fixed = true;
-                        pre_log.extend_from_slice(b"Fix\n");
-                    } else {
-                        pre_uncorrected = true;
-                        pre_log.extend_from_slice(b"\n");
-                    }
-                }
-                if has_mcsum {
-                    let calc = crc32c_le(seed, &bbm[..bbm_csum_len]);
-                    let stored = fs.groups[g].block_bitmap_csum;
-                    let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) {
-                        !0u32
-                    } else {
-                        0xFFFF
-                    };
-                    if (calc & mask) != (stored & mask) {
+            if (fs.groups[g].flags & BG_BLOCK_UNINIT) == 0 {
+                let g_blocks = fs.group_blocks_count(g);
+                let mut bbm = vec![0u8; bsize];
+                if fs.read_block(fs.groups[g].block_bitmap, &mut bbm).is_ok() {
+                    let pad_bad = check_and_fix_padding_bits(&mut bbm, g_blocks, allow_fix);
+                    if pad_bad {
                         pre_log.extend_from_slice(
-                            format!("Block bitmap for group {g} checksum mismatch. ").as_bytes(),
-                        );
-                        if allow_fix {
-                            fs.groups[g].block_bitmap_csum = calc;
-                            fs.dirty_gdt = true;
-                            pre_fixed = true;
-                            pre_log.extend_from_slice(b"FIXED.\n");
-                        } else {
-                            pre_uncorrected = true;
-                            pre_log.extend_from_slice(b"\n");
-                        }
-                    }
-                }
-            }
-
-            let mut ibm = vec![0u8; bsize];
-            if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_ok() {
-                let mut pad_bad = false;
-                for idx in ipg..(bsize * 8) {
-                    if !test_bit(&ibm, idx) {
-                        pad_bad = true;
-                        if allow_fix {
-                            set_bit(&mut ibm, idx);
-                        }
-                    }
-                }
-                if pad_bad {
-                    pre_log.extend_from_slice(
-                        format!("Padding at end of inode bitmap for group {g} is not set. ").as_bytes(),
-                    );
-                    if allow_fix {
-                        let _ = fs.write_block(fs.groups[g].inode_bitmap, &ibm);
-                        pre_fixed = true;
-                        pre_log.extend_from_slice(b"Fix\n");
-                    } else {
-                        pre_uncorrected = true;
-                        pre_log.extend_from_slice(b"\n");
-                    }
-                }
-                if has_mcsum {
-                    let calc = crc32c_le(seed, &ibm[..ibm_csum_len]);
-                    let stored = fs.groups[g].inode_bitmap_csum;
-                    let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) {
-                        !0u32
-                    } else {
-                        0xFFFF
-                    };
-                    if (calc & mask) != (stored & mask) {
-                        pre_log.extend_from_slice(
-                            format!("Inode bitmap for group {g} checksum mismatch. ").as_bytes(),
-                        );
-                        if allow_fix {
-                            fs.groups[g].inode_bitmap_csum = calc;
-                            fs.dirty_gdt = true;
-                            pre_fixed = true;
-                            pre_log.extend_from_slice(b"FIXED.\n");
-                        } else {
-                            pre_uncorrected = true;
-                            pre_log.extend_from_slice(b"\n");
-                        }
-                    }
-                }
-            }
-        }
-
-        let inodes_count = fs.sb.inodes_count();
-        let isz = fs.sb.inode_size();
-        if has_mcsum && inodes_count <= 65536 {
-            let mut enc = vec![0u8; isz];
-            for ino in 1..=inodes_count {
-                if let Ok(iv) = fs.read_inode(ino) {
-                    if iv.mode == 0 && iv.dtime == 0 {
-                        continue;
-                    }
-                    iv.encode(&mut enc, &fs.sb, ino);
-                    let expected = if isz >= 0x84 {
-                        r16(&enc, 0x7C) as u32 | ((r16(&enc, 0x82) as u32) << 16)
-                    } else {
-                        r16(&enc, 0x7C) as u32
-                    };
-                    if iv.checksum != expected {
-                        pre_log.extend_from_slice(
-                            format!("Inode {ino} passes checks, but checksum does not match inode. ")
+                            format!("Padding at end of block bitmap for group {g} is not set. ")
                                 .as_bytes(),
                         );
                         if allow_fix {
-                            let _ = fs.write_inode(ino, &iv);
+                            let _ = fs.write_block(fs.groups[g].block_bitmap, &bbm);
                             pre_fixed = true;
                             pre_log.extend_from_slice(b"Fix\n");
                         } else {
@@ -4346,11 +5701,82 @@ fn fsck_enhanced(
                             pre_log.extend_from_slice(b"\n");
                         }
                     }
+                    if has_mcsum {
+                        let calc = crc32c_le(seed, &bbm[..bbm_csum_len]);
+                        let stored = fs.groups[g].block_bitmap_csum;
+                        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) {
+                            !0u32
+                        } else {
+                            0xFFFF
+                        };
+                        if (calc & mask) != (stored & mask) {
+                            pre_log.extend_from_slice(
+                                format!("Block bitmap for group {g} checksum mismatch. ")
+                                    .as_bytes(),
+                            );
+                            if allow_fix {
+                                fs.groups[g].block_bitmap_csum = calc;
+                                fs.dirty_gdt = true;
+                                pre_fixed = true;
+                                pre_log.extend_from_slice(b"FIXED.\n");
+                            } else {
+                                pre_uncorrected = true;
+                                pre_log.extend_from_slice(b"\n");
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (fs.groups[g].flags & BG_INODE_UNINIT) == 0 {
+                let mut ibm = vec![0u8; bsize];
+                if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_ok() {
+                    let pad_bad = check_and_fix_padding_bits(&mut ibm, ipg, allow_fix);
+                    if pad_bad {
+                        pre_log.extend_from_slice(
+                            format!("Padding at end of inode bitmap for group {g} is not set. ")
+                                .as_bytes(),
+                        );
+                        if allow_fix {
+                            let _ = fs.write_block(fs.groups[g].inode_bitmap, &ibm);
+                            pre_fixed = true;
+                            pre_log.extend_from_slice(b"Fix\n");
+                        } else {
+                            pre_uncorrected = true;
+                            pre_log.extend_from_slice(b"\n");
+                        }
+                    }
+                    if has_mcsum {
+                        let calc = crc32c_le(seed, &ibm[..ibm_csum_len]);
+                        let stored = fs.groups[g].inode_bitmap_csum;
+                        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) {
+                            !0u32
+                        } else {
+                            0xFFFF
+                        };
+                        if (calc & mask) != (stored & mask) {
+                            pre_log.extend_from_slice(
+                                format!("Inode bitmap for group {g} checksum mismatch. ")
+                                    .as_bytes(),
+                            );
+                            if allow_fix {
+                                fs.groups[g].inode_bitmap_csum = calc;
+                                fs.dirty_gdt = true;
+                                pre_fixed = true;
+                                pre_log.extend_from_slice(b"FIXED.\n");
+                            } else {
+                                pre_uncorrected = true;
+                                pre_log.extend_from_slice(b"\n");
+                            }
+                        }
+                    }
                 }
             }
         }
 
+        let inodes_count = fs.sb.inodes_count();
         if !opts.force
+            && !has_mcsum
             && inodes_count > 65536
             && (fs.sb.state() & EXT2_ERROR_FS) == 0
             && (fs.sb.state() & EXT2_VALID_FS) != 0
@@ -4371,10 +5797,18 @@ fn fsck_enhanced(
         }
 
         if can_fast_clean {
+            let label = display_dev.map(String_lossy).unwrap_or_else(|| {
+                let vn = fs.sb.volume_name();
+                if !vn.is_empty() {
+                    String_lossy(&vn)
+                } else {
+                    dev_s.clone()
+                }
+            });
             let used_inos = fs.sb.inodes_count().saturating_sub(fs.sb.free_inodes_count());
             let used_blks = fs.sb.blocks_count().saturating_sub(fs.sb.free_blocks_count());
             let msg = format!(
-                "{dev_s}: clean, {used_inos}/{} files, {used_blks}/{} blocks\n",
+                "{label}: clean, {used_inos}/{} files, {used_blks}/{} blocks\n",
                 fs.sb.inodes_count(),
                 fs.sb.blocks_count()
             )
@@ -4392,7 +5826,8 @@ fn fsck_enhanced(
         superblock: sb_use,
         blocksize: bsz_use,
         pre_fixed: sb_fixed || pre_fixed,
-        display_name: dev_name.to_vec(),
+        device_name: dev_name.to_vec(),
+        display_name: display_dev.unwrap_or(b"").to_vec(),
     };
     let rep = fsck_fs(sys, fd, &inner_opts)?;
 
@@ -4523,8 +5958,7 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 opts.verbose,
             );
         }
-        let dev_label = display_dev.unwrap_or(dev);
-        let res = fsck_enhanced(sys, fd, dev_label, &opts);
+        let res = fsck_enhanced(sys, fd, dev, display_dev, &opts);
         let _ = sys.close_fd(fd);
         match res {
             Ok((code, log)) => {
@@ -4609,7 +6043,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut max_mnt: Option<i16> = None;
     let mut mnt_cnt: Option<u16> = None;
     let mut interval: Option<u32> = None;
-    let mut res_pct: Option<u64> = None;
+    let mut res_pct: Option<(Vec<u8>, f64)> = None;
     let mut res_blks: Option<u64> = None;
     let mut errors_beh: Option<u16> = None;
     let mut mount_opts: Vec<Vec<u8>> = Vec::new();
@@ -4683,7 +6117,13 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             }
                         }
                         b'L' => label = Some(val.to_vec()),
-                        b'm' => res_pct = parse_u64(val),
+                        b'm' => {
+                            if let Ok(s) = core::str::from_utf8(val) {
+                                if let Ok(r) = s.parse::<f64>() {
+                                    res_pct = Some((val.to_vec(), r));
+                                }
+                            }
+                        }
                         b'M' => last_mounted = Some(val.to_vec()),
                         b'o' => mount_opts.push(val.to_vec()),
                         b'O' => features.push(val.to_vec()),
@@ -4774,10 +6214,18 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 fs.sb.set_checkinterval(v);
                 fs.dirty_sb = true;
             }
-            if let Some(pct) = res_pct {
-                let rb = (fs.sb.blocks_count() * pct) / 100;
+            if let Some((ref raw_pct, pct)) = res_pct {
+                let rb = ((fs.sb.blocks_count() as f64) * pct / 100.0) as u64;
                 fs.sb.set_r_blocks_count(rb);
                 fs.dirty_sb = true;
+                out_bytes(
+                    fs.sys,
+                    format!(
+                        "Setting reserved blocks percentage to {}% ({rb} blocks)\n",
+                        String_lossy(raw_pct)
+                    )
+                    .as_bytes(),
+                );
             }
             if let Some(rb) = res_blks {
                 fs.sb.set_r_blocks_count(rb);
@@ -4918,12 +6366,19 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 // ---- dumpe2fs / e2freefrag / e2mmpstatus ----
 
-fn run_dumpe2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+fn run_dumpe2fs_impl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let prog_b = short_program_name(prog);
+    let prog_s = String_lossy(prog_b);
     let mut bad_only = false;
     let mut csv = false;
     let mut header_only = false;
     let mut hex_fmt = false;
-    let mut mmp_only = false;
+    let mut image_dump = false;
+    let mut mmp_check = prog_b.windows(9).any(|w| w == b"mmpstatus");
+    if mmp_check {
+        header_only = true;
+    }
+    let mut mmp_info = false;
     let mut sb_hint: Option<u64> = None;
     let mut bsz_hint: Option<usize> = None;
     let mut dev: Option<&[u8]> = None;
@@ -4942,10 +6397,24 @@ fn run_dumpe2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             chars = &chars[1..];
             match ch {
                 b'b' => bad_only = true,
-                b'f' | b'i' => {}
+                b'f' => {}
+                b'i' => {
+                    if mmp_check {
+                        mmp_info = true;
+                    } else {
+                        image_dump = true;
+                    }
+                }
                 b'g' => csv = true,
                 b'h' => header_only = true,
-                b'm' => mmp_only = true,
+                b'm' => {
+                    mmp_check = true;
+                    header_only = true;
+                    if image_dump {
+                        mmp_info = true;
+                        image_dump = false;
+                    }
+                }
                 b'x' => hex_fmt = true,
                 b'V' => {
                     err_bytes(sys, b"dumpe2fs 1.47.4 (6-Mar-2025)\n");
@@ -4978,22 +6447,118 @@ fn run_dumpe2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let Some(dev) = dev else {
-        err_bytes(sys, b"Usage: dumpe2fs [-bfghimxV] device\n");
+        if mmp_check {
+            err_bytes(sys, b"Usage: e2mmpstatus [-i] <filesystem>\n");
+        } else {
+            err_bytes(sys, b"Usage: dumpe2fs [-bfghimxV] device\n");
+        }
         return 1;
     };
+    if !mmp_check {
+        err_bytes(sys, b"dumpe2fs 1.47.4 (6-Mar-2025)\n");
+    }
     let Ok(fd) = sys.open_file_read(dev) else {
-        err_bytes(sys, b"dumpe2fs: No such file or directory while trying to open ");
+        err_bytes(sys, format!("{prog_s}: No such file or directory while trying to open ").as_bytes());
         err_bytes(sys, dev);
         err_bytes(sys, b"\n");
-        return 1;
+        return if mmp_check { 2 } else { 1 };
     };
     let ignore_80col = sys.env_var(b"DUMPE2FS_IGNORE_80COL").is_some();
-    let rc = match Ext2Fs::open(sys, fd, false, bsz_hint, sb_hint, 0) {
+    let open_res = if image_dump {
+        Ext2Fs::open_e2image(sys, fd)
+    } else {
+        Ext2Fs::open(sys, fd, false, bsz_hint, sb_hint, 0)
+    };
+    let dev_s = String_lossy(dev);
+    let rc = match open_res {
         Ok(mut fs) => {
-            if mmp_only {
-                let (c, out) = mmp_status_report(&mut fs, true);
-                out_bytes(fs.sys, &out);
-                c
+            let sb_csum_bad = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM)
+                && crc32c_le(!0u32, &fs.sb.raw[..0x3FC]) != r32(&fs.sb.raw, 0x3FC);
+            if mmp_check {
+                if !fs.sb.has_incompat(INCOMPAT_MMP) || fs.sb.mmp_block() == 0 {
+                    err_bytes(fs.sys, format!("{prog_s}: MMP feature not enabled.\n").as_bytes());
+                    2
+                } else {
+                    let mmp_blk = fs.sb.mmp_block();
+                    match fs.read_mmp_block(mmp_blk) {
+                        Ok(buf) => {
+                            let csum_bad = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM)
+                                && buf.len() >= 1024
+                                && mmp_checksum_le(fs.sb.csum_seed(), &buf) != r32(&buf, 0x3FC);
+                            let magic = r32(&buf, 0);
+                            if mmp_info {
+                                let mut out = format_mmp_block_info(&mut fs);
+                                out.extend_from_slice(
+                                    format!("    mmp_block_number: {mmp_blk}\n").as_bytes(),
+                                );
+                                out_bytes(fs.sys, &out);
+                                if csum_bad {
+                                    1
+                                } else if magic != EXT4_MMP_MAGIC || sb_csum_bad {
+                                    2
+                                } else {
+                                    0
+                                }
+                            } else if magic != EXT4_MMP_MAGIC {
+                                err_bytes(
+                                    fs.sys,
+                                    format!("{prog_s}: MMP: invalid magic number while trying to open {dev_s}\n")
+                                        .as_bytes(),
+                                );
+                                2
+                            } else if csum_bad {
+                                let node_end = buf[0x10..0x50].iter().position(|&b| b == 0).unwrap_or(64);
+                                let node_s = String_lossy(&buf[0x10..0x10 + node_end]);
+                                let time_s = fmt_unix_time(r64(&buf, 0x08) as u32);
+                                err_bytes(
+                                    fs.sys,
+                                    format!(
+                                        "{prog_s}: MMP block checksum does not match while trying to open {dev_s}\n\
+                                         {prog_s}: MMP update by '{node_s}' at {time_s}\n"
+                                    )
+                                    .as_bytes(),
+                                );
+                                1
+                            } else {
+                                let seq = r32(&buf, 4);
+                                if seq == EXT4_MMP_SEQ_CLEAN {
+                                    out_bytes(
+                                        fs.sys,
+                                        format!("{prog_s}: it is safe to mount '{dev_s}', MMP is clean\n")
+                                            .as_bytes(),
+                                    );
+                                    if sb_csum_bad { 2 } else { 0 }
+                                } else {
+                                    let node_end = buf[0x10..0x50].iter().position(|&b| b == 0).unwrap_or(64);
+                                    let node_s = String_lossy(&buf[0x10..0x10 + node_end]);
+                                    let time_s = fmt_unix_time(r64(&buf, 0x08) as u32);
+                                    let why = if seq == EXT4_MMP_SEQ_FSCK {
+                                        "MMP: fsck being run"
+                                    } else {
+                                        "MMP: device currently active"
+                                    };
+                                    err_bytes(
+                                        fs.sys,
+                                        format!(
+                                            "{prog_s}: {why} while trying to open {dev_s}\n\
+                                             {prog_s}: MMP update by '{node_s}' at {time_s}\n"
+                                        )
+                                        .as_bytes(),
+                                    );
+                                    1
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            err_bytes(
+                                fs.sys,
+                                format!("{prog_s}: MMP: error reading MMP block while trying to open {dev_s}\n")
+                                    .as_bytes(),
+                            );
+                            2
+                        }
+                    }
+                }
             } else {
                 match dump_info_full(&mut fs, header_only, csv, hex_fmt, bad_only, ignore_80col) {
                     Ok(out) => {
@@ -5005,8 +6570,8 @@ fn run_dumpe2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         Err(_) => {
-            err_bytes(sys, b"dumpe2fs: Bad magic number in super-block\n");
-            1
+            err_bytes(sys, format!("{prog_s}: Bad magic number in super-block\n").as_bytes());
+            if mmp_check { 2 } else { 1 }
         }
     };
     let _ = sys.close_fd(fd);
@@ -5055,33 +6620,6 @@ fn run_e2freefrag_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     rc
 }
 
-fn run_e2mmpstatus_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut dump_only = false;
-    let mut dev: Option<&[u8]> = None;
-    for &a in args {
-        if a == b"-i" {
-            dump_only = true;
-        } else if !a.starts_with(b"-") {
-            dev = Some(a);
-        }
-    }
-    let Some(dev) = dev else {
-        err_bytes(sys, b"Usage: e2mmpstatus [-i] <filesystem>\n");
-        return 1;
-    };
-    let Ok(fd) = sys.open_file_read(dev) else {
-        err_bytes(sys, b"e2mmpstatus: cannot open filesystem\n");
-        return 8;
-    };
-    let (rc, out) = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-        Ok(mut fs) => mmp_status_report(&mut fs, dump_only),
-        Err(_) => (8, b"e2mmpstatus: Bad magic number in super-block\n".to_vec()),
-    };
-    let _ = sys.close_fd(fd);
-    out_bytes(sys, &out);
-    rc
-}
-
 // ---- debugfs ----
 
 fn tokenize_debugfs_line(line: &[u8]) -> Vec<Vec<u8>> {
@@ -5121,28 +6659,47 @@ fn tokenize_debugfs_line(line: &[u8]) -> Vec<Vec<u8>> {
     tokens
 }
 
-fn debugfs_dump_file(fs: &mut Ext2Fs<'_>, ino: u32, out_path: &[u8]) -> Result<(), i32> {
+fn debugfs_dump_file(fs: &mut Ext2Fs<'_>, ino: u32, out_path: &[u8], mode: u32) -> Result<(), i32> {
     let data = fs.read_file_data(ino)?;
-    write_file_bytes(fs.sys, out_path, 0o644, &data)
+    write_file_bytes(fs.sys, out_path, mode, &data)?;
+    let _ = fs.sys.chmod_path(out_path, mode);
+    Ok(())
 }
 
-fn debugfs_rdump_dir(fs: &mut Ext2Fs<'_>, dir_ino: u32, dest_dir: &[u8]) -> Result<(), i32> {
-    let _ = fs.sys.mkdir(dest_dir, 0o755);
-    let entries = fs.dir_list(dir_ino)?;
-    for ent in entries {
-        if ent.name == b"." || ent.name == b".." {
-            continue;
+fn debugfs_rdump_entry(fs: &mut Ext2Fs<'_>, ino: u32, dest: &[u8]) -> Result<(), i32> {
+    let iv = fs.read_inode(ino)?;
+    let perm = (iv.mode & 0o7777) as u32;
+    let ftype = iv.mode & S_IFMT;
+    if ftype == S_IFDIR {
+        let _ = fs.sys.mkdir(dest, 0o755);
+        let entries = fs.dir_list(ino)?;
+        for ent in entries {
+            if ent.name == b"." || ent.name == b".." {
+                continue;
+            }
+            let child_dest = join_path(dest, &ent.name);
+            debugfs_rdump_entry(fs, ent.inode, &child_dest)?;
         }
-        let child_dest = join_path(dest_dir, &ent.name);
-        let child_inode = fs.read_inode(ent.inode)?;
-        if child_inode.is_dir() {
-            debugfs_rdump_dir(fs, ent.inode, &child_dest)?;
-        } else if child_inode.is_symlink() {
-            let tgt = fs.read_file_data(ent.inode)?;
-            let _ = fs.sys.symlink(&tgt, &child_dest);
+        let _ = fs.sys.chmod_path(dest, perm);
+    } else if ftype == S_IFLNK {
+        let tgt = fs.read_file_data(ino)?;
+        let _ = fs.sys.symlink(&tgt, dest);
+    } else if ftype == S_IFBLK || ftype == S_IFCHR || ftype == S_IFIFO || ftype == S_IFSOCK {
+        let rdev = if iv.block[0] != 0 {
+            let old = iv.block[0];
+            let maj = (old >> 8) & 0xFF;
+            let min = old & 0xFF;
+            (((maj as u64) & 0xfff) << 8) | ((min as u64) & 0xff)
         } else {
-            debugfs_dump_file(fs, ent.inode, &child_dest)?;
-        }
+            let nv = iv.block[1];
+            let maj = (nv & 0xfff00) >> 8;
+            let min = (nv & 0xff) | ((nv >> 12) & 0xfff00);
+            ((maj as u64) << 8) | (min as u64)
+        };
+        let _ = fs.sys.mknod(dest, iv.mode as u32, rdev);
+        let _ = fs.sys.chmod_path(dest, perm);
+    } else {
+        debugfs_dump_file(fs, ino, dest, perm)?;
     }
     Ok(())
 }
@@ -5178,285 +6735,11 @@ fn debugfs_ncheck_walk(
     Ok(())
 }
 
-fn ea_index_to_prefix(idx: u8) -> Option<&'static [u8]> {
-    match idx {
-        1 => Some(b"user."),
-        2 => Some(b"system.posix_acl_access"),
-        3 => Some(b"system.posix_acl_default"),
-        4 => Some(b"trusted."),
-        6 => Some(b"security."),
-        7 => Some(b"system."),
-        8 => Some(b"system.richacl"),
-        _ => None,
-    }
-}
-
-fn ea_split_name(full: &[u8]) -> Option<(u8, &[u8])> {
-    if let Some(rest) = full.strip_prefix(b"user.") {
-        Some((1, rest))
-    } else if full == b"system.posix_acl_access" {
-        Some((2, b""))
-    } else if full == b"system.posix_acl_default" {
-        Some((3, b""))
-    } else if let Some(rest) = full.strip_prefix(b"trusted.") {
-        Some((4, rest))
-    } else if let Some(rest) = full.strip_prefix(b"security.") {
-        Some((6, rest))
-    } else if full == b"system.richacl" {
-        Some((8, b""))
-    } else if let Some(rest) = full.strip_prefix(b"system.") {
-        Some((7, rest))
-    } else {
-        None
-    }
-}
-
 const PRINT_XATTR_HEX: u32 = 0x01;
 const PRINT_XATTR_RAW: u32 = 0x02;
 const PRINT_XATTR_C: u32 = 0x04;
 const PRINT_XATTR_STATFMT: u32 = 0x08;
 const PRINT_XATTR_NOQUOTES: u32 = 0x10;
-
-fn ea_hash_entry(short: &[u8], val: &[u8]) -> u32 {
-    let mut hash = 0u32;
-    for &b in short {
-        hash = hash.rotate_left(5) ^ (b as u32);
-    }
-    for chunk in val.chunks(4) {
-        let mut word = [0u8; 4];
-        word[..chunk.len()].copy_from_slice(chunk);
-        hash = hash.rotate_left(16) ^ u32::from_le_bytes(word);
-    }
-    hash
-}
-
-fn ea_sort_key(full: &[u8]) -> (u8, usize, &[u8]) {
-    if let Some((idx, short)) = ea_split_name(full) {
-        (idx, short.len(), short)
-    } else {
-        (u8::MAX, full.len(), full)
-    }
-}
-
-fn ea_decode_entries(
-    fs: Option<&mut Ext2Fs<'_>>,
-    buf: &[u8],
-    start_off: usize,
-    value_base: usize,
-    raw: bool,
-) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let mut out = Vec::new();
-    if buf.len() < start_off || r32(buf, 0) != EXT2_EXT_ATTR_MAGIC {
-        return out;
-    }
-    let mut off = start_off;
-    let mut fs_opt = fs;
-    while off + 4 <= buf.len() {
-        if r32(buf, off) == 0 {
-            break;
-        }
-        if off + 16 > buf.len() {
-            break;
-        }
-        let nlen = buf[off] as usize;
-        let nidx = buf[off + 1];
-        let voff = r16(buf, off + 2) as usize;
-        let vinum = r32(buf, off + 4);
-        let vsz = r32(buf, off + 8) as usize;
-        let rec_len = (16 + nlen + 3) & !3;
-        if off + rec_len > buf.len() || off + 16 + nlen > buf.len() {
-            break;
-        }
-        if let Some(pfx) = ea_index_to_prefix(nidx) {
-            let mut full = pfx.to_vec();
-            full.extend_from_slice(&buf[off + 16..off + 16 + nlen]);
-            let val = if vinum != 0 && !raw {
-                if let Some(f) = fs_opt.as_deref_mut() {
-                    f.read_file_data(vinum).unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
-            } else if vsz == 0 {
-                Vec::new()
-            } else {
-                let start = value_base + voff;
-                if start + vsz <= buf.len() {
-                    buf[start..start + vsz].to_vec()
-                } else {
-                    Vec::new()
-                }
-            };
-            out.push((full, val));
-        }
-        off += rec_len;
-    }
-    out
-}
-
-fn ea_encode_entries(
-    buf: &mut [u8],
-    start_off: usize,
-    value_base: usize,
-    entries: &[(Vec<u8>, Vec<u8>)],
-    compute_hash: bool,
-) -> (usize, u32) {
-    buf[start_off..].fill(0);
-    if entries.is_empty() || buf.len() < start_off + 4 {
-        return (0, 0);
-    }
-    let mut hdr_off = start_off;
-    let mut val_end = buf.len();
-    let mut h_hash = 0u32;
-    let mut count = 0usize;
-    for (full, val) in entries {
-        let Some((nidx, short)) = ea_split_name(full) else {
-            break;
-        };
-        let rec_len = (16 + short.len() + 3) & !3;
-        let val_pad = (val.len() + 3) & !3;
-        if hdr_off + rec_len + 4 > val_end.saturating_sub(val_pad) {
-            break;
-        }
-        let voff = if val.is_empty() {
-            0usize
-        } else {
-            val_end -= val_pad;
-            buf[val_end..val_end + val.len()].copy_from_slice(val);
-            val_end - value_base
-        };
-        let ehash = if compute_hash { ea_hash_entry(short, val) } else { 0 };
-        if compute_hash {
-            h_hash = h_hash.rotate_left(16) ^ ehash;
-        }
-        buf[hdr_off] = short.len() as u8;
-        buf[hdr_off + 1] = nidx;
-        w16(buf, hdr_off + 2, voff as u16);
-        w32(buf, hdr_off + 4, 0);
-        w32(buf, hdr_off + 8, val.len() as u32);
-        w32(buf, hdr_off + 12, ehash);
-        buf[hdr_off + 16..hdr_off + 16 + short.len()].copy_from_slice(short);
-        hdr_off += rec_len;
-        count += 1;
-    }
-    (count, h_hash)
-}
-
-fn ea_read_all(
-    fs: &mut Ext2Fs<'_>,
-    iv: &Inode,
-    raw: bool,
-) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let mut all = Vec::new();
-    if iv.inline_tail.len() >= 4 && r32(&iv.inline_tail, 0) == EXT2_EXT_ATTR_MAGIC {
-        all.extend(ea_decode_entries(Some(fs), &iv.inline_tail, 4, 4, raw));
-    }
-    if iv.file_acl != 0 {
-        let mut eablk = vec![0u8; fs.block_size()];
-        if fs.read_block(iv.file_acl, &mut eablk).is_ok() {
-            for (k, v) in ea_decode_entries(Some(fs), &eablk, 0x20, 0, raw) {
-                if let Some(pos) = all.iter().position(|(ek, _)| ek == &k) {
-                    all[pos].1 = v;
-                } else {
-                    all.push((k, v));
-                }
-            }
-        }
-    }
-    all
-}
-
-fn ea_write_all(
-    fs: &mut Ext2Fs<'_>,
-    ino: u32,
-    iv: &mut Inode,
-    entries: &[(Vec<u8>, Vec<u8>)],
-) -> Result<(), i32> {
-    for (k, _) in entries {
-        if ea_split_name(k).is_none() {
-            return Err(22);
-        }
-    }
-    let mut inline_first: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut rest: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    for (k, v) in entries {
-        if k.as_slice() == b"system.data" {
-            inline_first.push((k.clone(), v.clone()));
-        } else {
-            rest.push((k.clone(), v.clone()));
-        }
-    }
-    rest.sort_by(|a, b| ea_sort_key(&a.0).cmp(&ea_sort_key(&b.0)));
-
-    let mut ordered = Vec::with_capacity(entries.len());
-    ordered.extend(inline_first);
-    ordered.extend(rest);
-
-    let bsize = fs.block_size();
-    let mut ibody_entries: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut block_entries: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut avail = iv.inline_tail.len().saturating_sub(8);
-    for (k, v) in ordered {
-        let (_, short) = ea_split_name(&k).unwrap();
-        let rec_len = (16 + short.len() + 3) & !3;
-        let val_pad = if v.is_empty() { 0 } else { (v.len() + 3) & !3 };
-        let need = rec_len + val_pad;
-        if need <= avail {
-            avail -= need;
-            ibody_entries.push((k, v));
-        } else {
-            block_entries.push((k, v));
-        }
-    }
-    if iv.inline_tail.len() >= 8 && !ibody_entries.is_empty() {
-        w32(&mut iv.inline_tail, 0, EXT2_EXT_ATTR_MAGIC);
-        let (cnt, _) = ea_encode_entries(&mut iv.inline_tail, 4, 4, &ibody_entries, false);
-        if cnt == 0 {
-            iv.inline_tail.fill(0);
-        }
-    } else if !iv.inline_tail.is_empty() {
-        iv.inline_tail.fill(0);
-    }
-
-    if block_entries.is_empty() {
-        if iv.file_acl != 0 {
-            let old = iv.file_acl;
-            iv.file_acl = 0;
-            iv.blocks_512 = iv.blocks_512.saturating_sub((bsize / 512) as u64);
-            let _ = fs.free_block(old);
-        }
-    } else {
-        let mut blk = vec![0u8; bsize];
-        w32(&mut blk, 0x00, EXT2_EXT_ATTR_MAGIC);
-        w32(&mut blk, 0x04, 1);
-        w32(&mut blk, 0x08, 1);
-        let (cnt, h_hash) = ea_encode_entries(&mut blk, 0x20, 0, &block_entries, true);
-        if cnt < block_entries.len() {
-            return Err(28);
-        }
-        w32(&mut blk, 0x0C, h_hash);
-        if iv.file_acl == 0 {
-            let goal = fs.group_of_inode(ino).map(|(g, _)| g).unwrap_or(0);
-            let pblk = fs.alloc_block(goal)?;
-            iv.file_acl = pblk;
-            iv.blocks_512 += (bsize / 512) as u64;
-        }
-        if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
-            w32(&mut blk, 0x10, 0);
-            let crc = crc32c_le(fs.sb.csum_seed(), &iv.file_acl.to_le_bytes());
-            let crc = crc32c_le(crc, &blk);
-            w32(&mut blk, 0x10, crc);
-        }
-        fs.write_block(iv.file_acl, &blk)?;
-    }
-
-    if !entries.is_empty() && !fs.sb.has_compat(COMPAT_EXT_ATTR) {
-        let compat = fs.sb.feature_compat() | COMPAT_EXT_ATTR;
-        fs.sb.set_feature_compat(compat);
-        fs.dirty_sb = true;
-    }
-    fs.write_inode(ino, iv)?;
-    Ok(())
-}
 
 fn parse_c_escape_bytes(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
@@ -6099,7 +7382,10 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             };
             let Ok(ino) = fs.lookup_path(*cwd_ino, spec) else {
-                err_bytes(fs.sys, b"stat: File not found\n");
+                err_bytes(
+                    fs.sys,
+                    format!("{}: File not found by ext2_lookup \n", String_lossy(spec)).as_bytes(),
+                );
                 return (false, 1);
             };
             let Ok(iv) = fs.read_inode(ino) else {
@@ -6247,7 +7533,7 @@ fn debugfs_exec_cmd(
                     format!("Size of extra inode fields: {}\n", iv.extra_isize).as_bytes(),
                 );
             }
-            let eas = ea_read_all(fs, &iv, false);
+            let eas = fs.ea_read_all(&iv, false);
             if !eas.is_empty() {
                 out.extend_from_slice(b"Extended attributes:\n");
                 for (k, v) in &eas {
@@ -6335,7 +7621,11 @@ fn debugfs_exec_cmd(
                 err_bytes(fs.sys, b"dump: File not found\n");
                 return (false, 1);
             };
-            if debugfs_dump_file(fs, ino, &args[idx + 1]).is_err() {
+            let mode = fs
+                .read_inode(ino)
+                .map(|iv| (iv.mode & 0o7777) as u32)
+                .unwrap_or(0o644);
+            if debugfs_dump_file(fs, ino, &args[idx + 1], mode).is_err() {
                 err_bytes(fs.sys, b"dump: write error\n");
                 return (false, 1);
             }
@@ -6348,7 +7638,17 @@ fn debugfs_exec_cmd(
             let dest = &args[args.len() - 1];
             for src in &args[..args.len() - 1] {
                 if let Ok(ino) = fs.lookup_path(*cwd_ino, src) {
-                    let _ = debugfs_rdump_dir(fs, ino, dest);
+                    let trimmed = src.strip_suffix(b"/").unwrap_or(src);
+                    let base = trimmed
+                        .rsplit(|&b| b == b'/')
+                        .next()
+                        .unwrap_or(b"");
+                    let target = if base.is_empty() {
+                        dest.to_vec()
+                    } else {
+                        join_path(dest, base)
+                    };
+                    let _ = debugfs_rdump_entry(fs, ino, &target);
                 }
             }
         }
@@ -6979,13 +8279,13 @@ fn debugfs_exec_cmd(
             let Ok(mut iv) = fs.read_inode(ino) else {
                 return (false, 1);
             };
-            let mut eas = ea_read_all(fs, &iv, raw_flag);
+            let mut eas = fs.ea_read_all(&iv, raw_flag);
             if let Some(p) = eas.iter().position(|(k, _)| k.as_slice() == pos[1]) {
                 eas[p].1 = val;
             } else {
                 eas.push((pos[1].to_vec(), val));
             }
-            if ea_write_all(fs, ino, &mut iv, &eas).is_err() {
+            if fs.ea_write_all(ino, &mut iv, &eas).is_err() {
                 err_bytes(fs.sys, b"ea_set: invalid attribute or space full\n");
                 return (false, 1);
             }
@@ -7041,7 +8341,7 @@ fn debugfs_exec_cmd(
             let Ok(iv) = fs.read_inode(ino) else {
                 return (false, 1);
             };
-            let eas = ea_read_all(fs, &iv, raw_flag);
+            let eas = fs.ea_read_all(&iv, raw_flag);
             let found = eas.into_iter().find(|(k, _)| k.as_slice() == pos[1]);
             if let Some((_, v)) = found {
                 if let Some(of) = out_file {
@@ -7082,7 +8382,7 @@ fn debugfs_exec_cmd(
             let Ok(iv) = fs.read_inode(ino) else {
                 return (false, 1);
             };
-            let eas = ea_read_all(fs, &iv, false);
+            let eas = fs.ea_read_all(&iv, false);
             if !eas.is_empty() {
                 let mut out = b"Extended attributes:\n".to_vec();
                 for (k, v) in &eas {
@@ -7108,11 +8408,11 @@ fn debugfs_exec_cmd(
             let Ok(mut iv) = fs.read_inode(ino) else {
                 return (false, 1);
             };
-            let mut eas = ea_read_all(fs, &iv, false);
+            let mut eas = fs.ea_read_all(&iv, false);
             let orig_len = eas.len();
             eas.retain(|(k, _)| !args[1..].iter().any(|r| r.as_slice() == k.as_slice()));
             if eas.len() != orig_len {
-                let _ = ea_write_all(fs, ino, &mut iv, &eas);
+                let _ = fs.ea_write_all(ino, &mut iv, &eas);
             }
         }
         b"fallocate" => {
@@ -7332,7 +8632,7 @@ fn debugfs_exec_cmd(
                 out_bytes(fs.sys, &out);
             }
         }
-        b"dump_extents" | b"ex" => {
+        b"dump_extents" | b"extents" | b"ex" => {
             let mut show_nodes = false;
             let mut show_leaves = false;
             let mut spec: Option<&[u8]> = None;
@@ -7630,17 +8930,17 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         err_bytes(sys, b"resize2fs: cannot open device\n");
         return 1;
     };
+    let (bsize, cur_blocks) = match Ext2Fs::open(sys, fd, false, None, None, 0) {
+        Ok(fs) => (fs.block_size(), fs.sb.blocks_count()),
+        Err(_) => {
+            let _ = sys.close_fd(fd);
+            err_bytes(sys, b"resize2fs: Bad magic number in super-block\n");
+            return 1;
+        }
+    };
     let target_blocks = if min_only {
         None
     } else if let Some(sz_arg) = pos.get(1) {
-        let bsize = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-            Ok(fs) => fs.block_size(),
-            Err(_) => {
-                let _ = sys.close_fd(fd);
-                err_bytes(sys, b"resize2fs: Bad magic number in super-block\n");
-                return 1;
-            }
-        };
         let Some(nb) = parse_size_blocks(sz_arg, bsize) else {
             let _ = sys.close_fd(fd);
             err_bytes(sys, b"resize2fs: Invalid new size\n");
@@ -7649,13 +8949,6 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Some(nb)
     } else {
         let dev_bytes = device_size_bytes(sys, fd).unwrap_or(0);
-        let bsize = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-            Ok(fs) => fs.block_size(),
-            Err(_) => {
-                let _ = sys.close_fd(fd);
-                return 1;
-            }
-        };
         Some(dev_bytes / bsize as u64)
     };
 
@@ -7663,11 +8956,24 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let _ = sys.close_fd(fd);
     match res {
         Ok(final_b) => {
-            out_bytes(
-                sys,
-                format!("The filesystem on {} is now {final_b} blocks long.\n", String_lossy(dev))
+            let k = bsize >> 10;
+            let dev_s = String_lossy(dev);
+            if final_b == cur_blocks && target_blocks == Some(cur_blocks) {
+                out_bytes(
+                    sys,
+                    format!("The filesystem is already {final_b} ({k}k) blocks long.  Nothing to do!\n\n")
+                        .as_bytes(),
+                );
+            } else {
+                out_bytes(
+                    sys,
+                    format!(
+                        "Resizing the filesystem on {dev_s} to {final_b} ({k}k) blocks.\n\
+                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
+                    )
                     .as_bytes(),
-            );
+                );
+            }
             0
         }
         Err((_, msg)) => {
@@ -7680,7 +8986,251 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 // ---- e2image & e2undo ----
 
-const EXT2_ET_MAGIC_E2IMAGE: u32 = 0x1A52_4D45;
+fn r32be_slice(b: &[u8], off: usize) -> u32 {
+    u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+fn r64be_slice(b: &[u8], off: usize) -> u64 {
+    u64::from_be_bytes([
+        b[off],
+        b[off + 1],
+        b[off + 2],
+        b[off + 3],
+        b[off + 4],
+        b[off + 5],
+        b[off + 6],
+        b[off + 7],
+    ])
+}
+
+fn qcow2_write_raw_from_fd(
+    sys: &mut dyn Sys,
+    qfd: i32,
+    raw_fd: i32,
+    qhdr: &[u8; 72],
+    src_off: u64,
+    dst_off: u64,
+) -> i32 {
+    let cluster_bits = r32be_slice(qhdr, 20);
+    if !(9..=31).contains(&cluster_bits) || r32be_slice(qhdr, 32) != 0 {
+        return 1;
+    }
+    let cluster_size = 1usize << cluster_bits;
+    let image_size = r64be_slice(qhdr, 24);
+    let l1_size = r32be_slice(qhdr, 36) as usize;
+    let l1_offset = r64be_slice(qhdr, 40);
+    let l2_size = 1usize << (cluster_bits - 3);
+    if (l1_offset & (cluster_size as u64 - 1)) != 0 {
+        return 1;
+    }
+    let mut l1_buf = vec![0u8; l1_size * 8];
+    if pread_exact(sys, qfd, &mut l1_buf, src_off + l1_offset).is_err() {
+        return 1;
+    }
+    let mut l2_buf = vec![0u8; cluster_size];
+    let mut copy_buf = vec![0u8; cluster_size];
+    for l1_idx in 0..l1_size {
+        let off = r64be_slice(&l1_buf, l1_idx * 8) & !(1u64 << 63);
+        if off == 0 || off > image_size || (off & (1u64 << 62)) != 0 {
+            continue;
+        }
+        if pread_exact(sys, qfd, &mut l2_buf, src_off + off).is_err() {
+            return 1;
+        }
+        for l2_idx in 0..l2_size {
+            let doff = r64be_slice(&l2_buf, l2_idx * 8) & !(1u64 << 63);
+            if doff == 0 {
+                continue;
+            }
+            if pread_exact(sys, qfd, &mut copy_buf, src_off + doff).is_err() {
+                return 1;
+            }
+            let out_off = dst_off + ((((l1_idx as u64) * (l2_size as u64)) + l2_idx as u64) << cluster_bits);
+            if pwrite_exact(sys, raw_fd, &copy_buf, out_off).is_err() {
+                return 1;
+            }
+        }
+    }
+    if sys.ftruncate_fd(raw_fd, (dst_off + image_size) as i64).is_err() {
+        return 1;
+    }
+    0
+}
+
+fn write_qcow2_image(
+    img_fd: i32,
+    fs: &mut Ext2Fs<'_>,
+    meta_bmap: &[u8],
+    meta_blocks_count: u64,
+) -> Result<(), i32> {
+    const QCOW_MAGIC: u32 = 0x5146_49FB;
+    const QCOW_VERSION: u32 = 2;
+    const QCOW_OFLAG_COPIED: u64 = 1u64 << 63;
+    const L2_CACHE_MAX: usize = 512;
+
+    let bsize = fs.block_size();
+    let total_blks = fs.sb.blocks_count();
+    let fdb = fs.sb.first_data_block() as u64;
+    if !bsize.is_power_of_two() || bsize < 512 {
+        return Err(22);
+    }
+    let cluster_bits = bsize.trailing_zeros();
+    let cluster_size = bsize;
+    let l2_size = 1usize << (cluster_bits - 3);
+    let total_size = total_blks << cluster_bits;
+    let align_up = |off: u64, n: u64| (off + n - 1) & !(n - 1);
+
+    let l1_offset = align_up(72, cluster_size as u64);
+    let shift = cluster_bits + (cluster_bits - 3);
+    let l1_size = ((total_size + (1u64 << shift) - 1) >> shift) as usize;
+    let refcount_table_offset = l1_offset + align_up((l1_size * 8) as u64, cluster_size as u64);
+    let mut table_clusters =
+        (meta_blocks_count + (refcount_table_offset >> cluster_bits)) >> (cluster_bits + 5);
+    if table_clusters == 0 {
+        table_clusters = 1;
+    }
+    let l2_start = refcount_table_offset + cluster_size as u64 + (table_clusters << cluster_bits);
+    let initial_rfblk_off = l2_start + cluster_size as u64;
+
+    let mut hdr = vec![0u8; cluster_size];
+    w32be(&mut hdr, 0, QCOW_MAGIC);
+    w32be(&mut hdr, 4, QCOW_VERSION);
+    w32be(&mut hdr, 20, cluster_bits);
+    hdr[24..32].copy_from_slice(&total_size.to_be_bytes());
+    w32be(&mut hdr, 36, l1_size as u32);
+    hdr[40..48].copy_from_slice(&l1_offset.to_be_bytes());
+    hdr[48..56].copy_from_slice(&refcount_table_offset.to_be_bytes());
+    w32be(&mut hdr, 56, table_clusters as u32);
+    pwrite_exact(fs.sys, img_fd, &hdr, 0)?;
+
+    let mut l1_table = vec![0u64; l1_size];
+    let mut l2_cache: Vec<(usize, u64, Vec<u64>)> = Vec::new();
+    let mut l2_next_offset = l2_start;
+
+    let mut refcount_table = vec![0u64; ((table_clusters as usize) * cluster_size) / 8];
+    let mut refcount_block = vec![0u16; cluster_size / 2];
+    let mut rf_table_idx = 0usize;
+    let mut rf_block_idx = 0usize;
+    let mut rf_block_offset = initial_rfblk_off;
+    let mut end = initial_rfblk_off;
+    let mut rf_next = initial_rfblk_off + cluster_size as u64;
+
+    let mut update_refcount = |sys: &mut dyn Sys, off: u64, rfblk_pos: u64| -> Result<bool, i32> {
+        let tidx = (off >> (2 * cluster_bits - 1)) as usize;
+        let mut created = false;
+        if tidx != rf_table_idx {
+            let mut blk_bytes = vec![0u8; cluster_size];
+            for (k, &v) in refcount_block.iter().enumerate() {
+                blk_bytes[k * 2..k * 2 + 2].copy_from_slice(&v.to_be_bytes());
+            }
+            pwrite_exact(sys, img_fd, &blk_bytes, rf_block_offset)?;
+            refcount_block.fill(0);
+            if rf_table_idx < refcount_table.len() {
+                refcount_table[rf_table_idx] = rf_block_offset;
+            }
+            rf_block_offset = rfblk_pos;
+            rf_block_idx = 0;
+            rf_table_idx = tidx;
+            created = true;
+        }
+        if rf_block_idx < refcount_block.len() {
+            refcount_block[rf_block_idx] = 1;
+            rf_block_idx += 1;
+        }
+        Ok(created)
+    };
+
+    let mut offset = 0u64;
+    while offset <= end {
+        if update_refcount(fs.sys, offset, rf_next)? {
+            rf_next += cluster_size as u64;
+            end += cluster_size as u64;
+        }
+        offset += cluster_size as u64;
+    }
+
+    let mut buf = vec![0u8; bsize];
+    let flush_l2 = |sys: &mut dyn Sys, cache: &mut Vec<(usize, u64, Vec<u64>)>| -> Result<(), i32> {
+        let mut raw = vec![0u8; cluster_size];
+        for (_, tbl_off, entries) in cache.drain(..) {
+            for (k, &v) in entries.iter().enumerate() {
+                raw[k * 8..k * 8 + 8].copy_from_slice(&v.to_be_bytes());
+            }
+            pwrite_exact(sys, img_fd, &raw, tbl_off)?;
+        }
+        Ok(())
+    };
+
+    for blk in 0..total_blks {
+        if blk < fdb || !test_bit(meta_bmap, blk as usize) {
+            continue;
+        }
+        if fs.read_block(blk, &mut buf).is_err() || buf.iter().all(|&b| b == 0) {
+            continue;
+        }
+        if update_refcount(fs.sys, offset, offset)? {
+            offset += cluster_size as u64;
+            let _ = update_refcount(fs.sys, offset, offset)?;
+        }
+        pwrite_exact(fs.sys, img_fd, &buf, offset)?;
+
+        let l1_index = (blk / l2_size as u64) as usize;
+        let l2_index = (blk & (l2_size as u64 - 1)) as usize;
+        let need_new = l2_cache
+            .last()
+            .map(|(li, _, _)| *li != l1_index)
+            .unwrap_or(true);
+        if need_new {
+            if l2_cache.len() >= L2_CACHE_MAX {
+                flush_l2(fs.sys, &mut l2_cache)?;
+            }
+            let tbl_off = l2_next_offset;
+            l2_next_offset = offset + cluster_size as u64;
+            if l1_index < l1_table.len() {
+                l1_table[l1_index] = tbl_off | QCOW_OFLAG_COPIED;
+            }
+            l2_cache.push((l1_index, tbl_off, vec![0u64; l2_size]));
+        }
+        if let Some((_, _, entries)) = l2_cache.last_mut() {
+            entries[l2_index] = offset | QCOW_OFLAG_COPIED;
+        }
+        if need_new {
+            offset += cluster_size as u64;
+            if update_refcount(fs.sys, offset, offset + cluster_size as u64)? {
+                offset += cluster_size as u64;
+                let _ = update_refcount(fs.sys, offset, offset)?;
+            }
+            offset += cluster_size as u64;
+        } else {
+            offset += cluster_size as u64;
+        }
+    }
+
+    let _ = update_refcount(fs.sys, offset, offset)?;
+    flush_l2(fs.sys, &mut l2_cache)?;
+
+    if rf_table_idx < refcount_table.len() {
+        refcount_table[rf_table_idx] = rf_block_offset;
+    }
+    let mut rft_raw = vec![0u8; refcount_table.len() * 8];
+    for (k, &v) in refcount_table.iter().enumerate() {
+        rft_raw[k * 8..k * 8 + 8].copy_from_slice(&v.to_be_bytes());
+    }
+    pwrite_exact(fs.sys, img_fd, &rft_raw, refcount_table_offset)?;
+
+    let mut rfb_raw = vec![0u8; cluster_size];
+    for (k, &v) in refcount_block.iter().enumerate() {
+        rfb_raw[k * 2..k * 2 + 2].copy_from_slice(&v.to_be_bytes());
+    }
+    pwrite_exact(fs.sys, img_fd, &rfb_raw, rf_block_offset)?;
+
+    let mut l1_raw = vec![0u8; l1_size * 8];
+    for (k, &v) in l1_table.iter().enumerate() {
+        l1_raw[k * 8..k * 8 + 8].copy_from_slice(&v.to_be_bytes());
+    }
+    pwrite_exact(fs.sys, img_fd, &l1_raw, l1_offset)?;
+    Ok(())
+}
 
 fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut raw = false;
@@ -7758,11 +9308,11 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             err_bytes(sys, b"e2image: cannot open device\n");
             return 1;
         };
-        let mut hdr = [0u8; 512];
+        let mut hdr = [0u8; 320];
         let rc = if pread_exact(sys, img_fd, &mut hdr, 0).is_ok()
             && r32(&hdr, 0) == EXT2_ET_MAGIC_E2IMAGE
         {
-            let off_sb = r32(&hdr, 240) as u64;
+            let off_sb = r32(&hdr, 284) as u64;
             let mut sb_buf = [0u8; 1024];
             if pread_exact(sys, img_fd, &mut sb_buf, off_sb).is_ok()
                 && pwrite_exact(sys, dev_fd, &sb_buf, dst_off + 1024).is_ok()
@@ -7783,6 +9333,26 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         err_bytes(sys, b"e2image: cannot open device\n");
         return 1;
     };
+
+    if raw {
+        let mut qhdr = [0u8; 72];
+        if pread_exact(sys, dev_fd, &mut qhdr, src_off).is_ok()
+            && r32be_slice(&qhdr, 0) == 0x5146_49FB
+            && r32be_slice(&qhdr, 4) == 2
+        {
+            let Ok(img_fd) = open_rw_or_create(sys, img) else {
+                let _ = sys.close_fd(dev_fd);
+                err_bytes(sys, b"e2image: cannot create image file\n");
+                return 1;
+            };
+            let _ = sys.ftruncate_fd(img_fd, 0);
+            let rc = qcow2_write_raw_from_fd(sys, dev_fd, img_fd, &qhdr, src_off, dst_off);
+            let _ = sys.close_fd(img_fd);
+            let _ = sys.close_fd(dev_fd);
+            return rc;
+        }
+    }
+
     let Ok(mut fs) = Ext2Fs::open(sys, dev_fd, false, bsz_hint, sb_hint, src_off) else {
         let _ = sys.close_fd(dev_fd);
         err_bytes(sys, b"e2image: Bad magic number in super-block\n");
@@ -7790,126 +9360,280 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let bsize = fs.block_size();
     let total_blks = fs.sb.blocks_count();
-    let mut blks_to_copy: Vec<u64> = Vec::new();
+
+    if !raw && !qcow2 {
+        let gcount = fs.groups.len();
+        let gdt_blocks = fs.sb.gdt_blocks();
+        let desc_sz = fs.sb.desc_size();
+        let is_64 = fs.sb.has_incompat(INCOMPAT_64BIT);
+        let mut gdt_buf = vec![0u8; gdt_blocks * bsize];
+        for (g, gd) in fs.groups.iter().enumerate() {
+            let off = g * desc_sz;
+            gd.encode(&mut gdt_buf[off..off + desc_sz], is_64);
+        }
+        let sb_raw = fs.sb.raw;
+        let uuid = fs.sb.uuid();
+        let nodename = fs.sys.uname().map(|u| u.nodename).unwrap_or_default();
+        let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u64;
+        let it_blks = fs.sb.itable_blocks_per_group();
+        let it_locs: Vec<u64> = fs.groups.iter().map(|g| g.inode_table).collect();
+        let mut it_blocks_raw = Vec::with_capacity(gcount * it_blks);
+        let mut bbuf = vec![0u8; bsize];
+        for &base in &it_locs {
+            for t in 0..it_blks {
+                if base != 0 && fs.read_block(base + t as u64, &mut bbuf).is_ok() {
+                    it_blocks_raw.push(bbuf.clone());
+                } else {
+                    it_blocks_raw.push(vec![0u8; bsize]);
+                }
+            }
+        }
+        let cpg_bytes = (fs.sb.clusters_per_group() as usize).div_ceil(8);
+        let mut bbm_packed = Vec::with_capacity(gcount * cpg_bytes);
+        for g in 0..gcount {
+            if let Ok(bm) = fs.read_block_bitmap(g) {
+                let n = cpg_bytes.min(bm.len());
+                bbm_packed.extend_from_slice(&bm[..n]);
+                if n < cpg_bytes {
+                    bbm_packed.resize(bbm_packed.len() + cpg_bytes - n, 0);
+                }
+            } else {
+                bbm_packed.resize(bbm_packed.len() + cpg_bytes, 0);
+            }
+        }
+        let bbm_rem = bbm_packed.len() % bsize;
+        if bbm_rem != 0 {
+            bbm_packed.resize(bbm_packed.len() + (bsize - bbm_rem), 0);
+        }
+        let ipg_bytes = (fs.sb.inodes_per_group() as usize).div_ceil(8);
+        let mut ibm_packed = Vec::with_capacity(gcount * ipg_bytes);
+        for g in 0..gcount {
+            if let Ok(ibm) = fs.read_inode_bitmap(g) {
+                let n = ipg_bytes.min(ibm.len());
+                ibm_packed.extend_from_slice(&ibm[..n]);
+                if n < ipg_bytes {
+                    ibm_packed.resize(ibm_packed.len() + ipg_bytes - n, 0);
+                }
+            } else {
+                ibm_packed.resize(ibm_packed.len() + ipg_bytes, 0);
+            }
+        }
+        let ibm_rem = ibm_packed.len() % bsize;
+        if ibm_rem != 0 {
+            ibm_packed.resize(ibm_packed.len() + (bsize - ibm_rem), 0);
+        }
+        let _ = sys.close_fd(dev_fd);
+
+        let Ok(img_fd) = open_rw_or_create(sys, img) else {
+            err_bytes(sys, b"e2image: cannot create image file\n");
+            return 1;
+        };
+        let _ = sys.ftruncate_fd(img_fd, 0);
+        let mut cur = bsize as u64;
+        let off_super = cur as u32;
+        let mut sb_blk = vec![0u8; bsize];
+        sb_blk[..1024].copy_from_slice(&sb_raw);
+        let mut ok = pwrite_exact(sys, img_fd, &sb_blk, cur).is_ok();
+        cur += bsize as u64;
+        if ok {
+            ok = pwrite_exact(sys, img_fd, &gdt_buf, cur).is_ok();
+        }
+        cur += gdt_buf.len() as u64;
+
+        let off_inode = cur as u32;
+        for blk_raw in &it_blocks_raw {
+            if !ok {
+                break;
+            }
+            if blk_raw.iter().any(|&b| b != 0) && pwrite_exact(sys, img_fd, blk_raw, cur).is_err() {
+                ok = false;
+                break;
+            }
+            cur += bsize as u64;
+        }
+        let off_blockmap = cur as u32;
+        if ok && !bbm_packed.is_empty() && pwrite_exact(sys, img_fd, &bbm_packed, cur).is_err() {
+            ok = false;
+        }
+        cur += bbm_packed.len() as u64;
+        let off_inodemap = cur as u32;
+        if ok && !ibm_packed.is_empty() && pwrite_exact(sys, img_fd, &ibm_packed, cur).is_err() {
+            ok = false;
+        }
+        cur += ibm_packed.len() as u64;
+        if ok {
+            let _ = sys.ftruncate_fd(img_fd, cur as i64);
+            let mut hdr = vec![0u8; bsize];
+            w32(&mut hdr, 0, EXT2_ET_MAGIC_E2IMAGE);
+            hdr[4..18].copy_from_slice(b"Ext2 Image 1.0");
+            let nn = nodename.len().min(63);
+            hdr[20..20 + nn].copy_from_slice(&nodename[..nn]);
+            let dn = dev.len().min(63);
+            hdr[124..124 + dn].copy_from_slice(&dev[..dn]);
+            hdr[188..204].copy_from_slice(&uuid);
+            w32(&mut hdr, 204, bsize as u32);
+            w32(&mut hdr, 248, now as u32);
+            w32(&mut hdr, 252, (now >> 32) as u32);
+            w32(&mut hdr, 284, off_super);
+            w32(&mut hdr, 288, off_inode);
+            w32(&mut hdr, 292, off_inodemap);
+            w32(&mut hdr, 296, off_blockmap);
+            ok = pwrite_exact(sys, img_fd, &hdr, 0).is_ok();
+        }
+        let _ = sys.close_fd(img_fd);
+        return if ok { 0 } else { 1 };
+    }
+
+    let mut meta_bmap = vec![0u8; (total_blks as usize).div_ceil(8)];
+    let mut meta_blocks_count = 0u64;
+    let mut mark_meta = |b: u64| {
+        if b < total_blks && !test_bit(&meta_bmap, b as usize) {
+            set_bit(&mut meta_bmap, b as usize);
+            meta_blocks_count += 1;
+        }
+    };
     let fdb = fs.sb.first_data_block() as u64;
-    if fdb > 0 {
-        blks_to_copy.push(0);
+    let gdt_blks = fs.sb.gdt_blocks();
+    if let Some(sblk) = sb_hint {
+        if sblk > 0 {
+            mark_meta(sblk);
+            for j in 0..gdt_blks {
+                mark_meta(fs.sb.descriptor_block_loc(sblk, j));
+            }
+        }
     }
-    let sparse = fs.sb.has_ro_compat(ext2fs::RO_COMPAT_SPARSE_SUPER);
-    let gdt_blks = fs.sb.gdt_blocks() as u64;
-    let it_blks = fs.sb.itable_blocks_per_group() as u64;
+    mark_meta(fdb);
+    for j in 0..gdt_blks {
+        mark_meta(fs.sb.descriptor_block_loc(fdb, j));
+    }
+    if fs.sb.has_incompat(INCOMPAT_MMP) && fs.sb.mmp_block() != 0 {
+        mark_meta(fs.sb.mmp_block());
+    }
+    let has_csum_gdt = fs
+        .sb
+        .has_ro_compat(RO_COMPAT_GDT_CSUM | RO_COMPAT_METADATA_CSUM);
+    let ipb = fs.sb.inodes_per_block().max(1);
+    let it_blks = fs.sb.itable_blocks_per_group();
     for g in 0..fs.groups.len() {
-        let g_start = fs.group_first_block(g);
-        if ext2fs::has_super_backup(g, sparse) {
-            for b in 0..(1 + gdt_blks) {
-                blks_to_copy.push(g_start + b);
+        let gd = &fs.groups[g];
+        if (gd.flags & BG_INODE_UNINIT) == 0 && gd.inode_table != 0 {
+            let mut end = it_blks;
+            if has_csum_gdt {
+                end = end.saturating_sub(gd.itable_unused as usize / ipb);
+            }
+            for t in 0..end {
+                mark_meta(gd.inode_table + t as u64);
             }
         }
-        blks_to_copy.push(fs.groups[g].block_bitmap);
-        blks_to_copy.push(fs.groups[g].inode_bitmap);
-        for t in 0..it_blks {
-            blks_to_copy.push(fs.groups[g].inode_table + t);
+        if (gd.flags & BG_BLOCK_UNINIT) == 0 && gd.block_bitmap != 0 {
+            mark_meta(gd.block_bitmap);
+        }
+        if (gd.flags & BG_INODE_UNINIT) == 0 && gd.inode_bitmap != 0 {
+            mark_meta(gd.inode_bitmap);
         }
     }
-    if include_data {
-        for b in fdb..total_blks {
-            if fs.test_block_used(b).unwrap_or(false) && !blks_to_copy.contains(&b) {
-                blks_to_copy.push(b);
+
+    let ipg = fs.sb.inodes_per_group();
+    let j_ino = fs.sb.journal_inum();
+    let uq_ino = fs.sb.usr_quota_inum();
+    let gq_ino = fs.sb.grp_quota_inum();
+    let pq_ino = fs.sb.prj_quota_inum();
+    for g in 0..fs.groups.len() {
+        if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 {
+            continue;
+        }
+        let max_ino_in_g = ipg - fs.groups[g].itable_unused.min(ipg);
+        for off in 0..max_ino_in_g {
+            let ino = g as u32 * ipg + off + 1;
+            let Ok(iv) = fs.read_inode(ino) else {
+                continue;
+            };
+            let is_special_meta = ino == j_ino
+                || ino == uq_ino
+                || ino == gq_ino
+                || ino == pq_ino
+                || ino == EXT2_USR_QUOTA_INO
+                || ino == EXT2_GRP_QUOTA_INO;
+            if iv.links_count == 0 && !is_special_meta {
+                continue;
+            }
+            if iv.file_acl != 0 {
+                mark_meta(iv.file_acl);
+            }
+            if (iv.flags & EXT4_INLINE_DATA_FL) != 0
+                || iv.is_fast_symlink()
+                || matches!(iv.mode & S_IFMT, S_IFCHR | S_IFBLK | S_IFIFO | S_IFSOCK)
+            {
+                continue;
+            }
+            if let Ok((data_extents, tree_meta)) = fs.collect_inode_blocks(&iv) {
+                for mb in tree_meta {
+                    mark_meta(mb);
+                }
+                let want_data =
+                    include_data || iv.is_dir() || iv.is_symlink() || is_special_meta;
+                if want_data {
+                    for ex in data_extents {
+                        for k in 0..ex.actual_len() as u64 {
+                            mark_meta(ex.ee_start + k);
+                        }
+                    }
+                }
             }
         }
     }
-    blks_to_copy.sort_unstable();
-    blks_to_copy.dedup();
 
     if dry_run {
-        for b in &blks_to_copy {
-            out_bytes(fs.sys, format!("{b}\n").as_bytes());
+        for b in fdb..total_blks {
+            if test_bit(&meta_bmap, b as usize) {
+                out_bytes(fs.sys, format!("{b}\n").as_bytes());
+            }
         }
         let _ = sys.close_fd(dev_fd);
         return 0;
     }
 
-    let mut blk_buf = vec![0u8; bsize];
-    let mut block_data: Vec<(u64, Vec<u8>)> = Vec::new();
-    for b in blks_to_copy {
-        if fs.read_block(b, &mut blk_buf).is_ok() {
-            block_data.push((b, blk_buf.clone()));
-        }
-    }
-    let sb_raw = fs.sb.raw;
-    let uuid = fs.sb.uuid();
-    let _ = sys.close_fd(dev_fd);
-
-    let Ok(img_fd) = open_rw_or_create(sys, img) else {
+    let Ok(img_fd) = open_rw_or_create(fs.sys, img) else {
+        let _ = sys.close_fd(dev_fd);
         err_bytes(sys, b"e2image: cannot create image file\n");
         return 1;
     };
-    let _ = sys.ftruncate_fd(img_fd, 0);
+    let _ = fs.sys.ftruncate_fd(img_fd, 0);
 
-    let rc = if raw {
-        let total_sz = dst_off + total_blks * bsize as u64;
-        let _ = sys.ftruncate_fd(img_fd, total_sz as i64);
+    let rc = if qcow2 {
         let mut ok = true;
-        for (b, d) in &block_data {
-            if pwrite_exact(sys, img_fd, d, dst_off + b * bsize as u64).is_err() {
-                ok = false;
-                break;
-            }
+        if let Err(_) = write_qcow2_image(img_fd, &mut fs, &meta_bmap, meta_blocks_count) {
+            ok = false;
         }
-        if ok { 0 } else { 1 }
-    } else if qcow2 {
-        // Valid minimal QCOW2 v2 image (cluster_bits = 16 => 64KB clusters)
-        let cluster_bits = 16u32;
-        let cluster_sz = 1usize << cluster_bits;
-        let vdisk_sz = total_blks * bsize as u64;
-        let l1_offset = cluster_sz as u64;
-        let l2_offset = (cluster_sz * 2) as u64;
-        let data_start = (cluster_sz * 3) as u64;
-
-        let mut hdr = vec![0u8; cluster_sz];
-        hdr[0..4].copy_from_slice(b"QFI\xfb");
-        w32be(&mut hdr, 4, 2); // version 2
-        w32be(&mut hdr, 20, cluster_bits);
-        hdr[24..32].copy_from_slice(&vdisk_sz.to_be_bytes());
-        w32be(&mut hdr, 36, 1); // l1_size
-        hdr[40..48].copy_from_slice(&l1_offset.to_be_bytes());
-        let mut l1 = vec![0u8; cluster_sz];
-        l1[0..8].copy_from_slice(&(l2_offset | (1u64 << 63)).to_be_bytes());
-        let mut l2 = vec![0u8; cluster_sz];
-        l2[0..8].copy_from_slice(&(data_start | (1u64 << 63)).to_be_bytes());
-        let mut cluster0 = vec![0u8; cluster_sz];
-        for (b, d) in &block_data {
-            let off = (*b as usize) * bsize;
-            if off + bsize <= cluster_sz {
-                cluster0[off..off + bsize].copy_from_slice(d);
-            }
-        }
-        let ok = pwrite_exact(sys, img_fd, &hdr, 0).is_ok()
-            && pwrite_exact(sys, img_fd, &l1, l1_offset).is_ok()
-            && pwrite_exact(sys, img_fd, &l2, l2_offset).is_ok()
-            && pwrite_exact(sys, img_fd, &cluster0, data_start).is_ok();
         if ok { 0 } else { 1 }
     } else {
-        // Native e2image format ("Ext2 Image 1.0")
-        let mut hdr = [0u8; 512];
-        w32(&mut hdr, 0, EXT2_ET_MAGIC_E2IMAGE);
-        hdr[4..18].copy_from_slice(b"Ext2 Image 1.0");
-        hdr[196..212].copy_from_slice(&uuid);
-        w32(&mut hdr, 212, bsize as u32);
-        w32(&mut hdr, 240, 1024); // offset_super
-        let mut ok = pwrite_exact(sys, img_fd, &hdr, 0).is_ok()
-            && pwrite_exact(sys, img_fd, &sb_raw, 1024).is_ok();
-        let mut pos_off = 2048u64;
-        for (_, d) in &block_data {
-            if pwrite_exact(sys, img_fd, d, pos_off).is_err() {
+        let mut blk_buf = vec![0u8; bsize];
+        let mut ok = true;
+        for b in 0..total_blks {
+            if b >= fdb && !test_bit(&meta_bmap, b as usize) {
+                continue;
+            }
+            if b < fdb && b != 0 {
+                continue;
+            }
+            if fs.read_block(b, &mut blk_buf).is_err() {
+                continue;
+            }
+            if blk_buf.iter().all(|&x| x == 0) {
+                continue;
+            }
+            if pwrite_exact(fs.sys, img_fd, &blk_buf, dst_off + b * bsize as u64).is_err() {
                 ok = false;
                 break;
             }
-            pos_off += d.len() as u64;
+        }
+        if ok && fs.sys.ftruncate_fd(img_fd, (dst_off + total_blks * bsize as u64) as i64).is_err() {
+            ok = false;
         }
         if ok { 0 } else { 1 }
     };
-    let _ = sys.close_fd(img_fd);
+    let _ = fs.sys.close_fd(img_fd);
+    let _ = fs.sys.close_fd(dev_fd);
     rc
 }
 
@@ -8860,7 +10584,7 @@ fn run_fuse2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 }
 
-fn run_e2fs_c_applet(canon: &[u8], _prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(entry) = E2_CATALOG.iter().find(|e| e.name == canon) {
         let spec = if args.is_empty() {
             Some(&entry.empty)
@@ -8930,9 +10654,8 @@ fn run_e2fs_c_applet(canon: &[u8], _prog: &[u8], args: &[&[u8]], sys: &mut dyn S
         }
         b"tune2fs" => run_tune2fs_impl(args, sys),
         b"e2label" => run_e2label_impl(args, sys),
-        b"dumpe2fs" => run_dumpe2fs_impl(args, sys),
+        b"dumpe2fs" | b"e2mmpstatus" => run_dumpe2fs_impl(prog, args, sys),
         b"e2freefrag" => run_e2freefrag_impl(args, sys),
-        b"e2mmpstatus" => run_e2mmpstatus_impl(args, sys),
         b"debugfs" => run_debugfs_impl(args, sys),
         b"resize2fs" => run_resize2fs_impl(args, sys),
         b"e2image" => run_e2image_impl(args, sys),
@@ -9263,9 +10986,9 @@ mod tests {
         assert_eq!(run_e2initrd_helper(b"e2initrd_helper", &[b"/e3.img"], &mut sys), 0);
         assert_eq!(sys.stdout, b"ext3\n");
 
-        sys.stdout.clear();
-        assert_eq!(run_e2mmpstatus(b"e2mmpstatus", &[b"/e3.img"], &mut sys), 0);
-        assert!(contains_bytes(&sys.stdout, b"MMP is not enabled"));
+        sys.stderr.clear();
+        assert_eq!(run_e2mmpstatus(b"e2mmpstatus", &[b"/e3.img"], &mut sys), 2);
+        assert!(contains_bytes(&sys.stderr, b"MMP feature not enabled"));
     }
 
     #[test]

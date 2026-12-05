@@ -15,8 +15,8 @@ const SYS_EXIT_GROUP: usize = 231;
 
 const PROT_READ_WRITE: usize = 3;
 const MAP_PRIVATE_ANON: usize = 0x22;
-const SLAB_SIZE: usize = 65536;
-const SIZE_CLASSES: [usize; 8] = [16, 32, 64, 128, 256, 512, 1024, 2048];
+const SLAB_SIZE: usize = 262144;
+const SIZE_CLASSES: [usize; 9] = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
 
 #[repr(C)]
 struct FreeNode {
@@ -24,7 +24,7 @@ struct FreeNode {
 }
 
 static ALLOC_LOCK: AtomicBool = AtomicBool::new(false);
-static mut FREE_LISTS: [*mut FreeNode; 8] = [null_mut(); 8];
+static mut FREE_LISTS: [*mut FreeNode; 9] = [null_mut(); 9];
 static BOOT_ENVP: AtomicPtr<*const u8> = AtomicPtr::new(null_mut());
 
 #[inline]
