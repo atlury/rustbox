@@ -794,6 +794,10 @@ impl Sys for UnixStdSys {
         std::process::id() as i32
     }
 
+    fn getppid(&self) -> i32 {
+        std::os::unix::process::parent_id() as i32
+    }
+
     fn sched_getaffinity_bytes(&self, _pid: i32, _mask: &mut [u8]) -> Result<usize, i32> {
         Err(38)
     }
@@ -1612,6 +1616,72 @@ impl Sys for UnixStdSys {
                 return Ok(None);
             }
             std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn spawn_coprocess(
+        &mut self,
+        shell_cmd: &[u8],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+        use_pty: bool,
+        read_only_pipe: bool,
+    ) -> Result<(i32, i32, i32), i32> {
+        use std::os::unix::io::IntoRawFd;
+        if use_pty {
+            return Err(38);
+        }
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg(OsStr::from_bytes(shell_cmd));
+        if let Some(envp) = env_exact {
+            cmd.env_clear();
+            for (k, v) in envp {
+                cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+            }
+        }
+        cmd.stdout(std::process::Stdio::piped());
+        if read_only_pipe {
+            cmd.stdin(std::process::Stdio::inherit());
+        } else {
+            cmd.stdin(std::process::Stdio::piped());
+        }
+        let mut child = cmd.spawn().map_err(|e| e.raw_os_error().unwrap_or(2))?;
+        let rfd = child
+            .stdout
+            .take()
+            .map(IntoRawFd::into_raw_fd)
+            .ok_or(5)?;
+        let wfd = if read_only_pipe {
+            -1
+        } else {
+            child
+                .stdin
+                .take()
+                .map(IntoRawFd::into_raw_fd)
+                .ok_or(5)?
+        };
+        let pid = child.id() as i32;
+        self.spawned.push(child);
+        Ok((rfd, wfd, pid))
+    }
+
+    fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> {
+        use std::os::unix::process::ExitStatusExt;
+        let Some(idx) = self.spawned.iter().position(|c| c.id() as i32 == pid) else {
+            return Err(10);
+        };
+        if nohang {
+            match self.spawned[idx].try_wait() {
+                Ok(Some(st)) => {
+                    self.spawned.swap_remove(idx);
+                    Ok(Some(st.into_raw()))
+                }
+                Ok(None) => Ok(None),
+                Err(e) => Err(e.raw_os_error().unwrap_or(10)),
+            }
+        } else {
+            let mut child = self.spawned.swap_remove(idx);
+            let st = child.wait().map_err(|e| e.raw_os_error().unwrap_or(10))?;
+            Ok(Some(st.into_raw()))
         }
     }
 }

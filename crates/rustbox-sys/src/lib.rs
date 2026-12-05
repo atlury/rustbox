@@ -448,6 +448,9 @@ pub trait Sys {
     fn floppy_format_beg_end(&mut self, fd: i32, begin: bool) -> Result<(), i32>;
     fn floppy_format_track(&mut self, fd: i32, head: u32, track: u32) -> Result<(), i32>;
     fn getpid(&self) -> i32;
+    fn getppid(&self) -> i32 {
+        0
+    }
     fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32>;
     fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32>;
     fn sched_getattr_pid(&self, pid: i32) -> Result<SchedUclampAttr, i32>;
@@ -870,6 +873,23 @@ pub trait Sys {
     }
 
     fn wait_filter_child(&mut self, _pid: i32) -> Result<(bool, i32), i32> {
+        Err(38)
+    }
+
+    /// Spawn a `/bin/sh -c <shell_cmd>` child for a coprocess or streaming pipe.
+    /// Returns `(read_fd, write_fd, pid)` where `write_fd == -1` when `read_only_pipe` is true.
+    fn spawn_coprocess(
+        &mut self,
+        _shell_cmd: &[u8],
+        _env_exact: Option<&[(&[u8], &[u8])]>,
+        _use_pty: bool,
+        _read_only_pipe: bool,
+    ) -> Result<(i32, i32, i32), i32> {
+        Err(38)
+    }
+
+    /// Wait for `pid` and return its raw Unix wait status (`Ok(None)` if `nohang` and still running).
+    fn wait_pid_status(&mut self, _pid: i32, _nohang: bool) -> Result<Option<i32>, i32> {
         Err(38)
     }
 

@@ -2549,6 +2549,218 @@ impl Sys for LinuxX86_64Sys {
         }
     }
 
+    fn spawn_coprocess(
+        &mut self,
+        shell_cmd: &[u8],
+        env_exact: Option<&[(&[u8], &[u8])]>,
+        use_pty: bool,
+        read_only_pipe: bool,
+    ) -> Result<(i32, i32, i32), i32> {
+        let close_fd_raw = |fd: i32| {
+            if fd >= 0 {
+                let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            }
+        };
+        let run_shell_child = |this: &mut Self| -> ! {
+            set_signal_disposition(SIGPIPE, 0);
+            let argv: [&[u8]; 3] = [b"sh", b"-c", shell_cmd];
+            let err = if let Some(envp) = env_exact {
+                this.execvp_env_full(b"/bin/sh", &argv, envp, &[], &[], &[])
+            } else {
+                this.execvp(b"/bin/sh", &argv)
+            };
+            let code = if err == ENOENT { 127 } else { 126 };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            loop {}
+        };
+
+        if read_only_pipe {
+            let mut ctop = [-1i32; 2];
+            cvt(unsafe { syscall2(SYS_PIPE2, ctop.as_mut_ptr() as usize, O_CLOEXEC) })?;
+            let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+                Ok(p) => p as i32,
+                Err(e) => {
+                    close_fd_raw(ctop[0]);
+                    close_fd_raw(ctop[1]);
+                    return Err(e);
+                }
+            };
+            if pid == 0 {
+                close_fd_raw(ctop[0]);
+                if ctop[1] != 1 {
+                    let _ = unsafe { syscall2(SYS_DUP2, ctop[1] as isize as usize, 1) };
+                    close_fd_raw(ctop[1]);
+                }
+                run_shell_child(self);
+            }
+            close_fd_raw(ctop[1]);
+            let rfd = move_fd_above_stdio(ctop[0]);
+            return Ok((rfd, -1, pid));
+        }
+
+        if use_pty {
+            const TIOCSPTLCK: usize = 0x4004_5431;
+            const TIOCGPTN: usize = 0x8004_5430;
+            let master = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    b"/dev/ptmx\0".as_ptr() as usize,
+                    O_RDWR | O_NOCTTY | O_CLOEXEC,
+                    0,
+                )
+            })? as i32;
+            let unlock: i32 = 0;
+            if let Err(e) = cvt(unsafe {
+                syscall3(
+                    SYS_IOCTL,
+                    master as isize as usize,
+                    TIOCSPTLCK,
+                    (&unlock as *const i32) as usize,
+                )
+            }) {
+                close_fd_raw(master);
+                return Err(e);
+            }
+            let mut pty_nr: u32 = 0;
+            if let Err(e) = cvt(unsafe {
+                syscall3(
+                    SYS_IOCTL,
+                    master as isize as usize,
+                    TIOCGPTN,
+                    (&mut pty_nr as *mut u32) as usize,
+                )
+            }) {
+                close_fd_raw(master);
+                return Err(e);
+            }
+            let slave_path = format!("/dev/pts/{pty_nr}\0");
+            let slave = match cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    slave_path.as_ptr() as usize,
+                    O_RDWR,
+                    0,
+                )
+            }) {
+                Ok(fd) => fd as i32,
+                Err(e) => {
+                    close_fd_raw(master);
+                    return Err(e);
+                }
+            };
+            if let Ok(mut tio) = self.tcgetattr_fd(slave) {
+                tio.c_iflag &= !(0x0020 | 0x0080 | 0x0040 | 0x1000);
+                tio.c_iflag |= 0x0100 | 0x0004 | 0x0002 | 0x0400;
+                tio.c_oflag &= !0x0001;
+                tio.c_cflag &= !0x0030;
+                tio.c_cflag |= 0x0080 | 0x0030 | 0x0800;
+                tio.c_lflag &= !(0x0008 | 0x0010 | 0x0020 | 0x0080 | 0x0100);
+                tio.c_lflag |= 0x0001;
+                tio.c_cc[0] = 0o003;
+                tio.c_cc[1] = 0o034;
+                tio.c_cc[2] = 0o177;
+                tio.c_cc[3] = 0o025;
+                tio.c_cc[4] = 0o004;
+                let _ = self.tcsetattr_fd(slave, false, &tio);
+            }
+            let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+                Ok(p) => p as i32,
+                Err(e) => {
+                    close_fd_raw(slave);
+                    close_fd_raw(master);
+                    return Err(e);
+                }
+            };
+            if pid == 0 {
+                let _ = unsafe { syscall0(SYS_SETSID) };
+                let _ = unsafe { syscall3(SYS_IOCTL, slave as isize as usize, TIOCSCTTY, 0) };
+                close_fd_raw(master);
+                if slave != 1 {
+                    let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 1) };
+                }
+                if slave != 0 {
+                    let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, 0) };
+                }
+                if slave > 1 {
+                    close_fd_raw(slave);
+                }
+                run_shell_child(self);
+            }
+            close_fd_raw(slave);
+            let dup_master = match cvt(unsafe {
+                syscall3(SYS_FCNTL, master as isize as usize, F_DUPFD_CLOEXEC, 3)
+            }) {
+                Ok(fd) => fd as i32,
+                Err(e) => {
+                    close_fd_raw(master);
+                    return Err(e);
+                }
+            };
+            let read_fd = move_fd_above_stdio(master);
+            return Ok((read_fd, dup_master, pid));
+        }
+
+        let mut ptoc = [-1i32; 2];
+        let mut ctop = [-1i32; 2];
+        cvt(unsafe { syscall2(SYS_PIPE2, ptoc.as_mut_ptr() as usize, O_CLOEXEC) })?;
+        if let Err(e) = cvt(unsafe { syscall2(SYS_PIPE2, ctop.as_mut_ptr() as usize, O_CLOEXEC) }) {
+            close_fd_raw(ptoc[0]);
+            close_fd_raw(ptoc[1]);
+            return Err(e);
+        }
+        let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(p) => p as i32,
+            Err(e) => {
+                close_fd_raw(ptoc[0]);
+                close_fd_raw(ptoc[1]);
+                close_fd_raw(ctop[0]);
+                close_fd_raw(ctop[1]);
+                return Err(e);
+            }
+        };
+        if pid == 0 {
+            close_fd_raw(ptoc[1]);
+            close_fd_raw(ctop[0]);
+            if ctop[1] != 1 {
+                let _ = unsafe { syscall2(SYS_DUP2, ctop[1] as isize as usize, 1) };
+                close_fd_raw(ctop[1]);
+            }
+            if ptoc[0] != 0 {
+                let _ = unsafe { syscall2(SYS_DUP2, ptoc[0] as isize as usize, 0) };
+                close_fd_raw(ptoc[0]);
+            }
+            run_shell_child(self);
+        }
+        close_fd_raw(ptoc[0]);
+        close_fd_raw(ctop[1]);
+        let rfd = move_fd_above_stdio(ctop[0]);
+        let wfd = move_fd_above_stdio(ptoc[1]);
+        Ok((rfd, wfd, pid))
+    }
+
+    fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> {
+        let mut status = 0i32;
+        let flags = if nohang { 1usize } else { 0usize };
+        loop {
+            match cvt(unsafe {
+                syscall4(
+                    SYS_WAIT4,
+                    pid as isize as usize,
+                    (&mut status as *mut i32) as usize,
+                    flags,
+                    0,
+                )
+            }) {
+                Ok(0) => return Ok(None),
+                Ok(_) => return Ok(Some(status)),
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
     fn dd_install_sigusr1(&mut self, enable_sigusr1: bool) {
         DD_SIGUSR1_COUNT.store(0, core::sync::atomic::Ordering::SeqCst);
         if !enable_sigusr1 {
@@ -4066,6 +4278,10 @@ impl Sys for LinuxX86_64Sys {
 
     fn getpid(&self) -> i32 {
         unsafe { syscall0(SYS_GETPID) as i32 }
+    }
+
+    fn getppid(&self) -> i32 {
+        unsafe { syscall0(SYS_GETPPID) as i32 }
     }
 
     fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32> {
