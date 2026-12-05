@@ -214,20 +214,26 @@ fn atan2_f64(y: f64, x: f64) -> f64 {
     if y.is_nan() || x.is_nan() {
         return f64::NAN;
     }
+    if x == 0.0 && y == 0.0 {
+        if x.is_sign_negative() {
+            return if y.is_sign_negative() { -core::f64::consts::PI } else { core::f64::consts::PI };
+        }
+        return if y.is_sign_negative() { -0.0 } else { 0.0 };
+    }
     if x > 0.0 {
-        atan_f64(y / x)
+        if y == 0.0 { y } else { atan_f64(y / x) }
     } else if x < 0.0 {
-        if y >= 0.0 {
+        if y == 0.0 {
+            if y.is_sign_negative() { -core::f64::consts::PI } else { core::f64::consts::PI }
+        } else if y > 0.0 {
             atan_f64(y / x) + core::f64::consts::PI
         } else {
             atan_f64(y / x) - core::f64::consts::PI
         }
     } else if y > 0.0 {
         core::f64::consts::FRAC_PI_2
-    } else if y < 0.0 {
-        -core::f64::consts::FRAC_PI_2
     } else {
-        0.0
+        -core::f64::consts::FRAC_PI_2
     }
 }
 
@@ -256,62 +262,103 @@ fn pow_f64(a: f64, b: f64) -> f64 {
     exp_f64(b * ln_f64(a))
 }
 
-// --- Arbitrary-precision exact integer (base 10 digits LSB-first) for `-M` ---
+// --- Arbitrary-precision unsigned/signed integers (base 2^64 + Karatsuba) & MPFR floats for `-M` ---
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct BigInt {
-    neg: bool,
-    digits: Vec<u8>,
+struct BigUint {
+    limbs: Vec<u64>,
 }
 
-impl BigInt {
-    fn from_i128(v: i128) -> Self {
+impl BigUint {
+    #[inline]
+    fn zero() -> Self {
+        Self { limbs: Vec::new() }
+    }
+
+    #[inline]
+    fn from_u64(v: u64) -> Self {
+        if v == 0 { Self::zero() } else { Self { limbs: vec![v] } }
+    }
+
+    fn from_u128(v: u128) -> Self {
         if v == 0 {
-            return Self { neg: false, digits: vec![0] };
+            Self::zero()
+        } else if v <= u64::MAX as u128 {
+            Self { limbs: vec![v as u64] }
+        } else {
+            Self { limbs: vec![v as u64, (v >> 64) as u64] }
         }
-        let neg = v < 0;
-        let mut x = v.unsigned_abs();
-        let mut digits = Vec::new();
-        while x > 0 {
-            digits.push((x % 10) as u8);
-            x /= 10;
+    }
+
+    fn from_limbs(mut limbs: Vec<u64>) -> Self {
+        while limbs.last() == Some(&0) {
+            limbs.pop();
         }
-        Self { neg, digits }
+        Self { limbs }
+    }
+
+    #[inline]
+    fn is_zero(&self) -> bool {
+        self.limbs.is_empty()
     }
 
     fn trim(&mut self) {
-        while self.digits.len() > 1 && *self.digits.last().unwrap() == 0 {
-            self.digits.pop();
-        }
-        if self.digits.len() == 1 && self.digits[0] == 0 {
-            self.neg = false;
+        while self.limbs.last() == Some(&0) {
+            self.limbs.pop();
         }
     }
 
-    fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.digits.len() + 1);
-        if self.neg && !(self.digits.len() == 1 && self.digits[0] == 0) {
-            out.push(b'-');
-        }
-        for &d in self.digits.iter().rev() {
-            out.push(b'0' + d);
-        }
-        out
+    #[inline]
+    fn bit_len(&self) -> usize {
+        let Some(&top) = self.limbs.last() else {
+            return 0;
+        };
+        (self.limbs.len() - 1) * 64 + (64 - top.leading_zeros() as usize)
     }
 
-    fn to_f64(&self) -> f64 {
-        let mut acc = 0.0f64;
-        for &d in self.digits.iter().rev() {
-            acc = acc * 10.0 + d as f64;
+    fn trailing_zeros(&self) -> usize {
+        for (i, &w) in self.limbs.iter().enumerate() {
+            if w != 0 {
+                return i * 64 + w.trailing_zeros() as usize;
+            }
         }
-        if self.neg { -acc } else { acc }
+        0
     }
 
-    fn cmp_abs(&self, other: &Self) -> core::cmp::Ordering {
-        if self.digits.len() != other.digits.len() {
-            return self.digits.len().cmp(&other.digits.len());
+    #[inline]
+    fn get_bit(&self, idx: usize) -> bool {
+        let wi = idx >> 6;
+        if wi >= self.limbs.len() {
+            false
+        } else {
+            ((self.limbs[wi] >> (idx & 63)) & 1) != 0
         }
-        for (&a, &b) in self.digits.iter().rev().zip(other.digits.iter().rev()) {
+    }
+
+    fn has_any_bit_below(&self, idx: usize) -> bool {
+        if idx == 0 {
+            return false;
+        }
+        let wi = idx >> 6;
+        let bi = idx & 63;
+        let full = wi.min(self.limbs.len());
+        for i in 0..full {
+            if self.limbs[i] != 0 {
+                return true;
+            }
+        }
+        if wi < self.limbs.len() && bi > 0 {
+            let mask = (1u64 << bi) - 1;
+            return (self.limbs[wi] & mask) != 0;
+        }
+        false
+    }
+
+    fn cmp_val(&self, other: &Self) -> core::cmp::Ordering {
+        if self.limbs.len() != other.limbs.len() {
+            return self.limbs.len().cmp(&other.limbs.len());
+        }
+        for (&a, &b) in self.limbs.iter().rev().zip(other.limbs.iter().rev()) {
             if a != b {
                 return a.cmp(&b);
             }
@@ -319,87 +366,229 @@ impl BigInt {
         core::cmp::Ordering::Equal
     }
 
-    fn add_abs(a: &[u8], b: &[u8]) -> Vec<u8> {
-        let len = a.len().max(b.len());
-        let mut out = Vec::with_capacity(len + 1);
-        let mut carry = 0u8;
-        for i in 0..len {
-            let s = a.get(i).copied().unwrap_or(0) + b.get(i).copied().unwrap_or(0) + carry;
-            out.push(s % 10);
-            carry = s / 10;
+    fn shl_bits(&self, shift: usize) -> Self {
+        if self.is_zero() || shift == 0 {
+            return self.clone();
+        }
+        let word_sh = shift >> 6;
+        let bit_sh = (shift & 63) as u32;
+        let mut out = vec![0u64; self.limbs.len() + word_sh + 1];
+        if bit_sh == 0 {
+            out[word_sh..word_sh + self.limbs.len()].copy_from_slice(&self.limbs);
+        } else {
+            let mut carry = 0u64;
+            for (i, &w) in self.limbs.iter().enumerate() {
+                out[word_sh + i] = (w << bit_sh) | carry;
+                carry = w >> (64 - bit_sh);
+            }
+            out[word_sh + self.limbs.len()] = carry;
+        }
+        Self::from_limbs(out)
+    }
+
+    fn shr_bits(&self, shift: usize) -> Self {
+        if self.is_zero() || shift == 0 {
+            return self.clone();
+        }
+        let word_sh = shift >> 6;
+        if word_sh >= self.limbs.len() {
+            return Self::zero();
+        }
+        let bit_sh = (shift & 63) as u32;
+        let rem_len = self.limbs.len() - word_sh;
+        let mut out = vec![0u64; rem_len];
+        if bit_sh == 0 {
+            out.copy_from_slice(&self.limbs[word_sh..]);
+        } else {
+            for i in 0..rem_len {
+                let lo = self.limbs[word_sh + i] >> bit_sh;
+                let hi = if word_sh + i + 1 < self.limbs.len() {
+                    self.limbs[word_sh + i + 1] << (64 - bit_sh)
+                } else {
+                    0
+                };
+                out[i] = lo | hi;
+            }
+        }
+        Self::from_limbs(out)
+    }
+
+    fn add_u64(&self, mut carry: u64) -> Self {
+        if carry == 0 {
+            return self.clone();
+        }
+        let mut out = self.limbs.clone();
+        for w in &mut out {
+            let (s, ov) = w.overflowing_add(carry);
+            *w = s;
+            carry = u64::from(ov);
+            if carry == 0 {
+                break;
+            }
         }
         if carry > 0 {
             out.push(carry);
         }
+        Self { limbs: out }
+    }
+
+    fn add_slices(a: &[u64], b: &[u64]) -> Vec<u64> {
+        let len = a.len().max(b.len());
+        let mut out = Vec::with_capacity(len + 1);
+        let mut carry = 0u128;
+        for i in 0..len {
+            let av = a.get(i).copied().unwrap_or(0) as u128;
+            let bv = b.get(i).copied().unwrap_or(0) as u128;
+            let s = av + bv + carry;
+            out.push(s as u64);
+            carry = s >> 64;
+        }
+        if carry > 0 {
+            out.push(carry as u64);
+        }
+        while out.last() == Some(&0) {
+            out.pop();
+        }
         out
     }
 
-    fn sub_abs(a: &[u8], b: &[u8]) -> Vec<u8> {
+    fn sub_slices(a: &[u64], b: &[u64]) -> Vec<u64> {
         let mut out = Vec::with_capacity(a.len());
-        let mut borrow = 0i8;
+        let mut borrow = 0u128;
         for i in 0..a.len() {
-            let av = a[i] as i8 - borrow;
-            let bv = b.get(i).copied().unwrap_or(0) as i8;
-            if av < bv {
-                out.push((av + 10 - bv) as u8);
-                borrow = 1;
-            } else {
-                out.push((av - bv) as u8);
+            let av = a[i] as u128;
+            let bv = (b.get(i).copied().unwrap_or(0) as u128) + borrow;
+            if av >= bv {
+                out.push((av - bv) as u64);
                 borrow = 0;
+            } else {
+                out.push(((1u128 << 64) + av - bv) as u64);
+                borrow = 1;
             }
+        }
+        while out.last() == Some(&0) {
+            out.pop();
         }
         out
     }
 
     fn add(&self, rhs: &Self) -> Self {
-        let mut res = if self.neg == rhs.neg {
-            Self { neg: self.neg, digits: Self::add_abs(&self.digits, &rhs.digits) }
-        } else {
-            match self.cmp_abs(rhs) {
-                core::cmp::Ordering::Greater => {
-                    Self { neg: self.neg, digits: Self::sub_abs(&self.digits, &rhs.digits) }
-                }
-                core::cmp::Ordering::Less => {
-                    Self { neg: rhs.neg, digits: Self::sub_abs(&rhs.digits, &self.digits) }
-                }
-                core::cmp::Ordering::Equal => Self::from_i128(0),
-            }
-        };
-        res.trim();
-        res
+        Self { limbs: Self::add_slices(&self.limbs, &rhs.limbs) }
     }
 
     fn sub(&self, rhs: &Self) -> Self {
-        let mut neg_rhs = rhs.clone();
-        neg_rhs.neg = !neg_rhs.neg;
-        neg_rhs.trim();
-        self.add(&neg_rhs)
+        if self.cmp_val(rhs) != core::cmp::Ordering::Greater {
+            return Self::zero();
+        }
+        Self { limbs: Self::sub_slices(&self.limbs, &rhs.limbs) }
+    }
+
+    fn mul_schoolbook(a: &[u64], b: &[u64]) -> Vec<u64> {
+        if a.is_empty() || b.is_empty() {
+            return Vec::new();
+        }
+        let mut acc = vec![0u64; a.len() + b.len()];
+        for (i, &av) in a.iter().enumerate() {
+            if av == 0 {
+                continue;
+            }
+            let mut carry = 0u128;
+            let a128 = av as u128;
+            for (j, &bv) in b.iter().enumerate() {
+                let prod = a128 * (bv as u128) + (acc[i + j] as u128) + carry;
+                acc[i + j] = prod as u64;
+                carry = prod >> 64;
+            }
+            acc[i + b.len()] = (acc[i + b.len()] as u128 + carry) as u64;
+        }
+        while acc.last() == Some(&0) {
+            acc.pop();
+        }
+        acc
+    }
+
+    fn mul_karatsuba(a: &[u64], b: &[u64]) -> Vec<u64> {
+        let mut a = a;
+        let mut b = b;
+        while a.last() == Some(&0) {
+            a = &a[..a.len() - 1];
+        }
+        while b.last() == Some(&0) {
+            b = &b[..b.len() - 1];
+        }
+        if a.is_empty() || b.is_empty() {
+            return Vec::new();
+        }
+        if a.len().min(b.len()) < 32 {
+            return Self::mul_schoolbook(a, b);
+        }
+        if a.len() < b.len() {
+            core::mem::swap(&mut a, &mut b);
+        }
+        if a.len() > 2 * b.len() {
+            let chunk = b.len().max(32);
+            let mut res: Vec<u64> = Vec::new();
+            let mut shift = 0usize;
+            for part in a.chunks(chunk) {
+                let p = Self::mul_karatsuba(part, b);
+                if !p.is_empty() {
+                    let mut shifted = vec![0u64; shift + p.len()];
+                    shifted[shift..].copy_from_slice(&p);
+                    res = Self::add_slices(&res, &shifted);
+                }
+                shift += part.len();
+            }
+            return res;
+        }
+        let m = a.len().div_ceil(2);
+        let (a0, a1) = if a.len() > m { (&a[..m], &a[m..]) } else { (a, &[][..]) };
+        let (b0, b1) = if b.len() > m { (&b[..m], &b[m..]) } else { (b, &[][..]) };
+        let z0 = Self::mul_karatsuba(a0, b0);
+        let z2 = Self::mul_karatsuba(a1, b1);
+        let s1 = Self::add_slices(a0, a1);
+        let s2 = Self::add_slices(b0, b1);
+        let z1_sum = Self::mul_karatsuba(&s1, &s2);
+        let z0_z2 = Self::add_slices(&z0, &z2);
+        let z1 = Self::sub_slices(&z1_sum, &z0_z2);
+
+        let total_len = a.len() + b.len() + 1;
+        let mut out = vec![0u64; total_len];
+        for (i, &w) in z0.iter().enumerate() {
+            out[i] = w;
+        }
+        let add_at = |dst: &mut [u64], src: &[u64], off: usize| {
+            let mut carry = 0u128;
+            for (i, &w) in src.iter().enumerate() {
+                let s = (dst[off + i] as u128) + (w as u128) + carry;
+                dst[off + i] = s as u64;
+                carry = s >> 64;
+            }
+            let mut pos = off + src.len();
+            while carry > 0 && pos < dst.len() {
+                let s = (dst[pos] as u128) + carry;
+                dst[pos] = s as u64;
+                carry = s >> 64;
+                pos += 1;
+            }
+        };
+        add_at(&mut out, &z1, m);
+        add_at(&mut out, &z2, 2 * m);
+        while out.last() == Some(&0) {
+            out.pop();
+        }
+        out
     }
 
     fn mul(&self, rhs: &Self) -> Self {
-        let mut acc = vec![0u16; self.digits.len() + rhs.digits.len()];
-        for (i, &a) in self.digits.iter().enumerate() {
-            let mut carry = 0u16;
-            for (j, &b) in rhs.digits.iter().enumerate() {
-                let v = acc[i + j] + (a as u16) * (b as u16) + carry;
-                acc[i + j] = v % 10;
-                carry = v / 10;
-            }
-            if carry > 0 {
-                acc[i + rhs.digits.len()] += carry;
-            }
-        }
-        let mut res = Self {
-            neg: self.neg ^ rhs.neg,
-            digits: acc.into_iter().map(|d| d as u8).collect(),
-        };
-        res.trim();
-        res
+        Self { limbs: Self::mul_karatsuba(&self.limbs, &rhs.limbs) }
     }
 
-    fn pow_u32(&self, mut exp: u32) -> Self {
+    fn pow_u64(&self, mut exp: u64) -> Self {
+        if exp == 0 {
+            return Self::from_u64(1);
+        }
         let mut base = self.clone();
-        let mut res = Self::from_i128(1);
+        let mut res = Self::from_u64(1);
         while exp > 0 {
             if (exp & 1) != 0 {
                 res = res.mul(&base);
@@ -410,6 +599,1396 @@ impl BigInt {
             }
         }
         res
+    }
+
+    fn div_rem_u64(&self, d: u64) -> (Self, u64) {
+        if self.is_zero() || d == 0 {
+            return (Self::zero(), 0);
+        }
+        let mut q = vec![0u64; self.limbs.len()];
+        let mut rem = 0u128;
+        let d128 = d as u128;
+        for i in (0..self.limbs.len()).rev() {
+            let cur = (rem << 64) | (self.limbs[i] as u128);
+            q[i] = (cur / d128) as u64;
+            rem = cur % d128;
+        }
+        (Self::from_limbs(q), rem as u64)
+    }
+
+    fn div_rem(&self, d: &Self) -> (Self, Self) {
+        if d.is_zero() {
+            return (Self::zero(), Self::zero());
+        }
+        match self.cmp_val(d) {
+            core::cmp::Ordering::Less => return (Self::zero(), self.clone()),
+            core::cmp::Ordering::Equal => return (Self::from_u64(1), Self::zero()),
+            core::cmp::Ordering::Greater => {}
+        }
+        if d.limbs.len() == 1 {
+            let (q, r) = self.div_rem_u64(d.limbs[0]);
+            return (q, Self::from_u64(r));
+        }
+        if self.limbs.len() <= 2 && d.limbs.len() <= 2 {
+            let a = (self.limbs[0] as u128) | ((self.limbs.get(1).copied().unwrap_or(0) as u128) << 64);
+            let b = (d.limbs[0] as u128) | ((d.limbs.get(1).copied().unwrap_or(0) as u128) << 64);
+            return (Self::from_u128(a / b), Self::from_u128(a % b));
+        }
+        let shift = d.limbs.last().unwrap().leading_zeros() as usize;
+        let v = d.shl_bits(shift);
+        let mut u_limbs = self.shl_bits(shift).limbs;
+        let m = v.limbs.len();
+        let n = u_limbs.len();
+        if u_limbs.len() <= n {
+            u_limbs.resize(n + 1, 0);
+        }
+        let q_len = n - m + 1;
+        let mut q = vec![0u64; q_len];
+        let vn1 = v.limbs[m - 1] as u128;
+        let vn2 = v.limbs[m - 2] as u128;
+        const BASE: u128 = 1u128 << 64;
+
+        for j in (0..q_len).rev() {
+            let r2 = u_limbs[j + m] as u128;
+            let r1 = u_limbs[j + m - 1] as u128;
+            let r0 = u_limbs[j + m - 2] as u128;
+            let num = (r2 << 64) | r1;
+            let mut qhat = num / vn1;
+            let mut rhat = num % vn1;
+            while qhat >= BASE || qhat * vn2 > (rhat << 64) | r0 {
+                qhat -= 1;
+                rhat += vn1;
+                if rhat >= BASE {
+                    break;
+                }
+            }
+            let mut borrow = 0u128;
+            for i in 0..m {
+                let p = qhat * (v.limbs[i] as u128) + borrow;
+                let sub_lo = (p as u64) as u128;
+                borrow = p >> 64;
+                let uv = u_limbs[j + i] as u128;
+                if uv >= sub_lo {
+                    u_limbs[j + i] = (uv - sub_lo) as u64;
+                } else {
+                    u_limbs[j + i] = (BASE + uv - sub_lo) as u64;
+                    borrow += 1;
+                }
+            }
+            if (u_limbs[j + m] as u128) >= borrow {
+                u_limbs[j + m] = ((u_limbs[j + m] as u128) - borrow) as u64;
+            } else {
+                u_limbs[j + m] = 0;
+                qhat -= 1;
+                let mut carry = 0u128;
+                for i in 0..m {
+                    let s = (u_limbs[j + i] as u128) + (v.limbs[i] as u128) + carry;
+                    u_limbs[j + i] = s as u64;
+                    carry = s >> 64;
+                }
+                u_limbs[j + m] = u_limbs[j + m].wrapping_add(carry as u64);
+            }
+            q[j] = qhat as u64;
+        }
+        let rem = Self::from_limbs(u_limbs[..m].to_vec()).shr_bits(shift);
+        (Self::from_limbs(q), rem)
+    }
+
+    fn isqrt_rem(&self) -> (Self, bool) {
+        if self.is_zero() {
+            return (Self::zero(), false);
+        }
+        let bl = self.bit_len();
+        let high_pair = (bl - 1) & !1;
+        let mut root = Self::zero();
+        let mut rem = Self::zero();
+        let mut k = high_pair;
+        loop {
+            let b1 = if self.get_bit(k + 1) { 2u64 } else { 0u64 };
+            let b0 = if self.get_bit(k) { 1u64 } else { 0u64 };
+            rem = rem.shl_bits(2).add_u64(b1 | b0);
+            let trial = root.shl_bits(2).add_u64(1);
+            root = root.shl_bits(1);
+            if rem.cmp_val(&trial) != core::cmp::Ordering::Less {
+                rem = rem.sub(&trial);
+                root = root.add_u64(1);
+            }
+            if k == 0 {
+                break;
+            }
+            k -= 2;
+        }
+        (root, !rem.is_zero())
+    }
+
+    fn to_decimal_bytes(&self) -> Vec<u8> {
+        if self.is_zero() {
+            return b"0".to_vec();
+        }
+        if self.limbs.len() == 1 {
+            return format!("{}", self.limbs[0]).into_bytes();
+        }
+        const RADIX: u64 = 10_000_000_000_000_000_000;
+        let mut cur = self.clone();
+        let mut chunks: Vec<u64> = Vec::with_capacity(self.limbs.len() + 4);
+        while !cur.is_zero() {
+            let (q, r) = cur.div_rem_u64(RADIX);
+            chunks.push(r);
+            cur = q;
+        }
+        let mut out = format!("{}", chunks.pop().unwrap()).into_bytes();
+        for &c in chunks.iter().rev() {
+            out.extend_from_slice(format!("{c:019}").as_bytes());
+        }
+        out
+    }
+
+    fn to_f64(&self) -> f64 {
+        let mut acc = 0.0f64;
+        for &w in self.limbs.iter().rev() {
+            acc = acc * 18446744073709551616.0 + (w as f64);
+        }
+        acc
+    }
+
+    fn to_u64_clamped(&self) -> u64 {
+        match self.limbs.len() {
+            0 => 0,
+            1 => self.limbs[0],
+            _ => u64::MAX,
+        }
+    }
+
+    fn from_radix_slice(s: &[u8], base: u32) -> Self {
+        if s.is_empty() {
+            return Self::zero();
+        }
+        let chunk_len = if base == 16 { 15 } else if base == 8 { 20 } else { 18 };
+        let chunk_base = match base {
+            16 => 1u64 << 60,
+            8 => 1u64 << 60,
+            _ => 1_000_000_000_000_000_000u64,
+        };
+        let mut res = Self::zero();
+        for part in s.chunks(chunk_len) {
+            let mut mul_factor = 1u64;
+            let mut val = 0u64;
+            for &b in part {
+                let d = match b {
+                    b'0'..=b'9' => (b - b'0') as u64,
+                    b'a'..=b'f' => (b - b'a' + 10) as u64,
+                    b'A'..=b'F' => (b - b'A' + 10) as u64,
+                    _ => break,
+                };
+                if d >= base as u64 {
+                    break;
+                }
+                val = val * (base as u64) + d;
+                mul_factor *= base as u64;
+            }
+            if mul_factor == 1 {
+                break;
+            }
+            let factor = if part.len() == chunk_len && mul_factor == chunk_base {
+                chunk_base
+            } else {
+                mul_factor
+            };
+            res = res.mul_u64(factor).add_u64(val);
+        }
+        res
+    }
+
+    fn mul_u64(&self, m: u64) -> Self {
+        if self.is_zero() || m == 0 {
+            return Self::zero();
+        }
+        if m == 1 {
+            return self.clone();
+        }
+        let mut out = Vec::with_capacity(self.limbs.len() + 1);
+        let mut carry = 0u128;
+        let m128 = m as u128;
+        for &w in &self.limbs {
+            let p = (w as u128) * m128 + carry;
+            out.push(p as u64);
+            carry = p >> 64;
+        }
+        if carry > 0 {
+            out.push(carry as u64);
+        }
+        Self { limbs: out }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BigInt {
+    neg: bool,
+    mag: BigUint,
+}
+
+impl BigInt {
+    #[inline]
+    fn zero() -> Self {
+        Self { neg: false, mag: BigUint::zero() }
+    }
+
+    fn from_i128(v: i128) -> Self {
+        if v == 0 {
+            Self::zero()
+        } else {
+            Self { neg: v < 0, mag: BigUint::from_u128(v.unsigned_abs()) }
+        }
+    }
+
+    fn from_parts(neg: bool, mag: BigUint) -> Self {
+        let mut out = Self { neg, mag };
+        out.trim();
+        out
+    }
+
+    fn is_zero(&self) -> bool {
+        self.mag.is_zero()
+    }
+
+    fn trim(&mut self) {
+        self.mag.trim();
+        if self.mag.is_zero() {
+            self.neg = false;
+        }
+    }
+
+    fn negate(&self) -> Self {
+        if self.is_zero() {
+            Self::zero()
+        } else {
+            Self { neg: !self.neg, mag: self.mag.clone() }
+        }
+    }
+
+    fn to_bytes(&self) -> Vec<u8> {
+        if self.is_zero() {
+            return b"0".to_vec();
+        }
+        let mut out = if self.neg { b"-".to_vec() } else { Vec::new() };
+        out.extend_from_slice(&self.mag.to_decimal_bytes());
+        out
+    }
+
+    fn to_f64(&self) -> f64 {
+        let v = self.mag.to_f64();
+        if self.neg && !self.is_zero() { -v } else { v }
+    }
+
+    fn to_u64_sat(&self) -> u64 {
+        if self.neg || self.is_zero() { 0 } else { self.mag.to_u64_clamped() }
+    }
+
+    fn add_one(&self) -> Self {
+        self.add(&Self::from_i128(1))
+    }
+
+    fn sub_one(&self) -> Self {
+        self.sub(&Self::from_i128(1))
+    }
+
+    fn add(&self, rhs: &Self) -> Self {
+        if self.neg == rhs.neg {
+            Self::from_parts(self.neg, self.mag.add(&rhs.mag))
+        } else {
+            match self.mag.cmp_val(&rhs.mag) {
+                core::cmp::Ordering::Greater => Self::from_parts(self.neg, self.mag.sub(&rhs.mag)),
+                core::cmp::Ordering::Less => Self::from_parts(rhs.neg, rhs.mag.sub(&self.mag)),
+                core::cmp::Ordering::Equal => Self::zero(),
+            }
+        }
+    }
+
+    fn sub(&self, rhs: &Self) -> Self {
+        self.add(&rhs.negate())
+    }
+
+    fn mul(&self, rhs: &Self) -> Self {
+        Self::from_parts(self.neg ^ rhs.neg, self.mag.mul(&rhs.mag))
+    }
+
+    fn pow_u64(&self, exp: u64) -> Self {
+        if exp == 0 {
+            return Self::from_i128(1);
+        }
+        let neg = self.neg && (exp & 1) == 1;
+        Self::from_parts(neg, self.mag.pow_u64(exp))
+    }
+
+    fn tdiv_qr(&self, rhs: &Self) -> (Self, Self) {
+        let (q, r) = self.mag.div_rem(&rhs.mag);
+        (
+            Self::from_parts(self.neg ^ rhs.neg, q),
+            Self::from_parts(self.neg, r),
+        )
+    }
+
+    fn cmp_val(&self, rhs: &Self) -> core::cmp::Ordering {
+        if self.is_zero() && rhs.is_zero() {
+            return core::cmp::Ordering::Equal;
+        }
+        if self.neg != rhs.neg {
+            return if self.neg { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater };
+        }
+        let o = self.mag.cmp_val(&rhs.mag);
+        if self.neg { o.reverse() } else { o }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RndMode {
+    NearestEven,
+    TowardZero,
+    Up,
+    Down,
+    Away,
+}
+
+impl RndMode {
+    fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            b'N' | b'n' => Some(Self::NearestEven),
+            b'Z' | b'z' => Some(Self::TowardZero),
+            b'U' | b'u' => Some(Self::Up),
+            b'D' | b'd' => Some(Self::Down),
+            b'A' | b'a' => Some(Self::Away),
+            _ => None,
+        }
+    }
+}
+
+#[inline]
+fn rnd_should_increment_mag(neg: bool, rnd: RndMode, half_bit: bool, below_sticky: bool, lsb_odd: bool) -> bool {
+    if !half_bit && !below_sticky {
+        return false;
+    }
+    match rnd {
+        RndMode::NearestEven => half_bit && (below_sticky || lsb_odd),
+        RndMode::TowardZero => false,
+        RndMode::Away => true,
+        RndMode::Up => !neg,
+        RndMode::Down => neg,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BfKind {
+    Zero,
+    Inf,
+    NaN,
+    Finite,
+}
+
+#[derive(Clone, Debug)]
+struct BigFloat {
+    kind: BfKind,
+    neg: bool,
+    prec: usize,
+    exp2: i64,
+    mant: BigUint,
+}
+
+impl BigFloat {
+    fn zero(neg: bool, prec: usize) -> Self {
+        Self { kind: BfKind::Zero, neg, prec: prec.max(2), exp2: 0, mant: BigUint::zero() }
+    }
+
+    fn inf(neg: bool, prec: usize) -> Self {
+        Self { kind: BfKind::Inf, neg, prec: prec.max(2), exp2: 0, mant: BigUint::zero() }
+    }
+
+    fn nan(neg: bool, prec: usize) -> Self {
+        Self { kind: BfKind::NaN, neg, prec: prec.max(2), exp2: 0, mant: BigUint::zero() }
+    }
+
+    #[inline]
+    fn is_finite(&self) -> bool {
+        matches!(self.kind, BfKind::Zero | BfKind::Finite)
+    }
+
+    #[inline]
+    fn is_zero(&self) -> bool {
+        self.kind == BfKind::Zero
+    }
+
+    #[inline]
+    fn is_nan(&self) -> bool {
+        self.kind == BfKind::NaN
+    }
+
+    #[inline]
+    fn sgn(&self) -> i32 {
+        match self.kind {
+            BfKind::Zero | BfKind::NaN => 0,
+            BfKind::Inf | BfKind::Finite => if self.neg { -1 } else { 1 },
+        }
+    }
+
+    fn negate(&self) -> Self {
+        let mut r = self.clone();
+        r.neg = !r.neg;
+        r
+    }
+
+    fn from_parts_rounded(
+        neg: bool,
+        mut mant: BigUint,
+        lsb_exp2: i64,
+        extra_sticky: bool,
+        prec: usize,
+        rnd: RndMode,
+    ) -> Self {
+        let prec = prec.max(2);
+        mant.trim();
+        if mant.is_zero() {
+            if !extra_sticky {
+                return Self::zero(neg, prec);
+            }
+            if rnd_should_increment_mag(neg, rnd, false, true, false) {
+                let mut m = BigUint::from_u64(1).shl_bits(prec - 1);
+                m.trim();
+                return Self { kind: BfKind::Finite, neg, prec, exp2: lsb_exp2 + 1, mant: m };
+            }
+            return Self::zero(neg, prec);
+        }
+        let bl = mant.bit_len();
+        let mut exp2 = lsb_exp2 + bl as i64;
+        if bl < prec {
+            mant = mant.shl_bits(prec - bl);
+        } else if bl > prec {
+            let drop = bl - prec;
+            let half = mant.get_bit(drop - 1);
+            let below = extra_sticky || mant.has_any_bit_below(drop - 1);
+            mant = mant.shr_bits(drop);
+            let lsb = mant.get_bit(0);
+            if rnd_should_increment_mag(neg, rnd, half, below, lsb) {
+                mant = mant.add_u64(1);
+                if mant.bit_len() > prec {
+                    mant = mant.shr_bits(1);
+                    exp2 += 1;
+                }
+            }
+        }
+        Self { kind: BfKind::Finite, neg, prec, exp2, mant }
+    }
+
+    fn apply_ieee_fmt(&mut self, ieee: Option<(i64, i64)>, rnd: RndMode) {
+        let Some((emin, emax)) = ieee else {
+            return;
+        };
+        if self.kind != BfKind::Finite {
+            return;
+        }
+        let prec = self.prec;
+        if self.exp2 > emax {
+            let toward_inf = match rnd {
+                RndMode::NearestEven | RndMode::Away => true,
+                RndMode::TowardZero => false,
+                RndMode::Up => !self.neg,
+                RndMode::Down => self.neg,
+            };
+            if toward_inf {
+                *self = Self::inf(self.neg, prec);
+            } else {
+                let max_m = BigUint::from_u64(1).shl_bits(prec).sub(&BigUint::from_u64(1));
+                self.exp2 = emax;
+                self.mant = max_m;
+            }
+            return;
+        }
+        if self.exp2 < emin {
+            let half = self.exp2 == emin - 1 && self.mant.get_bit(prec - 1);
+            let below = self.exp2 < emin - 1 || self.mant.has_any_bit_below(prec - 1);
+            if rnd_should_increment_mag(self.neg, rnd, half, below, false) {
+                self.exp2 = emin;
+                self.mant = BigUint::from_u64(1).shl_bits(prec - 1);
+            } else {
+                *self = Self::zero(self.neg, prec);
+            }
+            return;
+        }
+        let norm_min = emin + (prec as i64) - 1;
+        if self.exp2 < norm_min {
+            let sub_prec = ((self.exp2 - emin + 1) as usize).max(1);
+            let drop = prec - sub_prec;
+            let half = drop > 0 && self.mant.get_bit(drop - 1);
+            let below = drop >= 2 && self.mant.has_any_bit_below(drop - 1);
+            let mut sm = self.mant.shr_bits(drop);
+            let lsb = sm.get_bit(0);
+            if rnd_should_increment_mag(self.neg, rnd, half, below, lsb) {
+                sm = sm.add_u64(1);
+                if sm.bit_len() > sub_prec {
+                    sm = sm.shr_bits(1);
+                    self.exp2 += 1;
+                }
+            }
+            self.mant = sm.shl_bits(drop);
+        }
+    }
+
+    fn round_to(&self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let mut r = match self.kind {
+            BfKind::Zero => Self::zero(self.neg, prec),
+            BfKind::Inf => Self::inf(self.neg, prec),
+            BfKind::NaN => Self::nan(self.neg, prec),
+            BfKind::Finite => Self::from_parts_rounded(
+                self.neg,
+                self.mant.clone(),
+                self.exp2 - self.prec as i64,
+                false,
+                prec,
+                rnd,
+            ),
+        };
+        r.apply_ieee_fmt(ieee, rnd);
+        r
+    }
+
+    fn from_bigint_exact(bi: &BigInt) -> Self {
+        if bi.is_zero() {
+            return Self::zero(false, 64);
+        }
+        let prec = bi.mag.bit_len().max(64);
+        Self::from_parts_rounded(bi.neg, bi.mag.clone(), 0, false, prec, RndMode::NearestEven)
+    }
+
+    fn from_f64(v: f64, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let neg = v.is_sign_negative();
+        if v.is_nan() {
+            return Self::nan(neg, prec);
+        }
+        if v.is_infinite() {
+            return Self::inf(neg, prec);
+        }
+        if v == 0.0 {
+            return Self::zero(neg, prec);
+        }
+        let bits = v.abs().to_bits();
+        let exp_bits = ((bits >> 52) & 0x7ff) as i64;
+        let frac = bits & ((1u64 << 52) - 1);
+        let (mant_u64, lsb_exp2) = if exp_bits == 0 {
+            (frac, -1074i64)
+        } else {
+            ((1u64 << 52) | frac, (exp_bits - 1023) - 52)
+        };
+        let mut r = Self::from_parts_rounded(neg, BigUint::from_u64(mant_u64), lsb_exp2, false, prec, rnd);
+        r.apply_ieee_fmt(ieee, rnd);
+        r
+    }
+
+    fn to_f64(&self) -> f64 {
+        match self.kind {
+            BfKind::NaN => f64::from_bits(if self.neg { IEEE_NEG_NAN } else { IEEE_POS_NAN }),
+            BfKind::Inf => if self.neg { f64::NEG_INFINITY } else { f64::INFINITY },
+            BfKind::Zero => if self.neg { -0.0 } else { 0.0 },
+            BfKind::Finite => {
+                let top = if self.prec > 53 { self.mant.shr_bits(self.prec - 53) } else { self.mant.clone() };
+                let mv = top.to_f64();
+                let top_exp = self.exp2 - top.bit_len() as i64;
+                if self.exp2 > 1024 {
+                    return if self.neg { f64::NEG_INFINITY } else { f64::INFINITY };
+                }
+                if self.exp2 < -1074 {
+                    return if self.neg { -f64::MIN_POSITIVE } else { f64::MIN_POSITIVE };
+                }
+                let mag = mv * pow_f64(2.0, top_exp as f64);
+                let out = if mag == 0.0 { f64::MIN_POSITIVE } else { mag };
+                if self.neg { -out } else { out }
+            }
+        }
+    }
+
+    fn is_integer(&self) -> bool {
+        match self.kind {
+            BfKind::Zero => true,
+            BfKind::Inf | BfKind::NaN => false,
+            BfKind::Finite => (self.exp2 - self.prec as i64 + self.mant.trailing_zeros() as i64) >= 0,
+        }
+    }
+
+    fn to_bigint_trunc(&self) -> BigInt {
+        match self.kind {
+            BfKind::Zero | BfKind::Inf | BfKind::NaN => BigInt::zero(),
+            BfKind::Finite => {
+                if self.exp2 <= 0 {
+                    return BigInt::zero();
+                }
+                let exp2 = self.exp2 as usize;
+                let mag = if exp2 >= self.prec {
+                    self.mant.shl_bits(exp2 - self.prec)
+                } else {
+                    self.mant.shr_bits(self.prec - exp2)
+                };
+                BigInt::from_parts(self.neg, mag)
+            }
+        }
+    }
+
+    fn cmp_mag(&self, rhs: &Self) -> core::cmp::Ordering {
+        if self.exp2 != rhs.exp2 {
+            return self.exp2.cmp(&rhs.exp2);
+        }
+        let max_p = self.prec.max(rhs.prec);
+        let lm = if self.prec < max_p { self.mant.shl_bits(max_p - self.prec) } else { self.mant.clone() };
+        let rm = if rhs.prec < max_p { rhs.mant.shl_bits(max_p - rhs.prec) } else { rhs.mant.clone() };
+        lm.cmp_val(&rm)
+    }
+
+    fn cmp_sort(&self, rhs: &Self) -> core::cmp::Ordering {
+        if self.is_nan() && rhs.is_nan() {
+            return core::cmp::Ordering::Equal;
+        }
+        if self.is_nan() {
+            return core::cmp::Ordering::Greater;
+        }
+        if rhs.is_nan() {
+            return core::cmp::Ordering::Less;
+        }
+        match (self.kind, rhs.kind) {
+            (BfKind::Zero, BfKind::Zero) => core::cmp::Ordering::Equal,
+            (BfKind::Zero, _) => if rhs.neg { core::cmp::Ordering::Greater } else { core::cmp::Ordering::Less },
+            (_, BfKind::Zero) => if self.neg { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater },
+            _ if self.neg != rhs.neg => if self.neg { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater },
+            (BfKind::Inf, BfKind::Inf) => core::cmp::Ordering::Equal,
+            (BfKind::Inf, _) => if self.neg { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater },
+            (_, BfKind::Inf) => if rhs.neg { core::cmp::Ordering::Greater } else { core::cmp::Ordering::Less },
+            (BfKind::Finite, BfKind::Finite) => {
+                let o = self.cmp_mag(rhs);
+                if self.neg { o.reverse() } else { o }
+            }
+            _ => core::cmp::Ordering::Equal,
+        }
+    }
+
+    fn add_finite(&self, rhs: &Self, prec: usize, rnd: RndMode) -> Self {
+        if self.is_zero() {
+            return rhs.round_to(prec, rnd, None);
+        }
+        if rhs.is_zero() {
+            return self.round_to(prec, rnd, None);
+        }
+        let (a, b) = if self.cmp_mag(rhs) != core::cmp::Ordering::Less { (self, rhs) } else { (rhs, self) };
+        let lsb_a = a.exp2 - a.prec as i64;
+        let lsb_b = b.exp2 - b.prec as i64;
+        let work_lsb = lsb_a.min(a.exp2 - prec.max(a.prec) as i64 - 4);
+        let a_shift = (lsb_a - work_lsb).max(0) as usize;
+        let mut ma = a.mant.shl_bits(a_shift);
+        let sticky_only;
+        let mb;
+        if b.exp2 < work_lsb - 2 {
+            sticky_only = true;
+            mb = BigUint::zero();
+        } else if lsb_b >= work_lsb {
+            sticky_only = false;
+            mb = b.mant.shl_bits((lsb_b - work_lsb) as usize);
+        } else {
+            let drop = (work_lsb - lsb_b) as usize;
+            sticky_only = b.mant.has_any_bit_below(drop);
+            mb = b.mant.shr_bits(drop);
+        }
+        if a.neg == b.neg {
+            let sum = ma.add(&mb);
+            Self::from_parts_rounded(a.neg, sum, work_lsb, sticky_only, prec, rnd)
+        } else {
+            let mut extra_sticky = false;
+            if sticky_only {
+                ma = ma.sub(&BigUint::from_u64(1));
+                extra_sticky = true;
+            }
+            if ma.cmp_val(&mb) == core::cmp::Ordering::Equal && !extra_sticky {
+                return Self::zero(rnd == RndMode::Down, prec);
+            }
+            let diff = ma.sub(&mb);
+            Self::from_parts_rounded(a.neg, diff, work_lsb, extra_sticky, prec, rnd)
+        }
+    }
+
+    fn add(&self, rhs: &Self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let mut res = match (self.kind, rhs.kind) {
+            (BfKind::NaN, _) | (_, BfKind::NaN) => Self::nan(false, prec),
+            (BfKind::Inf, BfKind::Inf) => {
+                if self.neg != rhs.neg { Self::nan(false, prec) } else { Self::inf(self.neg, prec) }
+            }
+            (BfKind::Inf, _) => Self::inf(self.neg, prec),
+            (_, BfKind::Inf) => Self::inf(rhs.neg, prec),
+            (BfKind::Zero, BfKind::Zero) => Self::zero(self.neg && rhs.neg || (self.neg != rhs.neg && rnd == RndMode::Down), prec),
+            _ => self.add_finite(rhs, prec, rnd),
+        };
+        res.apply_ieee_fmt(ieee, rnd);
+        res
+    }
+
+    fn sub(&self, rhs: &Self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        self.add(&rhs.negate(), prec, rnd, ieee)
+    }
+
+    fn mul(&self, rhs: &Self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let neg = self.neg ^ rhs.neg;
+        let mut res = match (self.kind, rhs.kind) {
+            (BfKind::NaN, _) | (_, BfKind::NaN) => Self::nan(false, prec),
+            (BfKind::Inf, BfKind::Zero) | (BfKind::Zero, BfKind::Inf) => Self::nan(false, prec),
+            (BfKind::Inf, _) | (_, BfKind::Inf) => Self::inf(neg, prec),
+            (BfKind::Zero, _) | (_, BfKind::Zero) => Self::zero(neg, prec),
+            (BfKind::Finite, BfKind::Finite) => {
+                let prod = self.mant.mul(&rhs.mant);
+                let lsb = (self.exp2 - self.prec as i64) + (rhs.exp2 - rhs.prec as i64);
+                Self::from_parts_rounded(neg, prod, lsb, false, prec, rnd)
+            }
+        };
+        res.apply_ieee_fmt(ieee, rnd);
+        res
+    }
+
+    fn div(&self, rhs: &Self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let neg = self.neg ^ rhs.neg;
+        let mut res = match (self.kind, rhs.kind) {
+            (BfKind::NaN, _) | (_, BfKind::NaN) => Self::nan(false, prec),
+            (BfKind::Inf, BfKind::Inf) | (BfKind::Zero, BfKind::Zero) => Self::nan(false, prec),
+            (BfKind::Inf, _) | (_, BfKind::Zero) => Self::inf(neg, prec),
+            (BfKind::Zero, _) | (_, BfKind::Inf) => Self::zero(neg, prec),
+            (BfKind::Finite, BfKind::Finite) => {
+                let need_bl = rhs.mant.bit_len() + prec + 4;
+                let sh = need_bl.saturating_sub(self.mant.bit_len());
+                let num = self.mant.shl_bits(sh);
+                let (q, rem) = num.div_rem(&rhs.mant);
+                let lsb = (self.exp2 - self.prec as i64) - (rhs.exp2 - rhs.prec as i64) - (sh as i64);
+                Self::from_parts_rounded(neg, q, lsb, !rem.is_zero(), prec, rnd)
+            }
+        };
+        res.apply_ieee_fmt(ieee, rnd);
+        res
+    }
+
+    fn fmod(&self, rhs: &Self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let mut res = match (self.kind, rhs.kind) {
+            (BfKind::NaN, _) | (_, BfKind::NaN) | (BfKind::Inf, _) | (_, BfKind::Zero) => Self::nan(false, prec),
+            (BfKind::Zero, _) => Self::zero(self.neg, prec),
+            (BfKind::Finite, BfKind::Inf) => self.round_to(prec, rnd, None),
+            (BfKind::Finite, BfKind::Finite) => {
+                if self.cmp_mag(rhs) == core::cmp::Ordering::Less {
+                    self.round_to(prec, rnd, None)
+                } else {
+                    let l1 = self.exp2 - self.prec as i64;
+                    let l2 = rhs.exp2 - rhs.prec as i64;
+                    let common = l1.min(l2);
+                    let m1 = self.mant.shl_bits((l1 - common) as usize);
+                    let m2 = rhs.mant.shl_bits((l2 - common) as usize);
+                    let (_, rem) = m1.div_rem(&m2);
+                    Self::from_parts_rounded(self.neg, rem, common, false, prec, rnd)
+                }
+            }
+        };
+        res.apply_ieee_fmt(ieee, rnd);
+        res
+    }
+
+    fn sqrt(&self, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        let mut res = match self.kind {
+            BfKind::NaN => Self::nan(self.neg, prec),
+            BfKind::Zero => Self::zero(self.neg, prec),
+            BfKind::Inf => if self.neg { Self::nan(false, prec) } else { Self::inf(false, prec) },
+            BfKind::Finite => {
+                if self.neg {
+                    Self::nan(false, prec)
+                } else {
+                    let lsb = self.exp2 - self.prec as i64;
+                    let target_bl = 2 * prec + 6;
+                    let mut sh = target_bl.saturating_sub(self.mant.bit_len());
+                    if ((lsb - sh as i64) & 1) != 0 {
+                        sh += 1;
+                    }
+                    let scaled = self.mant.shl_bits(sh);
+                    let (root, has_rem) = scaled.isqrt_rem();
+                    Self::from_parts_rounded(false, root, (lsb - sh as i64) / 2, has_rem, prec, rnd)
+                }
+            }
+        };
+        res.apply_ieee_fmt(ieee, rnd);
+        res
+    }
+
+    fn pow5_bf(k: u64, work_prec: usize) -> Self {
+        let mut base = Self::from_parts_rounded(false, BigUint::from_u64(5), 0, false, work_prec, RndMode::NearestEven);
+        let mut acc = Self::from_parts_rounded(false, BigUint::from_u64(1), 0, false, work_prec, RndMode::NearestEven);
+        let mut e = k;
+        while e > 0 {
+            if (e & 1) != 0 {
+                acc = acc.mul(&base, work_prec, RndMode::NearestEven, None);
+            }
+            e >>= 1;
+            if e > 0 {
+                base = base.mul(&base, work_prec, RndMode::NearestEven, None);
+            }
+        }
+        acc
+    }
+
+    fn pow10_bf(k: i64, work_prec: usize) -> Self {
+        let ka = k.unsigned_abs();
+        let p5 = Self::pow5_bf(ka, work_prec);
+        if k >= 0 {
+            Self { kind: BfKind::Finite, neg: false, prec: p5.prec, exp2: p5.exp2 + k, mant: p5.mant }
+        } else {
+            let one = Self::from_parts_rounded(false, BigUint::from_u64(1), 0, false, work_prec, RndMode::NearestEven);
+            let p10 = Self { kind: BfKind::Finite, neg: false, prec: p5.prec, exp2: p5.exp2 + ka as i64, mant: p5.mant };
+            one.div(&p10, work_prec, RndMode::NearestEven, None)
+        }
+    }
+
+    fn pow_int_u64(&self, mut exp: u64, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        if exp == 0 {
+            let mut r = Self::from_parts_rounded(false, BigUint::from_u64(1), 0, false, prec, rnd);
+            r.apply_ieee_fmt(ieee, rnd);
+            return r;
+        }
+        let work_prec = if self.is_integer() && exp <= 300_000 {
+            let need = (self.mant.bit_len() as u64).saturating_mul(exp).clamp(prec as u64, prec as u64 + 64) as usize;
+            need.max(prec + 32)
+        } else {
+            prec + 64
+        };
+        let mut base = self.clone();
+        let mut acc = Self::from_parts_rounded(false, BigUint::from_u64(1), 0, false, work_prec, RndMode::NearestEven);
+        while exp > 0 {
+            if (exp & 1) != 0 {
+                acc = acc.mul(&base, work_prec, RndMode::NearestEven, None);
+            }
+            exp >>= 1;
+            if exp > 0 {
+                base = base.mul(&base, work_prec, RndMode::NearestEven, None);
+            }
+        }
+        acc.round_to(prec, rnd, ieee)
+    }
+
+    fn from_decimal_parts(neg: bool, digits: BigUint, e10: i64, prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Self {
+        if digits.is_zero() {
+            return Self::zero(neg, prec);
+        }
+        let mut r = if e10 == 0 {
+            Self::from_parts_rounded(neg, digits, 0, false, prec, rnd)
+        } else if e10 > 0 && e10 <= 4096 {
+            let p5 = BigUint::from_u64(5).pow_u64(e10 as u64);
+            let mag = digits.mul(&p5);
+            Self::from_parts_rounded(neg, mag, e10, false, prec, rnd)
+        } else if e10 < 0 && -e10 <= 4096 {
+            let k = (-e10) as u64;
+            let p5 = BigUint::from_u64(5).pow_u64(k);
+            let need_bl = p5.bit_len() + prec + 8;
+            let sh = need_bl.saturating_sub(digits.bit_len());
+            let (q, rem) = digits.shl_bits(sh).div_rem(&p5);
+            Self::from_parts_rounded(neg, q, e10 - sh as i64, !rem.is_zero(), prec, rnd)
+        } else {
+            let wp = prec + 64;
+            let db = Self::from_parts_rounded(neg, digits, 0, false, wp, RndMode::NearestEven);
+            let p10 = Self::pow10_bf(e10, wp);
+            db.mul(&p10, prec, rnd, ieee)
+        };
+        r.apply_ieee_fmt(ieee, rnd);
+        r
+    }
+
+    fn from_hex_slice(s: &[u8], prec: usize, rnd: RndMode, ieee: Option<(i64, i64)>) -> Option<Self> {
+        let mut i = 0usize;
+        let neg = if s.get(i) == Some(&b'-') { i += 1; true } else if s.get(i) == Some(&b'+') { i += 1; false } else { false };
+        if s.get(i) != Some(&b'0') || !matches!(s.get(i + 1), Some(b'x' | b'X')) {
+            return None;
+        }
+        i += 2;
+        let mut digits = Vec::new();
+        let mut frac_nibbles = 0i64;
+        while i < s.len() && s[i].is_ascii_hexdigit() {
+            digits.push(s[i]);
+            i += 1;
+        }
+        if s.get(i) == Some(&b'.') {
+            i += 1;
+            while i < s.len() && s[i].is_ascii_hexdigit() {
+                digits.push(s[i]);
+                frac_nibbles += 1;
+                i += 1;
+            }
+        }
+        if digits.is_empty() {
+            return None;
+        }
+        let mut exp2 = -4 * frac_nibbles;
+        if i < s.len() && matches!(s[i], b'p' | b'P') {
+            let save = i;
+            i += 1;
+            let eneg = if s.get(i) == Some(&b'-') { i += 1; true } else if s.get(i) == Some(&b'+') { i += 1; false } else { false };
+            if s.get(i).is_some_and(|c| c.is_ascii_digit()) {
+                let mut ev = 0i64;
+                while i < s.len() && s[i].is_ascii_digit() {
+                    ev = ev.saturating_mul(10).saturating_add((s[i] - b'0') as i64);
+                    i += 1;
+                }
+                exp2 += if eneg { -ev } else { ev };
+            } else {
+                i = save;
+            }
+        }
+        let _ = i;
+        let mag = BigUint::from_radix_slice(&digits, 16);
+        let mut r = Self::from_parts_rounded(neg, mag, exp2, false, prec, rnd);
+        r.apply_ieee_fmt(ieee, rnd);
+        Some(r)
+    }
+
+    fn scale_pow10_round_uint(&self, p10: i64, rnd: RndMode) -> BigUint {
+        if self.kind != BfKind::Finite {
+            return BigUint::zero();
+        }
+        let s = self.exp2 - self.prec as i64;
+        if p10.abs() > 4096 {
+            let wp = self.prec.max(64) + 128;
+            let p10bf = Self::pow10_bf(p10, wp);
+            let mut abs_self = self.clone();
+            abs_self.neg = false;
+            let scaled = abs_self.mul(&p10bf, wp, RndMode::NearestEven, None);
+            return scaled.round_to_uint(self.neg, rnd);
+        }
+        if p10 >= 0 {
+            let p5 = BigUint::from_u64(5).pow_u64(p10 as u64);
+            let num = self.mant.mul(&p5);
+            let e = s + p10;
+            if e >= 0 {
+                num.shl_bits(e as usize)
+            } else {
+                let k = (-e) as usize;
+                let half = k > 0 && num.get_bit(k - 1);
+                let below = k >= 2 && num.has_any_bit_below(k - 1);
+                let q = num.shr_bits(k);
+                let lsb = q.get_bit(0);
+                if rnd_should_increment_mag(self.neg, rnd, half, below, lsb) {
+                    q.add_u64(1)
+                } else {
+                    q
+                }
+            }
+        } else {
+            let den = BigUint::from_u64(5).pow_u64((-p10) as u64);
+            let e = s + p10;
+            if e >= 0 {
+                let num = self.mant.shl_bits(e as usize);
+                let (q, rem) = num.div_rem(&den);
+                let cmp = rem.shl_bits(1).cmp_val(&den);
+                let half = cmp != core::cmp::Ordering::Less;
+                let below = cmp == core::cmp::Ordering::Greater;
+                if rnd_should_increment_mag(self.neg, rnd, half, below, q.get_bit(0)) {
+                    q.add_u64(1)
+                } else {
+                    q
+                }
+            } else {
+                let sh = (-e) as usize;
+                if self.mant.bit_len() + 2 <= den.bit_len() + sh {
+                    if rnd_should_increment_mag(self.neg, rnd, false, !self.mant.is_zero(), false) {
+                        BigUint::from_u64(1)
+                    } else {
+                        BigUint::zero()
+                    }
+                } else {
+                    let den_s = den.shl_bits(sh);
+                    let (q, rem) = self.mant.div_rem(&den_s);
+                    let cmp = rem.shl_bits(1).cmp_val(&den_s);
+                    let half = cmp != core::cmp::Ordering::Less;
+                    let below = cmp == core::cmp::Ordering::Greater;
+                    if rnd_should_increment_mag(self.neg, rnd, half, below, q.get_bit(0)) {
+                        q.add_u64(1)
+                    } else {
+                        q
+                    }
+                }
+            }
+        }
+    }
+
+    fn round_to_uint(&self, orig_neg: bool, rnd: RndMode) -> BigUint {
+        if self.kind != BfKind::Finite {
+            return BigUint::zero();
+        }
+        if self.exp2 <= 0 {
+            let half = self.exp2 == 0 && self.mant.get_bit(self.prec - 1);
+            let below = self.exp2 < 0 || self.mant.has_any_bit_below(self.prec - 1);
+            return if rnd_should_increment_mag(orig_neg, rnd, half, below, false) {
+                BigUint::from_u64(1)
+            } else {
+                BigUint::zero()
+            };
+        }
+        let int_bits = self.exp2 as usize;
+        if int_bits >= self.prec {
+            self.mant.shl_bits(int_bits - self.prec)
+        } else {
+            let drop = self.prec - int_bits;
+            let half = self.mant.get_bit(drop - 1);
+            let below = drop >= 2 && self.mant.has_any_bit_below(drop - 1);
+            let q = self.mant.shr_bits(drop);
+            if rnd_should_increment_mag(orig_neg, rnd, half, below, q.get_bit(0)) {
+                q.add_u64(1)
+            } else {
+                q
+            }
+        }
+    }
+}
+
+fn format_bigfloat_body(
+    bf: &BigFloat,
+    spec: u8,
+    prec: Option<usize>,
+    alt: bool,
+    plus: bool,
+    space: bool,
+    rnd: RndMode,
+) -> (Vec<u8>, Vec<u8>, bool) {
+    let upper = spec.is_ascii_uppercase();
+    let sign = if bf.neg {
+        b"-".to_vec()
+    } else if plus {
+        b"+".to_vec()
+    } else if space {
+        b" ".to_vec()
+    } else {
+        Vec::new()
+    };
+    match bf.kind {
+        BfKind::NaN => {
+            return (sign, if upper { b"NAN".to_vec() } else { b"nan".to_vec() }, false);
+        }
+        BfKind::Inf => {
+            return (sign, if upper { b"INF".to_vec() } else { b"inf".to_vec() }, false);
+        }
+        BfKind::Zero => {
+            let lower = spec.to_ascii_lowercase();
+            let mut body = Vec::new();
+            match lower {
+                b'f' => {
+                    let p = prec.unwrap_or(6);
+                    body.push(b'0');
+                    if p > 0 || alt {
+                        body.push(b'.');
+                        body.resize(body.len() + p, b'0');
+                    }
+                }
+                b'e' => {
+                    let p = prec.unwrap_or(6);
+                    body.push(b'0');
+                    if p > 0 || alt {
+                        body.push(b'.');
+                        body.resize(body.len() + p, b'0');
+                    }
+                    body.extend_from_slice(if upper { b"E+00" } else { b"e+00" });
+                }
+                _ => {
+                    body.push(b'0');
+                    if alt {
+                        body.push(b'.');
+                        let p = prec.unwrap_or(6).max(1);
+                        if prec != Some(0) {
+                            body.resize(body.len() + p - 1, b'0');
+                        }
+                    }
+                }
+            }
+            return (sign, body, true);
+        }
+        BfKind::Finite => {}
+    }
+
+    let lower = spec.to_ascii_lowercase();
+    if lower == b'a' {
+        return format_float_body(bf.to_f64(), spec, prec, alt, plus, space);
+    }
+    let mut body = Vec::new();
+    match lower {
+        b'f' => {
+            let p = prec.unwrap_or(6).min(1000);
+            let q = bf.scale_pow10_round_uint(p as i64, rnd);
+            let digits = q.to_decimal_bytes();
+            if p == 0 {
+                body.extend_from_slice(&digits);
+                if alt {
+                    body.push(b'.');
+                }
+            } else if digits.len() <= p {
+                body.extend_from_slice(b"0.");
+                for _ in 0..(p - digits.len()) {
+                    body.push(b'0');
+                }
+                body.extend_from_slice(&digits);
+            } else {
+                let split = digits.len() - p;
+                body.extend_from_slice(&digits[..split]);
+                body.push(b'.');
+                body.extend_from_slice(&digits[split..]);
+            }
+        }
+        _ => {
+            let sig = if lower == b'e' {
+                prec.unwrap_or(6).min(500) + 1
+            } else {
+                prec.unwrap_or(6).max(1).min(500)
+            };
+            let mut exp10 = (((bf.exp2 - 1) as i128 * 301_029_995_663_981i128)
+                .div_euclid(1_000_000_000_000_000i128)) as i64;
+            let mut digits;
+            loop {
+                let p10 = (sig as i64) - 1 - exp10;
+                let q = bf.scale_pow10_round_uint(p10, rnd);
+                digits = q.to_decimal_bytes();
+                if digits.len() < sig {
+                    exp10 -= 1;
+                } else if digits.len() > sig {
+                    if digits[0] == b'1' && digits[1..].iter().all(|&c| c == b'0') {
+                        exp10 += 1;
+                        digits.pop();
+                        break;
+                    }
+                    exp10 += 1;
+                } else {
+                    break;
+                }
+            }
+            if lower == b'e' {
+                body.push(digits[0]);
+                if sig > 1 || alt {
+                    body.push(b'.');
+                    body.extend_from_slice(&digits[1..]);
+                }
+                body.push(if upper { b'E' } else { b'e' });
+                body.push(if exp10 < 0 { b'-' } else { b'+' });
+                body.extend_from_slice(format!("{:02}", exp10.abs()).as_bytes());
+            } else {
+                let p = sig as i64;
+                if exp10 < -4 || exp10 >= p {
+                    if !alt {
+                        while digits.len() > 1 && digits.last() == Some(&b'0') {
+                            digits.pop();
+                        }
+                    }
+                    body.push(digits[0]);
+                    if digits.len() > 1 || alt {
+                        body.push(b'.');
+                        body.extend_from_slice(&digits[1..]);
+                    }
+                    body.push(if upper { b'E' } else { b'e' });
+                    body.push(if exp10 < 0 { b'-' } else { b'+' });
+                    body.extend_from_slice(format!("{:02}", exp10.abs()).as_bytes());
+                } else if exp10 < 0 {
+                    let zeros = (-exp10 - 1) as usize;
+                    if !alt {
+                        while digits.len() > 1 && digits.last() == Some(&b'0') {
+                            digits.pop();
+                        }
+                    }
+                    body.extend_from_slice(b"0.");
+                    for _ in 0..zeros {
+                        body.push(b'0');
+                    }
+                    body.extend_from_slice(&digits);
+                } else {
+                    let int_len = (exp10 + 1) as usize;
+                    if digits.len() <= int_len {
+                        body.extend_from_slice(&digits);
+                        for _ in digits.len()..int_len {
+                            body.push(b'0');
+                        }
+                        if alt {
+                            body.push(b'.');
+                        }
+                    } else {
+                        let mut frac = &digits[int_len..];
+                        if !alt {
+                            while frac.last() == Some(&b'0') {
+                                frac = &frac[..frac.len() - 1];
+                            }
+                        }
+                        body.extend_from_slice(&digits[..int_len]);
+                        if !frac.is_empty() || alt {
+                            body.push(b'.');
+                            body.extend_from_slice(frac);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (sign, body, true)
+}
+
+#[derive(Clone, Debug)]
+enum MpVal {
+    Int(BigInt),
+    Float(BigFloat),
+}
+
+impl MpVal {
+    fn from_num_str(
+        s: &[u8],
+        non_dec: bool,
+        posix_mode: bool,
+        prec: usize,
+        rnd: RndMode,
+        ieee: Option<(i64, i64)>,
+    ) -> (Self, usize) {
+        let mut i = 0usize;
+        let neg = if s.get(i) == Some(&b'-') { i += 1; true } else if s.get(i) == Some(&b'+') { i += 1; false } else { false };
+        let rest = &s[i..];
+        if posix_mode {
+            if rest.len() >= 8 && rest[..8].eq_ignore_ascii_case(b"infinity") {
+                return (MpVal::Float(BigFloat::inf(neg, prec)), i + 8);
+            }
+            if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case(b"inf") {
+                return (MpVal::Float(BigFloat::inf(neg, prec)), i + 3);
+            }
+            if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case(b"nan") {
+                return (MpVal::Float(BigFloat::nan(neg, prec)), i + 3);
+            }
+        } else if i == 1 && rest.len() == 3 && trim_ws(s).len() == 4 {
+            if rest.eq_ignore_ascii_case(b"inf") {
+                return (MpVal::Float(BigFloat::inf(neg, prec)), 4);
+            }
+            if rest.eq_ignore_ascii_case(b"nan") {
+                return (MpVal::Float(BigFloat::nan(neg, prec)), 4);
+            }
+        }
+        if !posix_mode && (s[0].is_ascii_alphabetic() || (matches!(s[0], b'+' | b'-') && s.get(1).is_some_and(|c| c.is_ascii_alphabetic()))) {
+            return (MpVal::Int(BigInt::zero()), 0);
+        }
+        let base = if non_dec { get_numbase(rest) } else { 10 };
+        if base == 16 {
+            let mut end = i + 2;
+            let mut has_float = false;
+            while end < s.len() && s[end].is_ascii_hexdigit() {
+                end += 1;
+            }
+            if s.get(end) == Some(&b'.') {
+                has_float = true;
+                end += 1;
+                while end < s.len() && s[end].is_ascii_hexdigit() {
+                    end += 1;
+                }
+            }
+            if end < s.len() && matches!(s[end], b'p' | b'P') {
+                let mut pe = end + 1;
+                if pe < s.len() && matches!(s[pe], b'+' | b'-') {
+                    pe += 1;
+                }
+                if pe < s.len() && s[pe].is_ascii_digit() {
+                    has_float = true;
+                    while pe < s.len() && s[pe].is_ascii_digit() {
+                        pe += 1;
+                    }
+                    end = pe;
+                }
+            }
+            if has_float {
+                if let Some(bf) = BigFloat::from_hex_slice(&s[..end], prec, rnd, ieee) {
+                    return (MpVal::Float(bf), end);
+                }
+            }
+            let mag = BigUint::from_radix_slice(&s[i + 2..end], 16);
+            return (MpVal::Int(BigInt::from_parts(neg, mag)), end);
+        }
+        if base == 8 {
+            let mut scan = i;
+            let mut is_dec = false;
+            while scan < s.len() && s[scan].is_ascii_digit() {
+                if s[scan] == b'8' || s[scan] == b'9' {
+                    is_dec = true;
+                    break;
+                }
+                scan += 1;
+            }
+            if !is_dec {
+                while scan < s.len() && matches!(s[scan], b'0'..=b'7') {
+                    scan += 1;
+                }
+                if scan > i {
+                    let mag = BigUint::from_radix_slice(&s[i..scan], 8);
+                    return (MpVal::Int(BigInt::from_parts(neg, mag)), scan);
+                }
+            }
+        }
+        // Decimal integer or float
+        if !posix_mode && s.len() >= i + 2 && s[i] == b'0' && matches!(s[i + 1], b'x' | b'X') {
+            return (MpVal::Int(BigInt::from_i128(0)), i + 1);
+        }
+        let mut p = i;
+        let mut int_digits: Vec<u8> = Vec::new();
+        let mut frac_len = 0i64;
+        let mut is_float = false;
+        while p < s.len() && s[p].is_ascii_digit() {
+            int_digits.push(s[p]);
+            p += 1;
+        }
+        if s.get(p) == Some(&b'.') {
+            is_float = true;
+            p += 1;
+            while p < s.len() && s[p].is_ascii_digit() {
+                int_digits.push(s[p]);
+                frac_len += 1;
+                p += 1;
+            }
+        }
+        if int_digits.is_empty() {
+            return (MpVal::Int(BigInt::zero()), 0);
+        }
+        let mut exp10 = -frac_len;
+        if p < s.len() && matches!(s[p], b'e' | b'E') {
+            let mut ep = p + 1;
+            let eneg = if s.get(ep) == Some(&b'-') { ep += 1; true } else if s.get(ep) == Some(&b'+') { ep += 1; false } else { false };
+            if ep < s.len() && s[ep].is_ascii_digit() {
+                is_float = true;
+                let mut ev = 0i64;
+                while ep < s.len() && s[ep].is_ascii_digit() {
+                    ev = ev.saturating_mul(10).saturating_add((s[ep] - b'0') as i64);
+                    ep += 1;
+                }
+                exp10 += if eneg { -ev } else { ev };
+                p = ep;
+            }
+        }
+        let mag = BigUint::from_radix_slice(&int_digits, 10);
+        if !is_float {
+            (MpVal::Int(BigInt::from_parts(neg, mag)), p)
+        } else {
+            (MpVal::Float(BigFloat::from_decimal_parts(neg, mag, exp10, prec, rnd, ieee)), p)
+        }
+    }
+
+    fn into_val(self) -> Val {
+        match self {
+            MpVal::Int(b) => Val::big_int(b),
+            MpVal::Float(bf) => Val::big_float(bf),
+        }
+    }
+
+    fn into_float(self) -> BigFloat {
+        match self {
+            MpVal::Int(b) => BigFloat::from_bigint_exact(&b),
+            MpVal::Float(bf) => bf,
+        }
+    }
+
+    fn is_nan(&self) -> bool {
+        matches!(self, MpVal::Float(bf) if bf.is_nan())
+    }
+
+    fn cmp_sort(&self, rhs: &Self) -> core::cmp::Ordering {
+        match (self, rhs) {
+            (MpVal::Int(a), MpVal::Int(b)) => a.cmp_val(b),
+            (MpVal::Float(a), MpVal::Float(b)) => a.cmp_sort(b),
+            (MpVal::Int(a), MpVal::Float(b)) => BigFloat::from_bigint_exact(a).cmp_sort(b),
+            (MpVal::Float(a), MpVal::Int(b)) => a.cmp_sort(&BigFloat::from_bigint_exact(b)),
+        }
     }
 }
 
@@ -1063,6 +2642,7 @@ struct ReParser<'a> {
     pos: usize,
     next_group: usize,
     has_lazy: bool,
+    utf8_mode: bool,
 }
 
 enum ClassAtom {
@@ -1422,12 +3002,118 @@ impl<'a> ReParser<'a> {
             b's' => {
                 let mut bm = Bitmap256::empty();
                 add_posix_class(&mut bm, b"space");
-                ReAst::Class { bm, negated: false }
+                let ascii_sp = ReAst::Class { bm, negated: false };
+                if !self.utf8_mode {
+                    ascii_sp
+                } else {
+                    let mut mid_2000 = Bitmap256::empty();
+                    for b in 0x80u8..=0x86u8 { mid_2000.set(b); }
+                    for b in 0x88u8..=0x8au8 { mid_2000.set(b); }
+                    mid_2000.set(0xa8);
+                    mid_2000.set(0xa9);
+                    ReAst::Alt(vec![
+                        ascii_sp,
+                        // U+1680: E1 9A 80
+                        ReAst::Seq(vec![ReAst::Byte(0xe1), ReAst::Byte(0x9a), ReAst::Byte(0x80)]),
+                        // U+2000..2006, 2008..200A, 2028, 2029: E2 80 [...]
+                        ReAst::Seq(vec![ReAst::Byte(0xe2), ReAst::Byte(0x80), ReAst::Class { bm: mid_2000, negated: false }]),
+                        // U+205F: E2 81 9F
+                        ReAst::Seq(vec![ReAst::Byte(0xe2), ReAst::Byte(0x81), ReAst::Byte(0x9f)]),
+                        // U+3000: E3 80 80
+                        ReAst::Seq(vec![ReAst::Byte(0xe3), ReAst::Byte(0x80), ReAst::Byte(0x80)]),
+                    ])
+                }
             }
             b'S' => {
                 let mut bm = Bitmap256::empty();
                 add_posix_class(&mut bm, b"space");
-                ReAst::Class { bm, negated: true }
+                if !self.utf8_mode {
+                    ReAst::Class { bm, negated: true }
+                } else {
+                    let mut bm_ascii_ns = Bitmap256::empty();
+                    for b in 0u8..=0x7fu8 {
+                        if !bm.contains(b) {
+                            bm_ascii_ns.set(b);
+                        }
+                    }
+                    let mut cont = Bitmap256::empty();
+                    for b in 0x80u8..=0xbfu8 { cont.set(b); }
+                    let mut lead2 = Bitmap256::empty();
+                    for b in 0xc2u8..=0xdfu8 { lead2.set(b); }
+                    let mut lead4 = Bitmap256::empty();
+                    for b in 0xf0u8..=0xf4u8 { lead4.set(b); }
+                    let mut lead3_other = Bitmap256::empty();
+                    lead3_other.set(0xe0);
+                    for b in 0xe4u8..=0xefu8 { lead3_other.set(b); }
+
+                    let mut cont_no_9a = cont.clone();
+                    cont_no_9a.0[(0x9ausize) >> 6] &= !(1u64 << (0x9a & 63));
+                    let mut cont_no_80 = cont.clone();
+                    cont_no_80.0[(0x80usize) >> 6] &= !(1u64 << (0x80 & 63));
+                    let mut cont_no_80_81 = cont_no_80.clone();
+                    cont_no_80_81.0[(0x81usize) >> 6] &= !(1u64 << (0x81 & 63));
+                    let mut cont_no_2000 = cont.clone();
+                    for b in 0x80u8..=0x86u8 { cont_no_2000.0[(b as usize) >> 6] &= !(1u64 << (b & 63)); }
+                    for b in 0x88u8..=0x8au8 { cont_no_2000.0[(b as usize) >> 6] &= !(1u64 << (b & 63)); }
+                    cont_no_2000.0[(0xa8usize) >> 6] &= !(1u64 << (0xa8 & 63));
+                    cont_no_2000.0[(0xa9usize) >> 6] &= !(1u64 << (0xa9 & 63));
+                    let mut cont_no_9f = cont.clone();
+                    cont_no_9f.0[(0x9fusize) >> 6] &= !(1u64 << (0x9f & 63));
+
+                    ReAst::Alt(vec![
+                        ReAst::Class { bm: bm_ascii_ns, negated: false },
+                        ReAst::Seq(vec![
+                            ReAst::Class { bm: lead2, negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Class { bm: lead4, negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Class { bm: lead3_other, negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe1),
+                            ReAst::Class { bm: cont_no_9a, negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe1),
+                            ReAst::Byte(0x9a),
+                            ReAst::Class { bm: cont_no_80.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe2),
+                            ReAst::Class { bm: cont_no_80_81, negated: false },
+                            ReAst::Class { bm: cont.clone(), negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe2),
+                            ReAst::Byte(0x80),
+                            ReAst::Class { bm: cont_no_2000, negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe2),
+                            ReAst::Byte(0x81),
+                            ReAst::Class { bm: cont_no_9f, negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe3),
+                            ReAst::Class { bm: cont_no_80.clone(), negated: false },
+                            ReAst::Class { bm: cont, negated: false },
+                        ]),
+                        ReAst::Seq(vec![
+                            ReAst::Byte(0xe3),
+                            ReAst::Byte(0x80),
+                            ReAst::Class { bm: cont_no_80, negated: false },
+                        ]),
+                    ])
+                }
             }
             b'w' => {
                 let mut bm = Bitmap256::empty();
@@ -1792,7 +3478,11 @@ fn compile_ast_into(
 
 impl AwkRegex {
     fn compile(pat: &[u8], ignore_case: bool) -> Result<Self, ReErr> {
-        let mut p = ReParser { pat, pos: 0, next_group: 0, has_lazy: false };
+        Self::compile_opts(pat, ignore_case, false)
+    }
+
+    fn compile_opts(pat: &[u8], ignore_case: bool, utf8_mode: bool) -> Result<Self, ReErr> {
+        let mut p = ReParser { pat, pos: 0, next_group: 0, has_lazy: false, utf8_mode };
         let ast = p.parse_alt()?;
         if p.pos != pat.len() {
             return Err(ReErr::Syntax);
@@ -3065,7 +4755,7 @@ enum GetlineSource {
 
 #[derive(Clone)]
 enum Expr {
-    Num(f64, Option<BigInt>),
+    Num(f64, Vec<u8>),
     Str(Vec<u8>),
     Regex(Vec<u8>, usize, usize),       // (raw_pat, src_id, line)
     TypedRegex(Vec<u8>, usize, usize),  // (raw_pat, src_id, line)
@@ -4459,12 +6149,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                 } else {
                     core::str::from_utf8(&raw).ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0)
                 };
-                let bi = if raw.iter().all(|b| b.is_ascii_digit()) {
-                    core::str::from_utf8(&raw).ok().and_then(|s| s.parse::<i128>().ok()).map(BigInt::from_i128)
-                } else {
-                    None
-                };
-                Ok(Expr::Num(f, bi))
+                Ok(Expr::Num(f, raw))
             }
             TokKind::Str(s) => { self.pos += 1; Ok(Expr::Str(s)) }
             TokKind::IntlStr(s) => {
@@ -4763,7 +6448,8 @@ fn expr_has_side_effect(e: &Expr) -> bool {
         | Expr::IncDec { .. }
         | Expr::Call(_, _, _, _)
         | Expr::IndirectCall(_, _, _, _)
-        | Expr::Getline { .. } => true,
+        | Expr::Getline { .. }
+        | Expr::Cond(_, _, _) => true,
         Expr::Num(_, _) | Expr::Str(_) | Expr::Regex(_, _, _) | Expr::TypedRegex(_, _, _) | Expr::Var(_) => false,
         Expr::Field(x) | Expr::Unary(_, x) => expr_has_side_effect(x),
         Expr::Idx(_, steps) => steps.iter().any(|ks| ks.iter().any(expr_has_side_effect)),
@@ -4774,7 +6460,6 @@ fn expr_has_side_effect(e: &Expr) -> bool {
         | Expr::Cmp(_, l, r)
         | Expr::Concat(l, r)
         | Expr::Bin(_, l, r) => expr_has_side_effect(l) || expr_has_side_effect(r),
-        Expr::Cond(c, t, f) => expr_has_side_effect(c) || expr_has_side_effect(t) || expr_has_side_effect(f),
     }
 }
 
@@ -4860,6 +6545,7 @@ struct CompileAudit<'a> {
     posix_mode: bool,
     traditional_mode: bool,
     ordchr_enabled: bool,
+    intdiv_enabled: bool,
     bare_length_locs: &'a BTreeSet<(usize, usize)>,
     lex_warns: &'a [(usize, usize, Vec<u8>)],
     lex_warn_idx: usize,
@@ -5078,7 +6764,8 @@ impl<'a> CompileAudit<'a> {
                 let nm = self.syms.name(*sym);
                 let is_builtin = is_non_length_builtin(nm)
                     || nm == b"length"
-                    || (self.ordchr_enabled && (nm == b"ord" || nm == b"chr"));
+                    || (self.ordchr_enabled && (nm == b"ord" || nm == b"chr"))
+                    || (self.intdiv_enabled && nm == b"intdiv");
                 if nm == b"length" && args.is_empty() && self.bare_length_locs.contains(&(*c_src, *c_line)) && self.lint_mode {
                     self.push_warn_at(*c_src, *c_line, "call of `length' without parentheses is not portable");
                 }
@@ -5463,6 +7150,7 @@ fn validate_program(
     posix_mode: bool,
     traditional_mode: bool,
     ordchr_enabled: bool,
+    intdiv_enabled: bool,
     ext_warned: &mut BTreeSet<Vec<u8>>,
 ) -> (Vec<u8>, bool, Option<Vec<u8>>, BTreeSet<(u8, u8)>) {
     let sp = String::from_utf8_lossy(short_prog);
@@ -5476,6 +7164,7 @@ fn validate_program(
         posix_mode,
         traditional_mode,
         ordchr_enabled,
+        intdiv_enabled,
         bare_length_locs: &prog.bare_length_locs,
         lex_warns: &prog.lex_warns,
         lex_warn_idx: 0,
@@ -5494,6 +7183,9 @@ fn validate_program(
     if ordchr_enabled {
         audit.func_use(b"ord", true, true);
         audit.func_use(b"chr", true, true);
+    }
+    if intdiv_enabled {
+        audit.func_use(b"intdiv", true, true);
     }
 
     for &(sym, s_id, line) in &prog.spaced_calls {
@@ -5803,6 +7495,7 @@ struct Val {
     uninit_field: bool,
     func_rank: u8,
     big: Option<BigInt>,
+    mpf: Option<BigFloat>,
 }
 
 const IEEE_POS_NAN: u64 = 0x7ff8_0000_0000_0000;
@@ -5811,34 +7504,37 @@ const IEEE_NEG_NAN: u64 = 0xfff8_0000_0000_0000;
 impl Val {
     #[inline]
     fn uninit() -> Self {
-        Self { s: Vec::new(), n: 0.0, has_num: false, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None }
+        Self { s: Vec::new(), n: 0.0, has_num: false, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None, mpf: None }
     }
     #[inline]
     fn num(n: f64) -> Self {
-        Self { s: Vec::new(), n, has_num: true, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None }
+        Self { s: Vec::new(), n, has_num: true, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None, mpf: None }
     }
     #[inline]
     fn bool_val(b: bool) -> Self {
-        Self { s: Vec::new(), n: if b { 1.0 } else { 0.0 }, has_num: true, has_str: false, is_regex: false, is_bool: true, uninit_field: false, func_rank: 0, big: None }
+        Self { s: Vec::new(), n: if b { 1.0 } else { 0.0 }, has_num: true, has_str: false, is_regex: false, is_bool: true, uninit_field: false, func_rank: 0, big: None, mpf: None }
     }
     fn big_int(b: BigInt) -> Self {
         let n = b.to_f64();
-        let s = b.to_bytes();
-        Self { s, n, has_num: true, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: Some(b) }
+        Self { s: Vec::new(), n, has_num: true, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: Some(b), mpf: None }
+    }
+    fn big_float(bf: BigFloat) -> Self {
+        let n = bf.to_f64();
+        Self { s: Vec::new(), n, has_num: true, has_str: false, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None, mpf: Some(bf) }
     }
     #[inline]
     fn str_bytes(s: Vec<u8>) -> Self {
-        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None }
+        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: false, func_rank: 0, big: None, mpf: None }
     }
     #[inline]
     fn func_entry(s: Vec<u8>, rank: u8) -> Self {
-        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: false, func_rank: rank, big: None }
+        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: false, func_rank: rank, big: None, mpf: None }
     }
     fn uninit_empty_field() -> Self {
-        Self { s: Vec::new(), n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: true, func_rank: 0, big: None }
+        Self { s: Vec::new(), n: 0.0, has_num: false, has_str: true, is_regex: false, is_bool: false, uninit_field: true, func_rank: 0, big: None, mpf: None }
     }
     fn typed_regex(s: Vec<u8>) -> Self {
-        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: true, is_bool: false, uninit_field: false, func_rank: 0, big: None }
+        Self { s, n: 0.0, has_num: false, has_str: true, is_regex: true, is_bool: false, uninit_field: false, func_rank: 0, big: None, mpf: None }
     }
     fn field_str_opts(s: Vec<u8>, posix_mode: bool, non_dec: bool) -> Self {
         let trimmed = trim_ws(&s);
@@ -5853,6 +7549,7 @@ impl Val {
             uninit_field: false,
             func_rank: 0,
             big: None,
+            mpf: None,
         }
     }
     #[inline]
@@ -5877,21 +7574,15 @@ impl Val {
     fn as_num(&self, posix_mode: bool) -> f64 {
         self.as_num_opts(posix_mode, false)
     }
-    fn as_big(&self, bignum: bool) -> Option<BigInt> {
-        if !bignum {
-            return None;
-        }
-        if let Some(b) = &self.big {
-            return Some(b.clone());
-        }
-        if self.has_num && self.n == floor_f64(self.n) && self.n.abs() <= 9e18 {
-            return Some(BigInt::from_i128(self.n as i128));
-        }
-        None
-    }
     #[inline]
     fn is_true(&self) -> bool {
         if self.has_num {
+            if let Some(b) = &self.big {
+                return !b.is_zero();
+            }
+            if let Some(bf) = &self.mpf {
+                return !bf.is_zero();
+            }
             self.n != 0.0
         } else if self.has_str {
             !self.s.is_empty()
@@ -5900,26 +7591,51 @@ impl Val {
         }
     }
     fn as_str(&self, fmt: &[u8]) -> Vec<u8> {
+        self.as_str_rm(fmt, RndMode::NearestEven)
+    }
+    fn as_str_rm(&self, fmt: &[u8], rnd: RndMode) -> Vec<u8> {
         if self.has_str {
             self.s.clone()
         } else if !self.has_num {
             Vec::new()
         } else if let Some(b) = &self.big {
             b.to_bytes()
+        } else if let Some(bf) = &self.mpf {
+            if !bf.is_finite() {
+                format_nan_inf_str(bf.to_f64(), b'g')
+            } else if bf.is_integer() {
+                bf.to_bigint_trunc().to_bytes()
+            } else if !fmt.is_empty() && fmt != b"%.6g" && fmt != b"%g" && fmt.starts_with(b"%") {
+                let mut dummy_a = false;
+                let mut dummy_mods = 0u16;
+                let opts = PrintfOpts {
+                    posix_mode: false,
+                    lint_mode: false,
+                    utf8_locale: false,
+                    thousands_sep: None,
+                    bignum: true,
+                    rnd,
+                };
+                format_printf_opts(&[Val::str_bytes(fmt.to_vec()), self.clone()], b"%.6g", opts, &mut dummy_a, &mut dummy_mods).0
+            } else {
+                let (mut sign, body, _) = format_bigfloat_body(bf, b'g', Some(6), false, false, false, rnd);
+                sign.extend_from_slice(&body);
+                sign
+            }
         } else {
             format_awk_num(self.n, fmt)
         }
     }
     #[inline]
-    fn as_key_slice<'b>(&'b self, convfmt: &[u8], stack_buf: &'b mut [u8; 32], heap: &'b mut Vec<u8>) -> &'b [u8] {
+    fn as_key_slice_rm<'b>(&'b self, convfmt: &[u8], rnd: RndMode, stack_buf: &'b mut [u8; 32], heap: &'b mut Vec<u8>) -> &'b [u8] {
         if self.has_str {
             return &self.s;
         }
         if !self.has_num {
             return b"";
         }
-        if let Some(b) = &self.big {
-            *heap = b.to_bytes();
+        if self.big.is_some() || self.mpf.is_some() {
+            *heap = self.as_str_rm(convfmt, rnd);
             return heap.as_slice();
         }
         if self.n == 0.0 {
@@ -6633,6 +8349,87 @@ fn format_nan_inf_str(v: f64, spec: u8) -> Vec<u8> {
     s.to_vec()
 }
 
+#[derive(Clone, Copy)]
+struct PrintfOpts {
+    posix_mode: bool,
+    lint_mode: bool,
+    utf8_locale: bool,
+    thousands_sep: Option<u8>,
+    bignum: bool,
+    rnd: RndMode,
+}
+
+#[inline]
+fn utf8_valid_step(slice: &[u8]) -> usize {
+    let Some(&b0) = slice.first() else {
+        return 0;
+    };
+    if b0 < 0x80 {
+        return 1;
+    }
+    let need = if (0xc2..=0xdf).contains(&b0) {
+        2
+    } else if (0xe0..=0xef).contains(&b0) {
+        3
+    } else if (0xf0..=0xf4).contains(&b0) {
+        4
+    } else {
+        return 1;
+    };
+    if slice.len() >= need && core::str::from_utf8(&slice[..need]).is_ok() {
+        need
+    } else {
+        1
+    }
+}
+
+fn utf8_count_chars(s: &[u8]) -> usize {
+    let mut pos = 0usize;
+    let mut count = 0usize;
+    while pos < s.len() {
+        pos += utf8_valid_step(&s[pos..]);
+        count += 1;
+    }
+    count
+}
+
+fn utf8_take_chars(s: &[u8], max_chars: usize) -> (usize, usize) {
+    let mut pos = 0usize;
+    let mut count = 0usize;
+    while pos < s.len() && count < max_chars {
+        pos += utf8_valid_step(&s[pos..]);
+        count += 1;
+    }
+    (pos, count)
+}
+
+fn insert_thousands_sep_digits(digits: &[u8], sep: u8) -> Vec<u8> {
+    if digits.len() <= 3 {
+        return digits.to_vec();
+    }
+    let mut out = Vec::with_capacity(digits.len() + digits.len() / 3);
+    for (idx, &b) in digits.iter().enumerate() {
+        if idx > 0 && (digits.len() - idx) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(b);
+    }
+    out
+}
+
+fn insert_thousands_sep_float_body(body: &[u8], sep: u8) -> Vec<u8> {
+    if body.iter().any(|&b| b == b'e' || b == b'E') {
+        return body.to_vec();
+    }
+    let dot_pos = body.iter().position(|&b| b == b'.').unwrap_or(body.len());
+    if dot_pos <= 3 {
+        return body.to_vec();
+    }
+    let mut out = insert_thousands_sep_digits(&body[..dot_pos], sep);
+    out.extend_from_slice(&body[dot_pos..]);
+    out
+}
+
 fn format_printf(
     args: &[Val],
     ofmt: &[u8],
@@ -6641,11 +8438,31 @@ fn format_printf(
     warned_a_fmt: &mut bool,
     warned_mods: &mut u16,
 ) -> (Vec<u8>, PrintfDiag) {
+    let opts = PrintfOpts {
+        posix_mode,
+        lint_mode,
+        utf8_locale: false,
+        thousands_sep: None,
+        bignum: false,
+        rnd: RndMode::NearestEven,
+    };
+    format_printf_opts(args, ofmt, opts, warned_a_fmt, warned_mods)
+}
+
+fn format_printf_opts(
+    args: &[Val],
+    ofmt: &[u8],
+    opts: PrintfOpts,
+    warned_a_fmt: &mut bool,
+    warned_mods: &mut u16,
+) -> (Vec<u8>, PrintfDiag) {
+    let posix_mode = opts.posix_mode;
+    let lint_mode = opts.lint_mode;
     let mut diag = PrintfDiag { warns: Vec::new(), fatal: None };
     let Some(fmt_val) = args.first() else {
         return (Vec::new(), diag);
     };
-    let fmt = fmt_val.as_str(ofmt);
+    let fmt = fmt_val.as_str_rm(ofmt, opts.rnd);
     let mut out = Vec::new();
     let mut i = 0usize;
     let mut ai = 1usize;
@@ -6698,6 +8515,7 @@ fn format_printf(
         let mut space_sign = false;
         let mut alt_form = false;
         let mut zero_pad = false;
+        let mut quote_flag = false;
         while i < fmt.len() && matches!(fmt[i], b'-' | b'+' | b' ' | b'#' | b'0' | b'\'') {
             match fmt[i] {
                 b'-' => left_align = true,
@@ -6705,6 +8523,7 @@ fn format_printf(
                 b' ' => space_sign = true,
                 b'#' => alt_form = true,
                 b'0' => zero_pad = true,
+                b'\'' => quote_flag = true,
                 _ => {}
             }
             i += 1;
@@ -6943,8 +8762,8 @@ fn format_printf(
             );
         }
 
-        let emit_padded = |dst: &mut Vec<u8>, prefix: &[u8], body: &[u8], zpad: bool| {
-            let total = prefix.len() + body.len();
+        let emit_padded_cols = |dst: &mut Vec<u8>, prefix: &[u8], body: &[u8], body_cols: usize, zpad: bool| {
+            let total = prefix.len() + body_cols;
             if left_align {
                 dst.extend_from_slice(prefix);
                 dst.extend_from_slice(body);
@@ -6965,23 +8784,116 @@ fn format_printf(
                 dst.extend_from_slice(body);
             }
         };
+        let emit_padded = |dst: &mut Vec<u8>, prefix: &[u8], body: &[u8], zpad: bool| {
+            emit_padded_cols(dst, prefix, body, body.len(), zpad);
+        };
+        let sep_opt = if quote_flag { opts.thousands_sep } else { None };
 
         match spec {
             b's' => {
-                let s = val.as_str(ofmt);
-                let take = prec.map(|p| p.min(s.len())).unwrap_or(s.len());
-                emit_padded(&mut out, b"", &s[..take], false);
+                let s = val.as_str_rm(ofmt, opts.rnd);
+                if opts.utf8_locale && (prec.is_some() || width > 0) {
+                    let (take_bytes, cols) = match prec {
+                        Some(p) => utf8_take_chars(&s, p),
+                        None => (s.len(), utf8_count_chars(&s)),
+                    };
+                    emit_padded_cols(&mut out, b"", &s[..take_bytes], cols, false);
+                } else {
+                    let take = prec.map(|p| p.min(s.len())).unwrap_or(s.len());
+                    emit_padded(&mut out, b"", &s[..take], false);
+                }
             }
             b'c' => {
-                let ch = if val.has_num && !val.has_str {
-                    val.n as i64 as u8
+                if val.has_num {
+                    let cp_i = val.as_num_opts(posix_mode, false) as i64;
+                    if opts.utf8_locale {
+                        let ch_opt = u32::try_from(cp_i).ok().and_then(char::from_u32);
+                        if let Some(ch) = ch_opt {
+                            let mut buf = [0u8; 4];
+                            let cb = ch.encode_utf8(&mut buf).as_bytes();
+                            emit_padded_cols(&mut out, b"", cb, 1, false);
+                        } else {
+                            let b = [cp_i as u8];
+                            emit_padded_cols(&mut out, b"", &b, 1, false);
+                        }
+                    } else {
+                        let b = [cp_i as u8];
+                        emit_padded_cols(&mut out, b"", &b, 1, false);
+                    }
                 } else {
-                    let s = val.as_str(ofmt);
-                    s.first().copied().unwrap_or(0)
-                };
-                emit_padded(&mut out, b"", &[ch], false);
+                    let s = val.as_str_rm(ofmt, opts.rnd);
+                    if s.is_empty() {
+                        emit_padded_cols(&mut out, b"", &[0], 1, false);
+                    } else if opts.utf8_locale {
+                        let step = utf8_valid_step(&s);
+                        emit_padded_cols(&mut out, b"", &s[..step], 1, false);
+                    } else {
+                        emit_padded_cols(&mut out, b"", &s[..1], 1, false);
+                    }
+                }
             }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' => {
+                if opts.bignum && (val.big.is_some() || val.mpf.is_some()) {
+                    let mp = if let Some(b) = &val.big {
+                        MpVal::Int(b.clone())
+                    } else {
+                        MpVal::Float(val.mpf.clone().unwrap())
+                    };
+                    let bf_opt = match &mp {
+                        MpVal::Float(bf) if !bf.is_finite() => Some(bf.clone()),
+                        _ => None,
+                    };
+                    if let Some(bf) = bf_opt {
+                        if !posix_mode && !magic_posix {
+                            let s = format_nan_inf_str(bf.to_f64(), spec);
+                            if lint_mode {
+                                let sstr = String::from_utf8_lossy(&s);
+                                let sc = spec as char;
+                                diag.warns.push(
+                                    format!("[s]printf: value {sstr} is out of range for `%{sc}' format").into_bytes(),
+                                );
+                            }
+                            emit_padded(&mut out, b"", &s, false);
+                        } else {
+                            let (sign, body, is_fin) = format_bigfloat_body(&bf, b'g', Some(6), false, plus_sign, space_sign, opts.rnd);
+                            emit_padded(&mut out, &sign, &body, zero_pad && is_fin);
+                        }
+                        continue;
+                    }
+                    let zi = match mp {
+                        MpVal::Int(z) => z,
+                        MpVal::Float(bf) => bf.to_bigint_trunc(),
+                    };
+                    if matches!(spec, b'd' | b'i') || (spec == b'u' && !zi.neg) {
+                        let sign: &[u8] = if zi.neg {
+                            b"-"
+                        } else if plus_sign {
+                            b"+"
+                        } else if space_sign {
+                            b" "
+                        } else {
+                            b""
+                        };
+                        let mut digits = if zi.is_zero() && prec == Some(0) {
+                            Vec::new()
+                        } else {
+                            zi.mag.to_decimal_bytes()
+                        };
+                        if let Some(p) = prec {
+                            if digits.len() < p {
+                                let mut padded = vec![b'0'; p - digits.len()];
+                                padded.extend_from_slice(&digits);
+                                digits = padded;
+                            }
+                        }
+                        if let Some(sep) = sep_opt {
+                            digits = insert_thousands_sep_digits(&digits, sep);
+                        }
+                        let zpad = zero_pad && prec.is_none();
+                        emit_padded(&mut out, sign, &digits, zpad);
+                        continue;
+                    }
+                }
                 let v = val.as_num(posix_mode);
                 if !v.is_finite() {
                     if !posix_mode && !magic_posix {
@@ -7036,6 +8948,9 @@ fn format_printf(
                             digits = padded;
                         }
                     }
+                    if let Some(sep) = sep_opt {
+                        digits = insert_thousands_sep_digits(&digits, sep);
+                    }
                     let zpad = zero_pad && prec.is_none();
                     emit_padded(&mut out, sign, &digits, zpad);
                 } else {
@@ -7081,11 +8996,44 @@ fn format_printf(
                             digits = padded;
                         }
                     }
+                    if spec == b'u' {
+                        if let Some(sep) = sep_opt {
+                            digits = insert_thousands_sep_digits(&digits, sep);
+                        }
+                    }
                     let zpad = zero_pad && prec.is_none();
                     emit_padded(&mut out, prefix, &digits, zpad);
                 }
             }
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
+                if opts.bignum && (val.big.is_some() || val.mpf.is_some()) {
+                    let bf = if let Some(b) = &val.big {
+                        BigFloat::from_bigint_exact(b)
+                    } else {
+                        val.mpf.clone().unwrap()
+                    };
+                    if !bf.is_finite() && !posix_mode && !magic_posix {
+                        let s = format_nan_inf_str(bf.to_f64(), spec);
+                        if lint_mode {
+                            let sstr = String::from_utf8_lossy(&s);
+                            let sc = spec as char;
+                            diag.warns.push(
+                                format!("[s]printf: value {sstr} is out of range for `%{sc}' format").into_bytes(),
+                            );
+                        }
+                        emit_padded(&mut out, b"", &s, false);
+                    } else {
+                        let (sign, mut body, is_fin) =
+                            format_bigfloat_body(&bf, spec, prec, alt_form, plus_sign, space_sign, opts.rnd);
+                        if is_fin && matches!(spec, b'f' | b'F' | b'g' | b'G') {
+                            if let Some(sep) = sep_opt {
+                                body = insert_thousands_sep_float_body(&body, sep);
+                            }
+                        }
+                        emit_padded(&mut out, &sign, &body, zero_pad && is_fin);
+                    }
+                    continue;
+                }
                 let v = val.as_num(posix_mode);
                 if !v.is_finite() && !posix_mode && !magic_posix {
                     let s = format_nan_inf_str(v, spec);
@@ -7098,7 +9046,12 @@ fn format_printf(
                     }
                     emit_padded(&mut out, b"", &s, false);
                 } else {
-                    let (sign, body, is_fin) = format_float_body(v, spec, prec, alt_form, plus_sign, space_sign);
+                    let (sign, mut body, is_fin) = format_float_body(v, spec, prec, alt_form, plus_sign, space_sign);
+                    if is_fin && matches!(spec, b'f' | b'F' | b'g' | b'G') {
+                        if let Some(sep) = sep_opt {
+                            body = insert_thousands_sep_float_body(&body, sep);
+                        }
+                    }
                     emit_padded(&mut out, &sign, &body, zero_pad && is_fin);
                 }
             }
@@ -7129,12 +9082,23 @@ struct AwkBucketEntry {
     slot: SlotRef,
 }
 
+fn is_cint_key(k: &[u8]) -> bool {
+    if k == b"0" {
+        return true;
+    }
+    if !matches!(k.first(), Some(b'1'..=b'9')) || k.len() > 10 || !k.iter().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    core::str::from_utf8(k).ok().and_then(|s| s.parse::<u64>().ok()).is_some_and(|v| v < (1u64 << 30))
+}
+
 #[derive(Clone, Debug)]
 struct AwkArray {
     table_size: usize,
     buckets: Vec<Vec<AwkBucketEntry>>,
     maxed: bool,
     is_cint: bool,
+    cint_disabled: bool,
     vname: Vec<u8>,
 }
 
@@ -7158,6 +9122,18 @@ impl AwkArray {
             buckets: vec![Vec::new(); Self::SIZES[0]],
             maxed: false,
             is_cint: false,
+            cint_disabled: false,
+            vname,
+        }
+    }
+
+    fn with_name_opts(vname: Vec<u8>, cint_disabled: bool) -> Self {
+        Self {
+            table_size: 0,
+            buckets: vec![Vec::new(); Self::SIZES[0]],
+            maxed: false,
+            is_cint: false,
+            cint_disabled,
             vname,
         }
     }
@@ -7219,6 +9195,9 @@ impl AwkArray {
         if let Some(entry) = self.buckets[idx].iter().find(|e| e.code == code && e.key == key) {
             return (entry.slot.clone(), false);
         }
+        if self.table_size == 0 {
+            self.is_cint = !self.cint_disabled && is_cint_key(key);
+        }
         self.table_size += 1;
         let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
             self.grow_table();
@@ -7238,6 +9217,9 @@ impl AwkArray {
         if let Some(entry) = self.buckets[idx].iter_mut().find(|e| e.code == code && e.key == key) {
             *entry.slot.borrow_mut() = SymSlot::Scalar(val);
             return;
+        }
+        if self.table_size == 0 {
+            self.is_cint = !self.cint_disabled && is_cint_key(key);
         }
         self.table_size += 1;
         let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
@@ -7261,6 +9243,9 @@ impl AwkArray {
             entry.slot = slot;
             return;
         }
+        if self.table_size == 0 {
+            self.is_cint = !self.cint_disabled && is_cint_key(&key);
+        }
         self.table_size += 1;
         let idx = if !self.maxed && (self.table_size / self.buckets.len()) > Self::STR_CHAIN_MAX {
             self.grow_table();
@@ -7280,6 +9265,9 @@ impl AwkArray {
         if let Some(pos) = self.buckets[idx].iter().position(|e| e.code == code && e.key == key) {
             self.buckets[idx].remove(pos);
             self.table_size -= 1;
+            if self.table_size == 0 {
+                self.is_cint = false;
+            }
             true
         } else {
             false
@@ -7288,7 +9276,8 @@ impl AwkArray {
 
     fn clear(&mut self) {
         let vname = core::mem::take(&mut self.vname);
-        *self = Self::with_name(vname);
+        let cd = self.cint_disabled;
+        *self = Self::with_name_opts(vname, cd);
     }
 
     fn entries(&self) -> Vec<(Vec<u8>, SlotRef)> {
@@ -7348,7 +9337,7 @@ fn new_slot_ref(s: SymSlot) -> SlotRef {
 }
 
 fn deep_clone_array_as_elems(src: &AwkArray, new_vname: Vec<u8>) -> AwkArray {
-    let mut dst = AwkArray::with_name(new_vname.clone());
+    let mut dst = AwkArray::with_name_opts(new_vname.clone(), src.cint_disabled);
     for (k, sref) in src.entries() {
         let cloned_slot = match &*sref.borrow() {
             SymSlot::Array(sub) => {
@@ -7500,6 +9489,8 @@ struct Vm<'a> {
     errno_str: Vec<u8>,
     errno_num: i32,
     prec: usize,
+    prec_var: Val,
+    ieee_fmt: Option<(i64, i64)>,
     roundmode: Vec<u8>,
     textdomain: Vec<u8>,
     rstart: usize,
@@ -7528,11 +9519,17 @@ struct Vm<'a> {
     rng: GawkRng,
     csv_mode: bool,
     bytes_mode: bool,
+    utf8_locale: bool,
+    thousands_sep: Option<u8>,
+    mb_invalid_warned: bool,
     bignum: bool,
     ordchr_enabled: bool,
+    intdiv_enabled: bool,
     csv_fs_warned: bool,
     nr: usize,
     fnr: usize,
+    nr_big: BigInt,
+    fnr_big: BigInt,
     filename: Vec<u8>,
     cur_stream: Vec<u8>,
     cur_pos: usize,
@@ -7993,10 +9990,116 @@ impl<'a> Vm<'a> {
         }
     }
 
+    #[inline]
+    fn rnd_mode(&self) -> RndMode {
+        self.roundmode
+            .first()
+            .and_then(|&b| RndMode::from_byte(b))
+            .unwrap_or(RndMode::NearestEven)
+    }
+
+    #[inline]
+    fn printf_opts(&self) -> PrintfOpts {
+        PrintfOpts {
+            posix_mode: self.posix_mode,
+            lint_mode: self.lint_mode,
+            utf8_locale: self.utf8_locale,
+            thousands_sep: self.thousands_sep,
+            bignum: self.bignum,
+            rnd: self.rnd_mode(),
+        }
+    }
+
+    #[inline]
+    fn val_str(&self, v: &Val, fmt: &[u8]) -> Vec<u8> {
+        v.as_str_rm(fmt, if self.bignum { self.rnd_mode() } else { RndMode::NearestEven })
+    }
+
+    #[inline]
+    fn new_array(&self, vname: Vec<u8>) -> AwkArray {
+        AwkArray::with_name_opts(vname, self.bignum)
+    }
+
+    fn val_to_mp(&self, v: &Val) -> MpVal {
+        let rnd = self.rnd_mode();
+        if let Some(b) = &v.big {
+            return MpVal::Int(b.clone());
+        }
+        if let Some(bf) = &v.mpf {
+            return MpVal::Float(bf.clone());
+        }
+        if v.has_str && !v.is_regex {
+            let t = trim_ws(&v.s);
+            if t.is_empty() {
+                return MpVal::Int(BigInt::zero());
+            }
+            let (mp, _) = MpVal::from_num_str(
+                t,
+                self.non_decimal_data && !self.posix_mode,
+                self.posix_mode,
+                self.prec,
+                rnd,
+                self.ieee_fmt,
+            );
+            return mp;
+        }
+        if v.has_num {
+            if v.n.is_finite()
+                && v.n == floor_f64(v.n)
+                && v.n.abs() <= 9e18
+                && !(v.n == 0.0 && v.n.is_sign_negative())
+            {
+                return MpVal::Int(BigInt::from_i128(v.n as i128));
+            }
+            return MpVal::Float(BigFloat::from_f64(v.n, self.prec, rnd, self.ieee_fmt));
+        }
+        MpVal::Int(BigInt::zero())
+    }
+
+    fn val_mp_as_float(&self, v: &Val) -> BigFloat {
+        match self.val_to_mp(v) {
+            MpVal::Int(b) => BigFloat::from_bigint_exact(&b),
+            MpVal::Float(bf) => bf,
+        }
+    }
+
+    fn eval_mp_num_lit(&self, raw: &[u8]) -> Val {
+        let rnd = self.rnd_mode();
+        let non_dec = !self.traditional_mode;
+        let (mp, _) = MpVal::from_num_str(raw, non_dec, self.posix_mode, self.prec, rnd, self.ieee_fmt);
+        mp.into_val()
+    }
+
+    fn check_utf8_warn(&mut self, s: &[u8]) {
+        if self.utf8_locale && !self.mb_invalid_warned && core::str::from_utf8(s).is_err() {
+            self.mb_invalid_warned = true;
+            self.flush_stdout_buf();
+            let lp = self.loc_prefix();
+            emit_stderr(
+                self.sys,
+                format!("{lp}warning: Invalid multibyte data detected. There may be a mismatch between your data and your locale\n")
+                    .as_bytes(),
+            );
+        }
+    }
+
+    fn decode_utf8_spans(&mut self, s: &[u8]) -> Vec<usize> {
+        self.check_utf8_warn(s);
+        let mut offs = Vec::new();
+        let mut pos = 0usize;
+        while pos < s.len() {
+            offs.push(pos);
+            pos += utf8_valid_step(&s[pos..]);
+        }
+        offs.push(s.len());
+        offs
+    }
+
     fn compile_regex(&mut self, pat: &[u8], is_literal: bool) -> Result<AwkRegex, ReErr> {
         let ic = self.ignorecase;
         let pm = self.posix_mode;
         let tm = self.traditional_mode;
+        let um = self.utf8_locale;
         let warn_now = !is_literal && self.dyn_re_warned.insert((self.cur_src, self.cur_line, pat.to_vec()));
         let key = (pat.to_vec(), ic);
         if warn_now || !self.re_cache.contains_key(&key) {
@@ -8019,7 +10122,7 @@ impl<'a> Vm<'a> {
                 }
             }
             if !self.re_cache.contains_key(&key) {
-                let compiled = AwkRegex::compile(&pre, ic);
+                let compiled = AwkRegex::compile_opts(&pre, ic, um);
                 self.re_cache.insert(key.clone(), compiled);
             }
         }
@@ -8684,7 +10787,7 @@ impl<'a> Vm<'a> {
             b"toupper", b"typeof", b"xor",
         ];
 
-        let mut symtab_arr = AwkArray::with_name(b"SYMTAB".to_vec());
+        let mut symtab_arr = AwkArray::with_name_opts(b"SYMTAB".to_vec(), true);
         let mut symtab_order: Vec<(Vec<u8>, &'static [u8])> = Vec::new();
 
         for &b_sym in MAIN_VARINIT_SCALARS {
@@ -8750,7 +10853,7 @@ impl<'a> Vm<'a> {
         }
         *self.slots[SYM_SYMTAB].borrow_mut() = SymSlot::Array(symtab_arr);
 
-        let mut functab_arr = AwkArray::with_name(b"FUNCTAB".to_vec());
+        let mut functab_arr = AwkArray::with_name_opts(b"FUNCTAB".to_vec(), true);
         let mut functab_id_kinds: Vec<(Vec<u8>, &'static [u8])> = Vec::new();
         for f in self.funcs.values() {
             let nm = f.name.strip_prefix(b"awk::").unwrap_or(&f.name).to_vec();
@@ -8764,6 +10867,11 @@ impl<'a> Vm<'a> {
                 functab_id_kinds.push((nm, b"extension"));
             }
         }
+        if self.intdiv_enabled {
+            let nm = b"intdiv".to_vec();
+            functab_arr.insert_slot(nm.clone(), new_slot_ref(SymSlot::Scalar(Val::func_entry(nm.clone(), 3))));
+            functab_id_kinds.push((nm, b"extension"));
+        }
         let bnames = if self.posix_mode { STD_BUILTIN_NAMES } else { ALL_BUILTIN_NAMES };
         for &bnm in bnames {
             let nm = bnm.to_vec();
@@ -8772,7 +10880,7 @@ impl<'a> Vm<'a> {
         }
         *self.slots[SYM_FUNCTAB].borrow_mut() = SymSlot::Array(functab_arr);
 
-        let mut id_arr = AwkArray::with_name(b"identifiers".to_vec());
+        let mut id_arr = AwkArray::with_name_opts(b"identifiers".to_vec(), true);
         for (nm, kind) in functab_id_kinds {
             id_arr.insert_slice(&nm, Val::str_bytes(kind.to_vec()));
         }
@@ -8788,6 +10896,7 @@ impl<'a> Vm<'a> {
 
     fn format_dump_vars(&mut self) -> Vec<u8> {
         self.sync_builtins_to_symtab();
+        let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
         let mut entries: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         let format_slot_line = |nm: &[u8], slot: &SlotRef| -> Vec<u8> {
             let mut line = nm.to_vec();
@@ -8811,7 +10920,7 @@ impl<'a> Vm<'a> {
                         line.extend_from_slice(&pp_string_bytes(&v.s, b'"'));
                         line.push(b'\n');
                     } else if v.has_num {
-                        line.extend_from_slice(&format_awk_num(v.n, b"%.17g"));
+                        line.extend_from_slice(&v.as_str_rm(b"%.17g", rnd));
                         line.push(b'\n');
                     } else {
                         line.extend_from_slice(b"\"\"\n");
@@ -8940,8 +11049,12 @@ impl<'a> Vm<'a> {
                     cm,
                     at_start,
                 ) {
-                    self.nr += 1;
-                    self.fnr += 1;
+                    self.nr = self.nr.saturating_add(1);
+                    self.fnr = self.fnr.saturating_add(1);
+                    if self.bignum {
+                        self.nr_big = self.nr_big.add_one();
+                        self.fnr_big = self.fnr_big.add_one();
+                    }
                     return Some(rec);
                 }
                 self.finish_open_file();
@@ -8996,6 +11109,9 @@ impl<'a> Vm<'a> {
                 self.argind = cur_arg_idx;
                 self.filename = op.clone();
                 self.fnr = 0;
+                if self.bignum {
+                    self.fnr_big = BigInt::zero();
+                }
                 self.errno_str.clear();
                 self.update_procinfo_errno(0);
                 let mut open_err: Option<i32> = None;
@@ -9061,6 +11177,9 @@ impl<'a> Vm<'a> {
                 self.stdin_eof = true;
                 self.filename = b"-".to_vec();
                 self.fnr = 0;
+                if self.bignum {
+                    self.fnr_big = BigInt::zero();
+                }
                 self.errno_str.clear();
                 self.update_procinfo_errno(0);
                 let data = read_stdin_bytes(self.sys);
@@ -9175,7 +11294,7 @@ impl<'a> Vm<'a> {
             if i > 0 {
                 out.extend_from_slice(&self.ofs);
             }
-            out.extend_from_slice(&f.as_str(&self.ofmt));
+            out.extend_from_slice(&self.val_str(f, &self.ofmt));
         }
         self.raw_rec = out.clone();
         self.rec_val = Val::str_bytes(out);
@@ -9249,7 +11368,7 @@ impl<'a> Vm<'a> {
                 if self.is_aborted() {
                     return None;
                 }
-                kv.as_str(&self.convfmt)
+                self.val_str(&kv, &self.convfmt)
             } else {
                 let mut k = Vec::new();
                 for (idx, e) in ks.iter().enumerate() {
@@ -9260,7 +11379,7 @@ impl<'a> Vm<'a> {
                     if self.is_aborted() {
                         return None;
                     }
-                    k.extend_from_slice(&kv.as_str(&self.convfmt));
+                    k.extend_from_slice(&self.val_str(&kv, &self.convfmt));
                 }
                 k
             };
@@ -9338,7 +11457,7 @@ impl<'a> Vm<'a> {
                 }
             };
             if need_promote {
-                *cur_slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(cur_label.clone()));
+                *cur_slot.borrow_mut() = SymSlot::Array(self.new_array(cur_label.clone()));
             }
             cur_label.extend_from_slice(b"[\"");
             cur_label.extend_from_slice(&key);
@@ -9387,7 +11506,7 @@ impl<'a> Vm<'a> {
                     }
                 };
                 if promote {
-                    *slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(label.clone()));
+                    *slot.borrow_mut() = SymSlot::Array(self.new_array(label.clone()));
                 }
                 Some((slot, label))
             }
@@ -9407,7 +11526,7 @@ impl<'a> Vm<'a> {
                     }
                 };
                 if promote {
-                    *slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(label.clone()));
+                    *slot.borrow_mut() = SymSlot::Array(self.new_array(label.clone()));
                 }
                 Some((slot, label))
             }
@@ -9434,8 +11553,12 @@ impl<'a> Vm<'a> {
     fn get_var_inner(&mut self, sym: usize, warn_uninit: bool) -> Val {
         if sym < SYM_BUILTIN_SCALAR_END {
             return match sym {
-                SYM_NR => Val::num(self.nr as f64),
-                SYM_FNR => Val::num(self.fnr as f64),
+                SYM_NR => {
+                    if self.bignum { Val::big_int(self.nr_big.clone()) } else { Val::num(self.nr as f64) }
+                }
+                SYM_FNR => {
+                    if self.bignum { Val::big_int(self.fnr_big.clone()) } else { Val::num(self.fnr as f64) }
+                }
                 SYM_NF => {
                     self.nf_dirty = true;
                     Val::num(self.fields.len() as f64)
@@ -9471,7 +11594,7 @@ impl<'a> Vm<'a> {
                 SYM_FPAT => Val::str_bytes(self.fpat.clone()),
                 SYM_RT => Val::str_bytes(self.rt.clone()),
                 SYM_ERRNO => Val::str_bytes(self.errno_str.clone()),
-                SYM_PREC => Val::num(self.prec as f64),
+                SYM_PREC => self.prec_var.clone(),
                 SYM_ROUNDMODE => Val::str_bytes(self.roundmode.clone()),
                 SYM_TEXTDOMAIN => Val::str_bytes(self.textdomain.clone()),
                 _ => Val::uninit(),
@@ -9638,9 +11761,68 @@ impl<'a> Vm<'a> {
                 SYM_RT => self.rt = val.as_str(&self.convfmt),
                 SYM_ERRNO => self.errno_str = val.as_str(&self.convfmt),
                 SYM_PREC => {
-                    self.prec = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(2.0) as usize;
+                    self.prec_var = val.clone();
+                    if self.bignum {
+                        let mut applied = false;
+                        if val.has_str && !val.has_num {
+                            let ps = trim_ws(&val.s);
+                            let ieee = if ps.eq_ignore_ascii_case(b"half") {
+                                Some((11usize, -23i64, 16i64))
+                            } else if ps.eq_ignore_ascii_case(b"single") {
+                                Some((24, -148, 128))
+                            } else if ps.eq_ignore_ascii_case(b"double") {
+                                Some((53, -1073, 1024))
+                            } else if ps.eq_ignore_ascii_case(b"quad") {
+                                Some((113, -16493, 16384))
+                            } else if ps.eq_ignore_ascii_case(b"oct") {
+                                Some((237, -262377, 262144))
+                            } else {
+                                None
+                            };
+                            if let Some((p, emin, emax)) = ieee {
+                                self.prec = p;
+                                self.ieee_fmt = Some((emin, emax));
+                                applied = true;
+                            }
+                        }
+                        if !applied {
+                            let pv = val.as_num_opts(self.posix_mode, self.non_decimal_data);
+                            if pv >= 2.0 && pv.is_finite() {
+                                self.prec = (pv as usize).max(2);
+                                self.ieee_fmt = None;
+                            } else {
+                                self.flush_stdout_buf();
+                                let lp = self.loc_prefix();
+                                let vs = self.val_str(&val, &self.convfmt);
+                                let vstr = String::from_utf8_lossy(&vs);
+                                emit_stderr(
+                                    self.sys,
+                                    format!("{lp}warning: PREC value `{vstr}' is invalid\n").as_bytes(),
+                                );
+                            }
+                        }
+                    } else {
+                        self.prec = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(2.0) as usize;
+                    }
                 }
-                SYM_ROUNDMODE => self.roundmode = val.as_str(&self.convfmt),
+                SYM_ROUNDMODE => {
+                    let s = self.val_str(&val, &self.convfmt);
+                    if self.bignum {
+                        if s.len() == 1 && RndMode::from_byte(s[0]).is_some() {
+                            self.roundmode = s;
+                        } else {
+                            self.flush_stdout_buf();
+                            let lp = self.loc_prefix();
+                            let sstr = String::from_utf8_lossy(&s);
+                            emit_stderr(
+                                self.sys,
+                                format!("{lp}warning: ROUNDMODE value `{sstr}' is invalid\n").as_bytes(),
+                            );
+                        }
+                    } else {
+                        self.roundmode = s;
+                    }
+                }
                 SYM_TEXTDOMAIN => self.textdomain = val.as_str(&self.convfmt),
                 SYM_NF => {
                     self.nf_dirty = true;
@@ -9658,8 +11840,24 @@ impl<'a> Vm<'a> {
                     }
                     self.rebuild_rec();
                 }
-                SYM_NR => self.nr = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(0.0) as usize,
-                SYM_FNR => self.fnr = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(0.0) as usize,
+                SYM_NR => {
+                    self.nr = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(0.0) as usize;
+                    if self.bignum {
+                        self.nr_big = match self.val_to_mp(&val) {
+                            MpVal::Int(z) => z,
+                            MpVal::Float(bf) => bf.to_bigint_trunc(),
+                        };
+                    }
+                }
+                SYM_FNR => {
+                    self.fnr = val.as_num_opts(self.posix_mode, self.non_decimal_data).max(0.0) as usize;
+                    if self.bignum {
+                        self.fnr_big = match self.val_to_mp(&val) {
+                            MpVal::Int(z) => z,
+                            MpVal::Float(bf) => bf.to_bigint_trunc(),
+                        };
+                    }
+                }
                 SYM_FILENAME => self.filename = val.as_str(&self.convfmt),
                 _ => {}
             }
@@ -9874,11 +12072,9 @@ impl<'a> Vm<'a> {
             return Val::uninit();
         }
         match e {
-            Expr::Num(f, bi) => {
+            Expr::Num(f, raw) => {
                 if self.bignum {
-                    if let Some(b) = bi {
-                        return Val::big_int(b.clone());
-                    }
+                    return self.eval_mp_num_lit(raw);
                 }
                 Val::num(*f)
             }
@@ -9952,6 +12148,28 @@ impl<'a> Vm<'a> {
                 if self.is_aborted() {
                     return Val::uninit();
                 }
+                if self.bignum {
+                    let (old_v, new_v) = match self.val_to_mp(&cur) {
+                        MpVal::Int(z) => {
+                            let old = Val::big_int(z.clone());
+                            let next = Val::big_int(if *inc { z.add_one() } else { z.sub_one() });
+                            (old, next)
+                        }
+                        MpVal::Float(bf) => {
+                            let rnd = self.rnd_mode();
+                            let one = BigFloat::from_bigint_exact(&BigInt::from_i128(1));
+                            let old = Val::big_float(bf.clone());
+                            let next = Val::big_float(if *inc {
+                                bf.add(&one, self.prec, rnd, self.ieee_fmt)
+                            } else {
+                                bf.sub(&one, self.prec, rnd, self.ieee_fmt)
+                            });
+                            (old, next)
+                        }
+                    };
+                    self.write_lval(&lv, new_v.clone());
+                    return if *post { old_v } else { new_v };
+                }
                 let cnum = cur.as_num_opts(self.posix_mode, self.non_decimal_data);
                 let nv = Val::num(if *inc { cnum + 1.0 } else { cnum - 1.0 });
                 self.write_lval(&lv, nv.clone());
@@ -9980,14 +12198,16 @@ impl<'a> Vm<'a> {
             }
             Expr::InArr(ks, arr_expr) => {
                 let k = if ks.len() == 1 {
-                    self.eval(&ks[0]).as_str(&self.convfmt)
+                    let v0 = self.eval(&ks[0]);
+                    self.val_str(&v0, &self.convfmt)
                 } else {
                     let mut out = Vec::new();
                     for (idx, e) in ks.iter().enumerate() {
                         if idx > 0 {
                             out.extend_from_slice(&self.subsep);
                         }
-                        out.extend_from_slice(&self.eval(e).as_str(&self.convfmt));
+                        let vi = self.eval(e);
+                        out.extend_from_slice(&self.val_str(&vi, &self.convfmt));
                     }
                     out
                 };
@@ -10004,11 +12224,15 @@ impl<'a> Vm<'a> {
                 Val::num(if hit { 1.0 } else { 0.0 })
             }
             Expr::Match(l, r, neg) => {
-                let lv = self.eval(l).as_str(&self.ofmt);
+                let lval = self.eval(l);
+                let lv = self.val_str(&lval, &self.ofmt);
                 let is_lit = matches!(r.as_ref(), Expr::Regex(_, _, _) | Expr::TypedRegex(_, _, _));
                 let pat = match r.as_ref() {
                     Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _) => p.clone(),
-                    other => self.eval(other).as_str(&self.ofmt),
+                    other => {
+                        let rv = self.eval(other);
+                        self.val_str(&rv, &self.ofmt)
+                    }
                 };
                 let hit = self.regex_hit(&lv, &pat, is_lit).is_some();
                 Val::num(if hit ^ *neg { 1.0 } else { 0.0 })
@@ -10020,18 +12244,31 @@ impl<'a> Vm<'a> {
                     && (rv.is_numeric_val() || rv.is_uninit())
                     && (lv.is_numeric_val() || rv.is_numeric_val());
                 let ord = if both_num {
-                    lv.as_num_opts(self.posix_mode, self.non_decimal_data)
-                        .partial_cmp(&rv.as_num_opts(self.posix_mode, self.non_decimal_data))
-                        .unwrap_or(core::cmp::Ordering::Equal)
+                    if self.bignum {
+                        let la = self.val_to_mp(&lv);
+                        let rb = self.val_to_mp(&rv);
+                        if la.is_nan() || rb.is_nan() {
+                            return Val::num(if *op == b'!' { 1.0 } else { 0.0 });
+                        }
+                        la.cmp_sort(&rb)
+                    } else {
+                        let la = lv.as_num_opts(self.posix_mode, self.non_decimal_data);
+                        let rb = rv.as_num_opts(self.posix_mode, self.non_decimal_data);
+                        if la.is_nan() || rb.is_nan() {
+                            return Val::num(if *op == b'!' { 1.0 } else { 0.0 });
+                        }
+                        la.partial_cmp(&rb).unwrap_or(core::cmp::Ordering::Equal)
+                    }
                 } else if lv.is_uninit() && rv.is_uninit() {
                     core::cmp::Ordering::Equal
                 } else {
+                    let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
                     let mut lsbuf = [0u8; 32];
                     let mut lhbuf = Vec::new();
                     let mut rsbuf = [0u8; 32];
                     let mut rhbuf = Vec::new();
-                    let lslice = lv.as_key_slice(&self.convfmt, &mut lsbuf, &mut lhbuf);
-                    let rslice = rv.as_key_slice(&self.convfmt, &mut rsbuf, &mut rhbuf);
+                    let lslice = lv.as_key_slice_rm(&self.convfmt, rnd, &mut lsbuf, &mut lhbuf);
+                    let rslice = rv.as_key_slice_rm(&self.convfmt, rnd, &mut rsbuf, &mut rhbuf);
                     Self::cmp_awk_strings(lslice, rslice, !self.posix_mode && self.ignorecase)
                 };
                 let res = match *op {
@@ -10045,8 +12282,10 @@ impl<'a> Vm<'a> {
                 Val::num(if res { 1.0 } else { 0.0 })
             }
             Expr::Concat(l, r) => {
-                let mut out = self.eval(l).as_str(&self.convfmt);
-                out.extend_from_slice(&self.eval(r).as_str(&self.convfmt));
+                let lv = self.eval(l);
+                let mut out = self.val_str(&lv, &self.convfmt);
+                let rv = self.eval(r);
+                out.extend_from_slice(&self.val_str(&rv, &self.convfmt));
                 Val::str_bytes(out)
             }
             Expr::Bin(op, l, r) => {
@@ -10059,6 +12298,32 @@ impl<'a> Vm<'a> {
             }
             Expr::Unary(op, inner) => {
                 let v = self.eval(inner);
+                if self.bignum {
+                    let rnd = self.rnd_mode();
+                    match *op {
+                        b'-' => {
+                            return match self.val_to_mp(&v) {
+                                MpVal::Int(z) => {
+                                    if z.is_zero() {
+                                        Val::big_float(BigFloat::zero(true, self.prec))
+                                    } else {
+                                        Val::big_int(z.negate())
+                                    }
+                                }
+                                MpVal::Float(bf) => {
+                                    Val::big_float(bf.negate().round_to(self.prec, rnd, self.ieee_fmt))
+                                }
+                            };
+                        }
+                        b'+' => {
+                            return match self.val_to_mp(&v) {
+                                MpVal::Int(z) => Val::big_int(z),
+                                MpVal::Float(bf) => Val::big_float(bf.round_to(self.prec, rnd, self.ieee_fmt)),
+                            };
+                        }
+                        _ => return Val::num(if v.is_true() { 0.0 } else { 1.0 }),
+                    }
+                }
                 match *op {
                     b'-' => Val::num(-v.as_num_opts(self.posix_mode, self.non_decimal_data)),
                     b'+' => Val::num(v.as_num_opts(self.posix_mode, self.non_decimal_data)),
@@ -10067,7 +12332,8 @@ impl<'a> Vm<'a> {
             }
             Expr::Call(sym, args, _, _) => self.call_fn(*sym, args),
             Expr::IndirectCall(target_e, args, _, _) => {
-                let fn_name = self.eval(target_e).as_str(&self.convfmt);
+                let tv = self.eval(target_e);
+                let fn_name = self.val_str(&tv, &self.convfmt);
                 if self.fatal_err.is_some() || self.exiting.is_some() {
                     return Val::uninit();
                 }
@@ -10205,16 +12471,117 @@ impl<'a> Vm<'a> {
         if op == b'+' && self.lint_mode && !l.is_uninit() && !r.is_uninit() && !l.has_num && !r.has_num {
             self.lint_warn(b"operator `+' used on two string values");
         }
-        if let (Some(lb), Some(rb)) = (l.as_big(self.bignum), r.as_big(self.bignum)) {
+        if self.bignum {
+            let rnd = self.rnd_mode();
+            let ieee = self.ieee_fmt;
+            let prec = self.prec;
+            let la = self.val_to_mp(&l);
+            let rb = self.val_to_mp(&r);
             match op {
-                b'+' => return Some(Val::big_int(lb.add(&rb))),
-                b'-' => return Some(Val::big_int(lb.sub(&rb))),
-                b'*' => return Some(Val::big_int(lb.mul(&rb))),
-                b'^' if !rb.neg => {
-                    let exp = rb.to_f64();
-                    if exp <= 100000.0 {
-                        return Some(Val::big_int(lb.pow_u32(exp as u32)));
+                b'+' => {
+                    return Some(match (la, rb) {
+                        (MpVal::Int(a), MpVal::Int(b)) => Val::big_int(a.add(&b)),
+                        (a, b) => Val::big_float(a.into_float().add(&b.into_float(), prec, rnd, ieee)),
+                    });
+                }
+                b'-' => {
+                    return Some(match (la, rb) {
+                        (MpVal::Int(a), MpVal::Int(b)) => Val::big_int(a.sub(&b)),
+                        (a, b) => Val::big_float(a.into_float().sub(&b.into_float(), prec, rnd, ieee)),
+                    });
+                }
+                b'*' => {
+                    return Some(match (la, rb) {
+                        (MpVal::Int(a), MpVal::Int(b)) => Val::big_int(a.mul(&b)),
+                        (a, b) => Val::big_float(a.into_float().mul(&b.into_float(), prec, rnd, ieee)),
+                    });
+                }
+                b'/' => {
+                    let is_zero_div = match &rb {
+                        MpVal::Int(z) => z.is_zero(),
+                        MpVal::Float(bf) => bf.is_zero(),
+                    };
+                    if is_zero_div {
+                        let lp = self.loc_prefix();
+                        self.set_fatal(format!("{lp}fatal: division by zero attempted\n").into_bytes());
+                        return None;
                     }
+                    return Some(match (la, rb) {
+                        (MpVal::Int(a), MpVal::Int(b)) => {
+                            let (q, rem) = a.tdiv_qr(&b);
+                            if rem.is_zero() {
+                                Val::big_int(q)
+                            } else {
+                                Val::big_float(
+                                    BigFloat::from_bigint_exact(&a).div(&BigFloat::from_bigint_exact(&b), prec, rnd, ieee),
+                                )
+                            }
+                        }
+                        (a, b) => Val::big_float(a.into_float().div(&b.into_float(), prec, rnd, ieee)),
+                    });
+                }
+                b'%' => {
+                    let is_zero_div = match &rb {
+                        MpVal::Int(z) => z.is_zero(),
+                        MpVal::Float(bf) => bf.is_zero(),
+                    };
+                    if is_zero_div {
+                        let lp = self.loc_prefix();
+                        self.set_fatal(format!("{lp}fatal: division by zero attempted\n").into_bytes());
+                        return None;
+                    }
+                    return Some(match (la, rb) {
+                        (MpVal::Int(a), MpVal::Int(b)) => Val::big_int(a.tdiv_qr(&b).1),
+                        (a, b) => Val::big_float(a.into_float().fmod(&b.into_float(), prec, rnd, ieee)),
+                    });
+                }
+                b'^' => {
+                    if let (MpVal::Int(a), MpVal::Int(b)) = (&la, &rb) {
+                        if !b.neg && b.mag.bit_len() <= 20 {
+                            let exp = b.to_u64_sat();
+                            if exp <= 500_000 {
+                                return Some(Val::big_int(a.pow_u64(exp)));
+                            }
+                        }
+                    }
+                    let bf_l = la.into_float();
+                    let int_exp_opt = match &rb {
+                        MpVal::Int(b) if b.mag.bit_len() <= 20 => {
+                            let m = b.mag.to_u64_clamped();
+                            if m <= 500_000 { Some((b.neg, m)) } else { None }
+                        }
+                        MpVal::Float(bf_r) if bf_r.is_finite() && bf_r.is_integer() => {
+                            let bz = bf_r.to_bigint_trunc();
+                            if bz.mag.bit_len() <= 20 {
+                                let m = bz.mag.to_u64_clamped();
+                                if m <= 500_000 { Some((bz.neg, m)) } else { None }
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some((eneg, emag)) = int_exp_opt {
+                        if emag == 0 {
+                            return Some(Val::big_float(
+                                BigFloat::from_bigint_exact(&BigInt::from_i128(1)).round_to(prec, rnd, ieee),
+                            ));
+                        }
+                        let p = bf_l.pow_int_u64(emag, prec, rnd, ieee);
+                        return Some(if eneg {
+                            Val::big_float(
+                                BigFloat::from_bigint_exact(&BigInt::from_i128(1)).div(&p, prec, rnd, ieee),
+                            )
+                        } else {
+                            Val::big_float(p)
+                        });
+                    }
+                    return Some(Val::big_float(BigFloat::from_f64(
+                        pow_f64(bf_l.to_f64(), rb.into_float().to_f64()),
+                        prec,
+                        rnd,
+                        ieee,
+                    )));
                 }
                 _ => {}
             }
@@ -10298,6 +12665,19 @@ impl<'a> Vm<'a> {
         a.cmp(b)
     }
 
+    #[inline]
+    fn cmp_f64_sort(a: f64, b: f64) -> core::cmp::Ordering {
+        if a.is_nan() && b.is_nan() {
+            core::cmp::Ordering::Equal
+        } else if a.is_nan() {
+            core::cmp::Ordering::Greater
+        } else if b.is_nan() {
+            core::cmp::Ordering::Less
+        } else {
+            a.partial_cmp(&b).unwrap_or(core::cmp::Ordering::Equal)
+        }
+    }
+
     fn sort_array_entries(&mut self, items: &mut Vec<(Vec<u8>, SlotRef)>, how_s: &[u8], indices_default: bool) {
         if items.len() <= 1 && how_s.is_empty() && !indices_default {
             return;
@@ -10306,6 +12686,36 @@ impl<'a> Vm<'a> {
         let non_dec = self.non_decimal_data;
         let ignorecase = self.ignorecase;
         let convfmt = self.convfmt.clone();
+        let bignum = self.bignum;
+        let prec = self.prec;
+        let rnd = if bignum { self.rnd_mode() } else { RndMode::NearestEven };
+        let ieee = self.ieee_fmt;
+        let val_mp = |v: &Val| -> MpVal {
+            if let Some(b) = &v.big {
+                return MpVal::Int(b.clone());
+            }
+            if let Some(bf) = &v.mpf {
+                return MpVal::Float(bf.clone());
+            }
+            if v.has_str && !v.is_regex {
+                let t = trim_ws(&v.s);
+                if t.is_empty() {
+                    return MpVal::Int(BigInt::zero());
+                }
+                return MpVal::from_num_str(t, non_dec && !posix_mode, posix_mode, prec, rnd, ieee).0;
+            }
+            if v.has_num {
+                if v.n.is_finite()
+                    && v.n == floor_f64(v.n)
+                    && v.n.abs() <= 9e18
+                    && !(v.n == 0.0 && v.n.is_sign_negative())
+                {
+                    return MpVal::Int(BigInt::from_i128(v.n as i128));
+                }
+                return MpVal::Float(BigFloat::from_f64(v.n, prec, rnd, ieee));
+            }
+            MpVal::Int(BigInt::zero())
+        };
 
         if !how_s.is_empty() && !how_s.starts_with(b"@") {
             if let Some(fsym) = self.syms.map.get(how_s).copied().filter(|sym| self.funcs.contains_key(sym)) {
@@ -10388,15 +12798,17 @@ impl<'a> Vm<'a> {
                         let anum = va.has_num;
                         let bnum = vb.has_num;
                         if anum && bnum {
-                            va.as_num_opts(posix_mode, non_dec)
-                                .partial_cmp(&vb.as_num_opts(posix_mode, non_dec))
-                                .unwrap_or(core::cmp::Ordering::Equal)
+                            if bignum {
+                                val_mp(va).cmp_sort(&val_mp(vb))
+                            } else {
+                                Self::cmp_f64_sort(va.as_num_opts(posix_mode, non_dec), vb.as_num_opts(posix_mode, non_dec))
+                            }
                         } else if anum {
                             core::cmp::Ordering::Less
                         } else if bnum {
                             core::cmp::Ordering::Greater
                         } else {
-                            Self::cmp_awk_strings(&va.as_str(&convfmt), &vb.as_str(&convfmt), ignorecase)
+                            Self::cmp_awk_strings(&va.as_str_rm(&convfmt, rnd), &vb.as_str_rm(&convfmt, rnd), ignorecase)
                         }
                     }
                     _ => core::cmp::Ordering::Equal,
@@ -10409,19 +12821,24 @@ impl<'a> Vm<'a> {
             let ord = match mode_stem {
                 b"@ind_str" => Self::cmp_awk_strings(ak, bk, ignorecase),
                 b"@ind_num" => {
-                    let an = parse_leading_num_opts(ak, posix_mode, non_dec);
-                    let bn = parse_leading_num_opts(bk, posix_mode, non_dec);
-                    an.partial_cmp(&bn)
-                        .unwrap_or(core::cmp::Ordering::Equal)
-                        .then_with(|| Self::cmp_awk_strings(ak, bk, ignorecase))
+                    let num_ord = if bignum {
+                        let am = MpVal::from_num_str(trim_ws(ak), non_dec && !posix_mode, posix_mode, prec, rnd, ieee).0;
+                        let bm = MpVal::from_num_str(trim_ws(bk), non_dec && !posix_mode, posix_mode, prec, rnd, ieee).0;
+                        am.cmp_sort(&bm)
+                    } else {
+                        let an = parse_leading_num_opts(ak, posix_mode, non_dec);
+                        let bn = parse_leading_num_opts(bk, posix_mode, non_dec);
+                        Self::cmp_f64_sort(an, bn)
+                    };
+                    num_ord.then_with(|| Self::cmp_awk_strings(ak, bk, ignorecase))
                 }
                 b"@val_str" => {
                     let ga = aslot.borrow();
                     let gb = bslot.borrow();
                     match (&*ga, &*gb) {
                         (SymSlot::Scalar(va), SymSlot::Scalar(vb)) => {
-                            let s1 = va.as_str(&convfmt);
-                            let s2 = vb.as_str(&convfmt);
+                            let s1 = va.as_str_rm(&convfmt, rnd);
+                            let s2 = vb.as_str_rm(&convfmt, rnd);
                             Self::cmp_awk_strings(&s1, &s2, ignorecase)
                                 .then_with(|| Self::cmp_awk_strings(ak, bk, ignorecase))
                         }
@@ -10437,11 +12854,15 @@ impl<'a> Vm<'a> {
                     let gb = bslot.borrow();
                     match (&*ga, &*gb) {
                         (SymSlot::Scalar(va), SymSlot::Scalar(vb)) => {
-                            let an = va.as_num_opts(posix_mode, non_dec);
-                            let bn = vb.as_num_opts(posix_mode, non_dec);
-                            an.partial_cmp(&bn)
-                                .unwrap_or(core::cmp::Ordering::Equal)
-                                .then_with(|| Self::cmp_awk_strings(&va.as_str(&convfmt), &vb.as_str(&convfmt), ignorecase))
+                            let num_ord = if bignum {
+                                val_mp(va).cmp_sort(&val_mp(vb))
+                            } else {
+                                let an = va.as_num_opts(posix_mode, non_dec);
+                                let bn = vb.as_num_opts(posix_mode, non_dec);
+                                Self::cmp_f64_sort(an, bn)
+                            };
+                            num_ord
+                                .then_with(|| Self::cmp_awk_strings(&va.as_str_rm(&convfmt, rnd), &vb.as_str_rm(&convfmt, rnd), ignorecase))
                                 .then_with(|| Self::cmp_awk_strings(ak, bk, ignorecase))
                         }
                         _ => {
@@ -10462,17 +12883,24 @@ impl<'a> Vm<'a> {
             && (rv.is_numeric_val() || rv.is_uninit())
             && (lv.is_numeric_val() || rv.is_numeric_val());
         if both_num {
-            lv.as_num_opts(self.posix_mode, self.non_decimal_data)
-                == rv.as_num_opts(self.posix_mode, self.non_decimal_data)
+            if self.bignum {
+                let la = self.val_to_mp(lv);
+                let rb = self.val_to_mp(rv);
+                !la.is_nan() && !rb.is_nan() && la.cmp_sort(&rb) == core::cmp::Ordering::Equal
+            } else {
+                lv.as_num_opts(self.posix_mode, self.non_decimal_data)
+                    == rv.as_num_opts(self.posix_mode, self.non_decimal_data)
+            }
         } else if lv.is_uninit() && rv.is_uninit() {
             true
         } else {
+            let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
             let mut lsbuf = [0u8; 32];
             let mut lhbuf = Vec::new();
             let mut rsbuf = [0u8; 32];
             let mut rhbuf = Vec::new();
-            let lslice = lv.as_key_slice(&self.convfmt, &mut lsbuf, &mut lhbuf);
-            let rslice = rv.as_key_slice(&self.convfmt, &mut rsbuf, &mut rhbuf);
+            let lslice = lv.as_key_slice_rm(&self.convfmt, rnd, &mut lsbuf, &mut lhbuf);
+            let rslice = rv.as_key_slice_rm(&self.convfmt, rnd, &mut rsbuf, &mut rhbuf);
             if !self.posix_mode && self.ignorecase {
                 lslice.eq_ignore_ascii_case(rslice)
             } else {
@@ -10539,7 +12967,7 @@ impl<'a> Vm<'a> {
                         }
                     };
                     if promote {
-                        *slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(label.clone()));
+                        *slot.borrow_mut() = SymSlot::Array(self.new_array(label.clone()));
                         self.param_untyped_alias[sym] = false;
                     }
                     Some((slot, label))
@@ -10561,7 +12989,7 @@ impl<'a> Vm<'a> {
                         }
                     };
                     if promote {
-                        *slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(label.clone()));
+                        *slot.borrow_mut() = SymSlot::Array(self.new_array(label.clone()));
                     }
                     Some((slot, label))
                 }
@@ -10594,6 +13022,9 @@ impl<'a> Vm<'a> {
     fn classify_array_type(arr: &AwkArray) -> &'static [u8] {
         if arr.table_size == 0 {
             return b"null";
+        }
+        if arr.cint_disabled {
+            return b"str";
         }
         let mut all_cint = true;
         let mut all_int = true;
@@ -10728,7 +13159,7 @@ impl<'a> Vm<'a> {
             SymSlot::Array(a) => a.vname.clone(),
             _ => src_vname,
         };
-        let mut res_arr = AwkArray::with_name(dest_vname.clone());
+        let mut res_arr = self.new_array(dest_vname.clone());
         res_arr.is_cint = !self.bignum;
         for (idx, (k, sref)) in items.into_iter().enumerate() {
             let mut kbuf = [0u8; 32];
@@ -10909,7 +13340,9 @@ impl<'a> Vm<'a> {
             raw_name
         };
 
-        if is_indirect && (is_std_awk_builtin(bname) || is_gawkx_builtin(bname) || matches!(bname, b"ord" | b"chr")) {
+        if is_indirect
+            && (is_std_awk_builtin(bname) || is_gawkx_builtin(bname) || matches!(bname, b"ord" | b"chr" | b"intdiv"))
+        {
             let nargs = arg_exprs.len();
             let raw_s = String::from_utf8_lossy(raw_name);
             let bs = String::from_utf8_lossy(bname);
@@ -11001,6 +13434,10 @@ impl<'a> Vm<'a> {
                             format!("{bs}: called with {nargs} arguments, expecting no more than 1").as_bytes(),
                         );
                     }
+                }
+                b"intdiv" if self.intdiv_enabled && nargs != 3 => {
+                    self.set_fatal(format!("{lp}fatal: {bs}: called with {nargs} arguments\n").into_bytes());
+                    return Val::uninit();
                 }
                 _ => {}
             }
@@ -11313,13 +13750,14 @@ impl<'a> Vm<'a> {
             b"asort" => return self.call_asort(arg_exprs, false, is_indirect),
             b"asorti" => return self.call_asort(arg_exprs, true, is_indirect),
             b"match" => {
-                let s = arg_exprs.first().map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
+                let sv = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
+                let s = self.val_str(&sv, &self.ofmt);
                 let (pat, is_lit) = match arg_exprs.get(1) {
                     Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true),
                     Some(e) => {
                         let ev = self.eval(e);
                         let is_re = ev.is_regex;
-                        (ev.as_str(&self.ofmt), is_re)
+                        (self.val_str(&ev, &self.ofmt), is_re)
                     }
                     None => (Vec::new(), false),
                 };
@@ -11345,7 +13783,10 @@ impl<'a> Vm<'a> {
                     c.insert(0, Some((st, en)));
                     c
                 });
-                let bm = self.bytes_mode;
+                let use_utf8 = !self.bytes_mode && self.utf8_locale;
+                if use_utf8 {
+                    self.check_utf8_warn(&s);
+                }
                 let subsep = self.subsep.clone();
                 if let Some(arr_slot) = arr_slot_opt {
                     if let SymSlot::Array(ref mut map) = *arr_slot.borrow_mut() {
@@ -11354,15 +13795,15 @@ impl<'a> Vm<'a> {
                             for (idx, span_opt) in cg.iter().enumerate() {
                                 if let Some((st, en)) = span_opt {
                                     let idx_str = format!("{idx}").into_bytes();
-                                    let sub_start = if bm {
+                                    let sub_start = if use_utf8 {
+                                        utf8_count_chars(&s[..*st]) + 1
+                                    } else {
                                         *st + 1
-                                    } else {
-                                        core::str::from_utf8(&s[..*st]).map(|u| u.chars().count() + 1).unwrap_or(*st + 1)
                                     };
-                                    let sub_len = if bm {
-                                        *en - *st
+                                    let sub_len = if use_utf8 {
+                                        utf8_count_chars(&s[*st..*en])
                                     } else {
-                                        core::str::from_utf8(&s[*st..*en]).map(|u| u.chars().count()).unwrap_or(*en - *st)
+                                        *en - *st
                                     };
                                     map.insert_slice(&idx_str, Val::field_str_opts(s[*st..*en].to_vec(), pm, nd));
                                     let mut sk = idx_str.clone();
@@ -11380,15 +13821,15 @@ impl<'a> Vm<'a> {
                 }
                 if let Some(cg) = caps {
                     if let Some(Some((st, en))) = cg.first() {
-                        let rstart = if bm {
+                        let rstart = if use_utf8 {
+                            utf8_count_chars(&s[..*st]) + 1
+                        } else {
                             *st + 1
-                        } else {
-                            core::str::from_utf8(&s[..*st]).map(|u| u.chars().count() + 1).unwrap_or(*st + 1)
                         };
-                        let rlen = if bm {
-                            *en - *st
+                        let rlen = if use_utf8 {
+                            utf8_count_chars(&s[*st..*en])
                         } else {
-                            core::str::from_utf8(&s[*st..*en]).map(|u| u.chars().count()).unwrap_or(*en - *st)
+                            *en - *st
                         };
                         self.rstart = rstart;
                         self.rlength = rlen as isize;
@@ -11526,11 +13967,12 @@ impl<'a> Vm<'a> {
                         if self.lint_mode && !sv.is_uninit() && !sv.uninit_field && !sv.has_str {
                             self.lint_warn(b"length: received non-string argument");
                         }
-                        let s = sv.as_str(&self.convfmt);
-                        let len = if self.bytes_mode {
-                            s.len()
+                        let s = self.val_str(&sv, &self.convfmt);
+                        let len = if !self.bytes_mode && self.utf8_locale {
+                            self.check_utf8_warn(&s);
+                            utf8_count_chars(&s)
                         } else {
-                            core::str::from_utf8(&s).map(|u| u.chars().count()).unwrap_or(s.len())
+                            s.len()
                         };
                         return Val::num(len as f64);
                     }
@@ -11542,7 +13984,7 @@ impl<'a> Vm<'a> {
                         if self.lint_mode && !v.is_uninit() && !v.uninit_field && !v.has_str {
                             self.lint_warn(b"length: received non-string argument");
                         }
-                        v.as_str(&self.convfmt)
+                        self.val_str(&v, &self.convfmt)
                     }
                     None => {
                         if self.lint_mode && self.rec_val.is_uninit() {
@@ -11551,13 +13993,11 @@ impl<'a> Vm<'a> {
                         self.raw_rec.clone()
                     }
                 };
-                let len = if self.bytes_mode {
-                    s.len()
+                let len = if !self.bytes_mode && self.utf8_locale {
+                    self.check_utf8_warn(&s);
+                    utf8_count_chars(&s)
                 } else {
-                    match core::str::from_utf8(&s) {
-                        Ok(u) => u.chars().count(),
-                        Err(_) => s.len(),
-                    }
+                    s.len()
                 };
                 return Val::num(len as f64);
             }
@@ -11570,11 +14010,44 @@ impl<'a> Vm<'a> {
                 if self.lint_mode && !av.is_uninit() && !av.has_num {
                     self.lint_warn(b"int: received non-numeric argument");
                 }
+                if self.bignum {
+                    return match self.val_to_mp(&av) {
+                        MpVal::Int(z) => Val::big_int(z),
+                        MpVal::Float(bf) => {
+                            if bf.is_finite() {
+                                Val::big_int(bf.to_bigint_trunc())
+                            } else {
+                                Val::big_float(bf)
+                            }
+                        }
+                    };
+                }
                 let v = av.as_num_opts(pm, nd);
                 let res = if v >= 0.0 { floor_f64(v) } else { -floor_f64(-v) };
                 return Val::num(res);
             }
-            b"sqrt" => return Val::num(sqrt_f64(arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(0.0))),
+            b"sqrt" => {
+                let av = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
+                if self.lint_mode && !av.is_uninit() && !av.has_num {
+                    self.lint_warn(b"sqrt: received non-numeric argument");
+                }
+                if self.bignum {
+                    let bf = self.val_mp_as_float(&av);
+                    if bf.sgn() < 0 {
+                        self.flush_stdout_buf();
+                        let lp = self.loc_prefix();
+                        let s = self.val_str(&av, &self.convfmt);
+                        let ss = String::from_utf8_lossy(&s);
+                        emit_stderr(
+                            self.sys,
+                            format!("{lp}warning: sqrt: received negative argument {ss}\n").as_bytes(),
+                        );
+                    }
+                    let res = bf.sqrt(self.prec.max(bf.prec), self.rnd_mode(), self.ieee_fmt);
+                    return Val::big_float(res);
+                }
+                return Val::num(sqrt_f64(av.as_num_opts(pm, nd)));
+            }
             b"exp" => {
                 let av = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
                 if self.lint_mode && !av.is_uninit() && !av.has_num {
@@ -11586,8 +14059,15 @@ impl<'a> Vm<'a> {
             b"sin" => return Val::num(sin_f64(arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(0.0))),
             b"cos" => return Val::num(cos_f64(arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(0.0))),
             b"atan2" => {
-                let y = arg_exprs.first().map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(0.0);
-                let x = arg_exprs.get(1).map(|e| self.eval(e).as_num_opts(pm, nd)).unwrap_or(0.0);
+                let yv = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
+                let xv = arg_exprs.get(1).map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
+                if self.bignum {
+                    let yf = self.val_mp_as_float(&yv).to_f64();
+                    let xf = self.val_mp_as_float(&xv).to_f64();
+                    return Val::big_float(BigFloat::from_f64(atan2_f64(yf, xf), self.prec, self.rnd_mode(), self.ieee_fmt));
+                }
+                let y = yv.as_num_opts(pm, nd);
+                let x = xv.as_num_opts(pm, nd);
                 return Val::num(atan2_f64(y, x));
             }
             b"rand" => return Val::num(self.rng.rand()),
@@ -11607,11 +14087,11 @@ impl<'a> Vm<'a> {
                         return Val::uninit();
                     }
                 }
-                let (out, diag) = format_printf(
+                let opts = self.printf_opts();
+                let (out, diag) = format_printf_opts(
                     &args,
                     &self.convfmt,
-                    self.posix_mode,
-                    self.lint_mode,
+                    opts,
                     &mut self.printf_warned_a,
                     &mut self.printf_warned_mods,
                 );
@@ -11627,6 +14107,104 @@ impl<'a> Vm<'a> {
                 }
                 return Val::str_bytes(out);
             }
+            b"intdiv" if self.intdiv_enabled => {
+                let Some(e0) = arg_exprs.first() else {
+                    return Val::num(-1.0);
+                };
+                let nv = self.eval(e0);
+                if self.is_aborted() {
+                    return Val::uninit();
+                }
+                let Some(e1) = arg_exprs.get(1) else {
+                    return Val::num(-1.0);
+                };
+                let dv = self.eval(e1);
+                if self.is_aborted() {
+                    return Val::uninit();
+                }
+                let Some(e2) = arg_exprs.get(2) else {
+                    return Val::num(-1.0);
+                };
+                let Some((arr_slot, _)) = self.resolve_builtin_array_arg(e2, "intdiv", "third", is_indirect) else {
+                    return Val::num(-1.0);
+                };
+                if let SymSlot::Array(ref mut map) = *arr_slot.borrow_mut() {
+                    map.clear();
+                }
+                let emit_intdiv_warn = |vm: &mut Self, msg: &[u8]| {
+                    vm.flush_stdout_buf();
+                    let lp = vm.loc_prefix();
+                    let mut out = lp.into_bytes();
+                    out.extend_from_slice(b"warning: ");
+                    out.extend_from_slice(msg);
+                    out.push(b'\n');
+                    emit_stderr(vm.sys, &out);
+                };
+                if self.bignum {
+                    let numer = match self.val_to_mp(&nv) {
+                        MpVal::Int(z) => z,
+                        MpVal::Float(bf) => {
+                            if bf.is_finite() {
+                                bf.to_bigint_trunc()
+                            } else {
+                                emit_intdiv_warn(self, b"intdiv: numerator is not finite");
+                                return Val::num(-1.0);
+                            }
+                        }
+                    };
+                    let denom = match self.val_to_mp(&dv) {
+                        MpVal::Int(z) => z,
+                        MpVal::Float(bf) => {
+                            if bf.is_finite() {
+                                bf.to_bigint_trunc()
+                            } else {
+                                emit_intdiv_warn(self, b"intdiv: denominator is not finite");
+                                return Val::num(-1.0);
+                            }
+                        }
+                    };
+                    if denom.is_zero() {
+                        emit_intdiv_warn(self, b"intdiv: division by zero attempted");
+                        return Val::num(-1.0);
+                    }
+                    let (q, r) = numer.tdiv_qr(&denom);
+                    if let SymSlot::Array(ref mut map) = *arr_slot.borrow_mut() {
+                        map.insert_slice(b"quotient", Val::big_int(q));
+                        map.insert_slice(b"remainder", Val::big_int(r));
+                    }
+                    return Val::num(0.0);
+                }
+                let trunc_d = |v: f64| -> f64 {
+                    if !v.is_finite() {
+                        v
+                    } else if v >= 0.0 {
+                        floor_f64(v)
+                    } else {
+                        -floor_f64(-v)
+                    }
+                };
+                let n = trunc_d(nv.as_num_opts(pm, nd));
+                if !n.is_finite() {
+                    emit_intdiv_warn(self, b"intdiv: numerator is not finite");
+                    return Val::num(-1.0);
+                }
+                let d = trunc_d(dv.as_num_opts(pm, nd));
+                if !d.is_finite() {
+                    emit_intdiv_warn(self, b"intdiv: denominator is not finite");
+                    return Val::num(-1.0);
+                }
+                if d == 0.0 {
+                    emit_intdiv_warn(self, b"intdiv: division by zero attempted");
+                    return Val::num(-1.0);
+                }
+                let q = trunc_d(n / d);
+                let r = trunc_d(n % d);
+                if let SymSlot::Array(ref mut map) = *arr_slot.borrow_mut() {
+                    map.insert_slice(b"quotient", Val::num(q));
+                    map.insert_slice(b"remainder", Val::num(r));
+                }
+                return Val::num(0.0);
+            }
             _ => {}
         }
 
@@ -11639,26 +14217,24 @@ impl<'a> Vm<'a> {
         }
         match bname {
             b"tolower" => {
-                let mut s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let mut s = args.first().map(|v| self.val_str(v, &self.convfmt)).unwrap_or_default();
                 s.make_ascii_lowercase();
                 Val::str_bytes(s)
             }
             b"toupper" => {
-                let mut s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let mut s = args.first().map(|v| self.val_str(v, &self.convfmt)).unwrap_or_default();
                 s.make_ascii_uppercase();
                 Val::str_bytes(s)
             }
             b"substr" => {
-                let s = args.first().map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let s = args.first().map(|v| self.val_str(v, &self.convfmt)).unwrap_or_default();
                 let pos = (args.get(1).map(|v| v.as_num_opts(pm, nd)).unwrap_or(1.0).max(0.0)) as usize;
                 let rlen = args.get(2).map(|v| v.as_num_opts(pm, nd).max(0.0) as usize).unwrap_or(s.len());
-                if !self.bytes_mode {
-                    if let Ok(u) = core::str::from_utf8(&s) {
-                        let total_chars = u.chars().count();
-                        let (coff, ctake) = awk_substr_span(pos, rlen, total_chars);
-                        let out: String = u.chars().skip(coff).take(ctake).collect();
-                        return Val::str_bytes(out.into_bytes());
-                    }
+                if !self.bytes_mode && self.utf8_locale {
+                    let offs = self.decode_utf8_spans(&s);
+                    let total_chars = offs.len() - 1;
+                    let (coff, ctake) = awk_substr_span(pos, rlen, total_chars);
+                    return Val::str_bytes(s[offs[coff]..offs[coff + ctake]].to_vec());
                 }
                 let (off, take) = awk_substr_span(pos, rlen, s.len());
                 Val::str_bytes(s[off..off + take].to_vec())
@@ -11678,17 +14254,19 @@ impl<'a> Vm<'a> {
                         }
                     }
                 }
-                let hay = a0.map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
-                let ned = a1.map(|v| v.as_str(&self.convfmt)).unwrap_or_default();
+                let hay = a0.map(|v| self.val_str(v, &self.convfmt)).unwrap_or_default();
+                let ned = a1.map(|v| self.val_str(v, &self.convfmt)).unwrap_or_default();
+                if self.utf8_locale {
+                    self.check_utf8_warn(&hay);
+                    self.check_utf8_warn(&ned);
+                }
                 if ned.is_empty() {
                     return Val::num(1.0);
                 }
                 let byte_idx = hay.windows(ned.len()).position(|w| w == ned.as_slice());
                 let res = match byte_idx {
                     None => 0,
-                    Some(p) if !self.bytes_mode => core::str::from_utf8(&hay[..p])
-                        .map(|u| u.chars().count() + 1)
-                        .unwrap_or(p + 1),
+                    Some(p) if !self.bytes_mode && self.utf8_locale => utf8_count_chars(&hay[..p]) + 1,
                     Some(p) => p + 1,
                 };
                 Val::num(res as f64)
@@ -11698,9 +14276,21 @@ impl<'a> Vm<'a> {
                     return Val::num(0.0);
                 };
                 if arg0.has_num && !arg0.has_str {
-                    return Val::num(arg0.n);
+                    return if self.bignum { arg0.clone() } else { Val::num(arg0.n) };
                 }
-                let s = arg0.as_str(&self.convfmt);
+                let s = self.val_str(arg0, &self.convfmt);
+                if self.bignum {
+                    return MpVal::from_num_str(
+                        trim_ws(&s),
+                        true,
+                        self.posix_mode,
+                        self.prec,
+                        self.rnd_mode(),
+                        self.ieee_fmt,
+                    )
+                    .0
+                    .into_val();
+                }
                 Val::num(awk_strtonum(&s, self.posix_mode))
             }
             b"and" => {
@@ -12348,7 +14938,7 @@ impl<'a> Vm<'a> {
                         if let Some(jmp) = self.pending_jump.take() {
                             return jmp;
                         }
-                        line.extend_from_slice(&val.as_str(&self.ofmt));
+                        line.extend_from_slice(&self.val_str(&val, &self.ofmt));
                     }
                 }
                 line.extend_from_slice(&self.ors);
@@ -12376,11 +14966,11 @@ impl<'a> Vm<'a> {
                         return jmp;
                     }
                 }
-                let (bytes, diag) = format_printf(
+                let opts = self.printf_opts();
+                let (bytes, diag) = format_printf_opts(
                     &vals,
                     &self.convfmt,
-                    self.posix_mode,
-                    self.lint_mode,
+                    opts,
                     &mut self.printf_warned_a,
                     &mut self.printf_warned_mods,
                 );
@@ -12701,7 +15291,7 @@ impl<'a> Vm<'a> {
                         }
                     };
                     if state {
-                        *slot.borrow_mut() = SymSlot::Array(AwkArray::with_name(label));
+                        *slot.borrow_mut() = SymSlot::Array(self.new_array(label));
                         self.param_untyped_alias[sym] = false;
                     }
                 } else {
@@ -13173,6 +15763,7 @@ fn decode_pma_val(buf: &[u8], pos: &mut usize) -> Option<Val> {
         uninit_field: false,
         func_rank: 0,
         big: None,
+        mpf: None,
     })
 }
 
@@ -13212,7 +15803,7 @@ fn pma_load_data(data: &[u8], vm: &mut Vm<'_>) {
                 }
                 let n_elems = u32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
                 pos += 4;
-                let mut arr = AwkArray::with_name(name.to_vec());
+                let mut arr = AwkArray::with_name_opts(name.to_vec(), vm.bignum);
                 for _ in 0..n_elems {
                     let Some(k) = decode_pma_bytes(data, &mut pos) else {
                         return;
@@ -14014,7 +16605,32 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         return finish_stdout(sys, prog, 0, 1);
     }
 
+    let get_locale_cat = |sys: &dyn Sys, cat: &[u8]| -> Vec<u8> {
+        sys.env_var(b"LC_ALL")
+            .filter(|v| !v.is_empty())
+            .or_else(|| sys.env_var(cat).filter(|v| !v.is_empty()))
+            .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()))
+            .unwrap_or_else(|| b"C".to_vec())
+    };
+    let contains_ascii_icase = |hay: &[u8], ned: &[u8]| -> bool {
+        if ned.is_empty() {
+            return true;
+        }
+        hay.windows(ned.len()).any(|w| w.eq_ignore_ascii_case(ned))
+    };
+    let ctype_loc = get_locale_cat(sys, b"LC_CTYPE");
+    let utf8_locale = !bytes_mode && (contains_ascii_icase(&ctype_loc, b"utf-8") || contains_ascii_icase(&ctype_loc, b"utf8"));
+    let num_loc = get_locale_cat(sys, b"LC_NUMERIC");
+    let thousands_sep = if !posix_mode
+        && (num_loc.starts_with(b"en_") || num_loc.starts_with(b"ja_") || num_loc.starts_with(b"zh_"))
+    {
+        Some(b',')
+    } else {
+        None
+    };
+
     let may_load_ordchr = program.loads.iter().any(|(ext, _, _)| ext == b"ordchr");
+    let may_load_intdiv = program.loads.iter().any(|(ext, _, _)| ext == b"intdiv");
     let (val_diags, val_has_err, val_fatal, seen_escape_warn) = validate_program(
         &program,
         &syms,
@@ -14025,6 +16641,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         posix_mode,
         traditional_mode,
         may_load_ordchr,
+        may_load_intdiv,
         &mut ext_warned,
     );
     if !val_diags.is_empty() {
@@ -14039,6 +16656,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     let mut ordchr_enabled = false;
+    let mut intdiv_enabled = false;
     let awklib = sys.env_var(b"AWKLIBPATH").unwrap_or_default();
     for (ext, _sid, _ln) in &program.loads {
         if sandbox_mode {
@@ -14070,6 +16688,8 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
         if ext == b"ordchr" {
             ordchr_enabled = true;
+        } else if ext == b"intdiv" {
+            intdiv_enabled = true;
         }
     }
 
@@ -14082,14 +16702,14 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let num_syms = syms.names.len();
     let slots: Vec<SlotRef> = (0..num_syms)
         .map(|idx| match idx {
-            SYM_ARGV => new_slot_ref(SymSlot::Array(AwkArray::with_name(b"ARGV".to_vec()))),
-            SYM_ENVIRON => new_slot_ref(SymSlot::Array(AwkArray::with_name(b"ENVIRON".to_vec()))),
-            SYM_PROCINFO => new_slot_ref(SymSlot::Array(AwkArray::with_name(b"PROCINFO".to_vec()))),
+            SYM_ARGV => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ARGV".to_vec(), bignum))),
+            SYM_ENVIRON => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"ENVIRON".to_vec(), true))),
+            SYM_PROCINFO => new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"PROCINFO".to_vec(), true))),
             SYM_SYMTAB if !traditional_mode => {
-                new_slot_ref(SymSlot::Array(AwkArray::with_name(b"SYMTAB".to_vec())))
+                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"SYMTAB".to_vec(), true)))
             }
             SYM_FUNCTAB if !traditional_mode => {
-                new_slot_ref(SymSlot::Array(AwkArray::with_name(b"FUNCTAB".to_vec())))
+                new_slot_ref(SymSlot::Array(AwkArray::with_name_opts(b"FUNCTAB".to_vec(), true)))
             }
             _ => new_slot_ref(SymSlot::Untyped(UntypedKind::Var)),
         })
@@ -14162,6 +16782,8 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         errno_str: Vec::new(),
         errno_num: 0,
         prec: 53,
+        prec_var: Val::num(53.0),
+        ieee_fmt: None,
         roundmode: b"N".to_vec(),
         textdomain: b"messages".to_vec(),
         rstart: 0,
@@ -14190,11 +16812,17 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         rng: GawkRng::new(),
         csv_mode,
         bytes_mode,
+        utf8_locale,
+        thousands_sep,
+        mb_invalid_warned: false,
         bignum,
         ordchr_enabled,
+        intdiv_enabled,
         csv_fs_warned: false,
         nr: 0,
+        nr_big: BigInt::zero(),
         fnr: 0,
+        fnr_big: BigInt::zero(),
         filename: Vec::new(),
         cur_stream: Vec::new(),
         cur_pos: 0,
@@ -15095,5 +17723,51 @@ mod tests {
         );
         assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&err));
         assert!(String::from_utf8_lossy(&out).contains("array 1\n"));
+    }
+
+    #[test]
+    fn mpfr_intdiv_locale_and_cond_lint() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"AWKLIBPATH".to_vec(), b"/ext".to_vec()));
+        sys.files.insert(b"/ext/intdiv.so".to_vec(), Vec::new());
+        let rc = run_gawk(
+            &mut sys,
+            &[
+                b"gawk",
+                b"-M",
+                b"-v",
+                b"PREC=128",
+                b"-l",
+                b"intdiv",
+                b"BEGIN { a = 123456789012345678901234567890; b = 100000000000000000001; intdiv(a, b, r); print r[\"quotient\"], r[\"remainder\"], sqrt(a^2) == a; ROUNDMODE=\"Z\"; printf \"%.2f|\", 1.259; PREC=\"double\"; print 1e-10000 + 0 }",
+            ],
+        );
+        assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&sys.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&sys.stdout),
+            "1234567890 12345678900000000000 1\n1.25|0\n"
+        );
+
+        let mut sys_c = MockSys::default();
+        sys_c.env.push((b"LC_ALL".to_vec(), b"C".to_vec()));
+        let rc_c = run_gawk(
+            &mut sys_c,
+            &[b"gawk", b"BEGIN { print length(\"\xc3\xa9\"), length(substr(\"\xc3\xa9x\", 1, 2)) }"],
+        );
+        assert_eq!(rc_c, 0);
+        assert_eq!(sys_c.stdout, b"2 2\n");
+
+        let mut sys_u = MockSys::default();
+        sys_u.env.push((b"LC_ALL".to_vec(), b"en_US.UTF-8".to_vec()));
+        let rc_u = run_gawk(
+            &mut sys_u,
+            &[b"gawk", b"BEGIN { printf \"%d %d %s %'d\\n\", length(\"\xc3\xa9\"), length(substr(\"\xc3\xa9x\", 1, 1)), sprintf(\"%.2s\", \"\xc3\xa9xyz\"), 1234567 }"],
+        );
+        assert_eq!(rc_u, 0, "stderr: {}", String::from_utf8_lossy(&sys_u.stderr));
+        assert_eq!(sys_u.stdout, "1 1 \u{e9}x 1,234,567\n".as_bytes());
+
+        let (rc_l, _, err_l) = run_awk(b"{ 1 ? $1 : $2 }", b"a b\n", &[b"--lint"]);
+        assert_eq!(rc_l, 0);
+        assert!(!String::from_utf8_lossy(&err_l).contains("statement has no effect"));
     }
 }
