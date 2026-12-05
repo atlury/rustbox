@@ -17,21 +17,24 @@ use crate::wave30_catalog::{
 };
 use ext2fs::{
     BG_BLOCK_UNINIT, BG_INODE_UNINIT, BG_INODE_ZEROED, COMPAT_DIR_INDEX, COMPAT_EXT_ATTR,
-    COMPAT_HAS_JOURNAL, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2, EXT2_DYNAMIC_REV,
-    EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_ET_MAGIC_E2IMAGE,
-    EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV, EXT2_JOURNAL_INO,
-    EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_USR_QUOTA_INO, EXT2_GRP_QUOTA_INO,
-    EXT2_VALID_FS, EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, EXT4_MMP_MAGIC,
-    EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, Ext2Fs, FormatOpts, FsType, FsckOpts, GroupDesc,
-    INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS, INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG,
+    COMPAT_HAS_JOURNAL, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2, E2UNDO_FEATURE_COMPAT_FS_OFFSET,
+    E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE, E2UNDO_MAX_EXTENT_BLOCKS, E2UNDO_MIN_BLOCK_SIZE,
+    E2UNDO_STATE_FINISHED, EXT2_DYNAMIC_REV, EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC,
+    EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_ET_MAGIC_E2IMAGE, EXT2_FLAGS_SIGNED_HASH,
+    EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV, EXT2_GRP_QUOTA_INO, EXT2_JOURNAL_INO,
+    EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_USR_QUOTA_INO, EXT2_VALID_FS,
+    EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, EXT4_MMP_MAGIC, EXT4_MMP_SEQ_CLEAN,
+    EXT4_MMP_SEQ_FSCK, Ext2Fs, FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT,
+    INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS, INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG,
     INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV, INCOMPAT_META_BG, INCOMPAT_MMP, Inode,
-    JBD2_MAGIC_NUMBER, JBD2_SUPERBLOCK_V2, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
+    JBD2_MAGIC_NUMBER, JBD2_SUPERBLOCK_V2, KEYBLOCK_MAGIC, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
     RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM, RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM,
     RO_COMPAT_PROJECT, RO_COMPAT_QUOTA, RO_COMPAT_SPARSE_SUPER, S_IFBLK, S_IFCHR, S_IFDIR,
-    S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, apply_feature_list, crc32c_le,
-    create_internal_journal, device_size_bytes, estimate_min_blocks, format_uuid, freefrag_report,
-    fsck_fs, has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact, r16, r32,
-    r64, resize_fs, set_bit, set_bits_to_end, check_and_fix_padding_bits, test_bit, w16, w32,
+    S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, UndoRecorder,
+    apply_feature_list, check_and_fix_padding_bits, crc32c_le, create_internal_journal,
+    device_size_bytes, estimate_min_blocks, format_uuid, freefrag_report, fsck_fs_with_undo,
+    has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact,
+    pwrite_exact_undo, r16, r32, r64, resize_fs_ext, set_bit, set_bits_to_end, test_bit, w16, w32,
     w32be, w64,
 };
 use rustbox_core::diag::short_program_name;
@@ -1624,12 +1627,11 @@ fn dump_superblock_info_full(sb: &SuperBlock) -> Vec<u8> {
     let uuid = format_uuid(&sb.uuid());
     let feats = format_features_full(sb);
     let mopts = format_mount_opts(sb.default_mount_opts());
-    let state_s = if (sb.state() & EXT2_ERROR_FS) != 0 {
-        "clean with errors"
-    } else if (sb.state() & EXT2_VALID_FS) != 0 {
-        "clean"
-    } else {
-        "not clean"
+    let state_s = match ((sb.state() & EXT2_VALID_FS) != 0, (sb.state() & EXT2_ERROR_FS) != 0) {
+        (true, true) => "clean with errors",
+        (true, false) => "clean",
+        (false, true) => "not clean with errors",
+        (false, false) => "not clean",
     };
     let err_s = match sb.errors() {
         EXT2_ERRORS_RO => "Remount read-only",
@@ -4059,6 +4061,74 @@ struct Mke2fsExt {
     usage_types: Option<Vec<u8>>,
     blocks_1k_explicit: Option<u64>,
     dev_name: Vec<u8>,
+    undo_file: Option<Vec<u8>>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn setup_tool_undo(
+    sys: &mut dyn Sys,
+    prog_prefix: &str,
+    dev_path: &[u8],
+    explicit_undo_file: Option<&[u8]>,
+    config_undo_dir: Option<&str>,
+    auto_undo_enabled: bool,
+    dev_fd: i32,
+    dev_offset: u64,
+    fs_bsize: usize,
+    default_tdb_size: usize,
+) -> Result<Option<UndoRecorder>, i32> {
+    let chosen_path: Vec<u8> = if let Some(p) = explicit_undo_file.filter(|p| !p.is_empty()) {
+        p.to_vec()
+    } else if auto_undo_enabled {
+        let dir_bytes = sys
+            .env_var(b"E2FSPROGS_UNDO_DIR")
+            .unwrap_or_else(|| config_undo_dir.unwrap_or("/var/lib/e2fsprogs").as_bytes().to_vec());
+        if dir_bytes.is_empty() || dir_bytes.as_slice() == b"none" {
+            return Ok(None);
+        }
+        let Ok(st) = sys.stat(&dir_bytes, true) else {
+            return Ok(None);
+        };
+        if (st.mode & 0o170000) != 0o040000 {
+            return Ok(None);
+        }
+        let base = short_program_name(dev_path);
+        let mut p = dir_bytes;
+        if !p.ends_with(b"/") {
+            p.push(b'/');
+        }
+        p.extend_from_slice(prog_prefix.as_bytes());
+        p.push(b'-');
+        p.extend_from_slice(base);
+        p.extend_from_slice(b".e2undo");
+        let _ = sys.unlink(&p);
+        p
+    } else {
+        return Ok(None);
+    };
+
+    let ufd = open_rw_or_create(sys, &chosen_path)?;
+    let rec = match UndoRecorder::open(sys, ufd, dev_fd, dev_offset, fs_bsize, default_tdb_size) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = sys.close_fd(ufd);
+            err_bytes(
+                sys,
+                format!("{prog_prefix}: while trying to setup undo file\n").as_bytes(),
+            );
+            return Err(e);
+        }
+    };
+    out_bytes(
+        sys,
+        format!(
+            "Overwriting existing filesystem; this can be undone using the command:\n    e2undo {} {}\n\n",
+            String_lossy(&chosen_path),
+            String_lossy(dev_path)
+        )
+        .as_bytes(),
+    );
+    Ok(Some(rec))
 }
 
 fn apply_profile_features(
@@ -4696,6 +4766,38 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let lazy_itable = ext
         .lazy_itable_init
         .unwrap_or_else(|| profile.get_bool(&fs_types, "lazy_itable_init", true));
+    let mut undo: Option<UndoRecorder> = if !opts.dry_run {
+        let force_undo = profile.get_bool(&fs_types, "force_undo", false);
+        let mut preexisting_fs = false;
+        if force_undo || (csum_flag && lazy_itable) {
+            let mut probe = [0u8; 1024];
+            if pread_exact(sys, fd, &mut probe, ext.dev_offset + 1024).is_ok()
+                && r16(&probe, 0x38) == EXT2_SUPER_MAGIC
+            {
+                preexisting_fs = true;
+            }
+        }
+        let auto_undo = preexisting_fs && (force_undo || (csum_flag && lazy_itable));
+        let default_tdb_size = if bsize <= 4096 { 32768 } else { bsize * 8 };
+        let undo_dir_cfg = profile.get_default("undo_dir");
+        match setup_tool_undo(
+            sys,
+            "mke2fs",
+            &ext.dev_name,
+            ext.undo_file.as_deref(),
+            undo_dir_cfg,
+            auto_undo,
+            fd,
+            ext.dev_offset,
+            bsize,
+            default_tdb_size,
+        ) {
+            Ok(u) => u,
+            Err(e) => return Err((e, b"while trying to setup undo file".to_vec())),
+        }
+    } else {
+        None
+    };
 
     let sub_bm_bytes = (bpg as usize).div_ceil(8);
     let mut sub_bms: Vec<Vec<u8>> = Vec::with_capacity(gcount);
@@ -5101,62 +5203,98 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         emit_progress(&mut summary, "Allocating group tables: ", "done                            \n");
     }
 
-    let zeros_blk = vec![0u8; bsize];
-    pwrite_exact(sys, fd, &zeros_blk, ext.dev_offset).map_err(|e| (e, b"Write failed".to_vec()))?;
+    let write_res: Result<Vec<u8>, (i32, Vec<u8>)> = (|| {
+        let zap_end = (4096usize.max(bsize)).min((blocks_count * bsize as u64) as usize);
+        let zap_buf = vec![0u8; zap_end];
+        pwrite_exact_undo(sys, fd, ext.dev_offset, 0, &zap_buf, undo.as_mut())
+            .map_err(|e| (e, b"Write failed".to_vec()))?;
 
-    let chunk_blks = itable_blocks.min(64).max(1);
-    let zeros_chunk = vec![0u8; chunk_blks * bsize];
-    let mut ibm_template = vec![0u8; bsize];
-    set_bits_to_end(&mut ibm_template, ipg as usize);
-    for g in 0..gcount {
-        pwrite_exact(
-            sys,
-            fd,
-            &grp_bms[g],
-            ext.dev_offset + groups[g].block_bitmap * bsize as u64,
-        )
-        .map_err(|e| (e, b"Write block bitmap failed".to_vec()))?;
-
-        pwrite_exact(
-            sys,
-            fd,
-            &ibm_template,
-            ext.dev_offset + groups[g].inode_bitmap * bsize as u64,
-        )
-        .map_err(|e| (e, b"Write inode bitmap failed".to_vec()))?;
-
-        if !lazy_itable || g == 0 {
-            let mut rem_it = itable_blocks;
-            let mut cur_blk = groups[g].inode_table;
-            while rem_it > 0 {
-                let n = rem_it.min(chunk_blks);
-                pwrite_exact(
+        // Wipe end-of-device MD RAID metadata (mke2fs.c:3591-3610)
+        let rsv = (65536usize / bsize).max(1) as u64;
+        let mut wipe_start = blocks_count & !(rsv - 1);
+        if wipe_start > rsv {
+            wipe_start -= rsv;
+        }
+        if wipe_start > 0 && wipe_start < blocks_count {
+            let wipe_chunk = ((blocks_count - wipe_start) as usize).min(64);
+            let z_wipe = vec![0u8; wipe_chunk * bsize];
+            let mut cur = wipe_start;
+            while cur < blocks_count {
+                let n = ((blocks_count - cur) as usize).min(wipe_chunk);
+                pwrite_exact_undo(
                     sys,
                     fd,
-                    &zeros_chunk[..n * bsize],
-                    ext.dev_offset + cur_blk * bsize as u64,
+                    ext.dev_offset,
+                    cur * bsize as u64,
+                    &z_wipe[..n * bsize],
+                    undo.as_mut(),
                 )
-                .map_err(|e| (e, b"Zero inode table failed".to_vec()))?;
-                cur_blk += n as u64;
-                rem_it -= n;
+                .map_err(|e| (e, b"Zero end of device failed".to_vec()))?;
+                cur += n as u64;
             }
         }
-    }
-    emit_progress(&mut summary, "Writing inode tables: ", "done                            \n");
 
-    let mut fs = Ext2Fs {
-        sys,
-        fd,
-        rw: true,
-        dev_offset: ext.dev_offset,
-        sb,
-        groups,
-        dirty_sb: true,
-        dirty_gdt: true,
-        is_image_file: false,
-        image_block_bmaps: None,
-        image_inode_bmaps: None,
-    };
+        let chunk_blks = itable_blocks.min(64).max(1);
+        let zeros_chunk = vec![0u8; chunk_blks * bsize];
+        let mut ibm_template = vec![0u8; bsize];
+        set_bits_to_end(&mut ibm_template, ipg as usize);
+        for g in 0..gcount {
+            pwrite_exact_undo(
+                sys,
+                fd,
+                ext.dev_offset,
+                groups[g].block_bitmap * bsize as u64,
+                &grp_bms[g],
+                undo.as_mut(),
+            )
+            .map_err(|e| (e, b"Write block bitmap failed".to_vec()))?;
+
+            pwrite_exact_undo(
+                sys,
+                fd,
+                ext.dev_offset,
+                groups[g].inode_bitmap * bsize as u64,
+                &ibm_template,
+                undo.as_mut(),
+            )
+            .map_err(|e| (e, b"Write inode bitmap failed".to_vec()))?;
+
+            if !lazy_itable || g == 0 {
+                let mut rem_it = itable_blocks;
+                let mut cur_blk = groups[g].inode_table;
+                while rem_it > 0 {
+                    let n = rem_it.min(chunk_blks);
+                    pwrite_exact_undo(
+                        sys,
+                        fd,
+                        ext.dev_offset,
+                        cur_blk * bsize as u64,
+                        &zeros_chunk[..n * bsize],
+                        undo.as_mut(),
+                    )
+                    .map_err(|e| (e, b"Zero inode table failed".to_vec()))?;
+                    cur_blk += n as u64;
+                    rem_it -= n;
+                }
+            }
+        }
+        emit_progress(&mut summary, "Writing inode tables: ", "done                            \n");
+
+        let mut fs = Ext2Fs {
+            sys: &mut *sys,
+            fd,
+            rw: true,
+            dev_offset: ext.dev_offset,
+            sb,
+            groups,
+            dirty_sb: true,
+            dirty_gdt: true,
+            is_image_file: false,
+            image_block_bmaps: None,
+            image_inode_bmaps: None,
+            undo: undo.as_mut(),
+            bytes_written: 0,
+        };
 
     let (ruid, rgid) = ext.root_owner.unwrap_or((0, 0));
     let mut root_inode = Inode {
@@ -5307,61 +5445,76 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             .map_err(|e| (e, b"Create quota inodes failed".to_vec()))?;
     }
 
-    mk_hugefiles_e2(&mut fs, &profile, &fs_types, opts.quiet, opts.verbose, &mut summary)
-        .map_err(|e| (e, b"Create huge files failed".to_vec()))?;
-
-    if let Some(ref root_dir) = opts.root_dir {
-        if !opts.quiet {
-            summary.extend_from_slice(b"Copying files into the device: ");
-        }
-        populate_fs_e2(&mut fs, root_dir)
-            .map_err(|e| (e, b"Copy root directory failed".to_vec()))?;
-        if !opts.quiet {
-            summary.extend_from_slice(b"done\n");
-        }
-    }
-
-    if csum_flag {
-        for g in 0..gcount {
-            let max_used_plus_1 = if (fs.groups[g].flags & BG_INODE_UNINIT) != 0
-                && fs.groups[g].free_inodes_count == ipg
-            {
-                0usize
+        if let Err(e) = mk_hugefiles_e2(&mut fs, &profile, &fs_types, opts.quiet, opts.verbose, &mut summary) {
+            if !summary.is_empty() {
+                out_bytes(fs.sys, &summary);
+                summary.clear();
+            }
+            let msg = if e == 28 {
+                b"mke2fs: No space left on device while creating huge files\n".as_slice()
             } else {
-                let ibm = fs.read_inode_bitmap(g).unwrap_or_default();
-                let mut m = 0usize;
-                for idx in 0..ipg as usize {
-                    if test_bit(&ibm, idx) {
-                        m = idx + 1;
-                    }
-                }
-                m
+                b"mke2fs: error while creating huge files\n".as_slice()
             };
-            fs.groups[g].itable_unused = (ipg as usize - max_used_plus_1) as u32;
-            if max_used_plus_1 == 0 {
-                fs.groups[g].flags |= BG_INODE_UNINIT;
-            } else {
-                fs.groups[g].flags &= !BG_INODE_UNINIT;
+            err_bytes(fs.sys, msg);
+        }
+
+        if let Some(ref root_dir) = opts.root_dir {
+            if !opts.quiet {
+                summary.extend_from_slice(b"Copying files into the device: ");
             }
-            if !block_uninit[g] {
-                fs.groups[g].flags &= !BG_BLOCK_UNINIT;
+            populate_fs_e2(&mut fs, root_dir)
+                .map_err(|e| (e, b"Copy root directory failed".to_vec()))?;
+            if !opts.quiet {
+                summary.extend_from_slice(b"done\n");
             }
         }
-        fs.dirty_gdt = true;
-    }
 
-    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
-        recompute_fs_checksums(&mut fs);
-    }
-    fs.flush()
-        .map_err(|e| (e, b"Flush filesystem failed".to_vec()))?;
-    emit_progress(
-        &mut summary,
-        "Writing superblocks and filesystem accounting information: ",
-        "done\n\n",
-    );
+        if csum_flag {
+            for g in 0..gcount {
+                let max_used_plus_1 = if (fs.groups[g].flags & BG_INODE_UNINIT) != 0
+                    && fs.groups[g].free_inodes_count == ipg
+                {
+                    0usize
+                } else {
+                    let ibm = fs.read_inode_bitmap(g).unwrap_or_default();
+                    let mut m = 0usize;
+                    for idx in 0..ipg as usize {
+                        if test_bit(&ibm, idx) {
+                            m = idx + 1;
+                        }
+                    }
+                    m
+                };
+                fs.groups[g].itable_unused = (ipg as usize - max_used_plus_1) as u32;
+                if max_used_plus_1 == 0 {
+                    fs.groups[g].flags |= BG_INODE_UNINIT;
+                } else {
+                    fs.groups[g].flags &= !BG_INODE_UNINIT;
+                }
+                if !block_uninit[g] {
+                    fs.groups[g].flags &= !BG_BLOCK_UNINIT;
+                }
+            }
+            fs.dirty_gdt = true;
+        }
 
-    Ok(summary)
+        if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+            recompute_fs_checksums(&mut fs);
+        }
+        fs.flush()
+            .map_err(|e| (e, b"Flush filesystem failed".to_vec()))?;
+        emit_progress(
+            &mut summary,
+            "Writing superblocks and filesystem accounting information: ",
+            "done\n\n",
+        );
+
+        Ok(summary)
+    })();
+    if let Some(ref mut u) = undo {
+        let _ = u.finish(sys, fd, write_res.is_ok());
+    }
+    write_res
 }
 
 fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -5389,6 +5542,7 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         usage_types: None,
         blocks_1k_explicit: None,
         dev_name: Vec::new(),
+        undo_file: None,
     };
     ext.base.fs_type = match canon {
         b"mkfs.ext3" => FsType::Ext3,
@@ -5555,6 +5709,7 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 return 1;
                             }
                         }
+                        b'z' => ext.undo_file = Some(val.to_vec()),
                         _ => {}
                     }
                 }
@@ -5755,6 +5910,7 @@ fn fsck_enhanced(
     dev_name: &[u8],
     display_dev: Option<&[u8]>,
     opts: &FsckOpts,
+    mut undo: Option<&mut UndoRecorder>,
 ) -> Result<(i32, Vec<u8>), i32> {
     let dev_s = String_lossy(dev_name);
     let allow_fix = if opts.no {
@@ -5807,6 +5963,7 @@ fn fsck_enhanced(
     let mut can_fast_clean = false;
     {
         let mut fs = Ext2Fs::open(sys, fd, rw, bsz_use, sb_use, 0)?;
+        fs.undo = undo.as_deref_mut();
         if sb_fixed && allow_fix {
             fs.dirty_sb = true;
         }
@@ -5936,10 +6093,11 @@ fn fsck_enhanced(
         device_name: dev_name.to_vec(),
         display_name: display_dev.unwrap_or(b"").to_vec(),
     };
-    let rep = fsck_fs(sys, fd, &inner_opts)?;
+    let rep = fsck_fs_with_undo(sys, fd, &inner_opts, undo.as_deref_mut())?;
 
     if allow_fix && (sb_fixed || pre_fixed || (rep.exit_code & 1) != 0) {
         if let Ok(mut fs) = Ext2Fs::open(sys, fd, true, bsz_use, sb_use, 0) {
+            fs.undo = undo;
             if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
                 recompute_fs_checksums(&mut fs);
             }
@@ -5966,6 +6124,7 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut opts = FsckOpts::default();
     let mut run_bb = false;
     let mut display_dev: Option<&[u8]> = None;
+    let mut undo_file: Option<&[u8]> = None;
     let mut pos: Vec<&[u8]> = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
@@ -6004,6 +6163,7 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b'b' => opts.superblock = parse_u64(val),
                         b'B' => opts.blocksize = parse_u64(val).map(|v| v as usize),
                         b'N' => display_dev = Some(val),
+                        b'z' => undo_file = Some(val),
                         _ => {}
                     }
                 }
@@ -6066,7 +6226,24 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 opts.verbose,
             );
         }
-        let res = fsck_enhanced(sys, fd, dev, display_dev, &opts);
+        let mut undo: Option<UndoRecorder> = if !opts.no && undo_file.is_some() {
+            let bsz = Ext2Fs::open(sys, fd, false, opts.blocksize, opts.superblock, 0)
+                .map(|f| f.block_size())
+                .unwrap_or(1024);
+            match setup_tool_undo(sys, "e2fsck", dev, undo_file, None, false, fd, 0, bsz, bsz) {
+                Ok(u) => u,
+                Err(_) => {
+                    let _ = sys.close_fd(fd);
+                    return 8;
+                }
+            }
+        } else {
+            None
+        };
+        let res = fsck_enhanced(sys, fd, dev, display_dev, &opts, undo.as_mut());
+        if let Some(ref mut u) = undo {
+            let _ = u.finish(sys, fd, res.is_ok());
+        }
         let _ = sys.close_fd(fd);
         match res {
             Ok((code, log)) => {
@@ -6920,6 +7097,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut lastcheck: Option<u32> = None;
     let mut resuid: Option<u16> = None;
     let mut resgid: Option<u16> = None;
+    let mut undo_file: Option<&[u8]> = None;
     let mut dev: Option<&[u8]> = None;
 
     let mut i = 0usize;
@@ -7015,6 +7193,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                         b'u' => resuid = parse_u64(val).map(|v| v as u16),
                         b'U' => uuid_str = Some(val.to_vec()),
+                        b'z' => undo_file = Some(val),
                         _ => {}
                     }
                 }
@@ -7069,11 +7248,81 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
-    let rc = match Ext2Fs::open(sys, fd, modifying, None, None, 0) {
+    let mut checked_inode_sz_prompt = false;
+    let mut undo: Option<UndoRecorder> = if modifying && (undo_file.is_some() || inode_size_new.is_some()) {
+        let mut pre_bsz = 1024usize;
+        let mut pre_valid = false;
+        if let Ok(mut fs_ro) = Ext2Fs::open(sys, fd, false, None, None, 0) {
+            if fs_ro.sb.has_incompat(INCOMPAT_JOURNAL_DEV) {
+                err_bytes(fs_ro.sys, b"Cannot modify a journal device.\n");
+                let _ = fs_ro.sys.close_fd(fd);
+                return 1;
+            }
+            if let Some(new_sz) = inode_size_new {
+                let cur_sz = fs_ro.sb.inode_size();
+                if new_sz == cur_sz {
+                    err_bytes(
+                        fs_ro.sys,
+                        format!("The inode size is already {new_sz}\n").as_bytes(),
+                    );
+                    let _ = fs_ro.sys.close_fd(fd);
+                    return 1;
+                }
+                if new_sz < cur_sz {
+                    err_bytes(fs_ro.sys, b"Shrinking inode size is not supported\n");
+                    let _ = fs_ro.sys.close_fd(fd);
+                    return 1;
+                }
+                if new_sz > fs_ro.block_size() {
+                    let bsz = fs_ro.block_size();
+                    err_bytes(
+                        fs_ro.sys,
+                        format!("Invalid inode size {new_sz} (max {bsz})\n").as_bytes(),
+                    );
+                    let _ = fs_ro.sys.close_fd(fd);
+                    return 1;
+                }
+                if check_fsck_needed(&mut fs_ro, ro_mount, "Resizing inodes could take some time.").is_err() {
+                    let _ = fs_ro.sys.close_fd(fd);
+                    return 1;
+                }
+                checked_inode_sz_prompt = true;
+            }
+            pre_bsz = fs_ro.block_size();
+            pre_valid = true;
+        }
+        if pre_valid {
+            match setup_tool_undo(
+                sys,
+                "tune2fs",
+                dev,
+                undo_file,
+                None,
+                inode_size_new.is_some(),
+                fd,
+                0,
+                pre_bsz,
+                pre_bsz,
+            ) {
+                Ok(u) => u,
+                Err(_) => {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let rc = (|| -> i32 {
+        match Ext2Fs::open(&mut *sys, fd, modifying, None, None, 0) {
         Ok(mut fs) => {
+            fs.undo = undo.as_mut();
             if fs.sb.has_incompat(INCOMPAT_JOURNAL_DEV) {
                 err_bytes(fs.sys, b"Cannot modify a journal device.\n");
-                let _ = fs.sys.close_fd(fd);
                 return 1;
             }
             if let Some(new_sz) = inode_size_new {
@@ -7083,12 +7332,12 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         format!("The inode size is already {new_sz}\n").as_bytes(),
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
                 if new_sz < cur_sz {
                     err_bytes(fs.sys, b"Shrinking inode size is not supported\n");
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
                 if new_sz > fs.block_size() {
@@ -7097,11 +7346,13 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         format!("Invalid inode size {new_sz} (max {bsz})\n").as_bytes(),
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
-                if check_fsck_needed(&mut fs, ro_mount, "Resizing inodes could take some time.").is_err() {
-                    let _ = fs.sys.close_fd(fd);
+                if !checked_inode_sz_prompt
+                    && check_fsck_needed(&mut fs, ro_mount, "Resizing inodes could take some time.").is_err()
+                {
+                    let _ = fd;
                     return 1;
                 }
             }
@@ -7116,7 +7367,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         format!("Please run e2fsck -fy {}.\n", String_lossy(dev)).as_bytes(),
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
             }
@@ -7189,7 +7440,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             fs.sys,
                             format!("Invalid mount option set: {}\n", String_lossy(&bad)).as_bytes(),
                         );
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                 }
@@ -7247,7 +7498,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             fs.dirty_sb = true;
                         } else {
                             err_bytes(fs.sys, b"tune2fs: invalid hash algorithm\n");
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                     } else if let Some(val) = tok.strip_prefix(b"mount_opts=") {
@@ -7261,7 +7512,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             fs.sys,
                             format!("Invalid extended option(s): {}\n", String_lossy(tok)).as_bytes(),
                         );
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                 }
@@ -7292,7 +7543,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         format!("tune2fs: invalid feature: {}\n", String_lossy(&bad)).as_bytes(),
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
 
@@ -7306,7 +7557,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         b"The needs_recovery flag is set.  Please run e2fsck before clearing\nthe has_journal flag.\n",
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
 
@@ -7326,12 +7577,12 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if (old_inc & INCOMPAT_MMP) == 0 && (inc & INCOMPAT_MMP) != 0 {
                     if mounted {
                         err_bytes(fs.sys, b"The multiple mount protection feature can't be set if the filesystem is mounted or read-only.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     let Ok(mblk) = fs.alloc_block(0) else {
                         err_bytes(fs.sys, b"Error while enabling multiple mount protection feature.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     };
                     let iv = if fs.sb.mmp_update_interval() == 0 {
@@ -7350,7 +7601,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else if (old_inc & INCOMPAT_MMP) != 0 && (inc & INCOMPAT_MMP) == 0 {
                     if mounted {
                         err_bytes(fs.sys, b"The multiple mount protection feature can only be cleared when the filesystem is unmounted or mounted read-only.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     let mblk = fs.sb.mmp_block();
@@ -7368,12 +7619,12 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let mcsum_off = (old_rc & RO_COMPAT_METADATA_CSUM) != 0 && (rc & RO_COMPAT_METADATA_CSUM) == 0;
                 if mcsum_on {
                     if check_fsck_needed(&mut fs, ro_mount, "Enabling checksums could take some time.").is_err() {
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     if mounted {
                         err_bytes(fs.sys, b"Cannot enable metadata_csum on a mounted filesystem!\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     if (inc & INCOMPAT_EXTENTS) == 0 {
@@ -7396,12 +7647,12 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     need_recompute_csum = true;
                 } else if mcsum_off {
                     if check_fsck_needed(&mut fs, ro_mount, "Disabling checksums could take some time.").is_err() {
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     if mounted {
                         err_bytes(fs.sys, b"Cannot disable metadata_csum on a mounted filesystem!\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     let mut test_c = old_c;
@@ -7411,7 +7662,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if (test_rc & RO_COMPAT_GDT_CSUM) != 0 {
                         rc |= RO_COMPAT_GDT_CSUM;
                     } else if disable_uninit_bg(&mut fs, false).is_err() {
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     inc &= !INCOMPAT_CSUM_SEED;
@@ -7424,18 +7675,18 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else if (old_rc & RO_COMPAT_GDT_CSUM) == 0 && (rc & RO_COMPAT_GDT_CSUM) != 0 {
                         if mounted {
                             err_bytes(fs.sys, b"Cannot enable uninit_bg on a mounted filesystem!\n");
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         enable_uninit_bg(&mut fs);
                     } else if (old_rc & RO_COMPAT_GDT_CSUM) != 0 && (rc & RO_COMPAT_GDT_CSUM) == 0 {
                         if mounted {
                             err_bytes(fs.sys, b"Cannot disable uninit_bg on a mounted filesystem!\n");
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         if disable_uninit_bg(&mut fs, true).is_err() {
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                     }
@@ -7445,7 +7696,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if (old_inc & INCOMPAT_CSUM_SEED) == 0 && (inc & INCOMPAT_CSUM_SEED) != 0 {
                     if (rc & RO_COMPAT_METADATA_CSUM) == 0 {
                         err_bytes(fs.sys, b"metadata_csum_seed requires metadata_csum feature.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     let seed = crc32c_le(!0u32, &fs.sb.uuid());
@@ -7458,13 +7709,13 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 fs.sys,
                                 b"UUID has changed since enabling metadata_csum.  Filesystem must be unmounted to safely disable csum_seed.\n",
                             );
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         if check_fsck_needed(&mut fs, ro_mount, "Recalculating checksums could take some time.")
                             .is_err()
                         {
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         need_recompute_csum = true;
@@ -7476,12 +7727,12 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if (old_rc & RO_COMPAT_PROJECT) == 0 && (rc & RO_COMPAT_PROJECT) != 0 {
                     if fs.sb.inode_size() <= 128 {
                         err_bytes(fs.sys, b"Cannot enable project feature; inode size too small.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     if mounted {
                         err_bytes(fs.sys, b"The quota feature may only be changed when the filesystem is unmounted and not in use.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     rc |= RO_COMPAT_QUOTA | RO_COMPAT_PROJECT;
@@ -7489,7 +7740,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else if (old_rc & RO_COMPAT_PROJECT) != 0 && (rc & RO_COMPAT_PROJECT) == 0 {
                     if mounted {
                         err_bytes(fs.sys, b"The quota feature may only be changed when the filesystem is unmounted and not in use.\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                     disable_prj_quota = true;
@@ -7504,7 +7755,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if !quotas.is_empty() || enable_prj_quota || disable_prj_quota {
                 if mounted {
                     err_bytes(fs.sys, b"The quota feature may only be changed when the filesystem is unmounted and not in use.\n");
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
                 let mut rc = fs.sb.feature_ro_compat();
@@ -7538,7 +7789,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
                     if fs.write_quota_inodes(now).is_err() {
                         err_bytes(fs.sys, b"tune2fs: failed to write quota inodes\n");
-                        let _ = fs.sys.close_fd(fd);
+                        let _ = fd;
                         return 1;
                     }
                 }
@@ -7552,7 +7803,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
                 if create_fast_journal_extents(&mut fs, jblks).is_err() {
                     err_bytes(fs.sys, b"tune2fs: failed to create journal\n");
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
             }
@@ -7563,13 +7814,13 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if check_fsck_needed(&mut fs, ro_mount, "Setting the UUID on this filesystem could take some time.")
                             .is_err()
                         {
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         if mounted {
                             err_bytes(fs.sys, b"The UUID may only be changed when the filesystem is unmounted.\n");
                             err_bytes(fs.sys, b"If you only use kernels newer than v4.4, run 'tune2fs -O metadata_csum_seed' and re-run this command.\n");
-                            let _ = fs.sys.close_fd(fd);
+                            let _ = fd;
                             return 1;
                         }
                         need_recompute_csum = true;
@@ -7579,7 +7830,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     fs.dirty_gdt = true;
                 } else {
                     err_bytes(fs.sys, b"tune2fs: invalid UUID\n");
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
             }
@@ -7589,7 +7840,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         b"The inode size may only be changed when the filesystem is unmounted and not in use.\n",
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
                 if fs.sb.has_incompat(INCOMPAT_FLEX_BG) {
@@ -7597,7 +7848,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         fs.sys,
                         b"Changing the inode size not supported for filesystems with the flex_bg\nfeature enabled.\n",
                     );
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
                 if expand_inode_size(&mut fs, new_sz).is_ok() {
@@ -7607,7 +7858,7 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 } else {
                     out_bytes(fs.sys, b"Failed to change inode size\n");
-                    let _ = fs.sys.close_fd(fd);
+                    let _ = fd;
                     return 1;
                 }
             }
@@ -7620,7 +7871,6 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if modifying && fs.flush().is_err() {
                 err_bytes(fs.sys, b"tune2fs: failed to write superblock\n");
-                let _ = fs.sys.close_fd(fd);
                 return 1;
             }
             if list_only || !modifying {
@@ -7633,7 +7883,11 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             err_bytes(sys, b"tune2fs: Bad magic number in super-block\n");
             1
         }
-    };
+    }
+    })();
+    if let Some(ref mut u) = undo {
+        let _ = u.finish(sys, fd, rc == 0);
+    }
     let _ = sys.close_fd(fd);
     rc
 }
@@ -9272,7 +9526,8 @@ fn debugfs_exec_cmd(
                 b"checksum" | b"s_checksum" => {
                     if let Some(v) = parse_i64_hex(val) {
                         w32(&mut fs.sb.raw, 0x3FC, v as u32);
-                        let _ = pwrite_exact(fs.sys, fs.fd, &fs.sb.raw, fs.dev_offset + 1024);
+                        let raw_sb = fs.sb.raw;
+                        let _ = fs.pwrite_dev(&raw_sb, 1024);
                         raw_checksum_override = true;
                     }
                 }
@@ -10025,7 +10280,7 @@ fn debugfs_exec_cmd(
                     err_bytes(fs.sys, b"Usage: journal_write [-b blocks] [-r revokes] [-c] file\n");
                     return (false, 1);
                 };
-                let Ok(fd) = fs.sys.open_file_read(path) else {
+                let Ok(jfd) = fs.sys.open_file_read(path) else {
                     err_bytes(fs.sys, b"journal_write: cannot open file\n");
                     return (false, 1);
                 };
@@ -10034,14 +10289,14 @@ fn debugfs_exec_cmd(
                     let mut buf = vec![0u8; bsize];
                     let mut got = 0usize;
                     while got < bsize {
-                        match fs.sys.read_fd(fd, &mut buf[got..]) {
+                        match fs.sys.read_fd(jfd, &mut buf[got..]) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => got += n,
                         }
                     }
                     writes.push((blkno, buf));
                 }
-                let _ = fs.sys.close_fd(fd);
+                let _ = fs.sys.close_fd(jfd);
             }
             if fs.write_journal_transaction(&writes, &revs).is_err() {
                 err_bytes(fs.sys, b"journal_write: failed to write journal transaction\n");
@@ -10055,6 +10310,144 @@ fn debugfs_exec_cmd(
             }
         }
         b"jc" | b"journal_close" => {}
+        b"zap" | b"zap_block" => {
+            if !fs.rw {
+                err_bytes(fs.sys, b"zap_block: Filesystem opened read/only\n");
+                return (false, 1);
+            }
+            let bsize = fs.block_size();
+            let mut file_spec: Option<&[u8]> = None;
+            let mut bit: Option<usize> = None;
+            let mut pattern: u8 = 0;
+            let mut off_opt: Option<usize> = None;
+            let mut len_opt: Option<usize> = None;
+            let mut blk_pos: Option<&[u8]> = None;
+            let mut idx = 0usize;
+            while idx < args.len() {
+                let a = args[idx].as_slice();
+                if a.starts_with(b"-") && a.len() >= 2 && a != b"-" {
+                    let ch = a[1];
+                    let val = if a.len() > 2 {
+                        &a[2..]
+                    } else if idx + 1 < args.len() {
+                        idx += 1;
+                        args[idx].as_slice()
+                    } else {
+                        err_bytes(fs.sys, b"zap_block: option requires an argument\n");
+                        return (false, 1);
+                    };
+                    match ch {
+                        b'f' => file_spec = Some(val),
+                        b'b' => {
+                            let Some(v) = parse_u64(val) else {
+                                err_bytes(fs.sys, b"zap_block: invalid bit\n");
+                                return (false, 1);
+                            };
+                            if v >= (bsize as u64) * 8 {
+                                err_bytes(
+                                    fs.sys,
+                                    format!("The bit to flip must be within a {bsize} block\n")
+                                        .as_bytes(),
+                                );
+                                return (false, 1);
+                            }
+                            bit = Some(v as usize);
+                        }
+                        b'p' => {
+                            let Some(v) = parse_u64(val) else {
+                                err_bytes(fs.sys, b"zap_block: invalid pattern\n");
+                                return (false, 1);
+                            };
+                            if v >= 256 {
+                                err_bytes(fs.sys, b"The fill pattern must be an 8-bit value\n");
+                                return (false, 1);
+                            }
+                            pattern = v as u8;
+                        }
+                        b'o' => {
+                            let Some(v) = parse_u64(val) else {
+                                err_bytes(fs.sys, b"zap_block: invalid offset\n");
+                                return (false, 1);
+                            };
+                            if v >= bsize as u64 {
+                                err_bytes(
+                                    fs.sys,
+                                    format!("The offset must be within a {bsize} block\n")
+                                        .as_bytes(),
+                                );
+                                return (false, 1);
+                            }
+                            off_opt = Some(v as usize);
+                        }
+                        b'l' => {
+                            let Some(v) = parse_u64(val) else {
+                                err_bytes(fs.sys, b"zap_block: invalid length\n");
+                                return (false, 1);
+                            };
+                            len_opt = Some(v as usize);
+                        }
+                        _ => {
+                            err_bytes(
+                                fs.sys,
+                                b"Usage:\tzap_block [-f file] [-o offset] [-l length] [-p pattern] block_num\n",
+                            );
+                            return (false, 1);
+                        }
+                    }
+                } else {
+                    blk_pos = Some(a);
+                }
+                idx += 1;
+            }
+            if bit.is_some() && off_opt.is_some() {
+                err_bytes(fs.sys, b"The -o and -b options can not be mixed.\n");
+                return (false, 1);
+            }
+            let off = off_opt.unwrap_or(0);
+            let len = len_opt.unwrap_or(bsize - off);
+            if off.saturating_add(len) > bsize {
+                err_bytes(fs.sys, b"The specified length is too big\n");
+                return (false, 1);
+            }
+            let Some(mut blk_num) = blk_pos.and_then(parse_u64) else {
+                err_bytes(
+                    fs.sys,
+                    b"Usage:\tzap_block [-f file] [-o offset] [-l length] [-p pattern] block_num\n",
+                );
+                return (false, 1);
+            };
+            if let Some(spec) = file_spec {
+                let Ok(ino) = fs.lookup_path(*cwd_ino, spec) else {
+                    err_bytes(fs.sys, b"zap_block: File not found\n");
+                    return (false, 1);
+                };
+                let Ok(iv) = fs.read_inode(ino) else {
+                    err_bytes(fs.sys, b"zap_block: failed to read inode\n");
+                    return (false, 1);
+                };
+                match fs.inode_bmap(&iv, blk_num) {
+                    Ok(pb) if pb != 0 => blk_num = pb,
+                    _ => {
+                        err_bytes(fs.sys, b"zap_block: while mapping logical block\n");
+                        return (false, 1);
+                    }
+                }
+            }
+            let mut buf = vec![0u8; bsize];
+            if fs.read_block(blk_num, &mut buf).is_err() {
+                err_bytes(fs.sys, b"zap_block: while reading block\n");
+                return (false, 1);
+            }
+            if let Some(b) = bit {
+                buf[b >> 3] ^= 1u8 << (b & 7);
+            } else {
+                buf[off..off + len].fill(pattern);
+            }
+            if fs.write_block(blk_num, &buf).is_err() {
+                err_bytes(fs.sys, b"zap_block: while writing block\n");
+                return (false, 1);
+            }
+        }
         _ => {
             err_bytes(fs.sys, cmd);
             err_bytes(fs.sys, b": Command not found\n");
@@ -10070,6 +10463,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut request: Option<&[u8]> = None;
     let mut bsz_hint: Option<usize> = None;
     let mut sb_hint: Option<u64> = None;
+    let mut undo_file: Option<&[u8]> = None;
     let mut dev: Option<&[u8]> = None;
 
     let mut i = 0usize;
@@ -10108,6 +10502,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b'f' => cmd_file = Some(val),
                         b'R' => request = Some(val),
                         b's' => sb_hint = parse_u64(val),
+                        b'z' => undo_file = Some(val),
                         _ => {}
                     }
                 }
@@ -10170,8 +10565,24 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
-    let rc = match Ext2Fs::open(sys, fd, rw, bsz_hint, sb_hint, 0) {
+    let mut undo: Option<UndoRecorder> = if rw && undo_file.is_some() {
+        let bsz = Ext2Fs::open(sys, fd, false, bsz_hint, sb_hint, 0)
+            .map(|f| f.block_size())
+            .unwrap_or(1024);
+        match setup_tool_undo(sys, "debugfs", dev, undo_file, None, false, fd, 0, bsz, bsz) {
+            Ok(u) => u,
+            Err(_) => {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+
+    let rc = match Ext2Fs::open(&mut *sys, fd, rw, bsz_hint, sb_hint, 0) {
         Ok(mut fs) => {
+            fs.undo = undo.as_mut();
             let mut cwd_ino = ext2fs::EXT2_ROOT_INO;
             let mut cwd_path = b"/".to_vec();
             let mut time_override: Option<u32> = None;
@@ -10234,6 +10645,9 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             1
         }
     };
+    if let Some(ref mut u) = undo {
+        let _ = u.finish(sys, fd, true);
+    }
     let _ = sys.close_fd(fd);
     rc
 }
@@ -10243,6 +10657,9 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut min_only = false;
     let mut print_min = false;
+    let mut enable_64bit = false;
+    let mut disable_64bit = false;
+    let mut undo_file: Option<&[u8]> = None;
     let mut pos: Vec<&[u8]> = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
@@ -10259,15 +10676,27 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             match ch {
                 b'M' => min_only = true,
                 b'P' => print_min = true,
-                b'f' | b'F' | b'p' | b'b' | b's' => {}
+                b'b' => enable_64bit = true,
+                b's' => disable_64bit = true,
+                b'f' | b'F' | b'p' => {}
                 b'd' | b'S' | b'z' => {
-                    if chars.is_empty() && i + 1 < args.len() {
+                    let val = if !chars.is_empty() {
+                        let v = chars;
+                        chars = b"";
+                        v
+                    } else if i + 1 < args.len() {
                         i += 1;
+                        args[i]
+                    } else {
+                        err_bytes(sys, b"resize2fs: option requires an argument\n");
+                        return 1;
+                    };
+                    if ch == b'z' {
+                        undo_file = Some(val);
                     }
-                    chars = b"";
                 }
                 b'h' => {
-                    err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] device [size]\n");
+                    err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] [-d debug_flags] [-S RAID-stride] [-z undo_file] device [size]\n");
                     return 0;
                 }
                 _ => {
@@ -10279,8 +10708,13 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
+    if enable_64bit && disable_64bit {
+        err_bytes(sys, b"Cannot set and unset 64bit feature.\n");
+        return 1;
+    }
+
     let Some(dev) = pos.first().copied() else {
-        err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] device [size]\n");
+        err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] [-d debug_flags] [-S RAID-stride] [-z undo_file] device [size]\n");
         return 1;
     };
 
@@ -10310,18 +10744,70 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         err_bytes(sys, b"resize2fs: cannot open device\n");
         return 1;
     };
-    let (bsize, cur_blocks) = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-        Ok(fs) => (fs.block_size(), fs.sb.blocks_count()),
+    let (bsize, cur_blocks, has_extents, has_64bit) = match Ext2Fs::open(sys, fd, false, None, None, 0) {
+        Ok(fs) => (
+            fs.block_size(),
+            fs.sb.blocks_count(),
+            fs.sb.has_incompat(INCOMPAT_EXTENTS),
+            fs.sb.has_incompat(INCOMPAT_64BIT),
+        ),
         Err(_) => {
             let _ = sys.close_fd(fd);
             err_bytes(sys, b"resize2fs: Bad magic number in super-block\n");
             return 1;
         }
     };
-    let target_blocks = if min_only {
+
+    if enable_64bit || disable_64bit {
+        if cur_blocks >= (1u64 << 32) {
+            let _ = sys.close_fd(fd);
+            err_bytes(
+                sys,
+                b"Cannot change the 64bit feature on a filesystem that is larger than 2^32 blocks.\n",
+            );
+            return 1;
+        }
+        if enable_64bit && !has_extents {
+            let _ = sys.close_fd(fd);
+            err_bytes(
+                sys,
+                b"Please enable the extents feature with tune2fs before enabling the 64bit feature.\n",
+            );
+            return 1;
+        }
+        if enable_64bit && has_64bit {
+            let _ = sys.close_fd(fd);
+            err_bytes(sys, b"The filesystem is already 64-bit.\n");
+            return 0;
+        }
+        if disable_64bit && !has_64bit {
+            let _ = sys.close_fd(fd);
+            err_bytes(sys, b"The filesystem is already 32-bit.\n");
+            return 0;
+        }
+    }
+
+    let mut undo: Option<UndoRecorder> = if undo_file.is_some() {
+        match setup_tool_undo(sys, "resize2fs", dev, undo_file, None, false, fd, 0, bsize, bsize) {
+            Ok(u) => u,
+            Err(_) => {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+
+    let target_blocks = if enable_64bit || disable_64bit {
+        Some(cur_blocks)
+    } else if min_only {
         None
     } else if let Some(sz_arg) = pos.get(1) {
         let Some(nb) = parse_size_blocks(sz_arg, bsize) else {
+            if let Some(ref mut u) = undo {
+                let _ = u.finish(sys, fd, false);
+            }
             let _ = sys.close_fd(fd);
             err_bytes(sys, b"resize2fs: Invalid new size\n");
             return 1;
@@ -10332,13 +10818,49 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Some(dev_bytes / bsize as u64)
     };
 
-    let res = resize_fs(sys, fd, target_blocks, min_only);
+    let toggle_64bit = if enable_64bit {
+        Some(true)
+    } else if disable_64bit {
+        Some(false)
+    } else {
+        None
+    };
+
+    let res = resize_fs_ext(
+        &mut *sys,
+        fd,
+        target_blocks,
+        min_only,
+        toggle_64bit,
+        undo.as_mut(),
+    );
+    if let Some(ref mut u) = undo {
+        let _ = u.finish(sys, fd, res.is_ok());
+    }
     let _ = sys.close_fd(fd);
     match res {
         Ok(final_b) => {
             let k = bsize >> 10;
             let dev_s = String_lossy(dev);
-            if final_b == cur_blocks && target_blocks == Some(cur_blocks) {
+            if enable_64bit {
+                out_bytes(
+                    sys,
+                    format!(
+                        "Converting the filesystem to 64-bit.\n\
+                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
+                    )
+                    .as_bytes(),
+                );
+            } else if disable_64bit {
+                out_bytes(
+                    sys,
+                    format!(
+                        "Converting the filesystem to 32-bit.\n\
+                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
+                    )
+                    .as_bytes(),
+                );
+            } else if final_b == cur_blocks && target_blocks == Some(cur_blocks) {
                 out_bytes(
                     sys,
                     format!("The filesystem is already {final_b} ({k}k) blocks long.  Nothing to do!\n\n")
@@ -11019,54 +11541,198 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 fn run_e2undo_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut force = false;
+    let mut dump = false;
     let mut dry_run = false;
     let mut verbose = false;
-    let mut offset = 0u64;
+    let mut opt_offset: Option<u64> = None;
+    let mut undo_out: Option<&[u8]> = None;
     let mut pos: Vec<&[u8]> = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i];
-        if a == b"-h" {
-            err_bytes(sys, b"Usage: e2undo [-f] [-h] [-n] [-o offset] [-v] undo_log device\n");
-            return 0;
-        } else if a == b"-f" {
-            force = true;
-        } else if a == b"-n" {
-            dry_run = true;
-        } else if a == b"-v" {
-            verbose = true;
-        } else if a == b"-o" && i + 1 < args.len() {
-            i += 1;
-            offset = parse_u64(args[i]).unwrap_or(0);
-        } else if a == b"-z" && i + 1 < args.len() {
-            i += 1;
-        } else if !a.starts_with(b"-") {
+        if !a.starts_with(b"-") || a == b"-" {
             pos.push(a);
+            i += 1;
+            continue;
+        }
+        let mut chars = &a[1..];
+        while !chars.is_empty() {
+            let ch = chars[0];
+            chars = &chars[1..];
+            match ch {
+                b'f' => force = true,
+                b'h' => dump = true,
+                b'n' => dry_run = true,
+                b'v' => verbose = true,
+                b'o' | b'z' => {
+                    let val = if !chars.is_empty() {
+                        let v = chars;
+                        chars = b"";
+                        v
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i]
+                    } else {
+                        err_bytes(
+                            sys,
+                            b"Usage: e2undo [-f] [-h] [-n] [-o offset] [-v] [-z undo_file] <transaction file> <filesystem>\n",
+                        );
+                        return 1;
+                    };
+                    if ch == b'o' {
+                        let Some(off) = parse_u64(val) else {
+                            err_bytes(
+                                sys,
+                                format!("e2undo: illegal offset - {}\n", String_lossy(val))
+                                    .as_bytes(),
+                            );
+                            return 1;
+                        };
+                        opt_offset = Some(off);
+                    } else {
+                        undo_out = Some(val);
+                    }
+                }
+                _ => {
+                    err_bytes(
+                        sys,
+                        b"Usage: e2undo [-f] [-h] [-n] [-o offset] [-v] [-z undo_file] <transaction file> <filesystem>\n",
+                    );
+                    return 1;
+                }
+            }
         }
         i += 1;
     }
-    if pos.len() < 2 {
-        err_bytes(sys, b"Usage: e2undo [-f] [-h] [-n] [-o offset] [-v] undo_log device\n");
+    if pos.len() != 2 {
+        err_bytes(
+            sys,
+            b"Usage: e2undo [-f] [-h] [-n] [-o offset] [-v] [-z undo_file] <transaction file> <filesystem>\n",
+        );
         return 1;
     }
-    let undo_path = pos[0];
+    let tdb_file = pos[0];
     let dev_path = pos[1];
-    let Ok(ufd) = sys.open_file_read(undo_path) else {
+    if undo_out.is_some_and(|u| u == tdb_file) {
+        out_bytes(sys, b"Will not write to an undo file while replaying it.\n");
+        return 1;
+    }
+
+    let Ok(ufd) = sys.open_file_read(tdb_file) else {
         err_bytes(sys, b"e2undo: cannot open undo log\n");
         return 1;
     };
     let mut uhdr = [0u8; 512];
-    if pread_exact(sys, ufd, &mut uhdr, 0).is_err() || &uhdr[0..8] != b"E2UNDO02" {
+    if pread_exact(sys, ufd, &mut uhdr, 0).is_err() {
         let _ = sys.close_fd(ufd);
-        err_bytes(sys, b"e2undo: invalid undo header\n");
+        err_bytes(sys, b"e2undo: while reading undo file\n");
         return 1;
     }
+    if &uhdr[0..8] != E2UNDO_MAGIC {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Not an undo file.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+
     let num_keys = r64(&uhdr, 8);
-    let sb_off = r64(&uhdr, 16);
-    let key_off = r64(&uhdr, 24);
-    let undo_bsz = r32(&uhdr, 32) as usize;
-    let fs_bsz = r32(&uhdr, 36) as u64;
+    let super_block = r64(&uhdr, 16);
+    let key_offset = r64(&uhdr, 24);
+    let blocksize = r32(&uhdr, 32) as usize;
+    let fs_blocksize = r32(&uhdr, 36) as usize;
     let sb_crc = r32(&uhdr, 40);
+    let state = r32(&uhdr, 44);
+    let f_compat = r32(&uhdr, 48);
+    let f_incompat = r32(&uhdr, 52);
+    let f_rocompat = r32(&uhdr, 56);
+    let hdr_fs_offset = r64(&uhdr, 64);
+    let header_crc = r32(&uhdr, 508);
+
+    if dump {
+        let mut dump_s = format!(
+            "nr keys:\t{num_keys}\n\
+             super block:\t{super_block}\n\
+             key block:\t{key_offset}\n\
+             block size:\t{blocksize}\n\
+             fs block size:\t{fs_blocksize}\n\
+             super crc:\t0x{sb_crc:x}\n\
+             state:\t\t0x{state:x}\n\
+             compat:\t\t0x{f_compat:x}\n\
+             incompat:\t0x{f_incompat:x}\n\
+             rocompat:\t0x{f_rocompat:x}\n"
+        );
+        if (f_compat & E2UNDO_FEATURE_COMPAT_FS_OFFSET) != 0 {
+            dump_s.push_str(&format!("fs offset:\t{hdr_fs_offset}\n"));
+        }
+        dump_s.push_str(&format!("header crc:\t0x{header_crc:x}\n"));
+        out_bytes(sys, dump_s.as_bytes());
+        let _ = sys.close_fd(ufd);
+        return 1;
+    }
+
+    let calc_hcrc = crc32c_le(!0u32, &uhdr[0..508]);
+    if !force && header_crc != calc_hcrc {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Header checksum doesn't match.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+    if blocksize == 0 || fs_blocksize == 0 {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Corrupt undo file header.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+    if !force && blocksize > E2UNDO_MAX_BLOCK_SIZE {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Undo block size too large.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+    if !force && blocksize < E2UNDO_MIN_BLOCK_SIZE {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Undo block size too small.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+    if !force && (f_incompat != 0 || f_rocompat != 0) {
+        let _ = sys.close_fd(ufd);
+        err_bytes(
+            sys,
+            format!("{}: Unknown undo file feature set.\n", String_lossy(tdb_file)).as_bytes(),
+        );
+        return 1;
+    }
+
+    let mounted = sys
+        .env_var(b"EXT2FS_PRETEND_RW_MOUNT")
+        .is_some_and(|v| !v.is_empty() && v != b"0")
+        || sys
+            .env_var(b"EXT2FS_PRETEND_RO_MOUNT")
+            .is_some_and(|v| !v.is_empty() && v != b"0");
+    if mounted {
+        let _ = sys.close_fd(ufd);
+        err_bytes(sys, b"e2undo should only be run on unmounted filesystems\n");
+        return 1;
+    }
+
+    let effective_offset = opt_offset.unwrap_or_else(|| {
+        if (f_compat & E2UNDO_FEATURE_COMPAT_FS_OFFSET) != 0 {
+            hdr_fs_offset
+        } else {
+            0
+        }
+    });
 
     let dfd = if dry_run {
         sys.open_file_read(dev_path)
@@ -11079,60 +11745,284 @@ fn run_e2undo_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
-    if !force {
-        let mut sb_buf = [0u8; 1024];
-        if pread_exact(sys, dfd, &mut sb_buf, offset + 1024).is_ok() {
-            let cur_crc = crc32c_le(!0u32, &sb_buf);
-            let mut undo_sb = [0u8; 1024];
-            let _ = pread_exact(sys, ufd, &mut undo_sb, sb_off);
-            if cur_crc != sb_crc && sb_buf != undo_sb {
-                let _ = sys.close_fd(ufd);
+    let mut undo_rec: Option<UndoRecorder> = if !dry_run && undo_out.is_some() {
+        match setup_tool_undo(
+            sys,
+            "e2undo",
+            dev_path,
+            undo_out,
+            None,
+            false,
+            dfd,
+            effective_offset,
+            fs_blocksize,
+            fs_blocksize,
+        ) {
+            Ok(u) => u,
+            Err(_) => {
                 let _ = sys.close_fd(dfd);
-                err_bytes(sys, b"e2undo: superblock mismatch (use -f to force)\n");
+                let _ = sys.close_fd(ufd);
                 return 1;
             }
         }
+    } else {
+        None
+    };
+
+    if !force {
+        let mut fs_sb = [0u8; 1024];
+        if pread_exact(sys, dfd, &mut fs_sb, effective_offset + 1024).is_err() {
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            err_bytes(sys, b"e2undo: while reading filesystem superblock.\n");
+            return 1;
+        }
+        let mut undo_sb = [0u8; 1024];
+        if pread_exact(sys, ufd, &mut undo_sb, super_block * blocksize as u64).is_err() {
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            err_bytes(sys, b"e2undo: while fetching superblock\n");
+            return 1;
+        }
+        undo_sb[0x38] ^= 0xFF;
+        undo_sb[0x39] ^= 0xFF;
+        if fs_sb != undo_sb {
+            out_bytes(sys, b"The file system superblock doesn't match the undo file.\n");
+            if fs_sb[0x68..0x78] != undo_sb[0x68..0x78] {
+                out_bytes(sys, b"UUID does not match.\n");
+            }
+            if r32(&fs_sb, 0x2C) != r32(&undo_sb, 0x2C) {
+                out_bytes(sys, b"Last mount time does not match.\n");
+            }
+            if r32(&fs_sb, 0x30) != r32(&undo_sb, 0x30) {
+                out_bytes(sys, b"Last write time does not match.\n");
+            }
+            if r64(&fs_sb, 0x178) != r64(&undo_sb, 0x178) {
+                out_bytes(sys, b"Lifetime write counter does not match.\n");
+            }
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            return 1;
+        }
+        if sb_crc != crc32c_le(!0u32, &undo_sb) {
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            err_bytes(sys, b"Undo file superblock checksum doesn't match.\n");
+            return 1;
+        }
     }
 
-    let mut keys_done = 0u64;
-    let mut cur_off = key_off;
-    let keys_per_blk = (undo_bsz.saturating_sub(16)) / 16;
-    let mut kblk = vec![0u8; undo_bsz.max(1024)];
-    while keys_done < num_keys {
-        if pread_exact(sys, ufd, &mut kblk, cur_off).is_err() {
-            break;
+    struct UndoKeyInfo {
+        fsblk: u64,
+        fileblk: u64,
+        size: usize,
+    }
+
+    let keys_per_block = (blocksize / 16).saturating_sub(1);
+    if keys_per_block == 0 {
+        if let Some(ref mut u) = undo_rec {
+            let _ = u.finish(sys, dfd, false);
         }
-        if r32(&kblk, 0) != 0xCADE_CADE {
-            break;
-        }
-        cur_off += undo_bsz as u64;
-        for k in 0..keys_per_blk {
-            if keys_done >= num_keys {
+        let _ = sys.close_fd(dfd);
+        let _ = sys.close_fd(ufd);
+        return 1;
+    }
+
+    let mut keys: Vec<UndoKeyInfo> = Vec::with_capacity((num_keys as usize).min(65536));
+    let mut kblk = vec![0u8; blocksize];
+    let mut buf = vec![0u8; E2UNDO_MAX_EXTENT_BLOCKS * blocksize];
+    let mut lblk = key_offset;
+    let mut csum_error = false;
+    let mut io_error = false;
+    let mut i_k = 0u64;
+
+    while i_k < num_keys {
+        if pread_exact(sys, ufd, &mut kblk, lblk * blocksize as u64).is_err() {
+            err_bytes(sys, b"e2undo: while reading keys\n");
+            if force {
+                io_error = true;
                 break;
             }
-            let off = 16 + k * 16;
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            return 1;
+        }
+        if !force && r32(&kblk, 0) != KEYBLOCK_MAGIC {
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            err_bytes(
+                sys,
+                format!("{}: wrong key magic at {lblk}\n", String_lossy(tdb_file)).as_bytes(),
+            );
+            return 1;
+        }
+        let saved_kcrc = r32(&kblk, 4);
+        w32(&mut kblk, 4, 0);
+        let calc_kcrc = crc32c_le(!0u32, &kblk);
+        if !force && saved_kcrc != calc_kcrc {
+            if let Some(ref mut u) = undo_rec {
+                let _ = u.finish(sys, dfd, false);
+            }
+            let _ = sys.close_fd(dfd);
+            let _ = sys.close_fd(ufd);
+            err_bytes(
+                sys,
+                format!("{}: key block checksum error at {lblk}.\n", String_lossy(tdb_file))
+                    .as_bytes(),
+            );
+            return 1;
+        }
+        lblk += 1;
+        let max_j = ((num_keys - i_k) as usize).min(keys_per_block);
+        for j in 0..max_j {
+            let off = 16 + j * 16;
             let fsblk = r64(&kblk, off);
+            let blk_crc = r32(&kblk, off + 8);
             let sz = r32(&kblk, off + 12) as usize;
-            if sz == 0 {
-                break;
+            let fileblk = lblk;
+            lblk += sz.div_ceil(blocksize) as u64;
+            if sz > E2UNDO_MAX_EXTENT_BLOCKS * blocksize {
+                if let Some(ref mut u) = undo_rec {
+                    let _ = u.finish(sys, dfd, false);
+                }
+                let _ = sys.close_fd(dfd);
+                let _ = sys.close_fd(ufd);
+                err_bytes(
+                    sys,
+                    format!("{}: block {fsblk} is too long.\n", String_lossy(tdb_file)).as_bytes(),
+                );
+                return 1;
             }
-            let mut dbuf = vec![0u8; sz];
-            if pread_exact(sys, ufd, &mut dbuf, cur_off).is_err() {
-                break;
+            if pread_exact(sys, ufd, &mut buf[..sz], fileblk * blocksize as u64).is_err() {
+                err_bytes(
+                    sys,
+                    format!("e2undo: while fetching block {fileblk}.\n").as_bytes(),
+                );
+                if !force {
+                    if let Some(ref mut u) = undo_rec {
+                        let _ = u.finish(sys, dfd, false);
+                    }
+                    let _ = sys.close_fd(dfd);
+                    let _ = sys.close_fd(ufd);
+                    return 1;
+                }
+                io_error = true;
+                continue;
             }
-            if verbose {
-                out_bytes(sys, format!("Replaying block {fsblk}\n").as_bytes());
+            let actual_crc = crc32c_le(!0u32, &buf[..sz]);
+            if actual_crc != blk_crc {
+                err_bytes(
+                    sys,
+                    format!("checksum error in filesystem block {fsblk} (undo blk {fileblk})\n")
+                        .as_bytes(),
+                );
+                if !force {
+                    if let Some(ref mut u) = undo_rec {
+                        let _ = u.finish(sys, dfd, false);
+                    }
+                    let _ = sys.close_fd(dfd);
+                    let _ = sys.close_fd(ufd);
+                    return 1;
+                }
+                csum_error = true;
             }
-            if !dry_run {
-                let _ = pwrite_exact(sys, dfd, &dbuf, offset + fsblk * fs_bsz);
-            }
-            cur_off += (sz.div_ceil(undo_bsz) * undo_bsz) as u64;
-            keys_done += 1;
+            keys.push(UndoKeyInfo {
+                fsblk,
+                fileblk,
+                size: sz,
+            });
         }
+        i_k += keys_per_block as u64;
+    }
+
+    keys.sort_by_key(|k| k.fsblk);
+
+    for k in &keys {
+        if pread_exact(sys, ufd, &mut buf[..k.size], k.fileblk * blocksize as u64).is_err() {
+            err_bytes(
+                sys,
+                format!("e2undo: while fetching block {}.\n", k.fileblk).as_bytes(),
+            );
+            io_error = true;
+            continue;
+        }
+        if verbose {
+            out_bytes(
+                sys,
+                format!(
+                    "Replayed block of size {} from {} to {}\n",
+                    k.size, k.fileblk, k.fsblk
+                )
+                .as_bytes(),
+            );
+        }
+        if !dry_run
+            && pwrite_exact_undo(
+                sys,
+                dfd,
+                effective_offset,
+                k.fsblk * fs_blocksize as u64,
+                &buf[..k.size],
+                undo_rec.as_mut(),
+            )
+            .is_err()
+        {
+            err_bytes(
+                sys,
+                format!("e2undo: while writing block {}.\n", k.fsblk).as_bytes(),
+            );
+            io_error = true;
+        }
+    }
+
+    if csum_error {
+        err_bytes(sys, b"Undo file corruption; run e2fsck NOW!\n");
+    }
+    if io_error {
+        err_bytes(sys, b"IO error during replay; run e2fsck NOW!\n");
+    }
+    if (state & E2UNDO_STATE_FINISHED) == 0 {
+        force = true;
+        err_bytes(sys, b"Incomplete undo record; run e2fsck.\n");
+    }
+
+    if !dry_run && (force || csum_error || io_error) {
+        if let Ok(mut fs) = Ext2Fs::open(&mut *sys, dfd, true, None, None, effective_offset) {
+            fs.undo = undo_rec.as_mut();
+            let mut st = fs.sb.state() & !EXT2_VALID_FS;
+            if csum_error || io_error {
+                st |= EXT2_ERROR_FS;
+            }
+            fs.sb.set_state(st);
+            fs.dirty_sb = true;
+            let _ = fs.flush();
+        }
+    }
+
+    if let Some(ref mut u) = undo_rec {
+        let _ = u.finish(sys, dfd, !io_error);
     }
     let _ = sys.close_fd(ufd);
     let _ = sys.close_fd(dfd);
-    0
+    if csum_error { 1 } else { 0 }
 }
 
 // ---- badblocks ----

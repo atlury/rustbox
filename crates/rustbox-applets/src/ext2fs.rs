@@ -5,6 +5,7 @@
 //! Operates exclusively over raw byte slices (`&[u8]`) and `&mut dyn Sys` file descriptors
 //! (`pread_fd` / `pwrite_fd` / `fstat_fd` / `ftruncate_fd` / `blkdev_get_size_bytes`).
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -209,6 +210,19 @@ pub fn pread_exact(sys: &mut dyn Sys, fd: i32, buf: &mut [u8], offset: u64) -> R
     Ok(())
 }
 
+/// Reads up to `buf.len()` bytes starting at `offset`, stopping cleanly on EOF.
+pub fn pread_upto(sys: &mut dyn Sys, fd: i32, buf: &mut [u8], offset: u64) -> Result<usize, i32> {
+    let mut done = 0usize;
+    while done < buf.len() {
+        let n = sys.pread_fd(fd, &mut buf[done..], (offset + done as u64) as i64)?;
+        if n == 0 {
+            break;
+        }
+        done += n;
+    }
+    Ok(done)
+}
+
 pub fn pwrite_exact(sys: &mut dyn Sys, fd: i32, data: &[u8], offset: u64) -> Result<(), i32> {
     let mut done = 0usize;
     while done < data.len() {
@@ -219,6 +233,354 @@ pub fn pwrite_exact(sys: &mut dyn Sys, fd: i32, data: &[u8], offset: u64) -> Res
         done += n;
     }
     Ok(())
+}
+
+pub const E2UNDO_MAGIC: &[u8; 8] = b"E2UNDO02";
+pub const KEYBLOCK_MAGIC: u32 = 0xCADE_CADE;
+pub const E2UNDO_STATE_FINISHED: u32 = 0x1;
+pub const E2UNDO_FEATURE_COMPAT_FS_OFFSET: u32 = 0x1;
+pub const E2UNDO_MIN_BLOCK_SIZE: usize = 1024;
+pub const E2UNDO_MAX_BLOCK_SIZE: usize = 1_048_576;
+pub const E2UNDO_MAX_EXTENT_BLOCKS: usize = 512;
+
+/// Clean-room undo I/O recorder matching libext2fs `undo_io.c` (`E2UNDO02` format).
+pub struct UndoRecorder {
+    pub undo_fd: i32,
+    pub dev_offset: u64,
+    pub tdb_data_size: usize,
+    pub fs_block_size: usize,
+    pub super_blk_num: u64,
+    pub first_key_blk: u64,
+    pub key_blk_num: u64,
+    pub undo_blk_num: u64,
+    pub num_keys: usize,
+    pub keys_in_block: usize,
+    pub keyb: Vec<u8>,
+    pub tdb_written: bool,
+    pub written_blocks: BTreeSet<u64>,
+    pub state: u32,
+    pub f_compat: u32,
+}
+
+impl UndoRecorder {
+    /// Open or create an `E2UNDO02` log file, validating and reopening existing logs on conflict check.
+    pub fn open(
+        sys: &mut dyn Sys,
+        undo_fd: i32,
+        dev_fd: i32,
+        dev_offset: u64,
+        fs_block_size: usize,
+        default_tdb_size: usize,
+    ) -> Result<Self, i32> {
+        let undo_size = sys.fstat_fd(undo_fd)?.size.max(0) as u64;
+        let tdb_sz = default_tdb_size.clamp(E2UNDO_MIN_BLOCK_SIZE, E2UNDO_MAX_BLOCK_SIZE);
+        let mut rec = Self {
+            undo_fd,
+            dev_offset,
+            tdb_data_size: tdb_sz,
+            fs_block_size: fs_block_size.max(E2UNDO_MIN_BLOCK_SIZE),
+            super_blk_num: 1,
+            first_key_blk: 2,
+            key_blk_num: 2,
+            undo_blk_num: 3,
+            num_keys: 0,
+            keys_in_block: 0,
+            keyb: vec![0u8; tdb_sz],
+            tdb_written: false,
+            written_blocks: BTreeSet::new(),
+            state: 0,
+            f_compat: if dev_offset != 0 {
+                E2UNDO_FEATURE_COMPAT_FS_OFFSET
+            } else {
+                0
+            },
+        };
+        if undo_size == 0 {
+            return Ok(rec);
+        }
+
+        // Reopen existing undo file (undo_io.c: try_reopen_undo_file)
+        let mut hdr = [0u8; 512];
+        if pread_exact(sys, undo_fd, &mut hdr, 0).is_err() || &hdr[0..8] != E2UNDO_MAGIC {
+            return Err(22);
+        }
+        let hdr_crc = crc32c_le(!0u32, &hdr[0..508]);
+        if r32(&hdr, 508) != hdr_crc {
+            return Err(22);
+        }
+        let blocksize = r32(&hdr, 32) as usize;
+        let hdr_fs_bsz = r32(&hdr, 36) as usize;
+        if !(E2UNDO_MIN_BLOCK_SIZE..=E2UNDO_MAX_BLOCK_SIZE).contains(&blocksize) || hdr_fs_bsz == 0 {
+            return Err(22);
+        }
+        if r32(&hdr, 52) != 0 || r32(&hdr, 56) != 0 {
+            return Err(22);
+        }
+
+        let super_blk = r64(&hdr, 16);
+        let mut cur_sb = [0u8; 1024];
+        let _ = pread_upto(sys, dev_fd, &mut cur_sb, dev_offset + 1024)?;
+        let mut undo_sb = [0u8; 1024];
+        if pread_exact(sys, undo_fd, &mut undo_sb, super_blk * blocksize as u64).is_err() {
+            return Err(22);
+        }
+        undo_sb[0x38] ^= 0xFF;
+        undo_sb[0x39] ^= 0xFF;
+        if cur_sb != undo_sb || r32(&hdr, 40) != crc32c_le(!0u32, &undo_sb) {
+            return Err(22);
+        }
+
+        rec.tdb_data_size = blocksize;
+        rec.keyb = vec![0u8; blocksize];
+        rec.tdb_written = true;
+        rec.num_keys = r64(&hdr, 8) as usize;
+        rec.super_blk_num = super_blk;
+        rec.first_key_blk = r64(&hdr, 24);
+        rec.key_blk_num = rec.first_key_blk;
+        rec.undo_blk_num = 3;
+
+        let keys_per_block = (blocksize / 16).saturating_sub(1);
+        if keys_per_block == 0 {
+            return Err(22);
+        }
+        let mut lblk = rec.first_key_blk;
+        let mut i = 0usize;
+        while i < rec.num_keys {
+            rec.key_blk_num = lblk;
+            if pread_exact(sys, undo_fd, &mut rec.keyb, lblk * blocksize as u64).is_err() {
+                return Err(22);
+            }
+            if r32(&rec.keyb, 0) != KEYBLOCK_MAGIC {
+                return Err(22);
+            }
+            let saved_crc = r32(&rec.keyb, 4);
+            w32(&mut rec.keyb, 4, 0);
+            let calc_crc = crc32c_le(!0u32, &rec.keyb);
+            w32(&mut rec.keyb, 4, saved_crc);
+            if saved_crc != calc_crc {
+                return Err(22);
+            }
+            lblk += 1;
+            let max_j = (rec.num_keys - i).min(keys_per_block);
+            for j in 0..max_j {
+                let off = 16 + j * 16;
+                let fsblk = r64(&rec.keyb, off);
+                let sz = r32(&rec.keyb, off + 12) as usize;
+                let undo_blk = (fsblk * hdr_fs_bsz as u64) / (blocksize as u64);
+                let n_blks = sz.div_ceil(blocksize) as u64;
+                for b in 0..n_blks {
+                    rec.written_blocks.insert(undo_blk + b);
+                }
+                lblk += n_blks;
+                rec.undo_blk_num = lblk;
+                rec.keys_in_block = j + 1;
+            }
+            i += keys_per_block;
+        }
+        if rec.num_keys > 0 && rec.keys_in_block == keys_per_block {
+            rec.keyb.fill(0);
+            rec.keys_in_block = 0;
+            rec.key_blk_num = rec.undo_blk_num;
+            rec.undo_blk_num += 1;
+        }
+        rec.state = r32(&hdr, 44) & !E2UNDO_STATE_FINISHED;
+        rec.f_compat = r32(&hdr, 48);
+        Ok(rec)
+    }
+
+    pub fn set_fs_block_size(&mut self, fs_block_size: usize) {
+        if fs_block_size >= E2UNDO_MIN_BLOCK_SIZE {
+            self.fs_block_size = fs_block_size;
+        }
+    }
+
+    fn ensure_header_blocks(&mut self, sys: &mut dyn Sys) -> Result<(), i32> {
+        if self.tdb_written {
+            return Ok(());
+        }
+        self.tdb_written = true;
+        self.key_blk_num = self.first_key_blk;
+        self.keyb = vec![0u8; self.tdb_data_size];
+        let bsz = self.tdb_data_size;
+        let mut blk = vec![0u8; bsz];
+        for i in 0..=2u64 {
+            blk.fill(0);
+            let _ = pread_upto(sys, self.undo_fd, &mut blk, i * bsz as u64)?;
+            pwrite_exact(sys, self.undo_fd, &blk, i * bsz as u64)?;
+        }
+        Ok(())
+    }
+
+    fn write_undo_indexes(&mut self, sys: &mut dyn Sys, dev_fd: i32) -> Result<(), i32> {
+        let tdb_sz = self.tdb_data_size;
+        let keys_per_block = (tdb_sz / 16).saturating_sub(1);
+        if self.keys_in_block > 0 {
+            w32(&mut self.keyb, 0, KEYBLOCK_MAGIC);
+            w32(&mut self.keyb, 4, 0);
+            w64(&mut self.keyb, 8, 0);
+            let kcrc = crc32c_le(!0u32, &self.keyb);
+            w32(&mut self.keyb, 4, kcrc);
+            pwrite_exact(
+                sys,
+                self.undo_fd,
+                &self.keyb,
+                self.key_blk_num * tdb_sz as u64,
+            )?;
+            if self.keys_in_block == keys_per_block {
+                self.keyb.fill(0);
+                self.keys_in_block = 0;
+                self.key_blk_num = self.undo_blk_num;
+                self.undo_blk_num += 1;
+            }
+        }
+
+        let mut super_buf = [0u8; 1024];
+        let _ = pread_upto(sys, dev_fd, &mut super_buf, self.dev_offset + 1024)?;
+        let sb_crc = crc32c_le(!0u32, &super_buf);
+        super_buf[0x38] ^= 0xFF;
+        super_buf[0x39] ^= 0xFF;
+
+        if self.dev_offset != 0 {
+            self.f_compat |= E2UNDO_FEATURE_COMPAT_FS_OFFSET;
+        } else {
+            self.f_compat &= !E2UNDO_FEATURE_COMPAT_FS_OFFSET;
+        }
+
+        let mut hdr = [0u8; 512];
+        hdr[0..8].copy_from_slice(E2UNDO_MAGIC);
+        w64(&mut hdr, 8, self.num_keys as u64);
+        w64(&mut hdr, 16, self.super_blk_num);
+        w64(&mut hdr, 24, self.first_key_blk);
+        w32(&mut hdr, 32, tdb_sz as u32);
+        w32(&mut hdr, 36, self.fs_block_size as u32);
+        w32(&mut hdr, 40, sb_crc);
+        w32(&mut hdr, 44, self.state);
+        w32(&mut hdr, 48, self.f_compat);
+        w32(&mut hdr, 52, 0);
+        w32(&mut hdr, 56, 0);
+        w32(&mut hdr, 60, 0);
+        w64(&mut hdr, 64, self.dev_offset);
+        let hcrc = crc32c_le(!0u32, &hdr[0..508]);
+        w32(&mut hdr, 508, hcrc);
+
+        pwrite_exact(sys, self.undo_fd, &hdr, 0)?;
+        pwrite_exact(
+            sys,
+            self.undo_fd,
+            &super_buf,
+            self.super_blk_num * tdb_sz as u64,
+        )?;
+        Ok(())
+    }
+
+    /// Record pre-overwrite blocks covering `[rel_byte_off .. rel_byte_off + write_len)` on `dev_fd`.
+    pub fn record_write(
+        &mut self,
+        sys: &mut dyn Sys,
+        dev_fd: i32,
+        rel_byte_off: u64,
+        write_len: usize,
+    ) -> Result<(), i32> {
+        if write_len == 0 {
+            return Ok(());
+        }
+        self.ensure_header_blocks(sys)?;
+        let fs_bsize = self.fs_block_size as u64;
+        let first_fs_blk = rel_byte_off / fs_bsize;
+        let end_fs_blk = (rel_byte_off + write_len as u64 - 1) / fs_bsize;
+        let aligned_off = first_fs_blk * fs_bsize;
+        let aligned_sz = (end_fs_blk - first_fs_blk + 1) * fs_bsize;
+
+        let tdb_sz = self.tdb_data_size as u64;
+        let abs_off = aligned_off + self.dev_offset;
+        let mut block_num = abs_off / tdb_sz;
+        let end_block = (abs_off + aligned_sz - 1) / tdb_sz;
+        let mut read_buf = vec![0u8; self.tdb_data_size];
+
+        while block_num <= end_block {
+            if !self.written_blocks.insert(block_num) {
+                block_num += 1;
+                continue;
+            }
+            let read_abs_off = block_num * tdb_sz + (self.dev_offset % tdb_sz);
+            let backing_blk_num = (read_abs_off - self.dev_offset) / fs_bsize;
+            read_buf.fill(0);
+            let data_size = pread_upto(sys, dev_fd, &mut read_buf, read_abs_off)?;
+            if data_size == 0 {
+                block_num += 1;
+                continue;
+            }
+
+            let mut extended = false;
+            if self.keys_in_block > 0 {
+                let last_off = 16 + (self.keys_in_block - 1) * 16;
+                let last_fsblk = r64(&self.keyb, last_off);
+                let last_crc = r32(&self.keyb, last_off + 8);
+                let keysz = r32(&self.keyb, last_off + 12) as u64;
+                if (last_fsblk * fs_bsize + fs_bsize - 1 + keysz) / fs_bsize == backing_blk_num
+                    && (E2UNDO_MAX_EXTENT_BLOCKS as u64) * tdb_sz > keysz + data_size as u64
+                {
+                    let new_crc = crc32c_le(last_crc, &read_buf[..data_size]);
+                    w32(&mut self.keyb, last_off + 8, new_crc);
+                    w32(&mut self.keyb, last_off + 12, (keysz + data_size as u64) as u32);
+                    extended = true;
+                }
+            }
+            if !extended {
+                let off = 16 + self.keys_in_block * 16;
+                let crc = crc32c_le(!0u32, &read_buf[..data_size]);
+                w64(&mut self.keyb, off, backing_blk_num);
+                w32(&mut self.keyb, off + 8, crc);
+                w32(&mut self.keyb, off + 12, data_size as u32);
+                self.keys_in_block += 1;
+                self.num_keys += 1;
+            }
+
+            pwrite_exact(
+                sys,
+                self.undo_fd,
+                &read_buf[..data_size],
+                self.undo_blk_num * tdb_sz,
+            )?;
+            self.undo_blk_num += 1;
+            self.write_undo_indexes(sys, dev_fd)?;
+            block_num += 1;
+        }
+        Ok(())
+    }
+
+    /// Flush final undo header/superblock metadata, mark finished unless simulated, and close `undo_fd`.
+    pub fn finish(&mut self, sys: &mut dyn Sys, dev_fd: i32, completed_cleanly: bool) -> Result<(), i32> {
+        if completed_cleanly
+            && sys
+                .env_var(b"UNDO_IO_SIMULATE_UNFINISHED")
+                .is_none_or(|v| v.is_empty())
+        {
+            self.state |= E2UNDO_STATE_FINISHED;
+        }
+        let res = if self.tdb_written || self.num_keys > 0 {
+            self.write_undo_indexes(sys, dev_fd)
+        } else {
+            Ok(())
+        };
+        let _ = sys.close_fd(self.undo_fd);
+        res
+    }
+}
+
+/// Write `data` at `dev_offset + rel_offset`, recording prior blocks in `undo` first if present.
+pub fn pwrite_exact_undo(
+    sys: &mut dyn Sys,
+    fd: i32,
+    dev_offset: u64,
+    rel_offset: u64,
+    data: &[u8],
+    undo: Option<&mut UndoRecorder>,
+) -> Result<(), i32> {
+    if let Some(u) = undo {
+        u.record_write(sys, fd, rel_offset, data.len())?;
+    }
+    pwrite_exact(sys, fd, data, dev_offset + rel_offset)
 }
 
 pub fn device_size_bytes(sys: &dyn Sys, fd: i32) -> Result<u64, i32> {
@@ -1834,6 +2196,8 @@ pub struct Ext2Fs<'a> {
     pub is_image_file: bool,
     pub image_block_bmaps: Option<Vec<Vec<u8>>>,
     pub image_inode_bmaps: Option<Vec<Vec<u8>>>,
+    pub undo: Option<&'a mut UndoRecorder>,
+    pub bytes_written: u64,
 }
 
 impl<'a> Ext2Fs<'a> {
@@ -1897,6 +2261,8 @@ impl<'a> Ext2Fs<'a> {
                 is_image_file: false,
                 image_block_bmaps: None,
                 image_inode_bmaps: None,
+                undo: None,
+                bytes_written: 0,
             });
         }
         if sb.blocks_per_group() == 0 || sb.inodes_per_group() == 0 || sb.blocks_count() == 0 {
@@ -1936,6 +2302,8 @@ impl<'a> Ext2Fs<'a> {
             is_image_file: false,
             image_block_bmaps: None,
             image_inode_bmaps: None,
+            undo: None,
+            bytes_written: 0,
         })
     }
 
@@ -2020,6 +2388,8 @@ impl<'a> Ext2Fs<'a> {
             } else {
                 None
             },
+            undo: None,
+            bytes_written: 0,
         })
     }
 
@@ -2074,6 +2444,20 @@ impl<'a> Ext2Fs<'a> {
         )
     }
 
+    pub fn pwrite_dev(&mut self, data: &[u8], rel_offset: u64) -> Result<(), i32> {
+        if !self.rw {
+            return Err(30);
+        }
+        let bsize = self.block_size();
+        if let Some(u) = self.undo.as_deref_mut() {
+            u.set_fs_block_size(bsize);
+            u.record_write(self.sys, self.fd, rel_offset, data.len())?;
+        }
+        pwrite_exact(self.sys, self.fd, data, self.dev_offset + rel_offset)?;
+        self.bytes_written = self.bytes_written.saturating_add(data.len() as u64);
+        Ok(())
+    }
+
     pub fn write_block(&mut self, blk: u64, data: &[u8]) -> Result<(), i32> {
         if !self.rw {
             return Err(30);
@@ -2082,12 +2466,7 @@ impl<'a> Ext2Fs<'a> {
         if data.len() < bsize {
             return Err(22);
         }
-        pwrite_exact(
-            self.sys,
-            self.fd,
-            &data[..bsize],
-            self.dev_offset + blk * bsize as u64,
-        )
+        self.pwrite_dev(&data[..bsize], blk * bsize as u64)
     }
 
     pub fn zero_block(&mut self, blk: u64) -> Result<(), i32> {
@@ -2153,10 +2532,10 @@ impl<'a> Ext2Fs<'a> {
         let isize = self.sb.inode_size();
         let bsize = self.block_size();
         let itable_blk = self.groups[g].inode_table;
-        let byte_off = self.dev_offset + itable_blk * bsize as u64 + (off * isize) as u64;
+        let rel_off = itable_blk * bsize as u64 + (off * isize) as u64;
         let mut buf = vec![0u8; isize];
         inode.encode(&mut buf, &self.sb, ino);
-        pwrite_exact(self.sys, self.fd, &buf, byte_off)
+        self.pwrite_dev(&buf, rel_off)
     }
 
     fn update_bitmap_csum(&mut self, group: usize, is_inode: bool, bm: &[u8]) {
@@ -2631,10 +3010,18 @@ impl<'a> Ext2Fs<'a> {
             gd.encode(&mut gdt_buf[off..off + desc_sz], is_64);
         }
 
+        let cur_kb = r64(&self.sb.raw, 0x178);
+        if cur_kb != 0 {
+            let add_kb = (self.bytes_written >> 10) + (((gdt_blocks + 1) * bsize) >> 10) as u64;
+            w64(&mut self.sb.raw, 0x178, cur_kb.saturating_add(add_kb.max(1)));
+            self.bytes_written = 0;
+        }
+
         // Write primary superblock
         self.sb.set_block_group_nr(0);
         self.sb.update_checksum();
-        pwrite_exact(self.sys, self.fd, &self.sb.raw, self.dev_offset + 1024)?;
+        let raw_sb = self.sb.raw;
+        self.pwrite_dev(&raw_sb, 1024)?;
 
         // Write primary & backup superblocks and GDT blocks (handling meta_bg & sparse_super2)
         let ng = self.groups.len();
@@ -7390,6 +7777,8 @@ pub fn format_fs(sys: &mut dyn Sys, fd: i32, opts: &FormatOpts) -> Result<Vec<u8
         is_image_file: false,
         image_block_bmaps: None,
         image_inode_bmaps: None,
+        undo: None,
+        bytes_written: 0,
     };
 
     // Reserve inodes 1..first_ino
@@ -7585,11 +7974,22 @@ pub struct FsckReport {
 }
 
 pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport, i32> {
+    fsck_fs_with_undo(sys, fd, opts, None)
+}
+
+pub fn fsck_fs_with_undo(
+    sys: &mut dyn Sys,
+    fd: i32,
+    opts: &FsckOpts,
+    undo: Option<&mut UndoRecorder>,
+) -> Result<FsckReport, i32> {
     let rw = !opts.no;
     let mut fs = Ext2Fs::open(sys, fd, rw, opts.blocksize, opts.superblock, 0)?;
+    fs.undo = undo;
     let mut log = Vec::new();
     let fix = !opts.no && (opts.yes || opts.preen || !opts.no);
     let mut fixed = false;
+    let mut state_restored = false;
     let mut uncorrected = false;
 
     macro_rules! note {
@@ -8892,6 +9292,9 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
     }
     if (fs.sb.state() & EXT2_VALID_FS) == 0 || (fs.sb.state() & EXT2_ERROR_FS) != 0 {
         if fix {
+            if (fs.sb.state() & EXT2_VALID_FS) == 0 {
+                state_restored = true;
+            }
             fs.sb.set_state(EXT2_VALID_FS);
             fs.dirty_sb = true;
         }
@@ -8947,7 +9350,7 @@ pub fn fsck_fs(sys: &mut dyn Sys, fd: i32, opts: &FsckOpts) -> Result<FsckReport
 
     let exit_code = if uncorrected {
         4
-    } else if fixed {
+    } else if fixed || state_restored {
         1
     } else {
         0
@@ -9084,9 +9487,116 @@ pub fn resize_fs(
     new_blocks_opt: Option<u64>,
     minimum: bool,
 ) -> Result<u64, (i32, Vec<u8>)> {
+    resize_fs_ext(sys, fd, new_blocks_opt, minimum, None, None)
+}
+
+pub fn resize_fs_ext(
+    sys: &mut dyn Sys,
+    fd: i32,
+    new_blocks_opt: Option<u64>,
+    minimum: bool,
+    toggle_64bit: Option<bool>,
+    undo: Option<&mut UndoRecorder>,
+) -> Result<u64, (i32, Vec<u8>)> {
     let mut fs = Ext2Fs::open(sys, fd, true, None, None, 0)
         .map_err(|e| (e, b"Couldn't find valid filesystem superblock".to_vec()))?;
+    fs.undo = undo;
     let old_blocks = fs.sb.blocks_count();
+
+    if let Some(enable_64) = toggle_64bit {
+        let old_gdt_blocks = fs.sb.gdt_blocks();
+        let old_rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
+        let inc = fs.sb.feature_incompat();
+        if enable_64 {
+            fs.sb.set_feature_incompat(inc | INCOMPAT_64BIT);
+            w16(&mut fs.sb.raw, 0xFE, 64);
+        } else {
+            fs.sb.set_feature_incompat(inc & !INCOMPAT_64BIT);
+            w16(&mut fs.sb.raw, 0xFE, 32);
+        }
+        let new_gdt_blocks = fs.sb.gdt_blocks();
+        if fs.sb.has_compat(COMPAT_RESIZE_INODE) && old_gdt_blocks != new_gdt_blocks {
+            let total_span = old_gdt_blocks + old_rsv_gdt;
+            let new_rsv = total_span.saturating_sub(new_gdt_blocks).min(fs.block_size() / 4);
+            w16(&mut fs.sb.raw, 0xCE, new_rsv as u16);
+        } else if !fs.sb.has_compat(COMPAT_RESIZE_INODE) && new_gdt_blocks > old_gdt_blocks {
+            let bsize = fs.block_size();
+            let bpg = fs.sb.blocks_per_group() as u64;
+            let sparse = fs.sb.has_ro_compat(RO_COMPAT_SPARSE_SUPER);
+            let it_blocks = fs.sb.itable_blocks_per_group() as u64;
+            let fdb_sb = if bsize == 1024 { 1u64 } else { 0u64 };
+            let extra = (new_gdt_blocks - old_gdt_blocks) as u64;
+            for g in 0..fs.groups.len() {
+                if !has_super_backup(g, sparse) {
+                    continue;
+                }
+                let conflict_start = fdb_sb + (g as u64) * bpg + 1 + old_gdt_blocks as u64;
+                let conflict_end = conflict_start + extra;
+                for cblk in conflict_start..conflict_end {
+                    let _ = fs.mark_block(cblk, true);
+                }
+                let bbm = fs.groups[g].block_bitmap;
+                if bbm >= conflict_start && bbm < conflict_end {
+                    if let Ok(old_bm) = fs.read_block_bitmap(g) {
+                        if let Ok(nb) = alloc_block_below(&mut fs, old_blocks) {
+                            let _ = fs.write_block(nb, &old_bm);
+                            fs.groups[g].block_bitmap = nb;
+                        }
+                    }
+                }
+                let ibm = fs.groups[g].inode_bitmap;
+                if ibm >= conflict_start && ibm < conflict_end {
+                    if let Ok(old_bm) = fs.read_inode_bitmap(g) {
+                        if let Ok(nb) = alloc_block_below(&mut fs, old_blocks) {
+                            let _ = fs.write_block(nb, &old_bm);
+                            fs.groups[g].inode_bitmap = nb;
+                        }
+                    }
+                }
+                let it = fs.groups[g].inode_table;
+                if it < conflict_end && it + it_blocks > conflict_start {
+                    if let Ok(nb_start) = alloc_block_below(&mut fs, old_blocks) {
+                        let mut buf = vec![0u8; bsize];
+                        for k in 0..it_blocks {
+                            let _ = fs.read_block(it + k, &mut buf);
+                            if k == 0 {
+                                let _ = fs.write_block(nb_start, &buf);
+                            } else if let Ok(nb) = alloc_block_below(&mut fs, old_blocks) {
+                                let _ = fs.write_block(nb, &buf);
+                            }
+                        }
+                        fs.groups[g].inode_table = nb_start;
+                    }
+                }
+            }
+        }
+        if !fs.groups.is_empty() {
+            let last = fs.groups.len() - 1;
+            fs.groups[last].flags &= !BG_BLOCK_UNINIT;
+        }
+        let ipg = fs.sb.inodes_per_group();
+        if fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM | RO_COMPAT_METADATA_CSUM) {
+            for g in 0..fs.groups.len() {
+                if let Ok(ibm) = fs.read_inode_bitmap(g) {
+                    let mut max_used_plus_1 = 0usize;
+                    for idx in 0..ipg as usize {
+                        if test_bit(&ibm, idx) {
+                            max_used_plus_1 = idx + 1;
+                        }
+                    }
+                    fs.groups[g].itable_unused = (ipg as usize - max_used_plus_1) as u32;
+                }
+            }
+        }
+        fs.sb.set_overhead_clusters(0);
+        let st = fs.sb.state() & !EXT2_ERROR_FS;
+        fs.sb.set_state(st);
+        fs.dirty_sb = true;
+        fs.dirty_gdt = true;
+        fs.flush().map_err(|e| (e, b"Flush failed".to_vec()))?;
+        return Ok(old_blocks);
+    }
+
     let new_blocks = if minimum {
         estimate_min_blocks(&mut fs).map_err(|e| (e, b"Failed to estimate minimum size".to_vec()))?
     } else {
